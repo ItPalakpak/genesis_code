@@ -1,0 +1,26 @@
+# Obsidian per-device state (keep plugins list if you want it synced)
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
+.obsidian/cache
+.trash/
+
+# Claude Code personal files
+.claude/settings.local.json
+CLAUDE.local.md
+
+# Secrets and env
+.env
+.env.*
+secrets/
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# Project build output (inside 01-Projects)
+node_modules/
+dist/
+build/
+__pycache__/
+.venv/
+ez_queue/
