@@ -62,6 +62,18 @@ describe('gen', () => {
     });
   });
 
+  it('keeps the maps of every layer exactly as they are (if this fails on purpose, bump SAVE_VERSION)', () => {
+    const prints = LAYERS.map((_, L) => ['root', '12,8', 'a/b'].map((k) => hs(JSON.stringify(gen(L, k)))));
+    expect(prints).toEqual([
+      [3919527120, 1445822987, 3158374430],
+      [2430361419, 1011884198, 3503533619],
+      [947744050, 1251058558, 814167260],
+      [600398284, 1785118434, 895788014],
+      [181892383, 1337721661, 3791299112],
+      [3125350158, 4224494772, 2452232825],
+    ]);
+  });
+
   it('same seed gives the same map, a different seed a different one', () => {
     expect(gen(1, '12,8')).toEqual(gen(1, '12,8'));
     expect(gen(1, '12,8')).not.toEqual(gen(1, '25,14'));

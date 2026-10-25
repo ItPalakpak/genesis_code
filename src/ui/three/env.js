@@ -32,23 +32,37 @@ export function starfield(seed) {
   );
 }
 
-// A round, additive halo; `size` is its width in world units.
-export function glow(colour, size) {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 64;
-  const ctx = canvas.getContext('2d');
-  const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
-  g.addColorStop(0, colour);
-  g.addColorStop(0.3, colour + '88');
-  g.addColorStop(1, colour + '00');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 64, 64);
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
+const glows = new Map(); // colour → texture, shared by every halo of that colour and kept across layers
+
+function glowTexture(colour) {
+  if (!glows.has(colour)) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, colour);
+    g.addColorStop(0.3, colour + '88');
+    g.addColorStop(1, colour + '00');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    glows.set(colour, map);
+  }
+  return glows.get(colour);
+}
+
+// A round, additive halo; `colour` is '#rrggbb', `size` its width in world units.
+export function glow(colour, size, opacity = 1) {
   const sprite = new THREE.Sprite(
-    new THREE.SpriteMaterial({ map, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }),
+    new THREE.SpriteMaterial({
+      map: glowTexture(colour),
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      transparent: true,
+      opacity,
+    }),
   );
   sprite.scale.setScalar(size);
-  sprite.userData.ownsMap = true; // made per glow: scene.js disposes it with the layer
   return sprite;
 }

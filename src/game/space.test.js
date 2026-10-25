@@ -10,8 +10,11 @@ import {
   planetColumns,
   globeUp,
   globeSurface,
+  SYSTEM_ROW,
+  GALAXY_ROW,
   discPos,
   discTile,
+  galaxyStars,
   orbitOf,
   orbitSpeed,
 } from './space.js';
@@ -82,7 +85,7 @@ describe('planet globe', () => {
 
 describe('star system disc', () => {
   it('puts the sun tile at the centre and undoes the 2D squash', () => {
-    expect(discPos(20, 13)).toEqual({ x: 0, z: 0 });
+    expect(discPos(20, 13, SYSTEM_ROW)).toEqual({ x: 0, z: 0 });
     expect(orbitOf(20, 13 + 7).r).toBeCloseTo(10, 10); // 7 rows down on the squashed map = 10 units
     expect(orbitOf(30, 13).r).toBe(10);
   });
@@ -93,16 +96,40 @@ describe('star system disc', () => {
       [W - 1, H - 1],
       [7, 19],
     ]) {
-      const p = discPos(x, y);
-      expect(discTile(p.x, p.z)).toEqual({ x, y });
-      expect(discTile(p.x + 0.4, p.z - 0.5)).toEqual({ x, y }); // anywhere inside the tile
+      for (const row of [SYSTEM_ROW, GALAXY_ROW]) {
+        const p = discPos(x, y, row);
+        expect(discTile(p.x, p.z, row)).toEqual({ x, y });
+        expect(discTile(p.x + 0.4, p.z - 0.45 * row, row)).toEqual({ x, y }); // anywhere inside the tile
+      }
     }
-    expect(discTile(-W, 0)).toBeNull();
-    expect(discTile(0, H)).toBeNull();
+    expect(discTile(-W, 0, SYSTEM_ROW)).toBeNull();
+    expect(discTile(0, H * GALAXY_ROW, GALAXY_ROW)).toBeNull();
   });
 
   it('moves outer planets more slowly', () => {
     expect(orbitSpeed(14)).toBeLessThan(orbitSpeed(5));
     expect(orbitSpeed(0)).toBe(orbitSpeed(1)); // no divide-by-zero at the sun
+  });
+});
+
+describe('galaxy star cloud', () => {
+  const stars = galaxyStars('12,8/25,14', 3000);
+  const dist = (s) => Math.hypot(s.x, s.z);
+
+  it('makes the asked number of stars, the same ones every time', () => {
+    expect(stars).toHaveLength(3000);
+    expect(galaxyStars('12,8/25,14', 3000)).toEqual(stars);
+  });
+
+  it('crowds stars toward the core like the map, and keeps the disc thin out in the arms', () => {
+    const inner = stars.filter((s) => dist(s) < 5).length;
+    const ring = stars.filter((s) => dist(s) >= 10 && dist(s) < 15).length;
+    expect(inner / (Math.PI * 25)).toBeGreaterThan((ring / (Math.PI * (225 - 100))) * 3); // per unit of area
+    const outer = stars.filter((s) => dist(s) > 12);
+    expect(Math.max(...outer.map((s) => Math.abs(s.y)))).toBeLessThan(1);
+  });
+
+  it('stays on the map', () => {
+    expect(stars.every((s) => Math.abs(s.x) <= W / 2 && Math.abs(s.z) <= (H / 2) * GALAXY_ROW)).toBe(true);
   });
 });

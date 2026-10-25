@@ -7,7 +7,6 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
-- [ ] 3D-5: Galaxy (spiral disc of star points, nebula haze)
 - [ ] 3D-6: Universe (clusters + filament web) and Multiverse (universe bubbles)
 - [ ] 3D-7: speed check, PRD update (Street is 3D too), ADR
 
@@ -26,6 +25,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] 3D-5: Galaxy (`ui/three/galaxy.js`): 9,000 star points spread by the map's own spiral (`spiralDensity`, shared with gen), warm core to blue rim, map stars as clickable glowing stars, nebula haze on dust tiles, slow camera circle; map fingerprint test guards gen output; glow textures cached; 203 tests, ~144 fps (2026-10-26)
 - [x] 3D-4: Star System (`ui/three/system.js`): glowing sun lighting low-poly planets that orbit (outer ones slower, some ringed), orbit lines, belt rocks on belt tiles, player-added suns as small stars, invisible floor so any tile can be clicked/entered; characters float on the disc or stand on the sun; shared `env.js` (daylight, starfield, glow); 199 tests (2026-10-26)
 - [x] Fix: striped Planet/Universe/Street maps. `noise()` now mixes its lattice hash (murmur3 finaliser); names unchanged (they don't use noise); save v5, v4 loads; 196 tests (2026-10-26)
 - [x] 3D-3: Planet as a block globe (`ui/three/planet.js`): map wrapped on a sphere, heights per terrain, core sphere, seeded starfield, slow spin until grabbed; characters stand on the surface (smaller); double-click enters the tile; blocks shared in `three/blocks.js`; picking reads each block's tile; momentum no longer carries across layers; 193 tests (2026-10-26)

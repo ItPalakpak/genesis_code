@@ -3,7 +3,7 @@
 // A moving planet keeps its map tile: clicking it enters that tile wherever the planet has got to.
 import * as THREE from 'three';
 import { NAMES, W, H, hs, rng } from '../../game/world.js';
-import { SYSTEM_SQUASH, discPos, discTile, orbitOf, orbitSpeed } from '../../game/space.js';
+import { SYSTEM_ROW, discPos, discTile, orbitOf, orbitSpeed } from '../../game/space.js';
 import { glow, starfield } from './env.js';
 
 const SPACE = 0x05060f;
@@ -17,7 +17,7 @@ const MAX_STEP = 0.1; // seconds: after a pause (hidden tab) planets carry on in
 const UP = new THREE.Vector3(0, 1, 0);
 
 const cellAt = (g, x, y) => g[y * W + x];
-const pickDisc = (hit) => discTile(hit.point.x, hit.point.z);
+const pickDisc = (hit) => discTile(hit.point.x, hit.point.z, SYSTEM_ROW);
 
 function star(radius) {
   const group = new THREE.Group();
@@ -84,7 +84,7 @@ function belt(tiles, seed) {
   const q = new THREE.Quaternion();
   const owner = [];
   tiles.forEach((tile) => {
-    const p = discPos(tile.x, tile.y);
+    const p = discPos(tile.x, tile.y, SYSTEM_ROW);
     for (let k = 0; k < ROCKS_PER_TILE; k++) {
       const i = owner.push(tile) - 1;
       q.setFromEuler(new THREE.Euler(r() * 6.3, r() * 6.3, 0));
@@ -101,7 +101,7 @@ function belt(tiles, seed) {
 // Invisible floor under the whole map, so empty space and orbit lanes can be clicked and entered as in 2D.
 function pickFloor() {
   const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(W + 2, H / SYSTEM_SQUASH + 2),
+    new THREE.PlaneGeometry(W + 2, H * SYSTEM_ROW + 2),
     new THREE.MeshBasicMaterial({ visible: false }),
   );
   floor.rotation.x = -Math.PI / 2;
@@ -129,7 +129,7 @@ export function buildSystem(view, seed) {
       } else if (cell.n === NAMES.belt) beltTiles.push({ x, y });
       else if (cell.n === NAMES.sun && orbitOf(x, y).r > SUN_RADIUS) {
         const s = star(STAR_RADIUS);
-        const p = discPos(x, y);
+        const p = discPos(x, y, SYSTEM_ROW);
         s.position.set(p.x, 0, p.z);
         world.add(s);
       }
@@ -160,7 +160,7 @@ export function buildSystem(view, seed) {
     },
     // Characters float just above the disc; on the sun's tiles they stand on top of the sun.
     stand(x, y) {
-      const p = discPos(x, y);
+      const p = discPos(x, y, SYSTEM_ROW);
       const r = Math.hypot(p.x, p.z);
       const top = hasSun && r < SUN_RADIUS ? Math.sqrt(SUN_RADIUS ** 2 - r ** 2) : 0.15;
       return { at: new THREE.Vector3(p.x, top, p.z), up: UP };
