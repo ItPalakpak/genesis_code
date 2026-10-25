@@ -50,6 +50,7 @@ Rex, for fun and exploration. No outside users, no deadline.
   changed (custom characters, relations, tiers, hero). That is small. A backend is overkill for a solo hobby project.
   Trade-off: clearing browser data wipes the save, hence the export button.
 - **Tier names:** a new scale with plain names (list below). Codes kept internally for ordering.
+- **Design:** Draftline, copied 1:1 from arsenic_rf_project (tokens, fonts, theme panel, layout kit). See ADR [[0006-g-code-draftline-redesign-and-module-split]].
 
 ## Tier scale (built in slice 2)
 30 steps. Codes follow VS Battles style; names are ours (some recalled from the wiki, UNVERIFIED; that no longer matters since these are our labels).
