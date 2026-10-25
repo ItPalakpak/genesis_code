@@ -95,7 +95,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 ## Conventions
 - Readable names and small functions; Prettier formats (single quotes, 110 columns). Comments say why, not what.
 - Save-format field names stay short (`t`, `st`, `f`, `rel`, `tx`) because they are in saved files; don't rename them.
-- **Design system = Draftline** (source: `C:\Users\Acer\dev\ML Projects\arsenic_rf_project\assets\report.css`). Use only its tokens:
+- **Design system = Draftline** (why: ADR `02-Memory/decisions/0006-…`; source: `C:\Users\Acer\dev\ML Projects\arsenic_rf_project\assets\report.css`). Use only its tokens:
   `--paper --ink --muted --grid --accent --accent-ink --tile --ok --bad`, fonts `--display` (Archivo) / `--mono` (IBM Plex Mono).
   `tokens.css` and `draftline-kit.css` are verbatim copies, excluded from Prettier: re-copy from the source, don't edit.
 - Theme: `data-palette` on `<html>` sets the hue, `data-theme` the mode. The pre-paint script in index.html must use the

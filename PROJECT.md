@@ -11,6 +11,7 @@ tags: [project, project/g_code]
 
 ## Stack
 - Frontend: Vite 8.3.5 + plain JS modules + `<canvas>` 2D. Three.js for 3D later (approved).
+- Design: Draftline (tokens, Archivo + IBM Plex Mono, 8 palettes × Auto/Light/Dark), copied from arsenic_rf_project
 - Tests: Vitest 5.0.5 (`npm test`) · Lint: ESLint 10 (`npm run lint`) · Format: Prettier 3 (`npm run format`)
 - Backend: none
 - Database: none. Saves in browser localStorage + Export/Import JSON (slice 4)
@@ -32,7 +33,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm install; npm run dev
 - Design/reference: tier codes follow the VS Battles wiki style; UI shows plain names (slice 2)
 
 ## Decisions
-- None recorded yet.
+- [[0006-g-code-draftline-redesign-and-module-split]] — Draftline design system 1:1 from arsenic_rf_project; code split into game/ui/storage with ESLint + Prettier.
 
 ## Notes
 - Code and notes merged into `g_code/` on 2026-10-25 (was `genesis_code/`).
