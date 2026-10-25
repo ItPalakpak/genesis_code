@@ -2,6 +2,8 @@
 // rebuilt from seeds. The only text a save holds is player-made character names and realm names/descriptions,
 // checked on load (checkCustom / checkRealmInput) and always escaped (or set as textContent) on display.
 // v1 (no custom characters) and v2 (no multiverses or realm records) still load.
+// v5 has the same fields as v4; it marks saves made after the 2026-10-26 terrain fix (no more striped maps).
+// A v4 save loads unchanged: only the ground under its realms looks different.
 import { TIERS, W, H } from './world.js';
 import { checkCustom, decorate, MAX_CUSTOM, STATS } from './custom.js';
 import {
@@ -15,7 +17,7 @@ import {
   isErased,
   checkRealmInput,
 } from './realms.js';
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 const MAX_RECORDS = 5000;
 const MAX_PAGES = 150; // same as game/book.js
 const MAX_STORY_BEATS = 200; // same as game/story.js
@@ -203,7 +205,7 @@ function readStory(story) {
 // Throws before touching anything, so a bad file never half-loads.
 export function restore(data) {
   obj(data, 'save');
-  if (![1, 2, 3, SAVE_VERSION].includes(data.version)) fail('unknown save version ' + data.version);
+  if (![1, 2, 3, 4, SAVE_VERSION].includes(data.version)) fail('unknown save version ' + data.version);
   const v3 = data.version >= 3;
   const multiverses = v3 ? readMultiverses(data.multiverses) : [ORIGINAL];
   const root = v3 ? data.root : ORIGINAL;

@@ -196,7 +196,7 @@ describe('restore rejects bad files', () => {
   const bad = [
     ['not an object', () => null],
     ['a list instead of an object', () => []],
-    ['an unknown version', (d) => ({ ...d, version: 5 })],
+    ['an unknown version', (d) => ({ ...d, version: SAVE_VERSION + 1 })],
     ['a path step off the grid', (d) => ({ ...d, path: [{ x: 40, y: 0 }] })],
     ['a path deeper than Street', (d) => ({ ...d, path: Array(6).fill({ x: 1, y: 1 }) })],
     ['a tier above High Multiverse', (d) => ({ ...d, hero: { ...d.hero, t: 30 } })],
@@ -333,6 +333,13 @@ describe('save v4: the story', () => {
     const r = restore(dataOf(s));
     expect(r.story.chronicle).toEqual(JSON.parse(JSON.stringify(s.chronicle)));
     expect(r.story.book).toEqual(s.book);
+  });
+
+  it('loads a v4 save (from before the terrain fix) with its story', () => {
+    const s = told();
+    const data = dataOf(s);
+    data.version = 4;
+    expect(restore(data).story.book).toEqual(s.book);
   });
 
   it('loads a v3 save with no story (the game starts a new chronicle)', () => {
