@@ -23,106 +23,168 @@
     />
   </head>
   <body>
-    <header class="masthead">
-      <h1>G_Code <small>story-sim prototype · structure view</small></h1>
-      <div class="tcell">
-        <button class="toggle" id="th" type="button" aria-expanded="false" aria-controls="tpanel">
-          Theme
-        </button>
-        <div class="tpanel" id="tpanel" role="dialog" aria-label="Theme and mode" hidden>
-          <p class="k">Mode</p>
-          <div class="tmode" role="radiogroup" aria-label="Mode">
-            <button type="button" role="radio" data-mode="auto">Auto</button>
-            <button type="button" role="radio" data-mode="light">Light</button>
-            <button type="button" role="radio" data-mode="dark">Dark</button>
+    <a class="skip" href="#main">Skip to content</a>
+    <div class="cap"></div>
+    <div class="frame">
+      <header class="topbar">
+        <div class="strip">
+          <div>
+            <span class="k">Story sim</span>
+            <h1 class="v">G_<em class="brand__em">Code</em></h1>
           </div>
-          <p class="k">Theme</p>
-          <div class="tpal" role="radiogroup" aria-label="Color theme">
-            <button class="tp" type="button" role="radio" data-palette="paper">
-              <span class="pv"><i></i><i></i></span><b>Paper</b>
-            </button>
-            <button class="tp" type="button" role="radio" data-palette="blueprint">
-              <span class="pv"><i></i><i></i></span><b>Blueprint</b>
-            </button>
-            <button class="tp" type="button" role="radio" data-palette="moss">
-              <span class="pv"><i></i><i></i></span><b>Moss</b>
-            </button>
-            <button class="tp" type="button" role="radio" data-palette="rosewood">
-              <span class="pv"><i></i><i></i></span><b>Rosewood</b>
-            </button>
-            <button class="tp" type="button" role="radio" data-palette="graphite">
-              <span class="pv"><i></i><i></i></span><b>Graphite</b>
-            </button>
-            <button class="tp" type="button" role="radio" data-palette="iris">
-              <span class="pv"><i></i><i></i></span><b>Iris</b>
-            </button>
-            <button class="tp" type="button" role="radio" data-palette="ocean">
-              <span class="pv"><i></i><i></i></span><b>Ocean</b>
-            </button>
-            <button class="tp" type="button" role="radio" data-palette="citrus">
-              <span class="pv"><i></i><i></i></span><b>Citrus</b>
-            </button>
+          <div class="scell">
+            <span class="k">Layer</span>
+            <span class="v" id="layer"></span>
           </div>
-          <p class="small tnote">Saved in this browser only.</p>
+          <div>
+            <span class="k">Realm</span>
+            <span class="v" id="realm"></span>
+          </div>
+          <div class="tcell">
+            <button class="toggle" id="th" type="button" aria-expanded="false" aria-controls="tpanel">
+              Theme
+            </button>
+            <div class="tpanel" id="tpanel" role="dialog" aria-label="Theme and mode" hidden>
+              <p class="k">Mode</p>
+              <div class="tmode" role="radiogroup" aria-label="Mode">
+                <button type="button" role="radio" data-mode="auto">Auto</button>
+                <button type="button" role="radio" data-mode="light">Light</button>
+                <button type="button" role="radio" data-mode="dark">Dark</button>
+              </div>
+              <p class="k">Theme</p>
+              <div class="tpal" role="radiogroup" aria-label="Color theme">
+                <button class="tp" type="button" role="radio" data-palette="paper">
+                  <span class="pv"><i></i><i></i></span><b>Paper</b>
+                </button>
+                <button class="tp" type="button" role="radio" data-palette="blueprint">
+                  <span class="pv"><i></i><i></i></span><b>Blueprint</b>
+                </button>
+                <button class="tp" type="button" role="radio" data-palette="moss">
+                  <span class="pv"><i></i><i></i></span><b>Moss</b>
+                </button>
+                <button class="tp" type="button" role="radio" data-palette="rosewood">
+                  <span class="pv"><i></i><i></i></span><b>Rosewood</b>
+                </button>
+                <button class="tp" type="button" role="radio" data-palette="graphite">
+                  <span class="pv"><i></i><i></i></span><b>Graphite</b>
+                </button>
+                <button class="tp" type="button" role="radio" data-palette="iris">
+                  <span class="pv"><i></i><i></i></span><b>Iris</b>
+                </button>
+                <button class="tp" type="button" role="radio" data-palette="ocean">
+                  <span class="pv"><i></i><i></i></span><b>Ocean</b>
+                </button>
+                <button class="tp" type="button" role="radio" data-palette="citrus">
+                  <span class="pv"><i></i><i></i></span><b>Citrus</b>
+                </button>
+              </div>
+              <p class="small tnote">Saved in this browser only.</p>
+            </div>
+          </div>
         </div>
-      </div>
-    </header>
-    <div id="crumb"></div>
-    <div class="wrap">
-      <div class="cv">
-        <canvas id="c" width="640" height="416"></canvas>
-        <div id="hint"></div>
-        <div class="btns btns--spaced">
-          <button id="zi">Zoom in (Z)</button><button id="zo">Zoom out (X)</button>
-        </div>
-        <div class="pad">
-          <span></span><button data-d="0,-1">▲</button><span></span><button data-d="-1,0">◀</button
-          ><button data-d="0,1">▼</button><button data-d="1,0">▶</button>
-        </div>
-      </div>
-      <aside>
-        <div class="panel" id="card"></div>
-        <div class="btns">
-          <button id="talk">Talk</button><button id="prov">Provoke</button><button id="chal">Challenge</button
-          ><button id="emp">Empower +1 tier</button><button id="pos">Possess</button
-          ><button id="rel">Release</button>
-        </div>
-        <label>Tempo <input type="range" id="sp" min="0" max="3" value="1" /><span id="spv">1</span></label>
-        <div class="btns">
-          <button id="add">Add character</button><button id="exp">Export</button
-          ><button id="imp">Import</button><button id="new">New world</button
-          ><input type="file" id="imp-file" accept=".json,application/json" hidden />
-        </div>
-        <div class="label-muted">The Story So Far</div>
-        <div class="panel" id="log"></div>
-        <div id="tip"></div>
-      </aside>
+        <nav class="crumbs" aria-label="Zoom path"><span class="k">Path</span><span id="crumb"></span></nav>
+      </header>
+
+      <main id="main" class="play">
+        <section class="play__map" aria-label="Map">
+          <canvas id="c" width="640" height="416"></canvas>
+          <p id="hint" class="small play__hint"></p>
+          <div class="play__nav">
+            <div class="pad" aria-label="Move">
+              <span></span><button class="btn" data-d="0,-1" aria-label="Up">▲</button><span></span
+              ><button class="btn" data-d="-1,0" aria-label="Left">◀</button
+              ><button class="btn" data-d="0,1" aria-label="Down">▼</button
+              ><button class="btn" data-d="1,0" aria-label="Right">▶</button>
+            </div>
+            <div class="btnrow">
+              <button class="btn" id="zi" type="button">Zoom in (Z)</button>
+              <button class="btn" id="zo" type="button">Zoom out (X)</button>
+            </div>
+            <label class="tempo">
+              <span class="k">Tempo</span>
+              <input type="range" id="sp" min="0" max="3" value="1" />
+              <b id="spv">1</b>
+            </label>
+          </div>
+
+          <section class="play__log" aria-labelledby="log-h">
+            <h2 class="k" id="log-h">The story so far</h2>
+            <div class="box log" id="log" aria-live="polite"></div>
+          </section>
+        </section>
+
+        <aside class="play__side">
+          <section class="side__block" aria-labelledby="card-h">
+            <h2 class="k" id="card-h">Dossier</h2>
+            <div class="box" id="card"></div>
+          </section>
+          <section class="side__block" aria-labelledby="act-h">
+            <h2 class="k" id="act-h">Actions</h2>
+            <div class="btnrow">
+              <button class="btn" id="talk" type="button">Talk</button>
+              <button class="btn" id="prov" type="button">Provoke</button>
+              <button class="btn" id="chal" type="button">Challenge</button>
+              <button class="btn" id="emp" type="button">Empower +1 tier</button>
+              <button class="btn" id="pos" type="button">Possess</button>
+              <button class="btn" id="rel" type="button">Release</button>
+            </div>
+          </section>
+          <section class="side__block" aria-labelledby="world-h">
+            <h2 class="k" id="world-h">World</h2>
+            <div class="btnrow">
+              <button class="btn" id="add" type="button">Add character</button>
+              <button class="btn" id="exp" type="button">Export</button>
+              <button class="btn" id="imp" type="button">Import</button>
+              <button class="btn" id="new" type="button">New world</button>
+              <input type="file" id="imp-file" accept=".json,application/json" hidden />
+            </div>
+          </section>
+        </aside>
+      </main>
     </div>
-    <dialog id="add-dlg" class="dlg">
+    <div id="tip"></div>
+
+    <dialog id="add-dlg" class="dlg" aria-labelledby="add-h">
       <form id="add-form" class="dlg__form">
-        <h2 class="dlg__title">Add a character</h2>
-        <p class="muted dlg__note">They appear on the tile of the character you control.</p>
-        <label>Name <input name="name" maxlength="24" required autocomplete="off" /></label>
-        <label
-          >Tier
-          <select name="t"></select
+        <h2 class="dlg__title" id="add-h">Add a character</h2>
+        <p class="small dlg__note">They appear on the tile of the character you control.</p>
+        <label class="dlg__field"
+          ><span class="k">Name</span
+          ><input class="sel" name="name" maxlength="24" required autocomplete="off"
+        /></label>
+        <label class="dlg__field"
+          ><span class="k">Tier</span
+          ><select class="sel" name="t"></select
         ></label>
         <fieldset class="dlg__stats">
-          <legend>Stats (1–99)</legend>
-          <label>Power <input type="number" name="pow" min="1" max="99" value="50" required /></label>
-          <label>Speed <input type="number" name="spd" min="1" max="99" value="50" required /></label>
-          <label>Durability <input type="number" name="dur" min="1" max="99" value="50" required /></label>
-          <label>Intellect <input type="number" name="int" min="1" max="99" value="50" required /></label>
-          <label>Charisma <input type="number" name="cha" min="1" max="99" value="50" required /></label>
+          <legend class="k">Stats (1–99)</legend>
+          <label class="dlg__stat"
+            >Power <input class="sel" type="number" name="pow" min="1" max="99" value="50" required
+          /></label>
+          <label class="dlg__stat"
+            >Speed <input class="sel" type="number" name="spd" min="1" max="99" value="50" required
+          /></label>
+          <label class="dlg__stat"
+            >Durability <input class="sel" type="number" name="dur" min="1" max="99" value="50" required
+          /></label>
+          <label class="dlg__stat"
+            >Intellect <input class="sel" type="number" name="int" min="1" max="99" value="50" required
+          /></label>
+          <label class="dlg__stat"
+            >Charisma <input class="sel" type="number" name="cha" min="1" max="99" value="50" required
+          /></label>
         </fieldset>
-        <label
-          >Faction
-          <select name="f"></select
+        <label class="dlg__field"
+          ><span class="k">Faction</span
+          ><select class="sel" name="f"></select
         ></label>
-        <label>Colour <input type="color" name="col" value="#e0b03d" /></label>
+        <label class="dlg__field dlg__field--inline"
+          ><span class="k">Colour</span><input class="dlg__colour" type="color" name="col" value="#e0b03d"
+        /></label>
         <p id="add-err" class="dlg__err" role="alert"></p>
-        <div class="btns">
-          <button type="button" id="add-cancel">Cancel</button><button type="submit">Add</button>
+        <div class="btnrow dlg__actions">
+          <button class="btn" type="button" id="add-cancel">Cancel</button>
+          <button class="btn btn--primary" type="submit">Add</button>
         </div>
       </form>
     </dialog>

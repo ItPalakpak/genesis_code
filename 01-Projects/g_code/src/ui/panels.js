@@ -1,5 +1,5 @@
 // Breadcrumb, side card, dossier and tooltip. These use innerHTML, so every character text field goes through esc().
-import { tierLabel, keyP, placeName, W } from '../game/world.js';
+import { tierLabel, keyP, placeName, LAYERS, W } from '../game/world.js';
 import { esc } from '../game/custom.js';
 import { state, placeNameAt, colourOf, factionName } from '../game/state.js';
 import { scaleNote } from '../game/actions.js';
@@ -12,20 +12,22 @@ export const STAT_LABELS = [
   ['int', 'Intellect'],
   ['cha', 'Charisma'],
 ];
-const TIP_WIDTH = 240;
+const TIP_WIDTH = 284; // #tip width (270px) + its 2px border and offset shadow
 const TIP_OFFSET = 14;
 
+// Stat bars use the Draftline .bars/.track/.fill kit; widths and the swatch colour are the only inline (runtime) styles.
 export function dossier(c) {
   const bars = STAT_LABELS.map(
     ([k, label]) =>
-      `<div class="bar"><span class="bar__label">${label}</span><i style="width:${c.st[k]}px"></i>${c.st[k]}</div>`,
+      `<div class="row"><span>${label}</span><div class="track"><div class="fill" style="width:${c.st[k]}%"></div></div><span>${c.st[k]}</span></div>`,
   ).join('');
-  const motto = c.f < 0 ? '' : `<em class="muted">“${state.view.fac[c.f].m}”</em>`;
+  const motto = c.f < 0 ? '' : `<em class="dossier__note">“${state.view.fac[c.f].m}”</em>`;
   return (
-    `<b style="color:${colourOf(c)}">${esc(c.name)}</b> · ${factionName(c)}<br>` +
-    `${tierLabel(c.t)} · ${c.hero ? 'protagonist' : 'relation ' + c.rel}<br>` +
+    `<span class="dossier__swatch" style="background:${colourOf(c)}"></span>` +
+    `<b class="dossier__name">${esc(c.name)}</b><br>` +
+    `<span class="dossier__meta">${factionName(c)} · ${tierLabel(c.t)} · ${c.hero ? 'protagonist' : 'relation ' + c.rel}</span><br>` +
     `<span class="muted">Trait: ${esc(c.trait)}<br>Goal: ${esc(c.goal)}<br>Home: ${esc(c.home)}</span>` +
-    bars +
+    `<div class="bars bars--mini">${bars}</div>` +
     motto
   );
 }
@@ -35,11 +37,13 @@ export function render() {
   const crumbs = [];
   for (let i = 0; i <= depth; i++) crumbs.push(i === depth ? `<b>${placeNameAt(i)}</b>` : placeNameAt(i));
   $('crumb').innerHTML = crumbs.join(' ▸ ');
+  $('layer').textContent = LAYERS[state.view.L];
+  $('realm').textContent = state.view.name;
 
   const c = state.controlled;
   $('card').innerHTML =
-    `Controlling: <b>${esc(c.name)}</b> (${tierLabel(c.t)})` +
-    `<br><span class="muted">${scaleNote()}</span><hr class="card__rule">` +
+    `<span class="k">Controlling</span><b class="dossier__name">${esc(c.name)}</b><br>` +
+    `<span class="dossier__meta">${tierLabel(c.t)} · ${scaleNote()}</span><hr class="card__rule">` +
     (state.selected ? dossier(state.selected) : 'Click or hover a character to read their dossier.');
 }
 

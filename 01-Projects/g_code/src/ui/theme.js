@@ -4,6 +4,7 @@
 import { $ } from './dom.js';
 
 export const THEME_KEYS = { palette: 'g_code-palette', mode: 'g_code-mode' };
+export const THEME_EVENT = 'g_code:theme'; // fired on document after the palette or mode changes
 const DEFAULT = { palette: 'paper', mode: 'auto' };
 const ATTR = { palette: 'data-palette', mode: 'data-theme' };
 const root = document.documentElement;
@@ -21,6 +22,7 @@ function choose(kind, value) {
   if (value === DEFAULT[kind]) root.removeAttribute(ATTR[kind]);
   else root.setAttribute(ATTR[kind], value);
   remember(kind, value);
+  document.dispatchEvent(new Event(THEME_EVENT));
 }
 
 const current = (kind) => root.getAttribute(ATTR[kind]) || DEFAULT[kind];
