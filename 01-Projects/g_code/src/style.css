@@ -78,6 +78,15 @@ canvas {
   image-rendering: pixelated;
   cursor: crosshair;
 }
+canvas[hidden] {
+  display: none;
+}
+.map3d {
+  cursor: grab;
+}
+.map3d:active {
+  cursor: grabbing;
+}
 .play__hint {
   min-height: 1.6em;
   margin: 8px 0 14px;
@@ -125,6 +134,10 @@ canvas {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-ink);
+}
+.btn[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--paper);
 }
 
 /* Side column blocks */

@@ -7,14 +7,17 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
-- [ ] Slice 6: Three.js 3D Planet view (sphere coloured from the Planet layer map), toggle 2D/3D
+- [ ] 3D-1b: Terraria-style 16×16 pixel-art tile textures + 16×24 character sprites (2D map and 3D blocks)
+- [ ] 3D-2: characters in 3D; click selects, double-click zooms in
+- [ ] 3D-3: Planet as a block globe (spins slowly)
+- [ ] 3D-4: Star System (sun, orbiting planets, asteroid belt)
+- [ ] 3D-5: Galaxy (spiral disc of star points, nebula haze)
+- [ ] 3D-6: Universe (clusters + filament web) and Multiverse (universe bubbles)
+- [ ] 3D-7: speed check, PRD update (Street is 3D too), ADR
 
 ## Backlog
 - [ ] Hunters attack the hero every few ticks forever and dominate the story; let a hunter lose interest after a decisive win
 - [ ] Optional AI narrator (N4): Claude via a local proxy, authored prose as fallback — decide later
-- [ ] Slice 7: 3D Star System view (sun, planets on orbits, asteroid belt)
-- [ ] Slice 8: 3D Galaxy and Universe views (spiral stars, clusters, filaments)
-- [ ] Slice 9: 3D Multiverse view (universe bubbles)
 - [ ] Fix: keep a possessed character after changing layers (today `enter()` resets control to the hero)
 - [ ] Decide: `Z` key zooms into the hovered tile, not the hero's tile, when the mouse rests on the canvas
 - [ ] Touch support: tap-to-inspect instead of hover tooltip
@@ -27,6 +30,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] 3D-1: Three.js 0.186.1, 3D view toggle (button + V), orbit rotate/zoom/pan, Street as a block city; other layers keep 2D; three.js lazy-loaded (2026-10-26)
 - [x] Story N3: narrator wired in; book-style log (chapters, prose, notes); story saved in v4; v1–v3 start Chapter I (2026-10-26)
 - [x] Story N2: narrator with trait voices, callbacks, arcs, pacing, chapters; samples in story-samples.md (2026-10-25)
 - [x] Story N1: chronicle (beats, memory, arcs, tension) recorded from every event; stable character ids; log text unchanged (2026-10-25)

@@ -12,6 +12,7 @@ import { bindAddDialog } from './ui/addDialog.js';
 import { bindRealmPanel, renderRealmPanel } from './ui/realmPanel.js';
 import { bindThemePanel } from './ui/theme.js';
 import { bindSearch } from './ui/search.js';
+import { bindView3D } from './ui/view3d.js';
 import { render, onRender } from './ui/panels.js';
 import { report } from './ui/story.js';
 import { $, isTyping } from './ui/dom.js';
@@ -24,6 +25,7 @@ bindInput({ isTyping }); // game keys pause while a dialog is open or a text fie
 bindThemePanel();
 bindSearch();
 bindControls();
+bindView3D();
 bindAddDialog({ onAdded: saveNow });
 bindRealmPanel({ onChange: saveNow });
 onRender(renderRealmPanel);
