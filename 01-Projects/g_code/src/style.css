@@ -288,3 +288,39 @@ canvas {
 .dlg__actions {
   justify-content: flex-end;
 }
+
+/* Realm panel */
+.realm__mv {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.realm__row {
+  margin-bottom: 14px;
+}
+.realm__card {
+  display: grid;
+  gap: 4px;
+  font-size: 0.86rem;
+}
+.realm__card + .realm__card {
+  margin-top: 12px;
+}
+.realm__card .k {
+  margin: 0;
+}
+.realm__card .btnrow {
+  margin-top: 8px;
+}
+.realm__desc {
+  margin: 4px 0 0;
+  white-space: pre-line; /* keep line breaks from the description */
+  overflow-wrap: anywhere;
+}
+.realm__desc:empty {
+  display: none;
+}
+.dlg__textarea {
+  resize: vertical;
+  font: inherit;
+}

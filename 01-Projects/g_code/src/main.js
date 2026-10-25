@@ -8,9 +8,10 @@ import { boot, saveNow } from './storage/persist.js';
 import { startDrawing } from './ui/canvas.js';
 import { bindInput } from './ui/input.js';
 import { bindControls, tempo } from './ui/controls.js';
-import { bindAddDialog, isAddDialogOpen } from './ui/addDialog.js';
+import { bindAddDialog } from './ui/addDialog.js';
+import { bindRealmPanel, renderRealmPanel } from './ui/realmPanel.js';
 import { bindThemePanel } from './ui/theme.js';
-import { render } from './ui/panels.js';
+import { render, onRender } from './ui/panels.js';
 import { say } from './ui/log.js';
 import { $ } from './ui/dom.js';
 
@@ -18,10 +19,13 @@ const TICK_MS = 450; // world step
 const RENDER_MS = 700; // side panel refresh (relations and tiers change between clicks)
 const AUTOSAVE_MS = 5000;
 
-bindInput({ isTyping: isAddDialogOpen });
+// Game keys pause while any dialog is open, so typing a name can't move or zoom.
+bindInput({ isTyping: () => Boolean(document.querySelector('dialog[open]')) });
 bindThemePanel();
 bindControls();
 bindAddDialog({ onAdded: saveNow });
+bindRealmPanel({ onChange: saveNow });
+onRender(renderRealmPanel);
 
 boot();
 setInterval(() => tick(tempo()).forEach(say), TICK_MS);

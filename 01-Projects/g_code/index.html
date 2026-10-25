@@ -129,6 +129,38 @@
               <button class="btn" id="rel" type="button">Release</button>
             </div>
           </section>
+          <section class="side__block" aria-labelledby="realm-h">
+            <h2 class="k" id="realm-h">Realm</h2>
+            <label class="realm__mv">
+              <span class="k">Multiverse</span>
+              <select class="sel" id="mv-select"></select>
+            </label>
+            <div class="btnrow realm__row">
+              <button class="btn" id="mv-add" type="button">New multiverse</button>
+              <button class="btn" id="mv-del" type="button">Delete multiverse</button>
+            </div>
+            <div class="box realm__card">
+              <span class="k">You are in</span>
+              <b class="dossier__name" id="here-name"></b>
+              <span class="dossier__meta" id="here-layer"></span>
+              <p class="realm__desc" id="here-desc"></p>
+              <div class="btnrow">
+                <button class="btn" id="here-edit" type="button">Edit</button>
+                <button class="btn" id="here-del" type="button">Delete</button>
+              </div>
+            </div>
+            <div class="box realm__card" id="tile-card">
+              <span class="k">Picked tile <span id="tile-xy"></span> · click the map to pick</span>
+              <b class="dossier__name" id="tile-name"></b>
+              <span class="dossier__meta" id="tile-meta"></span>
+              <p class="realm__desc" id="tile-desc"></p>
+              <div class="btnrow">
+                <button class="btn" id="tile-add" type="button">Add realm here</button>
+                <button class="btn" id="tile-edit" type="button">Edit</button>
+                <button class="btn" id="tile-del" type="button">Delete</button>
+              </div>
+            </div>
+          </section>
           <section class="side__block" aria-labelledby="world-h">
             <h2 class="k" id="world-h">World</h2>
             <div class="btnrow">
@@ -144,6 +176,28 @@
     </div>
     <div id="tip"></div>
 
+    <dialog id="realm-dlg" class="dlg" aria-labelledby="realm-dlg-h">
+      <form id="realm-form" class="dlg__form">
+        <h2 class="dlg__title" id="realm-dlg-h"></h2>
+        <p class="small dlg__note" id="realm-dlg-note"></p>
+        <label class="dlg__field"
+          ><span class="k">Name</span><input class="sel" name="name" maxlength="40" autocomplete="off"
+        /></label>
+        <label class="dlg__field" id="realm-kind-field"
+          ><span class="k">Kind</span
+          ><select class="sel" name="kind"></select
+        ></label>
+        <label class="dlg__field"
+          ><span class="k">Description</span
+          ><textarea class="sel dlg__textarea" name="desc" maxlength="240" rows="3"></textarea>
+        </label>
+        <p id="realm-err" class="dlg__err" role="alert"></p>
+        <div class="btnrow dlg__actions">
+          <button class="btn" type="button" id="realm-cancel">Cancel</button>
+          <button class="btn btn--primary" type="submit" id="realm-ok"></button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="add-dlg" class="dlg" aria-labelledby="add-h">
       <form id="add-form" class="dlg__form">
         <h2 class="dlg__title" id="add-h">Add a character</h2>

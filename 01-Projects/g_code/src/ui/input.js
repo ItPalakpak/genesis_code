@@ -38,6 +38,7 @@ export function bindInput({ isTyping }) {
   });
   canvas.addEventListener('click', (e) => {
     const tile = tileFromEvent(canvas, e);
+    state.picked = tile; // the Realm panel acts on the last clicked tile
     act(clickTile)(tile.x, tile.y);
   });
   canvas.addEventListener('dblclick', (e) => {

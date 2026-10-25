@@ -33,6 +33,7 @@ export const state = {
   controlled: hero,
   selected: null,
   hover: null, // hovered tile {x, y}, or null
+  picked: null, // last clicked map tile {x, y}: the Realm panel's target (null = controlled character's tile)
   frame: 0,
 };
 

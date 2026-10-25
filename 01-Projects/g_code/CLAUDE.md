@@ -39,6 +39,7 @@ g_code/
 │  │  ├─ input.js          # mouse, keyboard, pad; act() = run action → log → render
 │  │  ├─ controls.js       # action buttons, tempo, Export/Import/New world
 │  │  ├─ addDialog.js      # Add character dialog
+│  │  ├─ realmPanel.js     # Realm panel: multiverse switcher, add/edit/delete realms, shared realm dialog
 │  │  ├─ log.js            # "The Story So Far" (textContent)
 │  │  ├─ theme.js          # Theme panel: palette + Auto/Light/Dark, saved as g_code-palette / g_code-mode
 │  │  └─ dom.js            # $(id)
@@ -104,8 +105,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   same storage keys as `THEME_KEYS` in ui/theme.js.
 - Layer index `L` counts **down**: 5 = Multiverse at the top, 0 = Street at the bottom. `L = 5 - path.length`.
 - Determinism: map, names, factions and NPC stats come from seeded `rng`/`hs`. Fights, movement and flavour text use `Math.random()` (not reproducible).
-- Styles live in `src/style.css`. Only runtime values stay inline: stat bar width and faction colour in `sheet()`.
-  New classes use BEM-ish names (`.bar__label`, `.card__rule`, `.btns--spaced`).
+- Styles: `src/style.css`, BEM names (`.dossier__name`, `.realm__card`, `.btn--primary`). Inline only for runtime values (bar width, swatch).
 - New game rules go in `src/game/` with a test; `ui/` only displays and wires events. Shared state lives in `state` (state.js).
 
 ## Gotchas
@@ -113,6 +113,8 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   (cosmic void, nebula, deep space). Never shown; `restore` recomputes `n` from the maps.
 - **Zoom-in target is the hovered tile** (`state.hover`) if the mouse is over the canvas, otherwise the controlled character's tile.
   Pressing `Z` with the mouse resting somewhere else dives into that spot.
+- **Realm panel** acts on `state.picked` (last clicked map tile, cleared on every layer change) or the controlled tile.
+  Its buttons are static markup + textContent, refreshed through `onRender` hooks (no innerHTML, no circular import).
 - **Path bar links** are rebuilt only when the path changes (render runs every 700 ms; replacing the buttons mid-click drops the click).
 - **Entering any layer resets control to the hero** and puts the hero at the centre (20,13). A possessed NPC is dropped.
 - **Hybrid world:** generated realms need no storage; `state.realms[key]` only exists for a realm the player named, described,
@@ -128,10 +130,9 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - Faction `-1` (the hero and "Independent" custom characters) is a rival to everyone, including other `-1`s.
 - Custom characters live in `state.view.npcs` after the 6 generated ones (flag `custom:1`). Max 6 per view.
 - Hover/click finds only the **first** character on a tile; a new character stacks on the controller's tile until it wanders off.
-- Game keys are ignored while the Add character dialog is open (else typing W/A/S/D/Z/X moves or zooms).
+- Game keys are ignored while any dialog is open (else typing W/A/S/D/Z/X moves or zooms).
 - NPCs with relation `<= -2` hunt the **currently controlled** character, not always the hero.
-- `Empower` caps at the last tier (High Multiverse) and stats at 99. Relation is clamped to −3…+3.
-- Street (L=0) is the deepest layer; zooming in there only logs a message.
+- `Empower` caps at the last tier (High Multiverse) and stats at 99. Relation is clamped to −3…+3. Street (L=0) is the deepest layer.
 - Each layer's NPCs start at its `BASE` tier + 0–2 (Planet: Town–Mountain, Multiverse: Low Multiverse–Multiverse).
   The hero stays City Block level everywhere, so the card says "Tiny at this scale" from the Planet layer up.
 - Canvas name labels are drawn above the tile with no clamping: a selected character in row 0 or near the right edge gets its label cut off.
@@ -139,12 +140,10 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   any new text you add to those strings must too (the log and canvas use textContent/fillText and are safe).
 - Map tiles and sprites use game colours (`P` in world.js); labels, markers and the selection box use the theme's ink/paper/accent,
   re-read on `THEME_EVENT` and on system light/dark change (ui/canvas.js).
-- Layout: frame → sticky top strip (G_Code | Layer | Realm | Theme) + path bar → two columns (map + log | dossier, actions, world),
+- Layout: frame → sticky top strip (G_Code | Layer | Realm | Theme) + path bar → two columns (map + log | dossier, actions, realm, world),
   stacked below 960px; the Layer cell hides below 760px (kit rule). Checked at 375px: no sideways scroll.
-- Mobile: hover tooltip and double-click zoom need a mouse. The pad and Zoom buttons work on touch.
-  UNVERIFIED: not tested on a real phone.
+- Mobile: tooltip and double-click zoom need a mouse; pad and Zoom buttons work on touch. UNVERIFIED on a real phone.
 
 ## Working rules for this folder
 - Build in the slices listed in TASKS.md; ask before adding any dependency not already in package.json (Three.js is pre-approved).
-- Before saying done: `npm test`, `npm run lint`, `npm run format:check`, `npm run build`, then the dev server (breadcrumb + console).
-- Stop the dev server when done.
+- Before saying done: `npm test`, `npm run lint`, `npm run format:check`, `npm run build`, then the dev server (breadcrumb + console); stop it when done.
