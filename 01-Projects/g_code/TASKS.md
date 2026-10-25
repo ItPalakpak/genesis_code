@@ -7,7 +7,6 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
-- [ ] 3D-1b: Terraria-style 16×16 pixel-art tile textures + 16×24 character sprites (2D map and 3D blocks)
 - [ ] 3D-2: characters in 3D; click selects, double-click zooms in
 - [ ] 3D-3: Planet as a block globe (spins slowly)
 - [ ] 3D-4: Star System (sun, orbiting planets, asteroid belt)
@@ -16,6 +15,7 @@ project: "[[g_code]]"
 - [ ] 3D-7: speed check, PRD update (Street is 3D too), ADR
 
 ## Backlog
+- [ ] Bug (found 2026-10-26): Planet and Universe maps come out as vertical stripes (e.g. path `12,8/25,14/19,9/2,7`). `noise()` barely changes between rows; likely the FNV hash of `i,j` strings. Fixing it changes every map: bump SAVE_VERSION and update golden names. Decide first
 - [ ] Hunters attack the hero every few ticks forever and dominate the story; let a hunter lose interest after a decisive win
 - [ ] Optional AI narrator (N4): Claude via a local proxy, authored prose as fallback — decide later
 - [ ] Fix: keep a possessed character after changing layers (today `enter()` resets control to the hero)
@@ -30,6 +30,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] 3D-1b: Terraria-style pixel art (`game/pixelPatterns.js`, `ui/pixelArt.js`): 16×16 textures for every Street/Planet tile (3 variants), 16×24 character sprites (hair/skin from name, clothes in their colour, walk frames, red outline when hurt); 3D blocks textured (bricks + windows, grass over dirt, soil below); 3D drawn at screen resolution; 190 tests (2026-10-26)
 - [x] 3D-1: Three.js 0.186.1, 3D view toggle (button + V), orbit rotate/zoom/pan, Street as a block city; other layers keep 2D; three.js lazy-loaded (2026-10-26)
 - [x] Story N3: narrator wired in; book-style log (chapters, prose, notes); story saved in v4; v1–v3 start Chapter I (2026-10-26)
 - [x] Story N2: narrator with trait voices, callbacks, arcs, pacing, chapters; samples in story-samples.md (2026-10-25)
