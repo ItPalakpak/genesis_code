@@ -6,6 +6,8 @@ export const TIERS=[['11-C','Microscopic'],['11-B','Insect'],['11-A','Small Anim
  ['5-C','Moon'],['5-B','Planet'],['5-A','Large Planet'],['4-C','Star'],['4-B','Solar System'],['4-A','Multi-Solar System'],
  ['3-C','Galaxy'],['3-B','Multi-Galaxy'],['3-A','Universe'],['2-C','Low Multiverse'],['2-B','Multiverse'],['2-A','High Multiverse']].map(([code,name])=>({code,name}));
 export const tierLabel=t=>TIERS[t].name+' level';
+// roll in [0,1): a gap of 2+ tiers always wins, equal tiers are a coin flip; 3+ is a one-sided "big" fight.
+export const duel=(ta,tb,roll)=>{const d=ta-tb;return{aWins:d+(roll*3-1.5)>0,big:Math.abs(d)>=3}};
 export const LAYERS=['Street','Planet','Star System','Galaxy','Universe','Multiverse'];
 export const BASE=[6,12,18,21,24,27],W=40,H=26,T=16;
 export const hs=s=>{let h=2166136261;s=String(s);for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0};

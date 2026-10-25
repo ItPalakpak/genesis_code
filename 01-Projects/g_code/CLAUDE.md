@@ -14,9 +14,9 @@ Project notes live next to this file: PROJECT.md, PRD.md, TASKS.md. Read PRD.md 
 - Purpose: a just-for-fun simulator. Planned: 3D views for Planet layer and up, and user-added characters (see PRD.md).
 
 ## Stack
-- Vite `8.3.5` (dev dependency only) + plain JavaScript ES modules + CSS. No framework.
+- Vite `8.3.5` + Vitest `5.0.5` (dev dependencies only) + plain JavaScript ES modules + CSS. No framework.
 - Rendering: HTML `<canvas>` 2D (640×416, a 40×26 grid of 16px tiles), `requestAnimationFrame` loop.
-- No backend, no storage. Planned (approved): Three.js for 3D views, Vitest for tests, localStorage for saves.
+- No backend, no storage. Planned (approved): Three.js for 3D views, localStorage for saves.
 
 ## Folder structure
 ```
@@ -24,7 +24,8 @@ g_code/
 ├─ index.html         # markup; loads src/main.js as a module
 ├─ src/
 │  ├─ main.js         # game state, input, tick, draw, UI (imports world.js and style.css)
-│  ├─ world.js        # pure functions + data: hashing, noise, map gen, names, mk()
+│  ├─ world.js        # pure functions + data: hashing, noise, map gen, names, mk(), tiers, duel()
+│  ├─ world.test.js   # Vitest tests for world.js
 │  └─ style.css       # all CSS (tokens on :root)
 ├─ prototype/tier-realms.html  # original single-file version, kept as reference (do not edit)
 ├─ package.json       # scripts: dev, build, preview
@@ -46,7 +47,8 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider 0–3 (0 = paused).
 
 ## Test / build
-- **Tests:** none yet. Vitest comes in slice 3 (TASKS.md).
+- **Tests:** `npm test` (Vitest, Node environment, no DOM). 15 tests in `src/world.test.js`: hashing, rng, noise, map gen,
+  golden place names, `mk`, tier scale and layer bases, `duel` rules. `main.js` has no tests (it touches the DOM on import).
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
 - **Lint/format:** none configured. Code is hand-minified (dense one-liners).
 - Manual check: the starting breadcrumb must read exactly
@@ -66,7 +68,8 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 | `mk(L, key)` | builds a view: grid + 3 factions + 6 NPCs + place name |
 | `path`, `views`, `view()` | zoom path stack; views cached by path key |
 | `enter`, `zin`, `zout` | change layer |
-| `fight(a, b)` | tier difference + random roll decides winner; returns story text |
+| `duel(ta, tb, roll)` | winner rule (in world.js): `d + roll*3 - 1.5 > 0`; gap of 3+ is `big` |
+| `fight(a, b)` | calls `duel` with `Math.random()`, moves the loser, returns story text |
 | `tick()` | every 450ms: NPC movement, fights, ambient flavour lines |
 | `draw()` | canvas render each frame |
 | `ui()` / `sheet()` | breadcrumb, side card, character dossier (refreshes every 700ms) |
@@ -78,7 +81,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - Determinism: map, names, factions and NPC stats come from seeded `rng`/`hs`. Fights, movement and flavour text use `Math.random()` (not reproducible).
 - Styles live in `src/style.css`. Only runtime values stay inline: stat bar width and faction colour in `sheet()`.
   New classes use BEM-ish names (`.bar__label`, `.card__rule`, `.btns--spaced`).
-- `world.js` must stay pure (no DOM, no shared mutable state) so it can be unit-tested. Game state (`V`, `path`, `ctrl`, `sel`, …)
+- `world.js` must stay pure (no DOM, no shared mutable state) so it can be unit-tested. Put new game rules there and test them. Game state (`V`, `path`, `ctrl`, `sel`, …)
   lives in `main.js` as module-level `let`s.
 
 ## Gotchas
