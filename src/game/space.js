@@ -61,3 +61,26 @@ export function globeUp(x, y) {
 
 // Distance from the globe's centre to the top of a tile's column.
 export const globeSurface = (cell) => GLOBE_R + planetHeight(cell) * GLOBE_LAYER;
+
+// Star System as a flat disc round its sun. The 2D map squashes orbits to fit 26 rows (gen: y scaled by 0.7);
+// in 3D they are round again, one unit per tile.
+export const SYSTEM_SQUASH = 0.7;
+
+// Tile (x, y) → point on the disc, with the sun at the origin.
+export const discPos = (x, y) => ({ x: x - W / 2, z: (y - H / 2) / SYSTEM_SQUASH });
+
+// Disc point → nearest tile, or null outside the map. Inverse of discPos.
+export function discTile(px, pz) {
+  const x = Math.round(px + W / 2) + 0; // + 0 turns Math.round's -0 into 0
+  const y = Math.round(pz * SYSTEM_SQUASH + H / 2) + 0;
+  return x >= 0 && x < W && y >= 0 && y < H ? { x, y } : null;
+}
+
+// Where a planet on tile (x, y) orbits: distance from the sun and starting angle.
+export function orbitOf(x, y) {
+  const p = discPos(x, y);
+  return { r: Math.hypot(p.x, p.z), angle: Math.atan2(p.z, p.x) };
+}
+
+// Angular speed of an orbit (radians per second): outer planets are slower, like Kepler's third law.
+export const orbitSpeed = (r) => 0.6 / Math.pow(Math.max(r, 1), 1.5);

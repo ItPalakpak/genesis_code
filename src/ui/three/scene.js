@@ -5,11 +5,13 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { state, keyOf } from '../../game/state.js';
 import { buildStreet } from './street.js';
 import { buildPlanet } from './planet.js';
+import { buildSystem } from './system.js';
 import { createCharacters } from './characters.js';
 
 // Layers that have a 3D view so far (L counts down: 0 = Street). The others keep the 2D map while 3D is on.
-// A builder returns { world, stand(x, y) → { at, up }, size (character scale), look (sky, camera, spin) }.
-const BUILDERS = { 0: buildStreet, 1: buildPlanet };
+// A builder returns { world, stand(x, y) → { at, up }, size (character scale), look (sky, camera, spin),
+// update(seconds)? } and gives every clickable object `userData.pick(hit) → tile`.
+const BUILDERS = { 0: buildStreet, 1: buildPlanet, 2: buildSystem };
 
 export const has3D = (L) => L in BUILDERS;
 
@@ -20,6 +22,7 @@ const HEIGHT = 416;
 
 let renderer, scene, camera, controls, layer, cast;
 let builtFor = null; // the view the current objects were built from
+const clock = new THREE.Clock(); // seconds between frames, for orbits
 let wanted = false; // the player's 2D/3D choice
 let shown = false; // whether the 3D canvas is on screen right now
 let onShow = () => {};
@@ -27,11 +30,7 @@ let onShow = () => {};
 function setup(canvas) {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
   fitToScreen();
-  scene = new THREE.Scene();
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x4a4a52, 1.6));
-  const sun = new THREE.DirectionalLight(0xffffff, 1.8);
-  sun.position.set(-20, 40, 15);
-  scene.add(sun);
+  scene = new THREE.Scene(); // each layer brings its own lights
 
   camera = new THREE.PerspectiveCamera(50, WIDTH / HEIGHT, 0.5, 200);
   controls = new OrbitControls(camera, canvas);
@@ -71,7 +70,8 @@ function rebuild() {
     scene.remove(layer.world);
     layer.world.traverse((o) => {
       o.geometry?.dispose();
-      [].concat(o.material ?? []).forEach((mat) => mat.dispose()); // textures are cached and stay
+      if (o.userData.ownsMap) o.material.map.dispose(); // block and sprite textures are cached and stay
+      [].concat(o.material ?? []).forEach((mat) => mat.dispose());
     });
   }
   layer = BUILDERS[state.view.L](state.view, keyOf(state.path.length));
@@ -88,6 +88,7 @@ function frame() {
   if (show) {
     if (builtFor !== state.view) rebuild();
     fitToScreen();
+    layer.update?.(clock.getDelta());
     cast.sync(state.view, layer);
     controls.update();
     renderer.render(scene, camera);
@@ -126,6 +127,6 @@ export function tileAt(event) {
     const c = who.object.userData.character;
     return { x: c.x, y: c.y };
   }
-  const hit = raycaster.intersectObjects(layer.world.children, false).find((h) => h.object.userData.tiles);
-  return hit ? hit.object.userData.tiles[hit.instanceId] : null;
+  const hit = raycaster.intersectObjects(layer.world.children, true).find((h) => h.object.userData.pick);
+  return hit ? hit.object.userData.pick(hit) : null;
 }

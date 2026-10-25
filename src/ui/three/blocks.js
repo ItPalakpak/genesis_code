@@ -42,7 +42,7 @@ export function blockSet() {
       for (const g of groups.values()) {
         const mesh = new THREE.InstancedMesh(box, materials(g.name, g.colour, g.variant), g.matrices.length);
         g.matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
-        mesh.userData.tiles = g.tiles; // picking: instance id → map tile
+        mesh.userData.pick = (hit) => g.tiles[hit.instanceId]; // see tileAt() in scene.js
         group.add(mesh);
       }
       return group;

@@ -4,6 +4,7 @@ import { NAMES, W } from '../../game/world.js';
 import { streetColumns, streetHeight, tileToWorld } from '../../game/space.js';
 import { SOIL, tileVariant } from '../../game/pixelPatterns.js';
 import { blockSet } from './blocks.js';
+import { daylight } from './env.js';
 
 const SKY = 0x9fc6e8;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -21,8 +22,10 @@ export function buildStreet(view, seed) {
       blocks.add(isTile ? col.n : SOIL, isTile ? col.c : '', variant, m, tile);
     }
   }
+  const world = blocks.build();
+  world.add(daylight());
   return {
-    world: blocks.build(),
+    world,
     // Where a character on tile (x, y) stands, and which way is up there.
     stand(x, y) {
       const p = tileToWorld(x, y);

@@ -1,0 +1,179 @@
+// Star System in 3D: a glowing sun, planets moving on round orbits, asteroid rocks on the belt tiles and a
+// starfield. Built from the actual tiles, so player-added suns, planets and belts show up where they were put.
+// A moving planet keeps its map tile: clicking it enters that tile wherever the planet has got to.
+import * as THREE from 'three';
+import { NAMES, W, H, hs, rng } from '../../game/world.js';
+import { SYSTEM_SQUASH, discPos, discTile, orbitOf, orbitSpeed } from '../../game/space.js';
+import { glow, starfield } from './env.js';
+
+const SPACE = 0x05060f;
+const SUN = '#ffd24a';
+const SUN_RADIUS = 2.2; // gen() makes every tile within 2.2 of the centre part of the sun
+const STAR_RADIUS = 0.7; // a sun the player added away from the centre
+const ORBIT_LINE = 0x3a4170;
+const ROCKS_PER_TILE = 4;
+const ROCK_COLOURS = ['#777777', '#5e5e5e', '#8a7f72'];
+const MAX_STEP = 0.1; // seconds: after a pause (hidden tab) planets carry on instead of jumping
+const UP = new THREE.Vector3(0, 1, 0);
+
+const cellAt = (g, x, y) => g[y * W + x];
+const pickDisc = (hit) => discTile(hit.point.x, hit.point.z);
+
+function star(radius) {
+  const group = new THREE.Group();
+  const body = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(radius, 2),
+    new THREE.MeshBasicMaterial({ color: SUN }),
+  );
+  body.userData.pick = pickDisc; // the tile under the point you clicked
+  group.add(body, glow(SUN, radius * 5));
+  return group;
+}
+
+// Low-poly and flat-shaded to match the blocky layers below; size and rings vary per planet but stay fixed.
+function planet(cell, x, y, seed) {
+  const h = hs(seed + ':planet:' + x + ',' + y);
+  const radius = 0.55 + (h % 3) * 0.18;
+  const tile = { x, y };
+  const body = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(radius, 1),
+    new THREE.MeshLambertMaterial({ color: cell.c, flatShading: true }),
+  );
+  body.userData.pick = () => tile;
+  const group = new THREE.Group();
+  group.add(body);
+  if (h % 4 === 0) {
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(radius * 1.4, radius * 2, 32),
+      new THREE.MeshBasicMaterial({
+        color: cell.c,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.45,
+      }),
+    );
+    ring.rotation.x = -Math.PI / 2 + 0.4;
+    ring.userData.pick = () => tile;
+    group.add(ring);
+  }
+  const orbit = orbitOf(x, y);
+  return { group, body, orbit, angle: orbit.angle, speed: orbitSpeed(orbit.r) };
+}
+
+function orbitLine(r) {
+  const points = [];
+  for (let i = 0; i < 128; i++) {
+    const a = (i / 128) * 2 * Math.PI;
+    points.push(new THREE.Vector3(r * Math.cos(a), 0, r * Math.sin(a)));
+  }
+  return new THREE.LineLoop(
+    new THREE.BufferGeometry().setFromPoints(points),
+    new THREE.LineBasicMaterial({ color: ORBIT_LINE, transparent: true, opacity: 0.6 }),
+  );
+}
+
+// A few rocks scattered inside each belt tile, as one InstancedMesh.
+function belt(tiles, seed) {
+  const r = rng(hs(seed + ':belt'));
+  const rocks = new THREE.InstancedMesh(
+    new THREE.IcosahedronGeometry(0.18, 0),
+    new THREE.MeshLambertMaterial({ flatShading: true }),
+    tiles.length * ROCKS_PER_TILE,
+  );
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const owner = [];
+  tiles.forEach((tile) => {
+    const p = discPos(tile.x, tile.y);
+    for (let k = 0; k < ROCKS_PER_TILE; k++) {
+      const i = owner.push(tile) - 1;
+      q.setFromEuler(new THREE.Euler(r() * 6.3, r() * 6.3, 0));
+      const at = new THREE.Vector3(p.x + r() - 0.5, (r() - 0.5) * 0.4, p.z + (r() - 0.5) * 1.3);
+      m.compose(at, q, new THREE.Vector3().setScalar(0.6 + r() * 0.7));
+      rocks.setMatrixAt(i, m);
+      rocks.setColorAt(i, new THREE.Color(ROCK_COLOURS[Math.floor(r() * ROCK_COLOURS.length)]));
+    }
+  });
+  rocks.userData.pick = (hit) => owner[hit.instanceId];
+  return rocks;
+}
+
+// Invisible floor under the whole map, so empty space and orbit lanes can be clicked and entered as in 2D.
+function pickFloor() {
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(W + 2, H / SYSTEM_SQUASH + 2),
+    new THREE.MeshBasicMaterial({ visible: false }),
+  );
+  floor.rotation.x = -Math.PI / 2;
+  floor.userData.pick = pickDisc;
+  return floor;
+}
+
+export function buildSystem(view, seed) {
+  const world = new THREE.Group();
+  const centre = { x: W / 2, y: H / 2 };
+  const hasSun = cellAt(view.g, centre.x, centre.y).n === NAMES.sun;
+  if (hasSun) world.add(star(SUN_RADIUS));
+
+  const planets = [];
+  const beltTiles = [];
+  const radii = new Set();
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const cell = cellAt(view.g, x, y);
+      if (cell.n === NAMES.planet) {
+        const p = planet(cell, x, y, seed);
+        planets.push(p);
+        world.add(p.group);
+        radii.add(Math.round(p.orbit.r * 2) / 2);
+      } else if (cell.n === NAMES.belt) beltTiles.push({ x, y });
+      else if (cell.n === NAMES.sun && orbitOf(x, y).r > SUN_RADIUS) {
+        const s = star(STAR_RADIUS);
+        const p = discPos(x, y);
+        s.position.set(p.x, 0, p.z);
+        world.add(s);
+      }
+    }
+  for (const r of radii) world.add(orbitLine(r));
+  if (beltTiles.length) world.add(belt(beltTiles, seed));
+
+  const light = new THREE.PointLight(0xfff1c0, 3, 0, 0); // no falloff: outer planets stay visible
+  world.add(new THREE.AmbientLight(0xffffff, 0.35), light, starfield(seed), pickFloor());
+
+  // Planets on their orbits now; called once here so the first frame is right.
+  const place = () => {
+    for (const p of planets) {
+      p.group.position.set(p.orbit.r * Math.cos(p.angle), 0, p.orbit.r * Math.sin(p.angle));
+    }
+  };
+  place();
+
+  return {
+    world,
+    update(seconds) {
+      const dt = Math.min(seconds, MAX_STEP);
+      for (const p of planets) {
+        p.angle += p.speed * dt;
+        p.body.rotation.y += dt * 0.6;
+      }
+      place();
+    },
+    // Characters float just above the disc; on the sun's tiles they stand on top of the sun.
+    stand(x, y) {
+      const p = discPos(x, y);
+      const r = Math.hypot(p.x, p.z);
+      const top = hasSun && r < SUN_RADIUS ? Math.sqrt(SUN_RADIUS ** 2 - r ** 2) : 0.15;
+      return { at: new THREE.Vector3(p.x, top, p.z), up: UP };
+    },
+    size: 0.7,
+    look: {
+      background: SPACE,
+      fog: null,
+      camera: [0, 24, 34],
+      target: [0, 0, 0],
+      distance: [6, 90],
+      maxPolar: Math.PI,
+      spin: 0,
+    },
+  };
+}
