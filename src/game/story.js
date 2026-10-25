@@ -31,7 +31,15 @@ const STAGES = {
   ],
 };
 
-export const newChronicle = () => ({ tick: 0, chapter: 1, tension: 0, beats: [], memory: {}, threads: {} });
+export const newChronicle = () => ({
+  tick: 0,
+  seq: 0, // beats ever recorded; lets the narrator tell only the new ones
+  chapter: 1,
+  tension: 0,
+  beats: [],
+  memory: {},
+  threads: {},
+});
 
 export const threadKey = (kind, a, b = '') => kind + ':' + [a, b].sort().join('|');
 
@@ -112,7 +120,7 @@ function remember(ch, beat) {
 }
 
 export function record(ch, beat) {
-  const stamped = { ...beat, t: ch.tick };
+  const stamped = { ...beat, t: ch.tick, seq: ++ch.seq };
   stamped.arcs = remember(ch, stamped);
   ch.beats.push(stamped);
   if (ch.beats.length > MAX_BEATS) ch.beats.splice(0, ch.beats.length - MAX_BEATS);
