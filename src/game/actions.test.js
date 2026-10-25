@@ -23,6 +23,7 @@ import {
   deleteRealmAt,
   describeRealm,
   targetTile,
+  goTo,
 } from './actions.js';
 
 const someone = () => ({
@@ -261,5 +262,36 @@ describe('realm panel helpers', () => {
     deleteRealmAt([{ x: 2, y: 3 }]);
     expect(describeRealm([{ x: 2, y: 3 }])).toMatchObject({ erased: true, layer: 'Universe' });
     expect(describeRealm([])).toMatchObject({ layer: 'Multiverse', erased: false, edited: false });
+  });
+});
+
+describe('goTo (search results)', () => {
+  it('opens a realm anywhere: sets multiverse and path, with tile names, and enters it', () => {
+    const target = [
+      { x: 3, y: 4 },
+      { x: 5, y: 6 },
+    ];
+    const line = goTo(ORIGINAL, target);
+    expect(state.path.map(({ x, y }) => ({ x, y }))).toEqual(target);
+    expect(state.path.every((s) => typeof s.n === 'string' && s.n)).toBe(true);
+    expect(line).toContain(`arrives in ${state.view.name}`);
+  });
+
+  it('switches multiverse when the result is in another one', () => {
+    addMultiverse({ name: 'Second Sky', desc: '' });
+    switchMultiverse(ORIGINAL);
+    goTo('mv2', []);
+    expect([state.root, state.view.name]).toEqual(['mv2', 'Second Sky']);
+  });
+
+  it('selects a character after opening its realm', () => {
+    const npc = state.view.npcs[2];
+    goTo(ORIGINAL, [], npc);
+    expect(state.selected).toBe(npc);
+  });
+
+  it('refuses an erased realm', () => {
+    deleteRealmAt([{ x: 3, y: 4 }]);
+    expect(goTo(ORIGINAL, [{ x: 3, y: 4 }])).toBe('That realm was erased; there is nothing left to open.');
   });
 });

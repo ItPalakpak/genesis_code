@@ -2,7 +2,7 @@
 // rebuilt from seeds. The only text a save holds is player-made character names and realm names/descriptions,
 // checked on load (checkCustom / checkRealmInput) and always escaped (or set as textContent) on display.
 // v1 (no custom characters) and v2 (no multiverses or realm records) still load.
-import { TIERS, W, H, gen } from './world.js';
+import { TIERS, W, H } from './world.js';
 import { checkCustom, decorate, MAX_CUSTOM, STATS } from './custom.js';
 import {
   ORIGINAL,
@@ -10,7 +10,7 @@ import {
   TOP,
   MAX_MULTIVERSES,
   parseKey,
-  seedKey,
+  withTileNames,
   buildView,
   isErased,
   checkRealmInput,
@@ -75,11 +75,7 @@ function readPath(p, world) {
   if (!Array.isArray(p) || p.length > MAX_DEPTH) fail('path must be a list of up to ' + MAX_DEPTH + ' steps');
   const path = p.map((s, i) => cell(s, 'path[' + i + ']'));
   if (isErased(world, world.root, path)) fail('path goes through an erased realm');
-  // Tile names are recomputed from the parent map, not read from the file.
-  path.forEach((s, i) => {
-    s.n = gen(MAX_DEPTH - i, seedKey(world.realms, world.root, path.slice(0, i)))[s.y * W + s.x].n;
-  });
-  return path;
+  return withTileNames(world, world.root, path); // tile names are recomputed, not read from the file
 }
 
 const KEY = /^(?:(mv\d{1,4}):)?(root|\d+,\d+(?:\/\d+,\d+){0,4})$/;

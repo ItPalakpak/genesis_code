@@ -1,0 +1,82 @@
+import { describe, it, expect } from 'vitest';
+import { W } from './world.js';
+import { ORIGINAL, realmKey, buildView, addMultiverse, addRealm, deleteRealm, realmName } from './realms.js';
+import { search, MAX_RESULTS } from './search.js';
+
+const START = [
+  { x: 12, y: 8 },
+  { x: 25, y: 14 },
+  { x: 19, y: 9 },
+  { x: 23, y: 12 },
+];
+const hero = { name: 'Aren the Wanderer', hero: 1, f: -1, t: 10 };
+
+function world() {
+  const w = { root: ORIGINAL, multiverses: [ORIGINAL], realms: {}, views: {}, path: START };
+  for (const p of [[], START]) w.views[realmKey(ORIGINAL, p)] = buildView(w, ORIGINAL, p);
+  return w;
+}
+const find = (w, q) => search(w, hero, q);
+
+describe('search', () => {
+  it('finds multiverses, visited realms, the realms on seen map tiles, and characters', () => {
+    const w = world();
+    const npc = w.views[realmKey(ORIGINAL, START)].npcs[0];
+    const tileRealm = realmName(w, ORIGINAL, [{ x: 0, y: 0 }]); // a tile of the seen top map
+    expect(find(w, 'drathu')[0]).toMatchObject({ type: 'Multiverse', name: 'Drathu Multiverse' });
+    expect(find(w, 'veto prime')[0]).toMatchObject({ type: 'Realm', name: 'Veto Prime', path: START });
+    expect(find(w, tileRealm).some((r) => r.name === tileRealm && r.type === 'Realm')).toBe(true);
+    expect(find(w, npc.name).some((r) => r.type === 'Character' && r.char === npc)).toBe(true);
+    expect(find(w, 'aren')[0]).toMatchObject({ type: 'Character', char: hero, path: START });
+  });
+
+  it('includes player-made multiverses and realms, and finds them by description too', () => {
+    const w = world();
+    addMultiverse(w, { name: 'Second Sky', desc: '' });
+    addRealm(
+      w,
+      ORIGINAL,
+      [],
+      { x: 3, y: 3 },
+      { name: 'Hidden Realm', desc: 'where the lanterns float', kind: 'universe' },
+    );
+    expect(find(w, 'second')[0]).toMatchObject({ type: 'Multiverse', root: 'mv2', path: [] });
+    expect(find(w, 'lanterns')[0]).toMatchObject({ name: 'Hidden Realm', path: [{ x: 3, y: 3 }] });
+  });
+
+  it('leaves out erased realms and everything inside them', () => {
+    const w = world();
+    const erased = START.slice(0, 1);
+    deleteRealm(w, ORIGINAL, erased);
+    expect(find(w, 'veto prime')).toEqual([]);
+    const inside = (r) => r.path.length >= 1 && r.path[0].x === erased[0].x && r.path[0].y === erased[0].y;
+    expect(find(w, 'ra').filter(inside)).toEqual([]);
+    // Generated names repeat (other tiles are also called "Mardra Universe"), so check by path, not by name.
+  });
+
+  it('ranks exact and starts-with matches first and shows a path trail', () => {
+    const w = world();
+    const results = find(w, 'veto prime');
+    expect(results[0].name).toBe('Veto Prime');
+    expect(results[0].trail).toBe(
+      'Drathu Multiverse ▸ Mardra Universe ▸ Exor Veil ▸ Exdrathu Expanse ▸ Veto Prime',
+    );
+  });
+
+  it('returns nothing for an empty or one-letter query, and at most MAX_RESULTS', () => {
+    const w = world();
+    expect(find(w, '')).toEqual([]);
+    expect(find(w, ' a ')).toEqual([]);
+    expect(find(w, 'an').length).toBeLessThanOrEqual(MAX_RESULTS);
+  });
+
+  it('does not list realms below a Street map (there are none)', () => {
+    const w = world();
+    const street = [...START, { x: 1, y: 1 }];
+    w.views[realmKey(ORIGINAL, street)] = buildView(w, ORIGINAL, street);
+    const results = find(w, 'ar');
+    expect(results.length).toBeGreaterThan(0);
+    expect(results.every((r) => r.path.length <= 5)).toBe(true);
+    expect(W).toBe(40);
+  });
+});

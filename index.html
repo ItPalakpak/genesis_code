@@ -41,6 +41,24 @@
             <span class="v" id="realm"></span>
           </div>
           <div class="tcell">
+            <button class="toggle" id="sq" type="button" aria-expanded="false" aria-controls="spanel">
+              Search
+            </button>
+            <div class="tpanel spanel" id="spanel" role="dialog" aria-label="Search" hidden>
+              <label class="spanel__field">
+                <span class="k">Search</span>
+                <input
+                  class="sel"
+                  id="q"
+                  type="search"
+                  placeholder="Characters, realms, multiverses"
+                  autocomplete="off"
+                  aria-controls="q-results"
+                />
+              </label>
+              <p class="small spanel__note" id="q-note" aria-live="polite"></p>
+              <ul class="sres" id="q-results"></ul>
+            </div>
             <button class="toggle" id="th" type="button" aria-expanded="false" aria-controls="tpanel">
               Theme
             </button>

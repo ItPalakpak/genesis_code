@@ -198,3 +198,14 @@ export function describeRealm(path) {
     edited: Boolean(rec),
   };
 }
+
+// Opens a realm anywhere (search results): switches multiverse if needed, enters it, and optionally selects someone.
+export function goTo(root, path, select = null) {
+  if (!state.multiverses.includes(root)) return 'That multiverse no longer exists.';
+  if (realms.isErased(state, root, path)) return 'That realm was erased; there is nothing left to open.';
+  state.root = root;
+  state.path = realms.withTileNames(state, root, path);
+  const line = enter(CENTRE.x, CENTRE.y);
+  if (select && (select.hero || state.view.npcs.includes(select))) state.selected = select;
+  return line;
+}

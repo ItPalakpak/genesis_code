@@ -324,3 +324,61 @@ canvas {
   resize: vertical;
   font: inherit;
 }
+
+/* Search panel (top strip, next to Theme) */
+.tcell {
+  gap: 8px;
+}
+.spanel__field {
+  display: grid;
+  gap: 6px;
+}
+.spanel__field .sel {
+  width: 100%;
+}
+.spanel__note {
+  margin: 8px 0;
+}
+.sres {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: min(360px, 60vh);
+  overflow-y: auto;
+  border-top: 2px solid var(--ink);
+}
+.sres__item {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--grid);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.82rem;
+  text-align: left;
+  cursor: pointer;
+}
+.sres__item:hover,
+.sres__item:focus-visible {
+  background: var(--ink);
+  color: var(--paper);
+  outline: none;
+}
+.sres__item:hover .small,
+.sres__item:focus-visible .small {
+  color: var(--paper);
+}
+.sres__item b {
+  font: 800 0.98rem/1.2 var(--display);
+  font-stretch: 108%;
+  text-transform: uppercase;
+}
+.sres__item .k {
+  margin: 0;
+}
+.sres__item .small {
+  overflow-wrap: anywhere;
+}

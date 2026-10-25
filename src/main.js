@@ -11,17 +11,18 @@ import { bindControls, tempo } from './ui/controls.js';
 import { bindAddDialog } from './ui/addDialog.js';
 import { bindRealmPanel, renderRealmPanel } from './ui/realmPanel.js';
 import { bindThemePanel } from './ui/theme.js';
+import { bindSearch } from './ui/search.js';
 import { render, onRender } from './ui/panels.js';
 import { say } from './ui/log.js';
-import { $ } from './ui/dom.js';
+import { $, isTyping } from './ui/dom.js';
 
 const TICK_MS = 450; // world step
 const RENDER_MS = 700; // side panel refresh (relations and tiers change between clicks)
 const AUTOSAVE_MS = 5000;
 
-// Game keys pause while any dialog is open, so typing a name can't move or zoom.
-bindInput({ isTyping: () => Boolean(document.querySelector('dialog[open]')) });
+bindInput({ isTyping }); // game keys pause while a dialog is open or a text field has focus
 bindThemePanel();
+bindSearch();
 bindControls();
 bindAddDialog({ onAdded: saveNow });
 bindRealmPanel({ onChange: saveNow });

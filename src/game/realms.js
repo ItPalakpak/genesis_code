@@ -4,7 +4,7 @@
 // Keys: a realm is identified by its multiverse and zoom path. The original multiverse keeps the old bare keys
 // ('root', '12,8', '12,8/25,14'…) so existing saves and maps stay identical; added multiverses are prefixed ('mv2:root').
 // Seeds: same as the key, except a realm re-made with "Add realm" carries '@gen', so its whole subtree is regenerated.
-import { keyP, mk, placeName, P, NAMES, W } from './world.js';
+import { keyP, mk, gen, placeName, P, NAMES, W } from './world.js';
 
 export const ORIGINAL = 'root';
 export const TOP = 5; // layer index of a multiverse
@@ -52,6 +52,15 @@ export function seedKey(realms, root, path) {
 }
 
 const layerOf = (path) => TOP - path.length;
+
+// The path with each step's (cosmetic) tile name from the generated parent map, as zoomIn records it.
+export function withTileNames(world, root, path) {
+  return path.map((s, i) => ({
+    x: s.x,
+    y: s.y,
+    n: gen(TOP - i, seedKey(world.realms, root, path.slice(0, i)))[s.y * W + s.x].n,
+  }));
+}
 
 export function realmName(world, root, path) {
   return (
