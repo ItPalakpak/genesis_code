@@ -28,6 +28,10 @@ import {
   bubbles,
   bubblePairs,
   webNodes,
+  UNIVERSE_SHAPES,
+  universeShape,
+  universePoint,
+  universeAt,
   scatter,
 } from './space.js';
 
@@ -323,5 +327,44 @@ describe('scatter', () => {
     const inside = spots.filter((p) => Math.hypot(p.x, p.z) < 5).length; // a quarter of the area
     expect(inside / 2000).toBeGreaterThan(0.2);
     expect(inside / 2000).toBeLessThan(0.3);
+  });
+});
+
+describe('universe shapes', () => {
+  const seeds = Array.from({ length: 60 }, (_, i) => 'u' + i);
+  const seedOf = (name) => seeds.find((s) => universeShape(s).name === name);
+  const tiles = (seed) => {
+    const out = [];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) out.push(universeAt(seed, x, y));
+    return out;
+  };
+
+  it('gives each universe one shape, the same every visit, and uses every kind of shape', () => {
+    expect(universeShape('u3')).toEqual(universeShape('u3'));
+    expect(new Set(seeds.map((s) => universeShape(s).name))).toEqual(new Set(UNIVERSE_SHAPES));
+  });
+
+  for (const name of ['amoeba', 'strip', 'warpedBox', 'ring', 'saddle'])
+    it(`${name}: stays within 30 units, keeps neighbouring tiles close, and is not flat`, () => {
+      const seed = seedOf(name);
+      const pts = tiles(seed);
+      expect(Math.max(...pts.map((p) => Math.hypot(p.x, p.y, p.z)))).toBeLessThan(30);
+      for (let y = 0; y < H; y++)
+        for (let x = 0; x < W - 1; x++) {
+          const a = pts[y * W + x];
+          const b = pts[y * W + x + 1];
+          expect(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)).toBeLessThan(4);
+        }
+      const ys = pts.map((p) => p.y);
+      expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(6);
+    });
+
+  it('bends the map without piling it into one spot', () => {
+    for (const name of UNIVERSE_SHAPES) {
+      const pts = tiles(seedOf(name));
+      const spread = (k) => Math.max(...pts.map((p) => p[k])) - Math.min(...pts.map((p) => p[k]));
+      expect(spread('x') + spread('z')).toBeGreaterThan(30);
+    }
+    expect(universePoint('u1', 0, 0, 0)).toEqual(universePoint('u1', 0, 0, 0));
   });
 });

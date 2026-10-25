@@ -1,16 +1,9 @@
-// Universe layer in 3D: the cosmic web. Filament tiles are glowing strands joined to their neighbours, cluster
-// tiles are bright galaxy clusters, voids stay empty; everything floats at its own height so the web reads as 3D.
+// Universe layer in 3D: the cosmic web, bent onto the universe's own shape (amoeba, twisted strip, warped box,
+// ring or saddle; see universeShape). Filament tiles are glowing strands joined to their neighbours, cluster tiles are
+// bright galaxy clusters, voids stay empty.
 import * as THREE from 'three';
 import { NAMES, W, H, hs, rng } from '../../game/world.js';
-import {
-  UNIVERSE_ROW,
-  discPos,
-  discTile,
-  universeDepth,
-  filamentLinks,
-  webNodes,
-  scatter,
-} from '../../game/space.js';
+import { universeAt, universePoint, universeDepth, filamentLinks, webNodes } from '../../game/space.js';
 import { glow, starfield, distantSky } from './env.js';
 import { quasar, blackHole, dustCloud, galaxySwarm } from './bodies.js';
 
@@ -21,8 +14,8 @@ const GALAXIES_PER_CLUSTER = 6;
 const UP = new THREE.Vector3(0, 1, 0);
 
 const at = (seed, x, y) => {
-  const p = discPos(x, y, UNIVERSE_ROW);
-  return new THREE.Vector3(p.x, universeDepth(seed, x, y), p.z);
+  const p = universeAt(seed, x, y);
+  return new THREE.Vector3(p.x, p.y, p.z);
 };
 
 // A few glowing points per filament tile; each point remembers its tile for clicks.
@@ -90,14 +83,26 @@ function cluster(cell, x, y, seed) {
   return group;
 }
 
-// Invisible floor, so voids and anything between objects can still be clicked and entered.
-function pickFloor() {
+const clampTile = (x, y) => ({ x: Math.min(W - 1, Math.max(0, x)), y: Math.min(H - 1, Math.max(0, y)) });
+
+// Invisible sheet bent onto the same shape, so voids and anything between objects can still be clicked and entered.
+// Its texture coordinates are the map position, so a hit's uv names the tile whatever the shape.
+function pickFloor(seed) {
+  const sheet = new THREE.PlaneGeometry(1, 1, W * 2, H * 2);
+  const pos = sheet.attributes.position;
+  const uv = sheet.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    const u = uv.getX(i);
+    const v = 1 - uv.getY(i); // uv's y runs up; map rows run down
+    const tile = clampTile(Math.floor(u * W), Math.floor(v * H));
+    const p = universePoint(seed, u * 2 - 1, v * 2 - 1, universeDepth(seed, tile.x, tile.y));
+    pos.setXYZ(i, p.x, p.y, p.z);
+  }
   const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(W + 2, H * UNIVERSE_ROW + 2),
-    new THREE.MeshBasicMaterial({ visible: false }),
+    sheet,
+    new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }),
   );
-  floor.rotation.x = -Math.PI / 2;
-  floor.userData.pick = (hit) => discTile(hit.point.x, hit.point.z, UNIVERSE_ROW);
+  floor.userData.pick = (hit) => clampTile(Math.floor(hit.uv.x * W), Math.floor((1 - hit.uv.y) * H));
   return floor;
 }
 
@@ -117,16 +122,20 @@ function decorations(view, seed, filaments) {
     .filter(() => r() < 0.5)
     .map((t) => at(seed, t.x, t.y).add(new THREE.Vector3(r() - 0.5, (r() - 0.5) * 0.8, r() - 0.5)));
   group.add(galaxySwarm(seed, spots));
-  const place = (name, count, ring, make) =>
-    scatter(seed + ':' + name, count, ring).forEach((p, i) => {
-      const body = make(p, i);
-      body.position.set(p.x, p.y, p.z);
+  // Somewhere on the shape, a little off its surface, so bodies sit inside the universe whatever its form.
+  const place = (name, count, lift, make) => {
+    const rr = rng(hs(seed + ':' + name));
+    for (let i = 0; i < count; i++) {
+      const p = universePoint(seed, rr() * 1.6 - 0.8, rr() * 1.6 - 0.8, 0);
+      const body = make(rr(), i);
+      body.position.set(p.x + (rr() - 0.5) * lift, p.y + (rr() - 0.5) * lift, p.z + (rr() - 0.5) * lift);
       group.add(body);
-    });
-  place('quasars', 3, { inner: 4, outer: 19, height: 10 }, (p, i) => quasar(seed + ':q' + i, 1 + p.k * 0.6));
-  place('holes', 2, { inner: 3, outer: 17, height: 8 }, (p, i) => blackHole(0.45, seed + ':smbh' + i));
-  place('clouds', 4, { inner: 2, outer: 20, height: 8 }, (p, i) =>
-    dustCloud(seed + ':uc' + i, CLOUD_COLOURS[i % CLOUD_COLOURS.length], 7 + p.k * 4),
+    }
+  };
+  place('quasars', 3, 6, (k, i) => quasar(seed + ':q' + i, 1 + k * 0.6));
+  place('holes', 2, 4, (k, i) => blackHole(0.45, seed + ':smbh' + i));
+  place('clouds', 4, 4, (k, i) =>
+    dustCloud(seed + ':uc' + i, CLOUD_COLOURS[i % CLOUD_COLOURS.length], 7 + k * 4),
   );
   group.add(distantSky(seed, { suns: 0, galaxies: 10, low: -1, high: 1 })); // galaxies everywhere you look
   return group;
@@ -145,7 +154,7 @@ export function buildUniverse(view, seed) {
     strands(filaments, seed),
     links(view, seed),
     starfield(seed),
-    pickFloor(),
+    pickFloor(seed),
     decorations(view, seed, filaments),
   );
   return {

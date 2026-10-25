@@ -191,6 +191,84 @@ const WEB_DEPTH = 10; // heights run from -5 to +5: a web with real depth, not a
 
 export const universeDepth = (seed, x, y) => (noise(seed + ':depth', x, y, 7) - 0.5) * WEB_DEPTH;
 
+// Every universe has its own shape: the flat map is bent onto it. u runs -1…1 across the map's columns, v -1…1 down
+// its rows, d is the tile's depth (universeDepth). Each shape keeps neighbouring tiles close and stays within ~30 units.
+const SHAPES = {
+  // A lumpy blob: the map squeezed into a round patch, its rim pushed out in lobes, its middle swelling up and down.
+  amoeba(u, v, d, ph) {
+    const x = u * Math.sqrt(1 - (v * v) / 2); // square → disc without folding corners
+    const z = v * Math.sqrt(1 - (u * u) / 2);
+    const th = Math.atan2(z, x);
+    const r = Math.hypot(x, z);
+    const lobes = 1 + 0.28 * Math.sin(3 * th + ph) + 0.14 * Math.sin(5 * th + 2 * ph);
+    const R = 19 * r * lobes;
+    return {
+      x: R * Math.cos(th),
+      y: d * (1.2 - r * 0.5) + 5 * Math.sin(2 * th + ph) * r,
+      z: R * Math.sin(th),
+    };
+  },
+  // A long ribbon that twists about one and a half turns along its length and bends into a gentle arc.
+  strip(u, v, d, ph) {
+    const twist = u * Math.PI * 1.5 + ph;
+    const across = v * 5;
+    const bend = u * 0.9;
+    const along = 24;
+    return {
+      x: Math.sin(bend) * along,
+      y: across * Math.sin(twist) + d * 0.6 * Math.cos(twist),
+      z: along * (1 - Math.cos(bend)) - 8 + across * Math.cos(twist) - d * 0.6 * Math.sin(twist),
+    };
+  },
+  // A box-like slab rippled in every direction.
+  warpedBox(u, v, d, ph) {
+    return {
+      x: u * 19 + 3 * Math.sin(v * 2.4 + ph),
+      y: d + 5 * Math.sin(u * 2.6 + ph) * Math.cos(v * 2.1),
+      z: v * 14 + 3 * Math.sin(u * 2.2 - ph),
+    };
+  },
+  // A ring: the map's columns wrap round the hole, its rows round the tube.
+  ring(u, v, d, ph) {
+    const around = u * Math.PI + ph;
+    const tube = v * Math.PI;
+    const R = 15;
+    const r = 5 + d * 0.25;
+    return {
+      x: (R + r * Math.cos(tube)) * Math.cos(around),
+      y: r * Math.sin(tube),
+      z: (R + r * Math.cos(tube)) * Math.sin(around),
+    };
+  },
+  // A saddle: rising along one side, dipping along the other.
+  saddle(u, v, d, ph) {
+    const x = u * 19;
+    const z = v * 14;
+    const c = Math.cos(ph);
+    const s = Math.sin(ph);
+    const a = x * c - z * s; // the saddle's axes turned by ph
+    const b = x * s + z * c;
+    return { x, y: d * 0.8 + 0.035 * (a * a - b * b), z };
+  },
+};
+export const UNIVERSE_SHAPES = Object.keys(SHAPES);
+
+// Which shape a universe has, and the turn (phase) that makes two universes of one shape still look different.
+export function universeShape(seed) {
+  const h = hs(seed + ':shape');
+  return { name: UNIVERSE_SHAPES[h % UNIVERSE_SHAPES.length], phase: ((h >>> 8) % 628) / 100 };
+}
+
+// A point on the universe's shape: u, v in -1…1 (map position), d its depth.
+export function universePoint(seed, u, v, d) {
+  const { name, phase } = universeShape(seed);
+  return SHAPES[name](u, v, d, phase);
+}
+
+// The centre of a tile, on the universe's shape.
+export const universeAt = (seed, x, y) =>
+  universePoint(seed, ((x + 0.5) / W) * 2 - 1, ((y + 0.5) / H) * 2 - 1, universeDepth(seed, x, y));
+
 // Pairs of touching filament tiles (sideways, down and both diagonals), each pair once: the strands of the web.
 export function filamentLinks(g) {
   const isFil = (x, y) => x >= 0 && x < W && y < H && g[y * W + x].n === NAMES.fil;
