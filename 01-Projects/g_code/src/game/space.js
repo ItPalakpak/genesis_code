@@ -1,5 +1,5 @@
 // 3D layout of a view: where each grid tile sits in the 3D scene and how tall it stands. No DOM, no Three.js.
-import { W, H, NAMES, GALAXY_ROW, hs, rng, noise, spiralDensity, multiverseSeeds } from './world.js';
+import { W, H, NAMES, hs, rng, noise, spiralDensity, multiverseSeeds } from './world.js';
 
 // Street column heights in blocks. Ground is 2 high so canals (1) sit visibly lower.
 const GROUND = 2;
@@ -86,22 +86,103 @@ export function orbitOf(x, y) {
 // Angular speed of an orbit (radians per second): outer planets are slower, like Kepler's third law.
 export const orbitSpeed = (r) => 0.6 / Math.pow(Math.max(r, 1), 1.5);
 
-// Background stars for the 3D Galaxy, spread by the same spiral as the map (rejection sampling).
-// y is height above the disc: thin in the arms, thick in the core. heat runs 1 (core) → 0 (rim), for colour.
+// Each orbit is tilted by its own angle (incline) around its own line through the sun (node), like real planets,
+// so the system isn't a flat plate. Fixed per planet.
+const TILT_MIN = 0.1; // radians, about 6°
+const TILT_RANGE = 0.4; // up to about 29°
+export function orbitTilt(seed, x, y) {
+  const r = rng(hs(seed + ':tilt:' + x + ',' + y));
+  const incline = (TILT_MIN + r() * TILT_RANGE) * (r() < 0.5 ? -1 : 1);
+  return { incline, node: r() * 2 * Math.PI };
+}
+
+// Point at `angle` on a circle of radius r round the sun, tipped by `tilt` (Rodrigues' rotation about the node line).
+export function orbitPoint(r, angle, tilt) {
+  const v = { x: r * Math.cos(angle), y: 0, z: r * Math.sin(angle) };
+  const k = { x: Math.cos(tilt.node), z: Math.sin(tilt.node) }; // unit axis in the flat plane
+  const c = Math.cos(tilt.incline);
+  const s = Math.sin(tilt.incline);
+  const along = k.x * v.x + k.z * v.z; // k · v
+  // k × v with k = (kx, 0, kz) and v = (vx, 0, vz) is (0, kz·vx − kx·vz, 0)
+  const cross = k.z * v.x - k.x * v.z;
+  return {
+    x: v.x * c + k.x * along * (1 - c),
+    y: cross * s,
+    z: v.z * c + k.z * along * (1 - c),
+  };
+}
+
+// Fixed spots far away (between `near` and `far` from the centre): background galaxies, other suns.
+// `low`/`high` limit the height of the direction (-1 straight down … 1 straight up); the default is every direction.
+export function skyPlaces(seed, count, near, far, low = -1, high = 1) {
+  const r = rng(hs(seed + ':sky'));
+  return Array.from({ length: count }, () => {
+    const z = low + r() * (high - low); // uniform on the sphere (within the band): pick height, then angle
+    const a = r() * 2 * Math.PI;
+    const ring = Math.sqrt(1 - z * z);
+    const d = near + r() * (far - near);
+    return { x: ring * Math.cos(a) * d, y: z * d, z: ring * Math.sin(a) * d, roll: r() * 2 * Math.PI };
+  });
+}
+
+// A galaxy in 3D: a round disc of spiral arms (the map's own spiral) whose edge fades out, warped like a brim
+// (one side bends up, the other down), a round bulge in the middle, and a sparse halo with globular clusters.
+export const GALAXY_RADIUS = 21; // a little past the map's sides, so the round edge shows
+const EDGE_FADE = 0.7; // arms start fading at 70% of the radius
+const WARP = 2.6; // how far the rim bends up or down
 const DENSITY_MAX = 1.5; // spiralDensity never goes above this
+const smoothstep = (a, b, t) => {
+  const k = Math.min(1, Math.max(0, (t - a) / (b - a)));
+  return k * k * (3 - 2 * k);
+};
+const bell = (r) => r() + r() + r() - 1.5; // roughly normal, between -1.5 and 1.5
+
+// Which way this galaxy's rim tips: fixed per galaxy.
+const warpNode = (seed) => (hs(seed + ':warp') / 4294967296) * 2 * Math.PI;
+
+// Height of the warped disc at (x, z): flat in the middle, bending up on one side and down on the other.
+export function galaxyWarp(seed, x, z) {
+  const k = Math.hypot(x, z) / GALAXY_RADIUS;
+  return WARP * k * k * Math.sin(Math.atan2(z, x) - warpNode(seed));
+}
+
+// Disc and bulge stars (rejection sampling inside the round edge). heat runs 1 (core) → 0 (rim), for colour.
 export function galaxyStars(seed, count) {
   const r = rng(hs(seed + ':galaxy'));
-  const half = { x: W / 2, z: (H / 2) * GALAXY_ROW };
   const stars = [];
   while (stars.length < count) {
-    const x = (r() * 2 - 1) * half.x;
-    const z = (r() * 2 - 1) * half.z;
-    if (r() * DENSITY_MAX > spiralDensity(x, z)) continue;
-    const dist = Math.hypot(x, z);
-    const thickness = 0.35 + 2.4 * Math.exp(-dist / 3);
-    stars.push({ x, y: (r() + r() + r() - 1.5) * thickness, z, heat: Math.exp(-dist / 8) });
+    const dist = GALAXY_RADIUS * Math.sqrt(r()); // even over the area of the circle
+    const angle = r() * 2 * Math.PI;
+    const x = dist * Math.cos(angle);
+    const z = dist * Math.sin(angle);
+    const fade = 1 - smoothstep(EDGE_FADE * GALAXY_RADIUS, GALAXY_RADIUS, dist);
+    if (r() * DENSITY_MAX > spiralDensity(x, z) * fade) continue;
+    const bulge = Math.exp(-dist / 3); // the middle is a ball, not a plate
+    const thickness = 0.3 + 2.8 * bulge;
+    stars.push({ x, y: galaxyWarp(seed, x, z) + bell(r) * thickness, z, heat: Math.exp(-dist / 8) });
   }
   return stars;
+}
+
+// The halo: old stars scattered in a ball round the galaxy, a third of them packed into globular clusters.
+const HALO_RADIUS = 26;
+const CLUSTERS = 12;
+export function galaxyHalo(seed, count) {
+  const r = rng(hs(seed + ':halo'));
+  const inBall = (radius) => {
+    for (;;) {
+      const p = { x: r() * 2 - 1, y: r() * 2 - 1, z: r() * 2 - 1 };
+      if (p.x * p.x + p.y * p.y + p.z * p.z <= 1)
+        return { x: p.x * radius, y: p.y * radius, z: p.z * radius };
+    }
+  };
+  const centres = Array.from({ length: CLUSTERS }, () => inBall(HALO_RADIUS * 0.8));
+  return Array.from({ length: count }, (_, i) => {
+    if (i % 3) return inBall(HALO_RADIUS);
+    const c = centres[i % CLUSTERS];
+    const d = inBall(0.6);
+    return { x: c.x + d.x, y: c.y + d.y, z: c.z + d.z };
+  });
 }
 
 // Universe: the cosmic web floats at different heights, so it reads as 3D. Rows are one unit, like columns.

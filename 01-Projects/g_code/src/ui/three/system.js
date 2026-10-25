@@ -1,10 +1,18 @@
-// Star System in 3D: a glowing sun, planets moving on round orbits, asteroid rocks on the belt tiles and a
-// starfield. Built from the actual tiles, so player-added suns, planets and belts show up where they were put.
+// Star System in 3D: a glowing sun, planets moving on round orbits that are each tilted their own way, a tilted
+// asteroid belt, and far away other suns and spiral galaxies. Built from the actual tiles, so player-added suns, planets and belts show up where they were put.
 // A moving planet keeps its map tile: clicking it enters that tile wherever the planet has got to.
 import * as THREE from 'three';
 import { NAMES, W, H, hs, rng } from '../../game/world.js';
-import { SYSTEM_ROW, discPos, discTile, orbitOf, orbitSpeed } from '../../game/space.js';
-import { glow, starfield } from './env.js';
+import {
+  SYSTEM_ROW,
+  discPos,
+  discTile,
+  orbitOf,
+  orbitSpeed,
+  orbitTilt,
+  orbitPoint,
+} from '../../game/space.js';
+import { glow, starfield, distantSky } from './env.js';
 
 const SPACE = 0x05060f;
 const SUN = '#ffd24a';
@@ -57,14 +65,14 @@ function planet(cell, x, y, seed) {
     group.add(ring);
   }
   const orbit = orbitOf(x, y);
-  return { group, body, orbit, angle: orbit.angle, speed: orbitSpeed(orbit.r) };
+  return { group, body, orbit, tilt: orbitTilt(seed, x, y), angle: orbit.angle, speed: orbitSpeed(orbit.r) };
 }
 
-function orbitLine(r) {
+function orbitLine(r, tilt) {
   const points = [];
   for (let i = 0; i < 128; i++) {
-    const a = (i / 128) * 2 * Math.PI;
-    points.push(new THREE.Vector3(r * Math.cos(a), 0, r * Math.sin(a)));
+    const p = orbitPoint(r, (i / 128) * 2 * Math.PI, tilt);
+    points.push(new THREE.Vector3(p.x, p.y, p.z));
   }
   return new THREE.LineLoop(
     new THREE.BufferGeometry().setFromPoints(points),
@@ -88,13 +96,19 @@ function belt(tiles, seed) {
     for (let k = 0; k < ROCKS_PER_TILE; k++) {
       const i = owner.push(tile) - 1;
       q.setFromEuler(new THREE.Euler(r() * 6.3, r() * 6.3, 0));
-      const at = new THREE.Vector3(p.x + r() - 0.5, (r() - 0.5) * 0.4, p.z + (r() - 0.5) * 1.3);
+      const at = new THREE.Vector3(p.x + r() - 0.5, (r() - 0.5) * 1.2, p.z + (r() - 0.5) * 1.3);
       m.compose(at, q, new THREE.Vector3().setScalar(0.6 + r() * 0.7));
       rocks.setMatrixAt(i, m);
       rocks.setColorAt(i, new THREE.Color(ROCK_COLOURS[Math.floor(r() * ROCK_COLOURS.length)]));
     }
   });
   rocks.userData.pick = (hit) => owner[hit.instanceId];
+  // A gentle tilt of its own, so the belt doesn't lie in the same plane as the floor.
+  const tilt = orbitTilt(seed, 'belt', 0);
+  rocks.setRotationFromAxisAngle(
+    new THREE.Vector3(Math.cos(tilt.node), 0, Math.sin(tilt.node)),
+    tilt.incline / 2,
+  );
   return rocks;
 }
 
@@ -117,15 +131,13 @@ export function buildSystem(view, seed) {
 
   const planets = [];
   const beltTiles = [];
-  const radii = new Set();
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const cell = cellAt(view.g, x, y);
       if (cell.n === NAMES.planet) {
         const p = planet(cell, x, y, seed);
         planets.push(p);
-        world.add(p.group);
-        radii.add(Math.round(p.orbit.r * 2) / 2);
+        world.add(p.group, orbitLine(p.orbit.r, p.tilt));
       } else if (cell.n === NAMES.belt) beltTiles.push({ x, y });
       else if (cell.n === NAMES.sun && orbitOf(x, y).r > SUN_RADIUS) {
         const s = star(STAR_RADIUS);
@@ -134,16 +146,16 @@ export function buildSystem(view, seed) {
         world.add(s);
       }
     }
-  for (const r of radii) world.add(orbitLine(r));
   if (beltTiles.length) world.add(belt(beltTiles, seed));
 
   const light = new THREE.PointLight(0xfff1c0, 3, 0, 0); // no falloff: outer planets stay visible
-  world.add(new THREE.AmbientLight(0xffffff, 0.35), light, starfield(seed), pickFloor());
+  world.add(new THREE.AmbientLight(0xffffff, 0.35), light, starfield(seed), distantSky(seed), pickFloor());
 
   // Planets on their orbits now; called once here so the first frame is right.
   const place = () => {
     for (const p of planets) {
-      p.group.position.set(p.orbit.r * Math.cos(p.angle), 0, p.orbit.r * Math.sin(p.angle));
+      const at = orbitPoint(p.orbit.r, p.angle, p.tilt);
+      p.group.position.set(at.x, at.y, at.z);
     }
   };
   place();

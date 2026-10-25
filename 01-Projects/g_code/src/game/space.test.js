@@ -15,8 +15,14 @@ import {
   discPos,
   discTile,
   galaxyStars,
+  galaxyHalo,
+  galaxyWarp,
+  GALAXY_RADIUS,
   orbitOf,
   orbitSpeed,
+  orbitTilt,
+  orbitPoint,
+  skyPlaces,
   universeDepth,
   filamentLinks,
   bubbles,
@@ -118,22 +124,46 @@ describe('star system disc', () => {
 describe('galaxy star cloud', () => {
   const stars = galaxyStars('12,8/25,14', 3000);
   const dist = (s) => Math.hypot(s.x, s.z);
+  const perArea = (lo, hi) => stars.filter((s) => dist(s) >= lo && dist(s) < hi).length / (hi * hi - lo * lo);
 
   it('makes the asked number of stars, the same ones every time', () => {
     expect(stars).toHaveLength(3000);
     expect(galaxyStars('12,8/25,14', 3000)).toEqual(stars);
   });
 
-  it('crowds stars toward the core like the map, and keeps the disc thin out in the arms', () => {
-    const inner = stars.filter((s) => dist(s) < 5).length;
-    const ring = stars.filter((s) => dist(s) >= 10 && dist(s) < 15).length;
-    expect(inner / (Math.PI * 25)).toBeGreaterThan((ring / (Math.PI * (225 - 100))) * 3); // per unit of area
-    const outer = stars.filter((s) => dist(s) > 12);
-    expect(Math.max(...outer.map((s) => Math.abs(s.y)))).toBeLessThan(1);
+  it('is round, with a rim that fades out instead of a straight cut', () => {
+    expect(Math.max(...stars.map(dist))).toBeLessThanOrEqual(GALAXY_RADIUS);
+    expect(perArea(18, 21)).toBeLessThan(perArea(12, 15) / 2);
+    // corners of the old rectangle are empty: nothing past the radius in any direction
+    expect(stars.some((s) => Math.abs(s.x) > 18 && Math.abs(s.z) > 18)).toBe(false);
   });
 
-  it('stays on the map', () => {
-    expect(stars.every((s) => Math.abs(s.x) <= W / 2 && Math.abs(s.z) <= (H / 2) * GALAXY_ROW)).toBe(true);
+  it('crowds stars toward the core and makes the middle a ball, not a plate', () => {
+    expect(perArea(0, 5)).toBeGreaterThan(perArea(10, 15) * 3);
+    const core = stars.filter((s) => dist(s) < 2);
+    expect(Math.max(...core.map((s) => Math.abs(s.y)))).toBeGreaterThan(1.5);
+  });
+});
+
+describe('galaxy warp and halo', () => {
+  it('is flat at the centre and bends the rim up on one side and down on the other', () => {
+    expect(galaxyWarp('g', 0, 0)).toBeCloseTo(0, 10);
+    const rim = Array.from({ length: 36 }, (_, i) => {
+      const a = (i / 36) * 2 * Math.PI;
+      return galaxyWarp('g', GALAXY_RADIUS * Math.cos(a), GALAXY_RADIUS * Math.sin(a));
+    });
+    expect(Math.max(...rim)).toBeGreaterThan(2);
+    expect(Math.min(...rim)).toBeLessThan(-2);
+    expect(Math.max(...rim.map(Math.abs))).toBeLessThanOrEqual(2.6);
+  });
+
+  it('scatters halo stars all round the galaxy, above and below the disc', () => {
+    const halo = galaxyHalo('g', 600);
+    expect(halo).toHaveLength(600);
+    expect(galaxyHalo('g', 600)).toEqual(halo);
+    expect(halo.filter((p) => p.y > 8).length).toBeGreaterThan(20);
+    expect(halo.filter((p) => p.y < -8).length).toBeGreaterThan(20);
+    expect(halo.every((p) => Math.hypot(p.x, p.y, p.z) <= 26 + 1)).toBe(true);
   });
 });
 
@@ -178,5 +208,52 @@ describe('multiverse bubbles', () => {
         if (a === b || a.r === 1.5 || b.r === 1.5) continue;
         expect(a.r + b.r).toBeLessThan(Math.hypot(a.x - b.x, a.z - b.z));
       }
+  });
+});
+
+describe('tilted orbits', () => {
+  const len = (p) => Math.hypot(p.x, p.y, p.z);
+
+  it('tilts every orbit between about 6 and 29 degrees, fixed per planet', () => {
+    expect(orbitTilt('s', 3, 4)).toEqual(orbitTilt('s', 3, 4));
+    for (let x = 0; x < 30; x++) {
+      const t = orbitTilt('s', x, 2);
+      expect(Math.abs(t.incline)).toBeGreaterThanOrEqual(0.1);
+      expect(Math.abs(t.incline)).toBeLessThanOrEqual(0.5);
+    }
+  });
+
+  it('keeps planets at their distance from the sun all the way round', () => {
+    const tilt = { incline: 0.4, node: 1.1 };
+    for (let a = 0; a < 6.3; a += 0.5) expect(len(orbitPoint(8, a, tilt))).toBeCloseTo(8, 10);
+  });
+
+  it('lifts the orbit out of the flat plane by the tilt, and leaves it flat with no tilt', () => {
+    const tilt = { incline: 0.4, node: 0 };
+    const highest = Math.max(...Array.from({ length: 64 }, (_, i) => orbitPoint(10, (i / 64) * 6.3, tilt).y));
+    expect(highest).toBeCloseTo(10 * Math.sin(0.4), 1);
+    expect(orbitPoint(10, 1, { incline: 0, node: 2 }).y).toBeCloseTo(0, 10);
+    expect(orbitPoint(10, 0, tilt).y).toBeCloseTo(0, 10); // the node line itself stays in the plane
+  });
+});
+
+describe('sky places', () => {
+  it('spreads fixed spots between the near and far distance', () => {
+    const spots = skyPlaces('s', 50, 140, 180);
+    expect(skyPlaces('s', 50, 140, 180)).toEqual(spots);
+    for (const p of spots) {
+      const d = Math.hypot(p.x, p.y, p.z);
+      expect(d).toBeGreaterThanOrEqual(140);
+      expect(d).toBeLessThanOrEqual(180);
+    }
+    expect(spots.some((p) => p.y > 0) && spots.some((p) => p.y < 0)).toBe(true);
+  });
+
+  it('keeps spots inside a height band when given one', () => {
+    for (const p of skyPlaces('s', 50, 140, 180, -0.7, -0.2)) {
+      const height = p.y / Math.hypot(p.x, p.y, p.z);
+      expect(height).toBeGreaterThanOrEqual(-0.7);
+      expect(height).toBeLessThanOrEqual(-0.2);
+    }
   });
 });
