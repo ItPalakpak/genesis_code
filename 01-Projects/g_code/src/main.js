@@ -1,8 +1,10 @@
 import './style.css';
-import {TIERS,tierLabel,duel,LAYERS,BASE,W,H,T,FLAV,placeName,mk} from './world.js';
+import {TIERS,tierLabel,duel,LAYERS,BASE,W,H,T,FLAV,keyP,placeName,mk} from './world.js';
+import {snapshot,restore} from './save.js';
+const SAVE_KEY='g_code.tier-realms.save';
 const hero={name:'Aren the Wanderer',hero:1,f:-1,t:10,x:20,y:13,rel:0,col:'#f4f4f4',st:{pow:60,spd:55,dur:50,int:70,cha:65},trait:'Curious',goal:'To see every layer of existence',home:'Unknown'};
 let path=[{x:12,y:8,n:'universe'},{x:25,y:14,n:'galaxy cluster'},{x:19,y:9,n:'star'},{x:23,y:12,n:'planet'}],views={},V,ctrl=hero,sel=null,hv=null,fr=0;
-const keyP=a=>a.map(p=>p.x+','+p.y).join('/')||'root',keyOf=n=>keyP(path.slice(0,n)),pn=n=>placeName(5-n,keyOf(n));
+const keyOf=n=>keyP(path.slice(0,n)),pn=n=>placeName(5-n,keyOf(n));
 function view(){const key=keyOf(path.length),L=5-path.length;return views[key]||(views[key]=mk(L,key))}
 const chars=()=>[...V.npcs,hero],col=c=>c.hero?c.col:V.fac[c.f].c,fn=c=>c.hero?'Wanderer':V.fac[c.f].n;
 const pick=a=>a[Math.floor(Math.random()*a.length)],of=c=>c.hero?c.name:c.name+' of the '+fn(c);
@@ -64,5 +66,21 @@ $('emp').onclick=need(()=>{sel.t=Math.min(TIERS.length-1,sel.t+1);for(const k in
 $('pos').onclick=need(()=>{ctrl=sel;log(`The story’s gaze turns to ${sel.name}. For now, their will is the one that moves the world.`)});
 $('rel').onclick=()=>{ctrl=hero;log(`The gaze returns to ${hero.name}.`);ui()};
 $('sp').oninput=()=>{$('spv').textContent=$('sp').value};
-V=view();log(`Our story opens in ${V.name}. Move with WASD, dive with Z, climb with X, and the world will write itself around you.`);ui();setInterval(tick,450);draw();
-setInterval(ui,700);
+// Saving: localStorage can throw (blocked storage, private windows); the game must keep running without it.
+let saveOff=false;
+function stopSaving(e){saveOff=true;log('Saving is off: '+e.message)}
+function saveNow(){if(saveOff)return;try{localStorage.setItem(SAVE_KEY,JSON.stringify(snapshot(path,hero,views)))}catch(e){stopSaving(e)}}
+function load(data){const r=restore(data);path=r.path;views=r.views;Object.assign(hero,r.hero);V=view();ctrl=hero;sel=null;ui()}
+function boot(){let raw=null;try{raw=localStorage.getItem(SAVE_KEY)}catch(e){stopSaving(e)}
+ if(raw)try{load(JSON.parse(raw));return log(`Your story continues in ${V.name}.`)}
+  catch(e){try{localStorage.setItem(SAVE_KEY+'.broken',raw)}catch(e2){stopSaving(e2)}log('Your save could not be read ('+e.message+') It was kept as a backup; starting a new story.')}
+ V=view();log(`Our story opens in ${V.name}. Move with WASD, dive with Z, climb with X, and the world will write itself around you.`);ui()}
+$('exp').onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(snapshot(path,hero,views),null,1)],{type:'application/json'})),a=document.createElement('a');
+ a.href=url;a.download='tier-realms-save.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);log('A copy of the story was saved as tier-realms-save.json.')};
+$('imp').onclick=()=>$('imp-file').click();
+$('imp-file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+ try{load(JSON.parse(await f.text()));saveNow();log(`Imported ${f.name}. The story resumes in ${V.name}.`)}catch(err){log('Import failed: '+err.message)}};
+$('new').onclick=()=>{if(!confirm('Start a new world? This deletes the saved story in this browser. Export first if you want to keep it.'))return;
+ saveOff=true;try{localStorage.removeItem(SAVE_KEY)}catch(e){log('Could not delete the save: '+e.message)}location.reload()};
+boot();setInterval(tick,450);draw();
+setInterval(ui,700);setInterval(saveNow,5000);addEventListener('pagehide',saveNow);
