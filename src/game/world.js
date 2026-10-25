@@ -61,8 +61,15 @@ export const rng = (a) => () => {
   t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
+// murmur3's finaliser. FNV-1a alone barely moves the top bits when only the last character changes,
+// so lattice points one row apart got almost the same value and maps came out as vertical stripes.
+const mix = (h) => {
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return (h ^ (h >>> 16)) >>> 0;
+};
 export function noise(s, x, y, f) {
-  const g = (i, j) => hs(s + ':' + i + ',' + j) / 4294967296,
+  const g = (i, j) => mix(hs(s + ':' + i + ',' + j)) / 4294967296,
     X = x / f,
     Y = y / f,
     i = Math.floor(X),

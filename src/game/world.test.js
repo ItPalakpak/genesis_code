@@ -19,6 +19,27 @@ describe('hs and rng', () => {
     }
   });
 
+  it('noise changes as much from row to row as from column to column (no stripes)', () => {
+    // At whole-number points noise returns its random lattice values; neighbours should differ like random pairs (~1/3).
+    let down = 0;
+    let across = 0;
+    for (let y = 0; y < 20; y++)
+      for (let x = 0; x < 20; x++) {
+        down += Math.abs(noise('seed', x, y + 1, 1) - noise('seed', x, y, 1));
+        across += Math.abs(noise('seed', x + 1, y, 1) - noise('seed', x, y, 1));
+      }
+    expect(down / 400).toBeGreaterThan(0.2);
+    expect(across / 400).toBeGreaterThan(0.2);
+  });
+
+  it('gives planets land and sea that vary north to south, not only east to west', () => {
+    const g = gen(1, '12,8/25,14/19,9/2,7'); // a planet that came out as vertical stripes
+    let same = 0;
+    for (let y = 2; y < H - 3; y++)
+      for (let x = 0; x < W; x++) same += g[y * W + x].n === g[(y + 1) * W + x].n;
+    expect(same / ((H - 5) * W)).toBeLessThan(0.9);
+  });
+
   it('noise stays inside [0, 1]', () => {
     for (let y = 0; y < H; y++)
       for (let x = 0; x < W; x++) {

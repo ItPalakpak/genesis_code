@@ -13,7 +13,6 @@ project: "[[g_code]]"
 - [ ] 3D-7: speed check, PRD update (Street is 3D too), ADR
 
 ## Backlog
-- [ ] Bug (found 2026-10-26): Planet and Universe maps come out as vertical stripes (e.g. path `12,8/25,14/19,9/2,7`). `noise()` barely changes between rows; likely the FNV hash of `i,j` strings. Fixing it changes every map: bump SAVE_VERSION and update golden names. Decide first. Very visible on the 3D globe (beach-ball bands)
 - [ ] Hunters attack the hero every few ticks forever and dominate the story; let a hunter lose interest after a decisive win
 - [ ] Optional AI narrator (N4): Claude via a local proxy, authored prose as fallback — decide later
 - [ ] Fix: keep a possessed character after changing layers (today `enter()` resets control to the hero)
@@ -28,6 +27,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] Fix: striped Planet/Universe/Street maps. `noise()` now mixes its lattice hash (murmur3 finaliser); names unchanged (they don't use noise); save v5, v4 loads; 196 tests (2026-10-26)
 - [x] 3D-3: Planet as a block globe (`ui/three/planet.js`): map wrapped on a sphere, heights per terrain, core sphere, seeded starfield, slow spin until grabbed; characters stand on the surface (smaller); double-click enters the tile; blocks shared in `three/blocks.js`; picking reads each block's tile; momentum no longer carries across layers; 193 tests (2026-10-26)
 - [x] 3D-2: characters in 3D as pixel sprites facing the camera (tier ring, selection ring, marker over the controlled one, name labels, gliding steps); hover hint/tooltip, click selects, double-click zooms in, drags don't count as clicks; wheel zooms toward the cursor; failed 3D load shows a retry label (2026-10-26)
 - [x] 3D-1b: Terraria-style pixel art (`game/pixelPatterns.js`, `ui/pixelArt.js`): 16×16 textures for every Street/Planet tile (3 variants), 16×24 character sprites (hair/skin from name, clothes in their colour, walk frames, red outline when hurt); 3D blocks textured (bricks + windows, grass over dirt, soil below); 3D drawn at screen resolution; 190 tests (2026-10-26)
