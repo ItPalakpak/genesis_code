@@ -1,61 +1,42 @@
-// Street layer in 3D: every tile is a column of unit blocks with pixel-art faces.
-// Blocks that share a look (kind, colour, variant) are one InstancedMesh, so ~3,000 blocks are a few dozen draw calls.
+// Street layer in 3D: every tile is a column of unit blocks with pixel-art faces, under a blue sky.
 import * as THREE from 'three';
-import { NAMES } from '../../game/world.js';
-import { streetColumns, tileToWorld } from '../../game/space.js';
+import { NAMES, W } from '../../game/world.js';
+import { streetColumns, streetHeight, tileToWorld } from '../../game/space.js';
 import { SOIL, tileVariant } from '../../game/pixelPatterns.js';
-import { tileCanvas } from '../pixelArt.js';
+import { blockSet } from './blocks.js';
 
-const textures = new Map(); // kept across views: the same few dozen textures come back on every street
+const SKY = 0x9fc6e8;
+const UP = new THREE.Vector3(0, 1, 0);
 
-function texture(name, face, colour, variant) {
-  const key = `${name}|${face}|${colour}|${variant}`;
-  if (!textures.has(key)) {
-    const t = new THREE.CanvasTexture(tileCanvas(name, face, colour, variant));
-    t.magFilter = THREE.NearestFilter; // keep the pixels sharp up close
-    t.minFilter = THREE.NearestFilter;
-    t.generateMipmaps = false;
-    t.colorSpace = THREE.SRGBColorSpace;
-    textures.set(key, t);
-  }
-  return textures.get(key);
-}
-
-// BoxGeometry faces in order: +x, -x, +y (top), -y (bottom), +z, -z.
-function materials(name, colour, variant) {
-  const side = new THREE.MeshLambertMaterial({ map: texture(name, 'side', colour, variant) });
-  const top = new THREE.MeshLambertMaterial({ map: texture(name, 'top', colour, variant) });
-  return [side, side, top, side, side, side];
-}
-
-// What each block in the columns looks like: the top block is the tile itself; under ground tiles is soil.
-function blocks(view, seed) {
-  const groups = new Map();
-  const add = (name, colour, variant, x, y, z) => {
-    const key = `${name}|${colour}|${variant}`;
-    if (!groups.has(key)) groups.set(key, { name, colour, variant, at: [] });
-    groups.get(key).at.push([x, y, z]);
-  };
+export function buildStreet(view, seed) {
+  const blocks = blockSet();
+  const m = new THREE.Matrix4();
   for (const col of streetColumns(view.g, seed)) {
     const p = tileToWorld(col.x, col.y);
     const variant = tileVariant(col.x, col.y);
+    const tile = { x: col.x, y: col.y };
     for (let level = 0; level < col.h; level++) {
       const isTile = level === col.h - 1 || col.n === NAMES.bld; // every floor of a building has windows
-      if (isTile) add(col.n, col.c, variant, p.x, level + 0.5, p.z);
-      else add(SOIL, '', variant, p.x, level + 0.5, p.z);
+      m.makeTranslation(p.x, level + 0.5, p.z);
+      blocks.add(isTile ? col.n : SOIL, isTile ? col.c : '', variant, m, tile);
     }
   }
-  return groups.values();
-}
-
-export function buildStreet(view, seed) {
-  const group = new THREE.Group();
-  const box = new THREE.BoxGeometry(1, 1, 1);
-  const m = new THREE.Matrix4();
-  for (const b of blocks(view, seed)) {
-    const mesh = new THREE.InstancedMesh(box, materials(b.name, b.colour, b.variant), b.at.length);
-    b.at.forEach(([x, y, z], i) => mesh.setMatrixAt(i, m.makeTranslation(x, y, z)));
-    group.add(mesh);
-  }
-  return group;
+  return {
+    world: blocks.build(),
+    // Where a character on tile (x, y) stands, and which way is up there.
+    stand(x, y) {
+      const p = tileToWorld(x, y);
+      return { at: new THREE.Vector3(p.x, streetHeight(view.g[y * W + x], x, y, seed), p.z), up: UP };
+    },
+    size: 1, // characters are one block wide
+    look: {
+      background: SKY,
+      fog: [45, 90],
+      camera: [0, 26, 30],
+      target: [0, 2, 0],
+      distance: [8, 70],
+      maxPolar: Math.PI * 0.47, // never look from under the ground
+      spin: 0,
+    },
+  };
 }
