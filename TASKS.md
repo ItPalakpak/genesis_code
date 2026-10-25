@@ -9,6 +9,7 @@ project: "[[g_code]]"
 ## Next
 
 ## Backlog
+- [ ] Park tiles stay green in snowy and desert streets (map colours don't know the biome); tint them by biome?
 - [ ] Hunters attack the hero every few ticks forever and dominate the story; let a hunter lose interest after a decisive win
 - [ ] Optional AI narrator (N4): Claude via a local proxy, authored prose as fallback — decide later
 - [ ] Fix: keep a possessed character after changing layers (today `enter()` resets control to the hero)
@@ -23,6 +24,8 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] Landscapes: streets get a biome (temperate/desert/snowy/tropical) with block trees, bushes and flowers on park tiles and a 14-tile ring of hills, lakes and mountains round the city; planets get trees by latitude, snow caps, drifting block clouds and an atmosphere glow (2026-10-26)
+- [x] Suns can't be entered (`canEnter` in actions.js); in 3D the cores of suns, black holes, pulsars, hot stars, red giants and quasars swallow clicks (`userData.solid`); 237 tests (2026-10-26)
 - [x] Universe shapes: each universe is bent onto its own shape (amoeba, twisted strip, warped box, ring, saddle); clicks use a bent sheet's uv, so every tile stays enterable (2026-10-26)
 - [x] Lively space: decorations that can't be entered (`three/bodies.js`) on every space layer: dead planets, comets, rock rings, dust clouds and too-hot stars (System); supermassive and small black holes, pulsars, hypergiants, red giants, clusters (Galaxy); quasars, black holes, galaxies along the web, knots, far galaxies (Universe); drifting bubbles, folds, wormholes, pocket dimensions, far bubbles (Multiverse). Still ~144 fps every layer, heap flat; 227 tests (2026-10-26)
 - [x] 3D-7: speed check (production build, ~144 fps every layer, p95 7.1 ms, heap flat over 10 round trips), PRD updated (every layer 3D), ADR [[0007-g-code-3d-views-over-the-2d-grid]] (2026-10-26)

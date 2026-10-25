@@ -25,7 +25,7 @@ g_code/
 ├─ src/
 │  ├─ main.js              # entry point only: binds the UI, boots, starts the loops
 │  ├─ game/                # rules and data. No DOM; everything here is unit-tested
-│  │  ├─ world.js          # hashing, noise, map gen, names, mk(), tiers, duel(); space.js = 3D layout (street columns, planet globe, discs, orbits, galaxy shape, universe shapes, bubbles, sky); pixelPatterns.js = tile/sprite pixel art as data
+│  │  ├─ world.js          # hashing, noise, map gen, names, mk(), tiers, duel(); space.js = 3D layout (street columns, biomes, plants, landscape, planet globe, discs, orbits, galaxy/universe shapes, bubbles, sky); pixelPatterns.js = tile/sprite pixel art as data
 │  │  ├─ state.js          # the one shared `state` object + hero + lookups (currentView, characterAt, fullName…)
 │  │  ├─ realms.js         # realm records + multiverses: keys, seeds, add/edit/delete, buildView()
 │  │  ├─ search.js         # search index over seen/made realms, multiverses, characters; ranked results
@@ -72,7 +72,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider 0–3 (0 = paused). · `V` 3D view (drag rotate, wheel zooms to the cursor, right-drag pan; click/double-click as in 2D)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM). 227 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM). 237 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -135,9 +135,9 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - Custom characters sit in `state.view.npcs` after the 6 generated ones (`custom:1`, max 6). Hover/click finds only the first character on a tile.
 - Game keys pause while a dialog is open or a text field has focus (`isTyping` in ui/dom.js). Closing a panel must blur
   focus inside it, or keys stay paused. Search covers only seen/made realms (the world is ~infinite); names repeat, so results show the tile.
+- **Suns can't be entered** (`canEnter`). 3D clicks: `userData.solid` swallows, `userData.pick` gives a tile, anything else passes through.
 - `Empower` caps at the last tier (High Multiverse) and stats at 99. Relation is clamped to −3…+3. Street (L=0) is the deepest layer.
-- Each layer's NPCs start at its `BASE` tier + 0–2 (Planet: Town–Mountain, Multiverse: Low Multiverse–Multiverse).
-  The hero stays City Block level everywhere, so the card says "Tiny at this scale" from the Planet layer up.
+- Each layer's NPCs start at its `BASE` tier + 0–2; the hero stays City Block level, so from Planet up the card says "Tiny at this scale".
 - `innerHTML` is used for the card, tooltip and breadcrumb. Every character text field goes through `esc()` there;
   any new text you add to those strings must too (the log and canvas use textContent/fillText and are safe).
 - Map tiles/sprites use game colours; canvas labels and selection use theme ink/paper/accent (refreshed on `THEME_EVENT`).
