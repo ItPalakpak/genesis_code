@@ -106,7 +106,11 @@ export function buildView(world, root, path) {
   view.baseG = view.g;
   decorate(world, view, root, path);
   view.name = realmName(world, root, path);
-  for (const npc of view.npcs) npc.home = view.name;
+  const key = realmKey(root, path);
+  view.npcs.forEach((npc, i) => {
+    npc.home = view.name;
+    npc.id = `${key}#${i}`; // stable across reloads: the story chronicle remembers characters by id
+  });
   return view;
 }
 
