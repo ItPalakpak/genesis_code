@@ -99,10 +99,13 @@ function farGalaxy(seed, place) {
   return group;
 }
 
-export function distantSky(seed, { suns = FAR_SUNS } = {}) {
+// By default the galaxies sit below the horizon: that is the sky behind a layer from the usual, looking-down camera.
+export function distantSky(
+  seed,
+  { suns = FAR_SUNS, galaxies = FAR_GALAXIES, low = -0.75, high = -0.15 } = {},
+) {
   const group = new THREE.Group();
-  // Below the horizon: that is the sky behind the system from the usual, looking-down camera.
-  skyPlaces(seed + ':galaxies', FAR_GALAXIES, 150, 175, -0.75, -0.15).forEach((p, i) =>
+  skyPlaces(seed + ':galaxies', galaxies, 150, 175, low, high).forEach((p, i) =>
     group.add(farGalaxy(seed + ':far' + i, p)),
   );
   skyPlaces(seed + ':suns', suns, 110, 160).forEach((p, i) => {

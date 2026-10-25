@@ -2,8 +2,17 @@
 // tiles are bright galaxy clusters, voids stay empty; everything floats at its own height so the web reads as 3D.
 import * as THREE from 'three';
 import { NAMES, W, H, hs, rng } from '../../game/world.js';
-import { UNIVERSE_ROW, discPos, discTile, universeDepth, filamentLinks } from '../../game/space.js';
-import { glow, starfield } from './env.js';
+import {
+  UNIVERSE_ROW,
+  discPos,
+  discTile,
+  universeDepth,
+  filamentLinks,
+  webNodes,
+  scatter,
+} from '../../game/space.js';
+import { glow, starfield, distantSky } from './env.js';
+import { quasar, blackHole, dustCloud, galaxySwarm } from './bodies.js';
 
 const SPACE = 0x020208;
 const POINTS_PER_STRAND = 5;
@@ -92,6 +101,37 @@ function pickFloor() {
   return floor;
 }
 
+const CLOUD_COLOURS = ['#4f3a7a', '#3a4f7a', '#6a3a5a'];
+
+// What fills a universe besides its map tiles: knots where strands meet, small galaxies strung along the web,
+// quasars, supermassive black holes, vast dim dust clouds and other galaxies far off. None of these can be entered.
+function decorations(view, seed, filaments) {
+  const group = new THREE.Group();
+  for (const n of webNodes(view.g)) {
+    const knot = glow('#d8ccff', 2.2, 0.6);
+    knot.position.copy(at(seed, n.x, n.y));
+    group.add(knot);
+  }
+  const r = rng(hs(seed + ':swarm-spots'));
+  const spots = filaments
+    .filter(() => r() < 0.5)
+    .map((t) => at(seed, t.x, t.y).add(new THREE.Vector3(r() - 0.5, (r() - 0.5) * 0.8, r() - 0.5)));
+  group.add(galaxySwarm(seed, spots));
+  const place = (name, count, ring, make) =>
+    scatter(seed + ':' + name, count, ring).forEach((p, i) => {
+      const body = make(p, i);
+      body.position.set(p.x, p.y, p.z);
+      group.add(body);
+    });
+  place('quasars', 3, { inner: 4, outer: 19, height: 10 }, (p, i) => quasar(seed + ':q' + i, 1 + p.k * 0.6));
+  place('holes', 2, { inner: 3, outer: 17, height: 8 }, (p, i) => blackHole(0.45, seed + ':smbh' + i));
+  place('clouds', 4, { inner: 2, outer: 20, height: 8 }, (p, i) =>
+    dustCloud(seed + ':uc' + i, CLOUD_COLOURS[i % CLOUD_COLOURS.length], 7 + p.k * 4),
+  );
+  group.add(distantSky(seed, { suns: 0, galaxies: 10, low: -1, high: 1 })); // galaxies everywhere you look
+  return group;
+}
+
 export function buildUniverse(view, seed) {
   const world = new THREE.Group();
   const filaments = [];
@@ -101,7 +141,13 @@ export function buildUniverse(view, seed) {
       if (cell.n === NAMES.fil) filaments.push({ x, y, c: cell.c });
       else if (cell.n === NAMES.clus) world.add(cluster(cell, x, y, seed));
     }
-  world.add(strands(filaments, seed), links(view, seed), starfield(seed), pickFloor());
+  world.add(
+    strands(filaments, seed),
+    links(view, seed),
+    starfield(seed),
+    pickFloor(),
+    decorations(view, seed, filaments),
+  );
   return {
     world,
     stand(x, y) {
