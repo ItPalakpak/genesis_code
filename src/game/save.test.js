@@ -117,6 +117,12 @@ describe('custom characters (v2)', () => {
     expect(Object.keys(data.custom)).toEqual([s.key]);
   });
 
+  it('loads saves written before the arrival fix (tx null, ty left set) as "no target"', () => {
+    const data = validSave();
+    Object.assign(data.views.root[0], { tx: null, ty: 7 });
+    expect(restore(data).views.root.npcs[0]).toMatchObject({ tx: null, ty: null });
+  });
+
   it('still loads a version 1 save (no custom list)', () => {
     const data = validSave();
     delete data.custom;

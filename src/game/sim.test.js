@@ -47,6 +47,13 @@ describe('tick', () => {
     expect([npc.x, npc.y]).toEqual([11, 19]);
   });
 
+  it('clears the whole move target on arrival, so the next save still loads', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    const npc = Object.assign(state.view.npcs[0], { x: 10, y: 20, rel: 2, hurt: 0, tx: 11, ty: 21 });
+    tick(1);
+    expect([npc.x, npc.y, npc.tx, npc.ty]).toEqual([11, 21, null, null]);
+  });
+
   it('a hurt character sits out one tick per point of hurt', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.99);
     const npc = Object.assign(state.view.npcs[0], { x: 10, y: 20, rel: -2, hurt: 2 });

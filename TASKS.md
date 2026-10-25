@@ -7,7 +7,6 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
-- [ ] Fix: NPC reaching its move target clears `tx` but not `ty`; the next autosave is then rejected on load (test first)
 - [ ] Redesign R2: Draftline tokens (1:1 from arsenic_rf_project) + theme panel (8 palettes × Auto/Light/Dark)
 - [ ] Redesign R3: Draftline layout and components
 - [ ] Redesign R4: ADR + docs
@@ -29,6 +28,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] Fix: NPC arrival now clears `tx` and `ty`; old saves with a stale `ty` load as "no target" (2026-10-25)
 - [x] Redesign R1: split main.js into `game/` `ui/` `storage/`, readable code, ESLint + Prettier, 73 tests; old vs new matched step by step in the browser (2026-10-25)
 - [x] Slice 5: Add character dialog (name, tier, stats, faction, colour), Independents, save v2, `esc()` on innerHTML, 55 tests (2026-10-25)
 - [x] Renamed Tier Realms → G_Code (2026-10-25)

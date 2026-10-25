@@ -49,7 +49,10 @@ function moveNpc(c) {
   if (c.tx != null) {
     c.x += Math.sign(c.tx - c.x);
     c.y += Math.sign(c.ty - c.y);
-    if (c.x === c.tx && c.y === c.ty) c.tx = null;
+    if (c.x === c.tx && c.y === c.ty) {
+      c.tx = null;
+      c.ty = null;
+    }
   } else if (Math.random() < 0.4) {
     c.x = clamp(c.x + Math.floor(Math.random() * 3 - 1), 0, W - 1);
     c.y = clamp(c.y + Math.floor(Math.random() * 3 - 1), 0, H - 1);
