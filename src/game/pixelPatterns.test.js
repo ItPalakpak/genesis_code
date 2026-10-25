@@ -6,6 +6,7 @@ import {
   SPRITE_H,
   VARIANTS,
   SOIL,
+  BARK,
   shade,
   tileVariant,
   hasPattern,
@@ -67,6 +68,17 @@ describe('tile textures', () => {
     const seen = new Set();
     for (let x = 0; x < 40; x++) seen.add(tileVariant(x, 0));
     expect(seen.size).toBe(VARIANTS);
+  });
+});
+
+describe('bark', () => {
+  it('runs its grain up and down: most pixels match the one above them', () => {
+    expect(hasPattern(BARK)).toBe(true);
+    const px = tilePixels(BARK, 'side', '#6b4a2b', 0);
+    expect(px).toHaveLength(TILE * TILE);
+    let same = 0;
+    for (let i = TILE; i < px.length; i++) same += px[i] === px[i - TILE];
+    expect(same / (px.length - TILE)).toBeGreaterThan(0.7);
   });
 });
 

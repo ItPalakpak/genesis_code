@@ -33,6 +33,15 @@ import {
   universePoint,
   universeAt,
   scatter,
+  BIOMES,
+  streetBiome,
+  streetPlants,
+  PLANT_KINDS,
+  plantVoxels,
+  streetLandscape,
+  planetPlants,
+  snowCap,
+  planetClouds,
 } from './space.js';
 
 const SEED = '12,8/25,14/19,9/23,12/20,13';
@@ -366,5 +375,88 @@ describe('universe shapes', () => {
       expect(spread('x') + spread('z')).toBeGreaterThan(30);
     }
     expect(universePoint('u1', 0, 0, 0)).toEqual(universePoint('u1', 0, 0, 0));
+  });
+});
+
+describe('street landscapes', () => {
+  const seeds = Array.from({ length: 40 }, (_, i) => 'st' + i);
+  const g = gen(0, SEED);
+
+  it('puts every street in one biome, the same every visit, and uses all four', () => {
+    expect(streetBiome(SEED)).toBe(streetBiome(SEED));
+    expect(new Set(seeds.map(streetBiome))).toEqual(new Set(Object.keys(BIOMES)));
+  });
+
+  it("grows plants only on park tiles, with trees of the street's own biome", () => {
+    const plants = streetPlants(g, SEED);
+    expect(plants.length).toBeGreaterThan(0);
+    expect(plants.every((p) => g[p.y * W + p.x].n === NAMES.grass)).toBe(true);
+    const trees = BIOMES[streetBiome(SEED)].trees;
+    expect(plants.every((p) => trees.includes(p.kind) || p.kind === 'bush' || p.kind === 'flowers')).toBe(
+      true,
+    );
+    expect(streetPlants(g, SEED)).toEqual(plants);
+  });
+
+  it('builds every plant from cubes standing on the ground, inside its tile or just over the edge', () => {
+    for (const kind of PLANT_KINDS) {
+      const cubes = plantVoxels(kind, 'p1');
+      expect(cubes.length).toBeGreaterThan(0);
+      expect(Math.min(...cubes.map((c) => c.y))).toBe(0);
+      expect(cubes.every((c) => Math.abs(c.x) <= 2 && Math.abs(c.z) <= 2)).toBe(true);
+      expect(new Set(cubes.map((c) => `${c.x},${c.y},${c.z}`)).size).toBe(cubes.length); // no two cubes in one spot
+    }
+    expect(plantVoxels('oak', 'p1')).toEqual(plantVoxels('oak', 'p1'));
+  });
+
+  it('surrounds the city with land that rises from hills near the edge to mountains far away', () => {
+    const land = streetLandscape(SEED);
+    expect(land.every((c) => c.gx < 0 || c.gx >= W || c.gy < 0 || c.gy >= H)).toBe(true); // never on the map
+    expect(land).toHaveLength((W + 28) * (H + 28) - W * H);
+    const near = land.filter(
+      (c) => Math.min(Math.abs(c.gx + 0.5 - W / 2) - W / 2, 99) < 3 && c.gy >= 0 && c.gy < H,
+    );
+    const far = land.filter((c) => c.gx < -10 || c.gx >= W + 10);
+    const mean = (list) => list.reduce((s, c) => s + c.h, 0) / list.length;
+    expect(mean(far)).toBeGreaterThan(mean(near));
+    expect(land.every((c) => c.h >= 1 && /^#[0-9a-f]{6}$/i.test(c.c))).toBe(true);
+  });
+
+  it('differs from street to street', () => {
+    const a = streetLandscape('st1')
+      .map((c) => c.h)
+      .join();
+    const b = streetLandscape('st2')
+      .map((c) => c.h)
+      .join();
+    expect(a).not.toBe(b);
+  });
+});
+
+describe('planet landscapes', () => {
+  const g = gen(1, '12,8/25,14/19,9/23,12');
+
+  it('grows trees only on forest tiles, pines toward the poles and palms or jungle near the equator', () => {
+    const plants = planetPlants(g, 'p');
+    expect(plants.length).toBeGreaterThan(0);
+    expect(plants.every((p) => g[p.y * W + p.x].n === NAMES.forest)).toBe(true);
+    const lat = (p) => Math.abs(p.y + 0.5 - H / 2) / (H / 2);
+    expect(plants.filter((p) => lat(p) > 0.6).every((p) => p.kind === 'snowpine')).toBe(true);
+    expect(plants.filter((p) => lat(p) < 0.25).every((p) => p.kind === 'palm' || p.kind === 'jungle')).toBe(
+      true,
+    );
+  });
+
+  it('caps mountains with snow away from the equator', () => {
+    expect(snowCap('p', 5, 1)).toBe(true);
+    expect(snowCap('p', 5, H - 2)).toBe(true);
+  });
+
+  it('gives each planet its own cloud cover, from clear to cloudy', () => {
+    const counts = Array.from({ length: 40 }, (_, i) => planetClouds('pl' + i).length);
+    expect(Math.min(...counts)).toBeGreaterThanOrEqual(2);
+    expect(Math.max(...counts)).toBeGreaterThan(15);
+    expect(planetClouds('pl1')).toEqual(planetClouds('pl1'));
+    for (const cloud of planetClouds('pl1')) expect(Math.abs(cloud.lat)).toBeLessThanOrEqual(Math.PI * 0.4);
   });
 });

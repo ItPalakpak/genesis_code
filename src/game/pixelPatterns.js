@@ -243,14 +243,29 @@ const SIDES = {
   [NAMES.bld]: buildingSide,
 };
 export const SOIL = 'soil'; // the blocks under a ground tile in 3D
+export const BARK = 'bark'; // tree trunks and cacti in 3D: vertical streaks in the given colour
+
+function bark(base, r) {
+  const t = canvas16(base);
+  for (let x = 0; x < TILE; x++) {
+    const f = 0.82 + r() * 0.3; // each column of bark its own shade, so the grain runs up the trunk
+    for (let y = 0; y < TILE; y++) t.set(x, y, shade(base, r() < 0.1 ? f * 0.8 : f));
+  }
+  const kx = 3 + Math.floor(r() * 10);
+  const ky = 3 + Math.floor(r() * 10);
+  t.set(kx, ky, shade(base, 0.55)); // a knot
+  t.set(kx + 1, ky, shade(base, 0.65));
+  return t;
+}
 
 // Street and Planet tiles have pixel art; space tiles (stars, nebulae…) keep their flat colour.
-export const hasPattern = (name) => name in TOPS || name === SOIL;
+export const hasPattern = (name) => name in TOPS || name === SOIL || name === BARK;
 
 // 16×16 colours for one face ('top' or 'side') of a tile kind. Sides without art of their own use the top, darker.
 export function tilePixels(name, face, base, variant) {
   const r = rng(hs(name + ':' + face + ':' + variant));
   if (name === SOIL) return soil(r).px;
+  if (name === BARK) return bark(base, r).px;
   if (face === 'side' && SIDES[name]) return SIDES[name](base, r, variant).px;
   const top = TOPS[name](base, r, variant).px;
   return face === 'side' ? top.map((c) => shade(c, 0.85)) : top;
