@@ -32,7 +32,7 @@ function setup(canvas) {
   fitToScreen();
   scene = new THREE.Scene(); // each layer brings its own lights
 
-  camera = new THREE.PerspectiveCamera(50, WIDTH / HEIGHT, 0.5, 200);
+  camera = new THREE.PerspectiveCamera(50, WIDTH / HEIGHT, 0.5, 400); // far enough for the distant sky
   controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
   controls.zoomToCursor = true; // the wheel zooms toward what you point at, not the map centre
