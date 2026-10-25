@@ -349,9 +349,9 @@ export function pocketDimension(colour, size) {
 export function fold(from, to, colour, seed) {
   const r = rng(hs(seed + ':fold'));
   const length = from.distanceTo(to);
-  const shape = new THREE.PlaneGeometry(length, 1.6 + r() * 1.2, 48, 6);
+  const shape = new THREE.PlaneGeometry(length, 2.4 + r() * 1.6, 48, 6);
   const flat = shape.attributes.position.array.slice();
-  const ribbon = new THREE.Mesh(shape, additive({ color: colour, opacity: 0.18 }));
+  const ribbon = new THREE.Mesh(shape, additive({ color: colour, opacity: 0.28 }));
   const group = new THREE.Group();
   group.add(ribbon);
   group.position.copy(from).add(to).multiplyScalar(0.5);
