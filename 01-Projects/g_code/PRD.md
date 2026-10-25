@@ -5,7 +5,7 @@ created: 2026-10-25
 project: "[[g_code]]"
 ---
 
-# PRD — g_code (Tier Realms)
+# PRD — g_code (G_Code)
 
 > Started from the prototype `tier-realms.html`. Answers from Rex on 2026-10-25.
 

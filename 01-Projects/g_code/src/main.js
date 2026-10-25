@@ -76,7 +76,7 @@ function boot(){let raw=null;try{raw=localStorage.getItem(SAVE_KEY)}catch(e){sto
   catch(e){try{localStorage.setItem(SAVE_KEY+'.broken',raw)}catch(e2){stopSaving(e2)}log('Your save could not be read ('+e.message+') It was kept as a backup; starting a new story.')}
  V=view();log(`Our story opens in ${V.name}. Move with WASD, dive with Z, climb with X, and the world will write itself around you.`);ui()}
 $('exp').onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(snapshot(path,hero,views),null,1)],{type:'application/json'})),a=document.createElement('a');
- a.href=url;a.download='tier-realms-save.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);log('A copy of the story was saved as tier-realms-save.json.')};
+ a.href=url;a.download='g-code-save.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);log('A copy of the story was saved as g-code-save.json.')};
 $('imp').onclick=()=>$('imp-file').click();
 $('imp-file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
  try{load(JSON.parse(await f.text()));saveNow();log(`Imported ${f.name}. The story resumes in ${V.name}.`)}catch(err){log('Import failed: '+err.message)}};
