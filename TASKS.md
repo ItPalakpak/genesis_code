@@ -7,7 +7,6 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
-- [ ] Redesign R3: Draftline layout and components
 - [ ] Redesign R4: ADR + docs
 
 ## Backlog
@@ -27,6 +26,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] Redesign R3: Draftline frame, top strip (Layer/Realm), path bar, map sheet + log, side column (dossier with bar stats, actions, world), #tip and dialog in panel style, theme-aware canvas labels; checked desktop, 375px, 3 palettes (2026-10-25)
 - [x] Redesign R2: Draftline tokens 1:1 + kit, Google Fonts (Archivo, IBM Plex Mono), grid paper, theme panel (8 palettes × Auto/Light/Dark) saved per browser (2026-10-25)
 - [x] Fix: NPC arrival now clears `tx` and `ty`; old saves with a stale `ty` load as "no target" (2026-10-25)
 - [x] Redesign R1: split main.js into `game/` `ui/` `storage/`, readable code, ESLint + Prettier, 73 tests; old vs new matched step by step in the browser (2026-10-25)

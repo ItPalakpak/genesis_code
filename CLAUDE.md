@@ -45,9 +45,9 @@ g_code/
 │  ├─ storage/persist.js   # localStorage autosave, boot/load, export, import, new world
 │  ├─ styles/              # Draftline design system (see Conventions)
 │  │  ├─ tokens.css        # 1:1 copy of arsenic_rf_project report.css lines 1-31: 8 palettes × light/dark
-│  │  ├─ draftline-kit.css # 1:1 copy: page base + grid paper, .k, .toggle/.btn, theme panel, .small
+│  │  ├─ draftline-kit.css # 1:1 copy: page base + grid paper, .k, .toggle/.btn, theme panel, frame/strip/sheet, box, bars, #tip, .sel
 │  │  └─ theme-swatches.css# palette previews (arsenic's inline styles moved to CSS)
-│  └─ style.css            # game page styles, on Draftline tokens
+│  └─ style.css            # G_Code layout on the kit: strip extras, map sheet, side column, dossier, log, dialog (BEM)
 ├─ prototype/tier-realms.html  # original single-file version, kept as reference (do not edit)
 ├─ eslint.config.js, .prettierrc.json, .prettierignore
 ├─ package.json            # scripts: dev, build, preview, test, lint, format, format:check
@@ -89,7 +89,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 | `zoomIn/Out`, `move`, `clickTile`, `talk`… | actions.js | player actions; return the line to log |
 | `snapshot()` / `restore()` | save.js | state ↔ plain data (v2); `restore` throws `Save rejected: …` before changing anything |
 | `checkCustom()`, `esc()` | custom.js | one rule set for the Add form and save loading; `esc` for text in innerHTML |
-| `render()`, `dossier()` | ui/panels.js | breadcrumb + side card (every 700 ms and after each action) |
+| `render()`, `dossier()` | ui/panels.js | strip Layer/Realm, path bar, side card (every 700 ms and after each action) |
 | `boot`, `saveNow`, `importFile`… | storage/persist.js | load on start, autosave every 5 s + `pagehide`, Export/Import/New world |
 
 ## Conventions
@@ -131,7 +131,10 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - Canvas name labels are drawn above the tile with no clamping: a selected character in row 0 or near the right edge gets its label cut off.
 - `innerHTML` is used for the card, tooltip and breadcrumb. Every character text field goes through `esc()` there;
   any new text you add to those strings must too (the log and canvas use textContent/fillText and are safe).
-- Canvas colours are hard-coded in `P`, so dark/light theme only affects the page chrome, not the map.
+- Map tiles and sprites use game colours (`P` in world.js); labels, markers and the selection box use the theme's ink/paper/accent,
+  re-read on `THEME_EVENT` and on system light/dark change (ui/canvas.js).
+- Layout: frame → sticky top strip (G_Code | Layer | Realm | Theme) + path bar → two columns (map + log | dossier, actions, world),
+  stacked below 960px; the Layer cell hides below 760px (kit rule). Checked at 375px: no sideways scroll.
 - Mobile: hover tooltip and double-click zoom need a mouse. The pad and Zoom buttons work on touch.
   UNVERIFIED: not tested on a real phone.
 
