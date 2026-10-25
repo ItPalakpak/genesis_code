@@ -28,6 +28,7 @@ g_code/
 │  │  ├─ world.js          # hashing, noise, map gen, names, mk(), tiers, duel()
 │  │  ├─ state.js          # the one shared `state` object + hero + lookups (currentView, characterAt, fullName…)
 │  │  ├─ realms.js         # realm records + multiverses: keys, seeds, add/edit/delete, buildView()
+│  │  ├─ search.js         # search index over seen/made realms, multiverses, characters; ranked results
 │  │  ├─ sim.js            # fight() and tick(): NPC movement, fights, flavour lines
 │  │  ├─ actions.js        # player actions (zoom, move, talk…, addCustom); each returns a story line
 │  │  ├─ save.js           # save format v3: snapshot() / restore() with full validation (v1/v2 still load)
@@ -40,6 +41,7 @@ g_code/
 │  │  ├─ controls.js       # action buttons, tempo, Export/Import/New world
 │  │  ├─ addDialog.js      # Add character dialog
 │  │  ├─ realmPanel.js     # Realm panel: multiverse switcher, add/edit/delete realms, shared realm dialog
+│  │  ├─ search.js         # Search panel in the top strip ("/" opens it); clicking a result calls goTo()
 │  │  ├─ log.js            # "The Story So Far" (textContent)
 │  │  ├─ theme.js          # Theme panel: palette + Auto/Light/Dark, saved as g_code-palette / g_code-mode
 │  │  └─ dom.js            # $(id)
@@ -127,11 +129,10 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - A save that fails to load is copied to `…save.broken` and a new story starts. "New world" sets `saveOff` before reloading,
   otherwise the `pagehide` autosave would write the old world straight back.
 - **Hero is shared across all views** (one object), so the hero's tier and stats carry between layers; NPCs do not.
-- Faction `-1` (the hero and "Independent" custom characters) is a rival to everyone, including other `-1`s.
-- Custom characters live in `state.view.npcs` after the 6 generated ones (flag `custom:1`). Max 6 per view.
-- Hover/click finds only the **first** character on a tile; a new character stacks on the controller's tile until it wanders off.
-- Game keys are ignored while any dialog is open (else typing W/A/S/D/Z/X moves or zooms).
-- NPCs with relation `<= -2` hunt the **currently controlled** character, not always the hero.
+- Faction `-1` (hero, Independents) is everyone's rival; NPCs with relation ≤ −2 hunt the currently controlled character.
+- Custom characters sit in `state.view.npcs` after the 6 generated ones (`custom:1`, max 6). Hover/click finds only the first character on a tile.
+- Game keys pause while a dialog is open or a text field has focus (`isTyping` in ui/dom.js). Closing a panel must blur
+  focus inside it, or keys stay paused. Search covers only seen/made realms (the world is ~infinite); names repeat, so results show the tile.
 - `Empower` caps at the last tier (High Multiverse) and stats at 99. Relation is clamped to −3…+3. Street (L=0) is the deepest layer.
 - Each layer's NPCs start at its `BASE` tier + 0–2 (Planet: Town–Mountain, Multiverse: Low Multiverse–Multiverse).
   The hero stays City Block level everywhere, so the card says "Tiny at this scale" from the Planet layer up.

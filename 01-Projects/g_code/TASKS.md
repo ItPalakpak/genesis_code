@@ -7,7 +7,6 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
-- [ ] Realms D: Search (characters, realms, multiverses); clicking a result opens it
 
 ## Backlog
 - [ ] Slice 6: Three.js 3D Planet view (sphere coloured from the Planet layer map), toggle 2D/3D
@@ -27,6 +26,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] Realms D: Search panel ("/" or Search button) over multiverses, seen/made realms and characters; clicking or Enter opens it via `goTo` (selects characters); 128 tests (2026-10-25)
 - [x] Realms C: Realm panel (multiverse switcher, new/delete multiverse, edit/delete current realm, add/edit/delete/restore the picked tile's realm), picked-tile marker, 118 tests (2026-10-25)
 - [x] Realms B: realm records + multiverses (`game/realms.js`), add/edit/delete actions, erased tiles can't be entered, save v3 (v1/v2 load), 115 tests (2026-10-25)
 - [x] Realms A: path bar names are links; `jumpTo(depth)` lands on the tile you came from; mouse + keyboard (2026-10-25)
