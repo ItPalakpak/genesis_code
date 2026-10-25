@@ -6,6 +6,7 @@ import { ORIGINAL, isErased } from './realms.js';
 import { newChronicle } from './story.js';
 import {
   zoomIn,
+  canEnter,
   zoomOut,
   jumpTo,
   clickTile,
@@ -64,6 +65,20 @@ describe('zooming', () => {
     expect(state.path[0]).toMatchObject({ x: 3, y: 4 });
     expect([hero.x, hero.y]).toEqual([20, 13]);
     expect(state.view.L).toBe(4);
+  });
+
+  it('refuses to enter a sun: nothing can live inside one', () => {
+    for (let i = 0; i < 3; i++) {
+      state.hover = { x: 3, y: 4 };
+      zoomIn();
+    }
+    expect(state.view.L).toBe(2); // Multiverse → Universe → Galaxy → Star System
+    state.hover = { x: 20, y: 13 };
+    expect(state.view.g[13 * 40 + 20].n).toBe('sun');
+    expect(zoomIn()).toMatch(/sun/i);
+    expect(state.path).toHaveLength(3);
+    expect(canEnter(state.view.g[13 * 40 + 20])).toBe(false);
+    expect(canEnter(state.view.g[0])).toBe(true); // deep space at the corner
   });
 
   it('comes back out to the tile it entered', () => {

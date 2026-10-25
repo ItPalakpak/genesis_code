@@ -1,5 +1,6 @@
 // Decorations for the space layers: heavenly bodies that make a realm feel alive but are not realms you can enter.
-// None of them has userData.pick, so clicks pass through them to the map's own tiles behind.
+// None of them has userData.pick, so clicks pass through them to the map's own tiles behind, except the cores of
+// bodies nothing could live on (stars, black holes, pulsars, quasars): those are userData.solid and swallow the click.
 // Anything that moves sets userData.tick(seconds); scene.js calls every tick once per frame.
 import * as THREE from 'three';
 import { hs, rng } from '../../game/world.js';
@@ -149,6 +150,7 @@ export function hotStar(size, colour = '#9fc4ff') {
     new THREE.MeshBasicMaterial({ color: '#f4f8ff' }),
   );
   const corona = glow(colour, size * 1.4, 0.7);
+  core.userData.solid = true;
   group.add(core, glow('#ffffff', size * 0.6), corona);
   let t = 0;
   group.userData.tick = (dt) => {
@@ -165,6 +167,7 @@ export function redGiant(size) {
     new THREE.IcosahedronGeometry(size * 0.3, 2),
     new THREE.MeshBasicMaterial({ color: '#ff7a4a' }),
   );
+  body.userData.solid = true;
   group.add(body, glow('#ff5a3a', size * 1.6, 0.55));
   return group;
 }
@@ -173,9 +176,12 @@ export function redGiant(size) {
 export function neutronStar(seed) {
   const r = rng(hs(seed + ':pulsar'));
   const group = new THREE.Group();
-  group.add(
-    new THREE.Mesh(new THREE.IcosahedronGeometry(0.08, 1), new THREE.MeshBasicMaterial({ color: '#ffffff' })),
+  const core = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(0.08, 1),
+    new THREE.MeshBasicMaterial({ color: '#ffffff' }),
   );
+  core.userData.solid = true;
+  group.add(core);
   group.add(glow('#bfe0ff', 0.8));
   const beams = new THREE.Group();
   for (const dir of [1, -1]) {
@@ -201,9 +207,12 @@ export function neutronStar(seed) {
 export function blackHole(size, seed) {
   const r = rng(hs(seed + ':hole'));
   const group = new THREE.Group();
-  group.add(
-    new THREE.Mesh(new THREE.SphereGeometry(size, 32, 16), new THREE.MeshBasicMaterial({ color: '#000000' })),
+  const hole = new THREE.Mesh(
+    new THREE.SphereGeometry(size, 32, 16),
+    new THREE.MeshBasicMaterial({ color: '#000000' }),
   );
+  hole.userData.solid = true;
+  group.add(hole);
   const ring = new THREE.Mesh(
     new THREE.TorusGeometry(size * 1.08, size * 0.05, 8, 64),
     additive({ color: '#ffe8c0' }),
@@ -230,6 +239,7 @@ export function blackHole(size, seed) {
   tilt.add(disc);
   tilt.rotation.x = -Math.PI / 2 + (r() - 0.5) * 0.8;
   tilt.rotation.z = (r() - 0.5) * 0.6;
+  disc.userData.solid = ring.userData.solid = true;
   group.add(tilt, ring, glow('#ffb070', size * 5, 0.25));
   ring.onBeforeRender = (renderer, scene, camera) => ring.quaternion.copy(camera.quaternion); // light bent round it always faces you
   group.userData.tick = (dt) => (disc.rotation.z += dt * 0.6);
@@ -242,7 +252,9 @@ export function blackHole(size, seed) {
 export function quasar(seed, size) {
   const r = rng(hs(seed + ':quasar'));
   const group = new THREE.Group();
-  group.add(glow('#ffffff', size * 0.8), glow('#c8b8ff', size * 2.6, 0.7));
+  const heart = glow('#ffffff', size * 0.8);
+  heart.userData.solid = true;
+  group.add(heart, glow('#c8b8ff', size * 2.6, 0.7));
   const jets = new THREE.Group();
   const beams = [];
   for (const dir of [1, -1]) {

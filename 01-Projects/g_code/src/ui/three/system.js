@@ -35,7 +35,7 @@ function star(radius) {
     new THREE.IcosahedronGeometry(radius, 2),
     new THREE.MeshBasicMaterial({ color: SUN }),
   );
-  body.userData.pick = pickDisc; // the tile under the point you clicked
+  body.userData.solid = true; // nothing lives in a sun: clicking it does nothing (see canEnter in actions.js)
   group.add(body, glow(SUN, radius * 5));
   return group;
 }

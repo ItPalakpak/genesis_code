@@ -131,6 +131,8 @@ export function tileAt(event) {
     const c = who.object.userData.character;
     return { x: c.x, y: c.y };
   }
-  const hit = raycaster.intersectObjects(layer.world.children, true).find((h) => h.object.userData.pick);
-  return hit ? hit.object.userData.pick(hit) : null;
+  const hit = raycaster
+    .intersectObjects(layer.world.children, true)
+    .find((h) => h.object.userData.pick || h.object.userData.solid);
+  return hit?.object.userData.pick ? hit.object.userData.pick(hit) : null; // a solid body (a sun…) swallows the click
 }
