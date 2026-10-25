@@ -5,6 +5,7 @@
 // ('root', '12,8', '12,8/25,14'…) so existing saves and maps stay identical; added multiverses are prefixed ('mv2:root').
 // Seeds: same as the key, except a realm re-made with "Add realm" carries '@gen', so its whole subtree is regenerated.
 import { keyP, mk, gen, placeName, P, NAMES, W } from './world.js';
+import { streetBiome, tintParks } from './space.js';
 
 export const ORIGINAL = 'root';
 export const TOP = 5; // layer index of a multiverse
@@ -103,10 +104,11 @@ function decorate(world, view, root, path) {
 
 export function buildView(world, root, path) {
   const view = mk(layerOf(path), seedKey(world.realms, root, path));
+  const key = realmKey(root, path);
+  if (view.L === 0) view.g = tintParks(view.g, streetBiome(key)); // same key as the 3D view, so both agree
   view.baseG = view.g;
   decorate(world, view, root, path);
   view.name = realmName(world, root, path);
-  const key = realmKey(root, path);
   view.npcs.forEach((npc, i) => {
     npc.home = view.name;
     npc.id = `${key}#${i}`; // stable across reloads: the story chronicle remembers characters by id

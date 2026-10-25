@@ -367,6 +367,24 @@ export const BIOMES = {
 };
 export const streetBiome = (seed) => Object.keys(BIOMES)[hs(seed + ':biome') % 4];
 
+// Park colours by biome: snow on snowy streets, sand in the desert, a deeper green in the tropics.
+const PARKS = {
+  temperate: P.grass,
+  desert: ['#d9c27a', '#cfb56c'],
+  snowy: P.ice,
+  tropical: ['#3f9a3c', '#48a644'],
+};
+
+// A street map with its park tiles recoloured for the biome; the tiles keep their kind ('park').
+export function tintParks(g, biome) {
+  const palette = PARKS[biome];
+  return g.map((cell) =>
+    cell.n === NAMES.grass
+      ? { ...cell, c: palette[Math.max(0, P.grass.indexOf(cell.c)) % palette.length] }
+      : cell,
+  );
+}
+
 // Plants on a street's park tiles: about a third get a tree of the biome's kinds, some a bush or flowers.
 export function streetPlants(g, seed) {
   const biome = BIOMES[streetBiome(seed)];
