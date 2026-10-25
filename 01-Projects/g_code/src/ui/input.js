@@ -1,6 +1,6 @@
 // Mouse on the map, keyboard (WASD/arrows, Z/X) and the on-screen pad.
 import { state, characterAt } from '../game/state.js';
-import { zoomIn, zoomOut, move, clickTile } from '../game/actions.js';
+import { zoomIn, zoomOut, jumpTo, move, clickTile } from '../game/actions.js';
 import { tileFromEvent } from './canvas.js';
 import { render, showHint, showTip, clearHover } from './panels.js';
 import { say } from './log.js';
@@ -58,6 +58,10 @@ export function bindInput({ isTyping }) {
 
   document.querySelectorAll('.pad button').forEach((b) => {
     b.onclick = () => move(...b.dataset.d.split(',').map(Number));
+  });
+  $('crumb').addEventListener('click', (e) => {
+    const link = e.target.closest('[data-depth]');
+    if (link) act(jumpTo)(Number(link.dataset.depth));
   });
   $('zi').onclick = act(zoomIn);
   $('zo').onclick = act(zoomOut);

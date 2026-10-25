@@ -7,9 +7,13 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
-- [ ] Slice 6: Three.js 3D Planet view (sphere coloured from the Planet layer map), toggle 2D/3D
+- [ ] Realms B: realm records + multiple multiverses (game/realms.js), save v3
+- [ ] Realms C: Realm panel — add / edit / delete realms at every layer, Add multiverse + switcher
+- [ ] Realms D: Search (characters, realms, multiverses); clicking a result opens it
 
 ## Backlog
+- [ ] Slice 6: Three.js 3D Planet view (sphere coloured from the Planet layer map), toggle 2D/3D
+
 - [ ] Slice 7: 3D Star System view (sun, planets on orbits, asteroid belt)
 - [ ] Slice 8: 3D Galaxy and Universe views (spiral stars, clusters, filaments)
 - [ ] Slice 9: 3D Multiverse view (universe bubbles)
@@ -25,6 +29,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] Realms A: path bar names are links; `jumpTo(depth)` lands on the tile you came from; mouse + keyboard (2026-10-25)
 - [x] Redesign R4: ADR [[0006-g-code-draftline-redesign-and-module-split]], docs finished (2026-10-25)
 - [x] Redesign R3: Draftline frame, top strip (Layer/Realm), path bar, map sheet + log, side column (dossier with bar stats, actions, world), #tip and dialog in panel style, theme-aware canvas labels; checked desktop, 375px, 3 palettes (2026-10-25)
 - [x] Redesign R2: Draftline tokens 1:1 + kit, Google Fonts (Archivo, IBM Plex Mono), grid paper, theme panel (8 palettes × Auto/Light/Dark) saved per browser (2026-10-25)

@@ -23,6 +23,25 @@
   color: var(--accent);
   font-weight: 600;
 }
+.crumb {
+  font: inherit;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--muted);
+  text-underline-offset: 3px;
+}
+.crumb:hover {
+  color: var(--accent);
+  text-decoration-color: var(--accent);
+}
+.crumb:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
 
 /* Two columns: map sheet + side column; stacked below 960px */
 .play {
