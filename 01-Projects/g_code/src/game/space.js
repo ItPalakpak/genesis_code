@@ -187,7 +187,7 @@ export function galaxyHalo(seed, count) {
 
 // Universe: the cosmic web floats at different heights, so it reads as 3D. Rows are one unit, like columns.
 export const UNIVERSE_ROW = 1;
-const WEB_DEPTH = 6; // heights run from -3 to +3
+const WEB_DEPTH = 10; // heights run from -5 to +5: a web with real depth, not a sheet
 
 export const universeDepth = (seed, x, y) => (noise(seed + ':depth', x, y, 7) - 0.5) * WEB_DEPTH;
 
@@ -216,6 +216,7 @@ export function filamentLinks(g) {
 // Multiverse: one bubble universe per Voronoi seed of the map. gen() measures rows as 1.2 units.
 export const MULTIVERSE_ROW = 1.2;
 const BUBBLE_MIN = 1.5;
+const BUBBLE_LIFT = 8; // bubbles float up to 4 above or below the middle
 const BUBBLE_SHARE = 0.45; // of the distance to the nearest other bubble, so neighbours never touch
 
 export function bubbles(seed) {
@@ -224,8 +225,55 @@ export function bubbles(seed) {
     z: (p.y - H / 2) * MULTIVERSE_ROW,
     hue: p.hue,
   }));
+  const lift = rng(hs(seed + ':lift'));
   return centres.map((c) => {
     const nearest = Math.min(...centres.filter((o) => o !== c).map((o) => Math.hypot(o.x - c.x, o.z - c.z)));
-    return { ...c, r: Math.max(BUBBLE_MIN, nearest * BUBBLE_SHARE) };
+    // Heights spread the bubbles through space instead of laying them on one plane.
+    return { ...c, y: (lift() - 0.5) * BUBBLE_LIFT, r: Math.max(BUBBLE_MIN, nearest * BUBBLE_SHARE) };
+  });
+}
+
+// The `count` closest pairs of bubbles, nearest first: where folds and wormholes join universes.
+export function bubblePairs(list, count) {
+  const pairs = [];
+  for (let i = 0; i < list.length; i++)
+    for (let j = i + 1; j < list.length; j++)
+      pairs.push({
+        i,
+        j,
+        d: Math.hypot(list[i].x - list[j].x, list[i].y - list[j].y, list[i].z - list[j].z),
+      });
+  return pairs.sort((a, b) => a.d - b.d).slice(0, count);
+}
+
+// Filament tiles where three or more strands meet: the bright knots of the cosmic web.
+export function webNodes(g) {
+  const isFil = (x, y) => x >= 0 && x < W && y >= 0 && y < H && g[y * W + x].n === NAMES.fil;
+  const nodes = [];
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      if (!isFil(x, y)) continue;
+      let around = 0;
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && isFil(x + dx, y + dy)) around++;
+      if (around >= 3) nodes.push({ x, y });
+    }
+  return nodes;
+}
+
+// Fixed spots for decorations: spread evenly over a ring (inner…outer from the centre) and up to height/2 above or
+// below it. k (0…1) and roll (an angle) give each spot its own size and turn.
+export function scatter(seed, count, { inner = 0, outer, height = 0 }) {
+  const r = rng(hs(seed + ':scatter'));
+  return Array.from({ length: count }, () => {
+    const dist = Math.sqrt(inner * inner + r() * (outer * outer - inner * inner)); // even over the ring's area
+    const a = r() * 2 * Math.PI;
+    return {
+      x: dist * Math.cos(a),
+      y: (r() - 0.5) * height,
+      z: dist * Math.sin(a),
+      k: r(),
+      roll: r() * 2 * Math.PI,
+    };
   });
 }

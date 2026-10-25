@@ -11,8 +11,11 @@ import {
   orbitSpeed,
   orbitTilt,
   orbitPoint,
+  scatter,
+  skyPlaces,
 } from '../../game/space.js';
 import { glow, starfield, distantSky } from './env.js';
+import { deadPlanet, comet, rockRing, dustCloud, hotStar } from './bodies.js';
 
 const SPACE = 0x05060f;
 const SUN = '#ffd24a';
@@ -21,7 +24,6 @@ const STAR_RADIUS = 0.7; // a sun the player added away from the centre
 const ORBIT_LINE = 0x3a4170;
 const ROCKS_PER_TILE = 4;
 const ROCK_COLOURS = ['#777777', '#5e5e5e', '#8a7f72'];
-const MAX_STEP = 0.1; // seconds: after a pause (hidden tab) planets carry on instead of jumping
 const UP = new THREE.Vector3(0, 1, 0);
 
 const cellAt = (g, x, y) => g[y * W + x];
@@ -123,6 +125,35 @@ function pickFloor() {
   return floor;
 }
 
+const CLOUD_COLOURS = ['#6b4fa0', '#4f6ba0', '#a0604f'];
+
+// What fills a system besides its map tiles: dead worlds, comets, an outer rock ring (in half the systems),
+// dust clouds at the edge, and far off a star too hot for life and a big nebula. None of these can be entered.
+function decorations(seed) {
+  const group = new THREE.Group();
+  const count = (name, min, spread) => min + (hs(seed + ':' + name) % spread);
+  for (let i = 0; i < count('dead', 1, 3); i++) {
+    const orbit = 3.5 + (hs(seed + ':deadorbit' + i) % 1450) / 100; // 3.5 – 18
+    group.add(deadPlanet(seed + ':' + i, orbit, orbitTilt(seed, 'dead' + i, 0)));
+  }
+  for (let i = 0; i < count('comets', 1, 2); i++)
+    group.add(comet(seed + ':' + i, orbitTilt(seed, 'comet' + i, 0)));
+  if (hs(seed + ':ring') % 2 === 0) group.add(rockRing(seed, 18.5, 260, orbitTilt(seed, 'ring', 0)));
+  scatter(seed + ':clouds', 2, { inner: 17, outer: 24, height: 4 }).forEach((p, i) => {
+    const cloud = dustCloud(seed + ':c' + i, CLOUD_COLOURS[i % CLOUD_COLOURS.length], 5 + p.k * 3);
+    cloud.position.set(p.x, p.y, p.z);
+    group.add(cloud);
+  });
+  const [hot] = skyPlaces(seed + ':hot', 1, 120, 140, -0.6, 0.2);
+  const scorcher = hotStar(10);
+  scorcher.position.set(hot.x, hot.y, hot.z);
+  const [far] = skyPlaces(seed + ':nebula', 1, 160, 175, -0.7, -0.2);
+  const nebula = dustCloud(seed + ':nebula', CLOUD_COLOURS[hs(seed + ':nc') % CLOUD_COLOURS.length], 40);
+  nebula.position.set(far.x, far.y, far.z);
+  group.add(scorcher, nebula);
+  return group;
+}
+
 export function buildSystem(view, seed) {
   const world = new THREE.Group();
   const centre = { x: W / 2, y: H / 2 };
@@ -150,6 +181,7 @@ export function buildSystem(view, seed) {
 
   const light = new THREE.PointLight(0xfff1c0, 3, 0, 0); // no falloff: outer planets stay visible
   world.add(new THREE.AmbientLight(0xffffff, 0.35), light, starfield(seed), distantSky(seed), pickFloor());
+  world.add(decorations(seed));
 
   // Planets on their orbits now; called once here so the first frame is right.
   const place = () => {
@@ -162,8 +194,7 @@ export function buildSystem(view, seed) {
 
   return {
     world,
-    update(seconds) {
-      const dt = Math.min(seconds, MAX_STEP);
+    update(dt) {
       for (const p of planets) {
         p.angle += p.speed * dt;
         p.body.rotation.y += dt * 0.6;
