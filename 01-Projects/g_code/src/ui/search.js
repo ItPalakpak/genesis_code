@@ -4,7 +4,7 @@ import { search, MAX_RESULTS } from '../game/search.js';
 import { state, hero } from '../game/state.js';
 import { goTo } from '../game/actions.js';
 import { render } from './panels.js';
-import { say } from './log.js';
+import { report } from './story.js';
 import { $, isTyping } from './dom.js';
 
 const DEBOUNCE_MS = 120;
@@ -62,7 +62,7 @@ function openResult(i) {
   const r = results[i];
   if (!r) return;
   open(false);
-  say(goTo(r.root, r.path, r.char || null));
+  report(goTo(r.root, r.path, r.char || null));
   render();
 }
 

@@ -4,6 +4,7 @@ import { state } from '../game/state.js';
 import { addCustom, canAddCustom, addCustomRefusal } from '../game/actions.js';
 import { STAT_LABELS, render } from './panels.js';
 import { say } from './log.js';
+import { report } from './story.js';
 import { $ } from './dom.js';
 
 function open() {
@@ -47,7 +48,7 @@ export function bindAddDialog({ onAdded }) {
       return;
     }
     $('add-dlg').close();
-    say(line);
+    report(line);
     render();
     onAdded();
   };

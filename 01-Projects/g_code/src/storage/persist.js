@@ -4,6 +4,9 @@ import { snapshot, restore } from '../game/save.js';
 import { state, hero, currentView } from '../game/state.js';
 import { render } from '../ui/panels.js';
 import { say } from '../ui/log.js';
+import { beginStory, showWholeBook } from '../ui/story.js';
+import { newChronicle } from '../game/story.js';
+import { newBook } from '../game/book.js';
 
 // Kept from the old "Tier Realms" name so existing saves still load.
 const SAVE_KEY = 'g_code.tier-realms.save';
@@ -39,6 +42,10 @@ function load(data) {
   state.view = currentView();
   state.controlled = hero;
   state.selected = null;
+  state.chronicle = r.story?.chronicle || newChronicle();
+  state.book = r.story?.book || newBook();
+  showWholeBook();
+  if (!r.story) beginStory(); // saves from before v4 have no story yet
   render();
 }
 
@@ -63,9 +70,8 @@ export function boot() {
     }
   }
   state.view = currentView();
-  say(
-    `Our story opens in ${state.view.name}. Move with WASD, dive with Z, climb with X, and the world will write itself around you.`,
-  );
+  beginStory();
+  say('Move with WASD, dive with Z, climb with X. The story writes itself as the world moves.');
   render();
 }
 

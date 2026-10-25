@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { snapshot, restore, SAVE_VERSION } from './save.js';
 import { keyP, mk } from './world.js';
 import { decorate } from './custom.js';
+import { newChronicle, record, advance } from './story.js';
 import { ORIGINAL, addMultiverse, addRealm, editRealm, deleteRealm, realmKey, buildView } from './realms.js';
 
 const worldOf = (s) => ({
@@ -195,7 +196,7 @@ describe('restore rejects bad files', () => {
   const bad = [
     ['not an object', () => null],
     ['a list instead of an object', () => []],
-    ['an unknown version', (d) => ({ ...d, version: 4 })],
+    ['an unknown version', (d) => ({ ...d, version: 5 })],
     ['a path step off the grid', (d) => ({ ...d, path: [{ x: 40, y: 0 }] })],
     ['a path deeper than Street', (d) => ({ ...d, path: Array(6).fill({ x: 1, y: 1 }) })],
     ['a tier above High Multiverse', (d) => ({ ...d, hero: { ...d.hero, t: 30 } })],
@@ -291,4 +292,78 @@ describe('character ids after loading', () => {
     const r = roundTrip(s);
     expect(r.views[s.key].npcs.map((n) => n.id)).toEqual(s.views[s.key].npcs.map((n) => n.id));
   });
+});
+
+describe('save v4: the story', () => {
+  const told = () => {
+    const s = playedState();
+    const chronicle = newChronicle();
+    advance(chronicle);
+    record(chronicle, { kind: 'begin', layer: 1, place: s.key, placeName: 'Veto Prime' });
+    record(chronicle, {
+      kind: 'talk',
+      a: 'hero',
+      b: s.views[s.key].npcs[0].id,
+      aName: 'Aren',
+      bName: 'Marvi',
+      rel: 1,
+    });
+    chronicle.narration = {
+      recent: ['meet:0'],
+      lastAmbient: -1000,
+      fightTimes: [],
+      pending: 0,
+      pairs: {},
+      opened: true,
+    };
+    const book = {
+      pages: [
+        { type: 'chapter', number: 1, title: 'The Wanderer' },
+        { type: 'p', text: 'It began, as such stories do, with a traveller.', tags: ['arrival'] },
+      ],
+      told: chronicle.seq,
+    };
+    return { ...s, chronicle, book };
+  };
+  const dataOf = (s) =>
+    JSON.parse(JSON.stringify(snapshot({ ...worldOf(s), chronicle: s.chronicle, book: s.book }, s.hero)));
+
+  it('round-trips the chronicle and the pages', () => {
+    const s = told();
+    const r = restore(dataOf(s));
+    expect(r.story.chronicle).toEqual(JSON.parse(JSON.stringify(s.chronicle)));
+    expect(r.story.book).toEqual(s.book);
+  });
+
+  it('loads a v3 save with no story (the game starts a new chronicle)', () => {
+    const data = dataOf(told());
+    data.version = 3;
+    delete data.story;
+    expect(restore(data).story).toBeNull();
+  });
+
+  const bad = [
+    ['pages that are not a list', (d) => (d.story.book.pages = 'x')],
+    ['a page of an unknown type', (d) => d.story.book.pages.push({ type: 'script', text: 'x' })],
+    [
+      'a paragraph over 4000 characters',
+      (d) => d.story.book.pages.push({ type: 'p', text: 'x'.repeat(4001) }),
+    ],
+    [
+      'a chapter without a whole number',
+      (d) => d.story.book.pages.push({ type: 'chapter', number: 1.5, title: 'T' }),
+    ],
+    ['too many pages', (d) => (d.story.book.pages = Array(500).fill({ type: 'p', text: 'x' }))],
+    ['tension out of range', (d) => (d.story.chronicle.tension = 400)],
+    ['a negative beat counter', (d) => (d.story.chronicle.seq = -1)],
+    ['beats that are not objects', (d) => (d.story.chronicle.beats = [1, 2])],
+    ['memory that is not an object', (d) => (d.story.chronicle.memory = [])],
+  ];
+  for (const [name, mutate] of bad) {
+    it('rejects ' + name, () => {
+      const d = dataOf(told());
+      mutate(d);
+      expect(() => restore(d)).toThrow(/^Save rejected: /);
+    });
+  }
 });

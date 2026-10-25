@@ -3,7 +3,7 @@ import { state, characterAt } from '../game/state.js';
 import { zoomIn, zoomOut, jumpTo, move, clickTile } from '../game/actions.js';
 import { tileFromEvent } from './canvas.js';
 import { render, showHint, showTip, clearHover } from './panels.js';
-import { say } from './log.js';
+import { report } from './story.js';
 import { $ } from './dom.js';
 
 const KEY_MOVES = {
@@ -17,11 +17,11 @@ const KEY_MOVES = {
   arrowright: [1, 0],
 };
 
-// Runs an action, logs its line and redraws the side panel.
+// Runs an action, tells the story (or shows its refusal as a note) and redraws the side panel.
 export const act =
   (fn) =>
   (...args) => {
-    say(fn(...args));
+    report(fn(...args));
     render();
   };
 

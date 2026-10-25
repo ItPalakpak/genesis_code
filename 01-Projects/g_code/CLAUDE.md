@@ -30,9 +30,10 @@ g_code/
 │  │  ├─ realms.js         # realm records + multiverses: keys, seeds, add/edit/delete, buildView()
 │  │  ├─ search.js         # search index over seen/made realms, multiverses, characters; ranked results
 │  │  ├─ story.js          # story chronicle: beats, memory per character, arcs (rivalry/alliance/ascent/journey), tension
+│  │  ├─ narrator.js       # beats → chapters + prose (trait voices, callbacks, pacing); book.js keeps the pages
 │  │  ├─ sim.js            # fight() and tick(): NPC movement, fights, flavour lines
 │  │  ├─ actions.js        # player actions (zoom, move, talk…, addCustom); each returns a story line
-│  │  ├─ save.js           # save format v3: snapshot() / restore() with full validation (v1/v2 still load)
+│  │  ├─ save.js           # save format v4 (+ story): snapshot() / restore() with full validation (v1–v3 load)
 │  │  ├─ custom.js         # player-made characters: checkCustom(), decorate(), esc()
 │  │  └─ *.test.js         # Vitest tests next to each module
 │  ├─ ui/                  # DOM only: reads `state`, calls game/ functions
@@ -43,7 +44,7 @@ g_code/
 │  │  ├─ addDialog.js      # Add character dialog
 │  │  ├─ realmPanel.js     # Realm panel: multiverse switcher, add/edit/delete realms, shared realm dialog
 │  │  ├─ search.js         # Search panel in the top strip ("/" opens it); clicking a result calls goTo()
-│  │  ├─ log.js            # "The Story So Far" (textContent)
+│  │  ├─ log.js            # the book: chapters, paragraphs, small notes (textContent); story.js = report()
 │  │  ├─ theme.js          # Theme panel: palette + Auto/Light/Dark, saved as g_code-palette / g_code-mode
 │  │  └─ dom.js            # $(id)
 │  ├─ storage/persist.js   # localStorage autosave, boot/load, export, import, new world
@@ -107,8 +108,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   `tokens.css` and `draftline-kit.css` are verbatim copies, excluded from Prettier: re-copy from the source, don't edit.
 - Theme: `data-palette` on `<html>` sets the hue, `data-theme` the mode. The pre-paint script in index.html must use the
   same storage keys as `THEME_KEYS` in ui/theme.js.
-- Layer index `L` counts **down**: 5 = Multiverse at the top, 0 = Street at the bottom. `L = 5 - path.length`.
-- Determinism: map, names, factions and NPC stats come from seeded `rng`/`hs`. Fights, movement and flavour text use `Math.random()` (not reproducible).
+- Layer index `L` counts **down** (5 Multiverse … 0 Street; `L = 5 - path.length`). Determinism: map, names, factions and NPC stats come from seeded `rng`/`hs`. Fights, movement and flavour text use `Math.random()` (not reproducible).
 - Styles: `src/style.css`, BEM names (`.dossier__name`, `.realm__card`, `.btn--primary`). Inline only for runtime values (bar width, swatch).
 - New game rules go in `src/game/` with a test; `ui/` only displays and wires events. Shared state lives in `state` (state.js).
 
@@ -119,17 +119,18 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   Pressing `Z` with the mouse resting somewhere else dives into that spot.
 - **Realm panel** acts on `state.picked` (last clicked map tile, cleared on every layer change) or the controlled tile.
   Its buttons are static markup + textContent, refreshed through `onRender` hooks (no innerHTML, no circular import).
+- **Story:** UI actions go through `report(line)` (ui/story.js): new beats are narrated, else the line shows as a note (refusals).
 - **Path bar links** are rebuilt only when the path changes (render runs every 700 ms; replacing the buttons mid-click drops the click).
 - **Entering any layer resets control to the hero** and puts the hero at the centre (20,13). A possessed NPC is dropped.
 - **Hybrid world:** generated realms need no storage; `state.realms[key]` only exists for a realm the player named, described,
   added on a tile (`kind`, `gen`) or erased (`deleted`). Erasing removes the realm's views and every record below it.
   The original multiverse keeps bare keys (`root`, `12,8`…) so old saves and the starting path stay identical.
-- **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** format v3 adds `root`, `multiverses`, `realms`; v2 stores the path, hero x/y/tier/stats,
+- **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** v4 adds `story` (chronicle + pages); v3 adds `root`, `multiverses`, `realms`; v2 stores the path, hero x/y/tier/stats,
   per visited view each NPC's x/y/tier/stats/rel/move target (matched by list index), and a separate `custom` list per view
-  (name, colour, faction + numbers). v1 saves still load. Not saved: possession, `hurt`, the log.
+  (name, colour, faction + numbers). v1–v3 load (they begin a new Chapter I). Not saved: possession, `hurt`, notes.
 - **Changing world generation breaks old saves silently** (NPCs matched by index). Bump `SAVE_VERSION` when `mk`/`gen` output changes.
 - An unreadable save is kept as `…save.broken`. "New world" sets `saveOff` first, or `pagehide` would re-save the old world.
-- **Hero is shared across all views** (one object), so the hero's tier and stats carry between layers; NPCs do not.
+- The hero is one object shared by all views (tier and stats carry between layers).
 - Faction `-1` (hero, Independents) is everyone's rival; NPCs with relation ≤ −2 hunt the currently controlled character.
 - Custom characters sit in `state.view.npcs` after the 6 generated ones (`custom:1`, max 6). Hover/click finds only the first character on a tile.
 - Game keys pause while a dialog is open or a text field has focus (`isTyping` in ui/dom.js). Closing a panel must blur
@@ -139,8 +140,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   The hero stays City Block level everywhere, so the card says "Tiny at this scale" from the Planet layer up.
 - `innerHTML` is used for the card, tooltip and breadcrumb. Every character text field goes through `esc()` there;
   any new text you add to those strings must too (the log and canvas use textContent/fillText and are safe).
-- Map tiles and sprites use game colours (`P` in world.js); labels, markers and the selection box use the theme's ink/paper/accent,
-  re-read on `THEME_EVENT` and on system light/dark change (ui/canvas.js).
+- Map tiles/sprites use game colours; canvas labels and selection use theme ink/paper/accent (refreshed on `THEME_EVENT`).
 - Layout: frame → sticky top strip (G_Code | Layer | Realm | Theme) + path bar → two columns (map + log | dossier, actions, realm, world),
   stacked below 960px; the Layer cell hides below 760px (kit rule). Checked at 375px: no sideways scroll.
 - Mobile: tooltip and double-click zoom need a mouse; pad and Zoom buttons work on touch. UNVERIFIED on a real phone.

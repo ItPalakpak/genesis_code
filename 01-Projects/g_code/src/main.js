@@ -13,7 +13,7 @@ import { bindRealmPanel, renderRealmPanel } from './ui/realmPanel.js';
 import { bindThemePanel } from './ui/theme.js';
 import { bindSearch } from './ui/search.js';
 import { render, onRender } from './ui/panels.js';
-import { say } from './ui/log.js';
+import { report } from './ui/story.js';
 import { $, isTyping } from './ui/dom.js';
 
 const TICK_MS = 450; // world step
@@ -29,7 +29,10 @@ bindRealmPanel({ onChange: saveNow });
 onRender(renderRealmPanel);
 
 boot();
-setInterval(() => tick(tempo()).forEach(say), TICK_MS);
+setInterval(() => {
+  tick(tempo());
+  report(null); // the narrator tells whatever the world step recorded
+}, TICK_MS);
 startDrawing($('c'));
 setInterval(render, RENDER_MS);
 setInterval(saveNow, AUTOSAVE_MS);

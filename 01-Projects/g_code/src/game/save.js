@@ -15,8 +15,11 @@ import {
   isErased,
   checkRealmInput,
 } from './realms.js';
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 const MAX_RECORDS = 5000;
+const MAX_PAGES = 150; // same as game/book.js
+const MAX_STORY_BEATS = 200; // same as game/story.js
+const MAX_TEXT = 4000;
 const MAX_DEPTH = 5;
 const body = (c) => ({ x: c.x, y: c.y, t: c.t, st: { ...c.st } });
 const moves = (n) => ({ rel: n.rel, tx: n.tx, ty: n.ty });
@@ -43,6 +46,10 @@ export function snapshot(world, hero) {
     root: world.root,
     multiverses: [...world.multiverses],
     realms: JSON.parse(JSON.stringify(world.realms)),
+    // v4: the story so far. Pages are shown with textContent, so their text can't inject HTML.
+    story: world.chronicle
+      ? JSON.parse(JSON.stringify({ chronicle: world.chronicle, book: world.book }))
+      : null,
   };
 }
 
@@ -140,10 +147,63 @@ function readCustom(c, what, home, id) {
   return decorate({ ...clean, ...readBody(c, what), ...readMoves(c, what), st: clean.st, id }, home);
 }
 
+const finite = (v, lo, hi, what) =>
+  typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi
+    ? v
+    : fail(what + ' must be a number from ' + lo + ' to ' + hi);
+const text = (v, what) =>
+  typeof v === 'string' && v.length <= MAX_TEXT
+    ? v
+    : fail(what + ' must be text up to ' + MAX_TEXT + ' characters');
+
+function readPage(b, i) {
+  const what = 'story page ' + i;
+  obj(b, what);
+  if (b.type === 'chapter')
+    return {
+      type: 'chapter',
+      number: int(b.number, 1, 1e6, what + '.number'),
+      title: text(b.title, what + '.title'),
+    };
+  if (b.type === 'p') {
+    const tags = Array.isArray(b.tags) ? b.tags.filter((t) => typeof t === 'string').slice(0, 20) : [];
+    return { type: 'p', text: text(b.text, what + '.text'), tags };
+  }
+  return fail(what + ' has an unknown type');
+}
+
+// The chronicle's inner memory and arcs are only shape-checked: the narrator reads them, and its output is always
+// shown as plain text, so a hand-edited value can at worst make a sentence odd, never run code.
+function readStory(story) {
+  obj(story, 'story');
+  const ch = obj(story.chronicle, 'story.chronicle');
+  const book = obj(story.book, 'story.book');
+  if (!Array.isArray(book.pages) || book.pages.length > MAX_PAGES)
+    fail('story pages must be a list of up to ' + MAX_PAGES);
+  if (!Array.isArray(ch.beats) || ch.beats.length > MAX_STORY_BEATS)
+    fail('story beats must be a list of up to ' + MAX_STORY_BEATS);
+  ch.beats.forEach((b, i) => obj(b, 'story beat ' + i));
+  obj(ch.memory, 'story.chronicle.memory');
+  obj(ch.threads, 'story.chronicle.threads');
+  if (ch.narration !== undefined) obj(ch.narration, 'story.chronicle.narration');
+  const seq = int(ch.seq, 0, 1e9, 'story.chronicle.seq');
+  const chronicle = {
+    ...JSON.parse(JSON.stringify(ch)),
+    tick: int(ch.tick, 0, 1e9, 'story.chronicle.tick'),
+    seq,
+    chapter: int(ch.chapter, 1, 1e6, 'story.chronicle.chapter'),
+    tension: finite(ch.tension, 0, 100, 'story.chronicle.tension'),
+  };
+  return {
+    chronicle,
+    book: { pages: book.pages.map(readPage), told: int(book.told, 0, seq, 'story.book.told') },
+  };
+}
+
 // Throws before touching anything, so a bad file never half-loads.
 export function restore(data) {
   obj(data, 'save');
-  if (![1, 2, SAVE_VERSION].includes(data.version)) fail('unknown save version ' + data.version);
+  if (![1, 2, 3, SAVE_VERSION].includes(data.version)) fail('unknown save version ' + data.version);
   const v3 = data.version >= 3;
   const multiverses = v3 ? readMultiverses(data.multiverses) : [ORIGINAL];
   const root = v3 ? data.root : ORIGINAL;
@@ -178,5 +238,6 @@ export function restore(data) {
         ...list.map((c, i) => readCustom(c, 'custom character ' + i + ' in ' + key, v.name, `${key}#c${i}`)),
       );
     }
-  return { path, hero, views, root, multiverses, realms };
+  const story = data.version >= 4 && data.story !== null ? readStory(data.story) : null; // older saves: new story
+  return { path, hero, views, root, multiverses, realms, story };
 }
