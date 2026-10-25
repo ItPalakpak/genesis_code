@@ -7,7 +7,6 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
-- [ ] 3D-2: characters in 3D; click selects, double-click zooms in
 - [ ] 3D-3: Planet as a block globe (spins slowly)
 - [ ] 3D-4: Star System (sun, orbiting planets, asteroid belt)
 - [ ] 3D-5: Galaxy (spiral disc of star points, nebula haze)
@@ -30,6 +29,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] 3D-2: characters in 3D as pixel sprites facing the camera (tier ring, selection ring, marker over the controlled one, name labels, gliding steps); hover hint/tooltip, click selects, double-click zooms in, drags don't count as clicks; wheel zooms toward the cursor; failed 3D load shows a retry label (2026-10-26)
 - [x] 3D-1b: Terraria-style pixel art (`game/pixelPatterns.js`, `ui/pixelArt.js`): 16×16 textures for every Street/Planet tile (3 variants), 16×24 character sprites (hair/skin from name, clothes in their colour, walk frames, red outline when hurt); 3D blocks textured (bricks + windows, grass over dirt, soil below); 3D drawn at screen resolution; 190 tests (2026-10-26)
 - [x] 3D-1: Three.js 0.186.1, 3D view toggle (button + V), orbit rotate/zoom/pan, Street as a block city; other layers keep 2D; three.js lazy-loaded (2026-10-26)
 - [x] Story N3: narrator wired in; book-style log (chapters, prose, notes); story saved in v4; v1–v3 start Chapter I (2026-10-26)

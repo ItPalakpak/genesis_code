@@ -3,7 +3,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { state, keyOf } from '../../game/state.js';
+import { worldToTile } from '../../game/space.js';
 import { buildStreet } from './street.js';
+import { createCharacters } from './characters.js';
 
 // Layers that have a 3D view so far (L counts down: 0 = Street). The others keep the 2D map while 3D is on.
 const BUILDERS = { 0: buildStreet };
@@ -16,8 +18,9 @@ export const has3D = (L) => L in BUILDERS;
 const WIDTH = 640;
 const HEIGHT = 416;
 
-let renderer, scene, camera, controls, world;
+let renderer, scene, camera, controls, world, cast;
 let builtFor = null; // the view the current objects were built from
+let seed = null; // that view's generation seed (building heights, where characters stand)
 let wanted = false; // the player's 2D/3D choice
 let shown = false; // whether the 3D canvas is on screen right now
 let onShow = () => {};
@@ -36,9 +39,11 @@ function setup(canvas) {
   camera = new THREE.PerspectiveCamera(50, WIDTH / HEIGHT, 0.5, 200);
   controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
+  controls.zoomToCursor = true; // the wheel zooms toward what you point at, not the map centre
   controls.minDistance = 8;
   controls.maxDistance = 70;
   controls.maxPolarAngle = Math.PI * 0.47; // never look from under the ground
+  cast = createCharacters(scene);
 }
 
 // Match the drawing buffer to the canvas's size on screen (it changes with the window and the 960px layout switch).
@@ -63,8 +68,10 @@ function rebuild() {
       [].concat(o.material ?? []).forEach((mat) => mat.dispose()); // textures are cached and stay
     });
   }
-  world = BUILDERS[state.view.L](state.view, keyOf(state.path.length));
+  seed = keyOf(state.path.length);
+  world = BUILDERS[state.view.L](state.view, seed);
   scene.add(world);
+  cast.clear();
   builtFor = state.view;
   resetCamera();
 }
@@ -76,6 +83,7 @@ function frame() {
   if (show) {
     if (builtFor !== state.view) rebuild();
     fitToScreen();
+    cast.sync(state.view, seed);
     controls.update();
     renderer.render(scene, camera);
   }
@@ -98,4 +106,27 @@ export function set3D(on) {
     onShow((shown = has3D(state.view.L)));
     frame();
   } else onShow((shown = false));
+}
+
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+const blockAt = new THREE.Matrix4();
+const blockPos = new THREE.Vector3();
+
+// The grid tile under the mouse: a character's own tile if the pointer is on their sprite, else the block's tile.
+export function tileAt(event) {
+  if (!shown) return null;
+  const r = renderer.domElement.getBoundingClientRect();
+  pointer.set(((event.clientX - r.left) / r.width) * 2 - 1, -((event.clientY - r.top) / r.height) * 2 + 1);
+  raycaster.setFromCamera(pointer, camera);
+  const who = raycaster.intersectObjects(cast.sprites(), false)[0];
+  if (who) {
+    const c = who.object.userData.character;
+    return { x: c.x, y: c.y };
+  }
+  const hit = raycaster.intersectObjects(world.children, false)[0];
+  if (!hit) return null;
+  hit.object.getMatrixAt(hit.instanceId, blockAt);
+  blockPos.setFromMatrixPosition(blockAt);
+  return worldToTile(blockPos.x, blockPos.z);
 }

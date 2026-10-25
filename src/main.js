@@ -25,7 +25,7 @@ bindInput({ isTyping }); // game keys pause while a dialog is open or a text fie
 bindThemePanel();
 bindSearch();
 bindControls();
-bindView3D();
+bindView3D({ isTyping });
 bindAddDialog({ onAdded: saveNow });
 bindRealmPanel({ onChange: saveNow });
 onRender(renderRealmPanel);

@@ -2,7 +2,6 @@
 import { state, characterAt } from '../game/state.js';
 import { zoomIn, zoomOut, jumpTo, move, clickTile } from '../game/actions.js';
 import { tileFromEvent } from './canvas.js';
-import { toggle3D } from './view3d.js';
 import { render, showHint, showTip, clearHover } from './panels.js';
 import { report } from './story.js';
 import { $ } from './dom.js';
@@ -56,7 +55,6 @@ export function bindInput({ isTyping }) {
       e.preventDefault();
     } else if (key === 'z') act(zoomIn)();
     else if (key === 'x') act(zoomOut)();
-    else if (key === 'v') toggle3D();
   });
 
   document.querySelectorAll('.pad button').forEach((b) => {
