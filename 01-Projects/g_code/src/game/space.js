@@ -1,5 +1,5 @@
 // 3D layout of a view: where each grid tile sits in the 3D scene and how tall it stands. No DOM, no Three.js.
-import { W, H, NAMES, hs, rng, noise, spiralDensity, multiverseSeeds } from './world.js';
+import { W, H, NAMES, P, hs, rng, noise, spiralDensity, multiverseSeeds } from './world.js';
 
 // Street column heights in blocks. Ground is 2 high so canals (1) sit visibly lower.
 const GROUND = 2;
@@ -352,6 +352,187 @@ export function scatter(seed, count, { inner = 0, outer, height = 0 }) {
       z: dist * Math.sin(a),
       k: r(),
       roll: r() * 2 * Math.PI,
+    };
+  });
+}
+
+// --- Landscapes: plants, terrain round a street, trees, snow and clouds on planets ------------------------
+
+// Every street sits in a biome, fixed per street: it decides its trees and the land round the city.
+export const BIOMES = {
+  temperate: { trees: ['oak', 'pine', 'cherry'], ground: NAMES.grass, sky: 0x9fc6e8 },
+  desert: { trees: ['cactus', 'cactus', 'palm'], ground: NAMES.sand, sky: 0xf0d9a8 },
+  snowy: { trees: ['snowpine'], ground: NAMES.ice, sky: 0xcfdbe6 },
+  tropical: { trees: ['palm', 'jungle'], ground: NAMES.forest, sky: 0x8fd3e8 },
+};
+export const streetBiome = (seed) => Object.keys(BIOMES)[hs(seed + ':biome') % 4];
+
+// Plants on a street's park tiles: about a third get a tree of the biome's kinds, some a bush or flowers.
+export function streetPlants(g, seed) {
+  const biome = BIOMES[streetBiome(seed)];
+  const r = rng(hs(seed + ':plants'));
+  const plants = [];
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      if (g[y * W + x].n !== NAMES.grass) continue;
+      const roll = r();
+      const pick = r();
+      if (roll < 0.35) plants.push({ x, y, kind: biome.trees[Math.floor(pick * biome.trees.length)] });
+      else if (roll < 0.5) plants.push({ x, y, kind: pick < 0.5 ? 'bush' : 'flowers' });
+    }
+  return plants;
+}
+
+// A plant as small cubes ("voxels", a third of a tile wide): x and z run -1…1 across its tile (palm fronds reach
+// ±2), y counts up from the ground. part says what each cube is made of: trunk, leaves, snow, cactus or flower.
+const blob = (y, rows) =>
+  rows.flatMap((row, dz) => [...row].flatMap((c, dx) => (c === '#' ? [{ x: dx - 1, y, z: dz - 1 }] : [])));
+const FULL = ['###', '###', '###'];
+const PLUS = ['.#.', '###', '.#.'];
+const DOT = ['...', '.#.', '...'];
+const trunk = (from, to) =>
+  Array.from({ length: to - from + 1 }, (_, i) => ({ x: 0, y: from + i, z: 0, part: 'trunk' }));
+const as = (part, cubes) => cubes.map((c) => ({ ...c, part }));
+const PLANTS = {
+  oak: (h) => [
+    ...trunk(0, h),
+    ...as('leaves', [...blob(h + 1, FULL), ...blob(h + 2, FULL), ...blob(h + 3, PLUS)]),
+  ],
+  cherry: (h) => [...trunk(0, h), ...as('blossom', [...blob(h + 1, FULL), ...blob(h + 2, PLUS)])],
+  pine: (h) => [
+    ...trunk(0, 1),
+    ...as('leaves', [
+      ...blob(2, FULL),
+      ...blob(3, PLUS),
+      ...blob(4, FULL),
+      ...blob(5, PLUS),
+      ...blob(6, DOT),
+    ]),
+    ...as(
+      'leaves',
+      Array.from({ length: h - 2 }, (_, i) => ({ x: 0, y: 7 + i, z: 0 })),
+    ),
+  ],
+  snowpine: (h) => [
+    ...PLANTS.pine(h),
+    ...as('snow', [...blob(3, DOT), ...blob(5, DOT)]),
+    { x: 0, y: 5 + h, z: 0, part: 'snow' },
+  ],
+  palm: (h) => [
+    ...trunk(0, h + 1),
+    ...as('leaves', [
+      ...blob(h + 2, PLUS),
+      ...[
+        [2, 0],
+        [-2, 0],
+        [0, 2],
+        [0, -2],
+      ].map(([x, z]) => ({ x, y: h + 1, z })), // fronds drooping outward
+    ]),
+  ],
+  jungle: (h) => [
+    ...trunk(0, h + 1),
+    ...as('leaves', [...blob(h, FULL), ...blob(h + 1, FULL), ...blob(h + 2, FULL), ...blob(h + 3, PLUS)]),
+  ],
+  cactus: (h) => [
+    ...as(
+      'cactus',
+      Array.from({ length: h + 2 }, (_, i) => ({ x: 0, y: i, z: 0 })),
+    ),
+    ...as('cactus', [
+      { x: 1, y: 1, z: 0 },
+      { x: 1, y: 2, z: 0 },
+      { x: -1, y: 2, z: 0 },
+      { x: -1, y: 3, z: 0 },
+    ]),
+  ],
+  bush: () => as('leaves', [...blob(0, PLUS), { x: 0, y: 1, z: 0 }]),
+  flowers: () =>
+    as('flower', [
+      { x: -1, y: 0, z: 0 },
+      { x: 1, y: 0, z: 1 },
+      { x: 0, y: 0, z: -1 },
+    ]),
+};
+export const PLANT_KINDS = Object.keys(PLANTS);
+
+// The cubes of one plant; its trunk height varies a little per plant (2–4 cubes). Where two cubes land in one
+// spot the later one wins (snow over leaves, a canopy over its own trunk).
+export function plantVoxels(kind, seed) {
+  const cubes = new Map();
+  for (const c of PLANTS[kind](2 + (hs(seed + ':h') % 3))) cubes.set(`${c.x},${c.y},${c.z}`, c);
+  return [...cubes.values()];
+}
+
+// The land round a street: a ring `width` tiles wide outside the map. Low hills and lakes near the city rise to
+// mountains far away (snow-capped where it's cold). Each cell gives its map-grid position (outside 0…W, 0…H),
+// its height in blocks (the city's ground is 2), the tile kind and colour of its top block, and its rock colour.
+const RING = 14;
+const DESERT_ROCK = '#b9774f';
+const LAND_COLOURS = {
+  [NAMES.grass]: P.grass[0],
+  [NAMES.sand]: P.sand[0],
+  [NAMES.ice]: P.ice[0],
+  [NAMES.forest]: P.forest[0],
+  [NAMES.mtn]: P.mtn[0],
+};
+export function streetLandscape(seed, width = RING) {
+  const biome = streetBiome(seed);
+  const rock = biome === 'desert' ? DESERT_ROCK : P.mtn[0]; // the colour of mountain rock here
+  const cells = [];
+  for (let gy = -width; gy < H + width; gy++)
+    for (let gx = -width; gx < W + width; gx++) {
+      if (gx >= 0 && gx < W && gy >= 0 && gy < H) continue;
+      const out = Math.max(-gx, gx - W + 1, -gy, gy - H + 1); // tiles from the map's edge, 1…width
+      const v = noise(seed + ':land', gx, gy, 7) * 0.7 + noise(seed + ':land2', gx, gy, 3) * 0.3;
+      if (v < 0.32 && out < 8 && biome !== 'desert') {
+        cells.push({ gx, gy, h: 1, n: NAMES.water, c: P.water[0], rock }); // a lake, sunk a block below the ground
+        continue;
+      }
+      const h = 2 + Math.floor(v * v * (1 + out * 0.9));
+      let n = BIOMES[biome].ground;
+      if (h >= 11) n = biome === 'desert' ? NAMES.mtn : NAMES.ice;
+      else if (h >= 6) n = NAMES.mtn;
+      const c = n === NAMES.mtn ? rock : LAND_COLOURS[n];
+      cells.push({ gx, gy, h, n, c, rock });
+    }
+  return cells;
+}
+
+// Planet trees: about half the forest tiles grow one, its kind by latitude (pines near the poles, palms and jungle
+// near the equator, oaks between).
+export function planetPlants(g, seed) {
+  const r = rng(hs(seed + ':planetplants'));
+  const plants = [];
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      if (g[y * W + x].n !== NAMES.forest || r() >= 0.55) continue;
+      const lat = Math.abs(y + 0.5 - H / 2) / (H / 2);
+      const kind =
+        lat > 0.6 ? 'snowpine' : lat < 0.25 ? (r() < 0.5 ? 'palm' : 'jungle') : r() < 0.5 ? 'oak' : 'pine';
+      plants.push({ x, y, kind });
+    }
+  return plants;
+}
+
+// Mountains far from the equator wear snow, and a few others too.
+export const snowCap = (seed, x, y) =>
+  Math.abs(y + 0.5 - H / 2) / (H / 2) > 0.35 || hs(seed + ':snow:' + x + ',' + y) % 3 === 0;
+
+// Clouds drifting round a planet: how cloudy it is is fixed per planet (from clear to heavily clouded). Each cloud
+// is a few puffs (cubes) at a longitude and latitude, offset across the surface by (a, b) cube widths.
+export function planetClouds(seed) {
+  const r = rng(hs(seed + ':clouds'));
+  const count = Math.floor(r() * r() * 40) + 2; // most planets fairly clear, some heavily clouded
+  return Array.from({ length: count }, () => {
+    const puffs = 3 + Math.floor(r() * 6);
+    return {
+      lon: r() * 2 * Math.PI,
+      lat: (r() - 0.5) * Math.PI * 0.8,
+      puffs: Array.from({ length: puffs }, () => ({
+        a: Math.floor(r() * 5) - 2,
+        b: Math.floor(r() * 3) - 1,
+      })),
     };
   });
 }
