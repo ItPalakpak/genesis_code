@@ -7,14 +7,14 @@ import { buildStreet } from './street.js';
 import { buildPlanet } from './planet.js';
 import { buildSystem } from './system.js';
 import { buildGalaxy } from './galaxy.js';
+import { buildUniverse } from './universe.js';
+import { buildMultiverse } from './multiverse.js';
 import { createCharacters } from './characters.js';
 
-// Layers that have a 3D view so far (L counts down: 0 = Street). The others keep the 2D map while 3D is on.
-// A builder returns { world, stand(x, y) → { at, up }, size (character scale), look (sky, camera, spin),
+// One builder per layer (L counts down: 0 = Street … 5 = Multiverse). A builder returns { world, stand(x, y) → { at, up }, size (character scale), look (sky, camera, spin),
 // update(seconds)? } and gives every clickable object `userData.pick(hit) → tile`.
-const BUILDERS = { 0: buildStreet, 1: buildPlanet, 2: buildSystem, 3: buildGalaxy };
-
-export const has3D = (L) => L in BUILDERS;
+const BUILDERS = [buildStreet, buildPlanet, buildSystem, buildGalaxy, buildUniverse, buildMultiverse];
+const POINT_PICK = 0.35; // how near (world units) a click must be to a glowing point to count as hitting it
 
 // Same shape as the 2D map. Drawn at the screen's real resolution: the pixel look comes from the
 // 16×16 textures with sharp (nearest) filtering, so blurring the whole image would only lose detail.
@@ -24,8 +24,7 @@ const HEIGHT = 416;
 let renderer, scene, camera, controls, layer, cast;
 let builtFor = null; // the view the current objects were built from
 const timer = new THREE.Timer(); // seconds between frames, for orbits
-let wanted = false; // the player's 2D/3D choice
-let shown = false; // whether the 3D canvas is on screen right now
+let on3D = false; // the player's 2D/3D choice
 let onShow = () => {};
 
 function setup(canvas) {
@@ -82,44 +81,42 @@ function rebuild() {
 }
 
 function frame() {
-  if (!wanted) return;
-  const show = has3D(state.view.L);
-  if (show !== shown) onShow((shown = show));
-  if (show) {
-    if (builtFor !== state.view) rebuild();
-    fitToScreen();
-    timer.update();
-    layer.update?.(timer.getDelta());
-    cast.sync(state.view, layer);
-    controls.update();
-    renderer.render(scene, camera);
-  }
+  if (!on3D) return;
+  if (builtFor !== state.view) rebuild();
+  fitToScreen();
+  timer.update();
+  layer.update?.(timer.getDelta());
+  cast.sync(state.view, layer);
+  controls.update();
+  renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
 
-// `show(true)` = put the 3D canvas on screen, `show(false)` = the 2D map. Called when the choice or the layer changes.
+// `show(true)` = put the 3D canvas on screen, `show(false)` = the 2D map.
 export function bind3D(canvas, show) {
   onShow = show;
   setup(canvas);
 }
 
-export const is3D = () => wanted;
+export const is3D = () => on3D;
 
 export function set3D(on) {
-  if (on === wanted) return;
-  wanted = on;
+  if (on === on3D) return;
+  on3D = on;
+  onShow(on);
   if (on) {
     builtFor = null; // the view may have changed while 3D was off
-    onShow((shown = has3D(state.view.L)));
     frame();
-  } else onShow((shown = false));
+  }
 }
 
 const raycaster = new THREE.Raycaster();
+raycaster.params.Points.threshold = POINT_PICK;
 const pointer = new THREE.Vector2();
-// The grid tile under the mouse: a character's own tile if the pointer is on their sprite, else the block's tile.
+// The grid tile under the mouse: a character's own tile if the pointer is on their sprite, else what the
+// first clickable object under it says (a block, a planet, a star, a strand, the invisible floor…).
 export function tileAt(event) {
-  if (!shown) return null;
+  if (!on3D || !layer) return null;
   const r = renderer.domElement.getBoundingClientRect();
   pointer.set(((event.clientX - r.left) / r.width) * 2 - 1, -((event.clientY - r.top) / r.height) * 2 + 1);
   raycaster.setFromCamera(pointer, camera);

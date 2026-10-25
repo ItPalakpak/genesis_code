@@ -17,6 +17,9 @@ import {
   galaxyStars,
   orbitOf,
   orbitSpeed,
+  universeDepth,
+  filamentLinks,
+  bubbles,
 } from './space.js';
 
 const SEED = '12,8/25,14/19,9/23,12/20,13';
@@ -131,5 +134,49 @@ describe('galaxy star cloud', () => {
 
   it('stays on the map', () => {
     expect(stars.every((s) => Math.abs(s.x) <= W / 2 && Math.abs(s.z) <= (H / 2) * GALAXY_ROW)).toBe(true);
+  });
+});
+
+describe('universe web', () => {
+  it('floats tiles at fixed heights between -3 and 3', () => {
+    expect(universeDepth('u', 4, 5)).toBe(universeDepth('u', 4, 5));
+    for (let x = 0; x < W; x++) expect(Math.abs(universeDepth('u', x, 7))).toBeLessThanOrEqual(3);
+  });
+
+  it('links touching filament tiles once each, and nothing else', () => {
+    const g = Array.from({ length: W * H }, () => ({ n: NAMES.void }));
+    for (const [x, y] of [
+      [5, 5],
+      [6, 5],
+      [6, 6],
+      [10, 10],
+    ])
+      g[y * W + x] = { n: NAMES.fil };
+    const links = filamentLinks(g).map(([a, b]) => `${a.x},${a.y}-${b.x},${b.y}`);
+    expect(links.sort()).toEqual(['5,5-6,5', '5,5-6,6', '6,5-6,6']);
+  });
+
+  it('does not link across the left and right edges', () => {
+    const g = Array.from({ length: W * H }, () => ({ n: NAMES.void }));
+    g[W - 1] = { n: NAMES.fil };
+    g[W] = { n: NAMES.fil }; // (0, 1): next in memory, far away on the map
+    expect(filamentLinks(g)).toEqual([]);
+  });
+});
+
+describe('multiverse bubbles', () => {
+  const list = bubbles('root');
+
+  it('makes one bubble per universe seed, the same every time', () => {
+    expect(list).toHaveLength(14);
+    expect(bubbles('root')).toEqual(list);
+  });
+
+  it('keeps neighbouring bubbles apart unless the minimum size forces them together', () => {
+    for (const a of list)
+      for (const b of list) {
+        if (a === b || a.r === 1.5 || b.r === 1.5) continue;
+        expect(a.r + b.r).toBeLessThan(Math.hypot(a.x - b.x, a.z - b.z));
+      }
   });
 });

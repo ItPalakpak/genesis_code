@@ -7,7 +7,6 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
-- [ ] 3D-6: Universe (clusters + filament web) and Multiverse (universe bubbles)
 - [ ] 3D-7: speed check, PRD update (Street is 3D too), ADR
 
 ## Backlog
@@ -25,6 +24,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] 3D-6: Universe (`universe.js`: filament strands + links, galaxy clusters, heights from noise) and Multiverse (`multiverse.js`: one low-poly bubble per Voronoi seed with galaxies inside, membrane glow); every layer has 3D, so the 2D fallback inside 3D mode is gone; `multiverseSeeds` moved out of gen (fingerprints unchanged); 208 tests (2026-10-26)
 - [x] 3D-5: Galaxy (`ui/three/galaxy.js`): 9,000 star points spread by the map's own spiral (`spiralDensity`, shared with gen), warm core to blue rim, map stars as clickable glowing stars, nebula haze on dust tiles, slow camera circle; map fingerprint test guards gen output; glow textures cached; 203 tests, ~144 fps (2026-10-26)
 - [x] 3D-4: Star System (`ui/three/system.js`): glowing sun lighting low-poly planets that orbit (outer ones slower, some ringed), orbit lines, belt rocks on belt tiles, player-added suns as small stars, invisible floor so any tile can be clicked/entered; characters float on the disc or stand on the sun; shared `env.js` (daylight, starfield, glow); 199 tests (2026-10-26)
 - [x] Fix: striped Planet/Universe/Street maps. `noise()` now mixes its lattice hash (murmur3 finaliser); names unchanged (they don't use noise); save v5, v4 loads; 196 tests (2026-10-26)
