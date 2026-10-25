@@ -7,7 +7,7 @@ import { showHint, showTip, clearHover } from './panels.js';
 import { $ } from './dom.js';
 
 const ON_LABEL = '3D view (V)';
-const WAITING_LABEL = '3D: Street and Planet only so far (V)';
+const WAITING_LABEL = '3D: Street to Star System so far (V)';
 const FAILED_LABEL = '3D could not load – retry (V)';
 const DRAG_PX = 5; // a press that moves further than this rotated the view; it is not a click
 

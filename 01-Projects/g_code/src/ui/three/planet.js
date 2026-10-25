@@ -1,15 +1,14 @@
 // Planet layer in 3D: the map wrapped round a globe of pixel-art blocks, mountains standing out and oceans
 // sunk low, in front of a starfield. Columns narrow toward the poles, like lines of longitude.
 import * as THREE from 'three';
-import { NAMES, W, H, hs, rng } from '../../game/world.js';
+import { NAMES, W, H } from '../../game/world.js';
 import { GLOBE_R, GLOBE_LAYER, planetColumns, globeAngles, globeUp, globeSurface } from '../../game/space.js';
 import { SOIL, tileVariant } from '../../game/pixelPatterns.js';
 import { blockSet } from './blocks.js';
+import { daylight, starfield } from './env.js';
 
 const SPACE = 0x05060f;
 const CORE = 0x5a3d26; // dirt brown, close to the soil blocks
-const STARS = 1500;
-const STAR_DISTANCE = 150;
 
 const v3 = (p) => new THREE.Vector3(p.x, p.y, p.z);
 
@@ -22,24 +21,6 @@ function globeBlock(m, x, y, r) {
   m.makeBasis(east, up, north);
   m.scale(new THREE.Vector3((2 * Math.PI * r * Math.cos(lat)) / W, GLOBE_LAYER, (Math.PI * r) / H));
   return m.setPosition(up.multiplyScalar(r));
-}
-
-// Fixed per planet, so its sky looks the same on every visit.
-function starfield(seed) {
-  const r = rng(hs(seed + ':stars'));
-  const points = new Float32Array(STARS * 3);
-  for (let i = 0; i < STARS; i++) {
-    const dir = new THREE.Vector3(r() * 2 - 1, r() * 2 - 1, r() * 2 - 1)
-      .normalize()
-      .multiplyScalar(STAR_DISTANCE);
-    points.set([dir.x, dir.y, dir.z], i * 3);
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(points, 3));
-  return new THREE.Points(
-    geometry,
-    new THREE.PointsMaterial({ color: 0xffffff, size: 1.2, sizeAttenuation: false }),
-  );
 }
 
 export function buildPlanet(view, seed) {
@@ -59,7 +40,7 @@ export function buildPlanet(view, seed) {
     new THREE.SphereGeometry(GLOBE_R + GLOBE_LAYER / 2, 48, 32),
     new THREE.MeshLambertMaterial({ color: CORE }),
   ); // fills the slivers between blocks near the poles
-  world.add(core, starfield(seed));
+  world.add(core, starfield(seed), daylight());
   return {
     world,
     stand(x, y) {
