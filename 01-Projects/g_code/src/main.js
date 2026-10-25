@@ -1,13 +1,14 @@
 import './style.css';
 import {TIERS,tierLabel,duel,LAYERS,BASE,W,H,T,FLAV,keyP,placeName,mk} from './world.js';
 import {snapshot,restore} from './save.js';
+import {checkCustom,decorate,esc,MAX_CUSTOM} from './custom.js';
 const SAVE_KEY='g_code.tier-realms.save';
 const hero={name:'Aren the Wanderer',hero:1,f:-1,t:10,x:20,y:13,rel:0,col:'#f4f4f4',st:{pow:60,spd:55,dur:50,int:70,cha:65},trait:'Curious',goal:'To see every layer of existence',home:'Unknown'};
 let path=[{x:12,y:8,n:'universe'},{x:25,y:14,n:'galaxy cluster'},{x:19,y:9,n:'star'},{x:23,y:12,n:'planet'}],views={},V,ctrl=hero,sel=null,hv=null,fr=0;
 const keyOf=n=>keyP(path.slice(0,n)),pn=n=>placeName(5-n,keyOf(n));
 function view(){const key=keyOf(path.length),L=5-path.length;return views[key]||(views[key]=mk(L,key))}
-const chars=()=>[...V.npcs,hero],col=c=>c.hero?c.col:V.fac[c.f].c,fn=c=>c.hero?'Wanderer':V.fac[c.f].n;
-const pick=a=>a[Math.floor(Math.random()*a.length)],of=c=>c.hero?c.name:c.name+' of the '+fn(c);
+const chars=()=>[...V.npcs,hero],col=c=>c.col||V.fac[c.f].c,fn=c=>c.hero?'Wanderer':c.f<0?'Independent':V.fac[c.f].n;
+const pick=a=>a[Math.floor(Math.random()*a.length)],of=c=>c.f<0?c.name:c.name+' of the '+fn(c);
 function log(s){const d=document.createElement('p');d.textContent=s;$('log').append(d);while($('log').children.length>40)$('log').firstChild.remove();$('log').scrollTop=1e9}
 const $=id=>document.getElementById(id),ctx=$('c').getContext('2d');ctx.imageSmoothingEnabled=false;
 function enter(x,y){V=view();hero.x=x;hero.y=y;ctrl=hero;sel=null;log(`${hero.name} arrives in ${V.name}, a realm on the scale of a ${LAYERS[V.L].toLowerCase()}. The ${V.fac[0].n}, the ${V.fac[1].n} and the ${V.fac[2].n} all hold claims here, and none trust the others.`);ui()}
@@ -19,10 +20,10 @@ function fight(a,b){const d=a.t-b.t,{aWins,big}=duel(a.t,b.t,Math.random()),w=aW
  return big?pick([`${of(w)} did not so much fight as end the matter. Across a gulf of ${Math.abs(d)} tiers (${tierLabel(w.t)} against ${tierLabel(l.t)}), ${of(l)} never stood a chance, and ${V.name} fell silent.`,`${of(l)} raised a hand, and ${of(w)} brushed it aside like dust. The difference between ${tierLabel(w.t)} and ${tierLabel(l.t)} was not a contest but a verdict.`]):pick([`${of(w)} and ${of(l)} clashed above ${V.name}, ${tierLabel(w.t)} against ${tierLabel(l.t)}. For a long moment the outcome hung in the balance, until ${w.name} found the opening and drove ${l.name} back.`,`Steel, spell and will collided as ${of(w)} overpowered ${of(l)}. ${l.name} withdrew, bruised but alive, with a grudge to carry.`])}
 const BARS=[['pow','Power'],['spd','Speed'],['dur','Durability'],['int','Intellect'],['cha','Charisma']];
 function sheet(c){const bars=BARS.map(([k,l])=>'<div class="bar"><span class="bar__label">'+l+'</span><i style="width:'+c.st[k]+'px"></i>'+c.st[k]+'</div>').join('');
- return '<b style="color:'+col(c)+'">'+c.name+'</b> · '+fn(c)+'<br>'+tierLabel(c.t)+' · '+(c.hero?'protagonist':'relation '+c.rel)+'<br><span class="muted">Trait: '+c.trait+'<br>Goal: '+c.goal+'<br>Home: '+c.home+'</span>'+bars+(c.hero?'':'<em class="muted">“'+V.fac[c.f].m+'”</em>')}
+ return '<b style="color:'+col(c)+'">'+esc(c.name)+'</b> · '+fn(c)+'<br>'+tierLabel(c.t)+' · '+(c.hero?'protagonist':'relation '+c.rel)+'<br><span class="muted">Trait: '+esc(c.trait)+'<br>Goal: '+esc(c.goal)+'<br>Home: '+esc(c.home)+'</span>'+bars+(c.f<0?'':'<em class="muted">“'+V.fac[c.f].m+'”</em>')}
 function ui(){const ls=[];for(let i=0;i<=path.length;i++)ls.push(i==path.length?'<b>'+pn(i)+'</b>':pn(i));
  $('crumb').innerHTML=ls.join(' ▸ ');
- let h='Controlling: <b>'+ctrl.name+'</b> ('+tierLabel(ctrl.t)+')';const d=ctrl.t-BASE[V.L];
+ let h='Controlling: <b>'+esc(ctrl.name)+'</b> ('+tierLabel(ctrl.t)+')';const d=ctrl.t-BASE[V.L];
  h+='<br><span class="muted">'+(d<-1?'Tiny at this scale.':d>3?'Towers over this layer.':'Fits this layer.')+'</span><hr class="card__rule">';
  h+=sel?sheet(sel):'Click or hover a character to read their dossier.';
  $('card').innerHTML=h}
@@ -32,7 +33,7 @@ function tick(){const s=+$('sp').value;fr++;if(!s)return;const cs=chars();
   if(c.tx!=null){c.x+=Math.sign(c.tx-c.x);c.y+=Math.sign(c.ty-c.y);if(c.x==c.tx&&c.y==c.ty)c.tx=null}
   else if(Math.random()<.4){c.x=Math.max(0,Math.min(W-1,c.x+Math.floor(Math.random()*3-1)));c.y=Math.max(0,Math.min(H-1,c.y+Math.floor(Math.random()*3-1)))}}
  for(let i=0;i<cs.length;i++)for(let j=i+1;j<cs.length;j++){const a=cs[i],b=cs[j];
-  if(Math.abs(a.x-b.x)<=1&&Math.abs(a.y-b.y)<=1&&(a.f!=b.f||(a.rel<=-2&&b==hero)||(b.rel<=-2&&a==hero))&&Math.random()<.2*s)log(fight(a,b))}
+  if(Math.abs(a.x-b.x)<=1&&Math.abs(a.y-b.y)<=1&&(a.f!=b.f||a.f<0||(a.rel<=-2&&b==hero)||(b.rel<=-2&&a==hero))&&Math.random()<.2*s)log(fight(a,b))}
  if(Math.random()<.07*s)log(`Elsewhere in ${V.name}, the ${pick(V.fac).n} ${pick(FLAV[V.L])}.`)}
 function draw(){const L=V.L;
  for(let y=0;y<H;y++)for(let x=0;x<W;x++){ctx.fillStyle=V.g[y*W+x].c;ctx.fillRect(x*T,y*T,T,T)}
@@ -54,7 +55,7 @@ $('c').addEventListener('click',e=>{const p=pos(e),c=chars().find(c=>c.x==p.x&&c
  if(c)sel=c;else if(sel&&sel!=ctrl&&!sel.hero){if(sel.rel>=2){sel.tx=p.x;sel.ty=p.y;log(`${sel.name} nods and strides off, trusting ${ctrl.name}’s word.`)}else log(`${sel.name} studies ${ctrl.name} coldly and does not move. Trust has not yet been earned.`)}else sel=null;ui()});
 $('c').addEventListener('dblclick',e=>{hv=pos(e);zin()});
 function mv(dx,dy){ctrl.x=Math.max(0,Math.min(W-1,ctrl.x+dx));ctrl.y=Math.max(0,Math.min(H-1,ctrl.y+dy))}
-addEventListener('keydown',e=>{const k=e.key.toLowerCase(),m={w:[0,-1],arrowup:[0,-1],s:[0,1],arrowdown:[0,1],a:[-1,0],arrowleft:[-1,0],d:[1,0],arrowright:[1,0]}[k];
+addEventListener('keydown',e=>{if($('add-dlg').open)return;const k=e.key.toLowerCase(),m={w:[0,-1],arrowup:[0,-1],s:[0,1],arrowdown:[0,1],a:[-1,0],arrowleft:[-1,0],d:[1,0],arrowright:[1,0]}[k];
  if(m){mv(...m);e.preventDefault()}else if(k=='z')zin();else if(k=='x')zout()});
 document.querySelectorAll('.pad button').forEach(b=>b.onclick=()=>mv(...b.dataset.d.split(',').map(Number)));
 $('zi').onclick=zin;$('zo').onclick=zout;
@@ -66,6 +67,18 @@ $('emp').onclick=need(()=>{sel.t=Math.min(TIERS.length-1,sel.t+1);for(const k in
 $('pos').onclick=need(()=>{ctrl=sel;log(`The story’s gaze turns to ${sel.name}. For now, their will is the one that moves the world.`)});
 $('rel').onclick=()=>{ctrl=hero;log(`The gaze returns to ${hero.name}.`);ui()};
 $('sp').oninput=()=>{$('spv').textContent=$('sp').value};
+// Add character: a player-made character joins the current view on the controlled character's tile.
+function openAdd(){if(V.npcs.filter(c=>c.custom).length>=MAX_CUSTOM)return log(`${V.name} already holds ${MAX_CUSTOM} characters of your making.`);
+ const f=$('add-form'),b=BASE[V.L];
+ f.elements.t.replaceChildren(...TIERS.map((_,i)=>new Option(tierLabel(i),i,i==b,i==b)));
+ f.elements.f.replaceChildren(...V.fac.map((x,i)=>new Option(x.n,i)),new Option('Independent',-1));
+ f.reset();$('add-err').textContent='';$('add-dlg').showModal()}
+$('add-form').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target)),num=k=>Number(d[k]);let c;
+ try{c=checkCustom({name:d.name,col:d.col,f:num('f'),t:num('t'),st:Object.fromEntries(BARS.map(([k])=>[k,num(k)]))})}
+ catch(err){$('add-err').textContent=err.message;return}
+ decorate(Object.assign(c,{x:ctrl.x,y:ctrl.y,rel:0,tx:null,ty:null}),V.name);V.npcs.push(c);sel=c;$('add-dlg').close();
+ log(`${of(c)} steps into ${V.name} at ${tierLabel(c.t)}.`);ui();saveNow()};
+$('add').onclick=openAdd;$('add-cancel').onclick=()=>$('add-dlg').close();
 // Saving: localStorage can throw (blocked storage, private windows); the game must keep running without it.
 let saveOff=false;
 function stopSaving(e){saveOff=true;log('Saving is off: '+e.message)}

@@ -7,7 +7,7 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
-- [ ] Slice 5: "Add character" form — place a custom character at the current layer and tile
+- [ ] Redesign with the Draftline design system (arsenic_rf_project) and restructure the code — plan first
 
 ## Backlog
 - [ ] Slice 6: Three.js 3D Planet view (sphere coloured from the Planet layer map), toggle 2D/3D
@@ -17,15 +17,17 @@ project: "[[g_code]]"
 - [ ] Fix: keep a possessed character after changing layers (today `enter()` resets control to the hero)
 - [ ] Decide: `Z` key zooms into the hovered tile, not the hero's tile, when the mouse rests on the canvas
 - [ ] Touch support: tap-to-inspect instead of hover tooltip
-- [ ] Replace `innerHTML` with safe DOM building before slice 5 (custom names are user input)
+- [ ] Remove or edit a custom character (today only New world clears them)
+- [ ] Show every character on a tile (hover/click finds only the first)
 - [ ] Decide: should the hero start stronger than City Block level? (shows "Tiny at this scale" from Planet up)
 - [ ] Fix or drop the hard-coded `n` labels in main.js's start path (3 of 4 don't match their tiles; unused)
 - [ ] Clamp canvas name labels inside the canvas (cut off at top row / right edge)
 
 ## Blocked / waiting
-- [ ] Custom character fields (form only, or colour/sprite too?) — needed before slice 5, see [[PRD]]
 
 ## Done
+- [x] Slice 5: Add character dialog (name, tier, stats, faction, colour), Independents, save v2, `esc()` on innerHTML, 55 tests (2026-10-25)
+- [x] Renamed Tier Realms → G_Code (2026-10-25)
 - [x] Slice 4: localStorage autosave + Export/Import JSON + New world; `save.js` with validation, 30 tests (2026-10-25)
 - [x] Slice 3: Vitest 5.0.5 + 15 tests for world.js; fight winner rule moved to `duel()` (2026-10-25)
 - [x] Slice 2: plain tier names, 30-step scale to High Multiverse, new layer base tiers (2026-10-25)

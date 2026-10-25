@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { snapshot, restore, SAVE_VERSION } from './save.js';
 import { keyP, mk } from './world.js';
+import { decorate } from './custom.js';
 
 // Same starting path as main.js.
 const startPath = () => [{ x: 12, y: 8, n: 'universe' }, { x: 25, y: 14, n: 'galaxy cluster' }, { x: 19, y: 9, n: 'star' }, { x: 23, y: 12, n: 'planet' }];
@@ -42,11 +43,58 @@ describe('snapshot and restore', () => {
   });
 });
 
+const custom = (o = {}) => decorate({ name: '<b>Rex</b>', col: '#123abc', f: -1, t: 20, x: 2, y: 3, rel: 1, tx: null, ty: null,
+  st: { pow: 9, spd: 9, dur: 9, int: 9, cha: 9 }, ...o }, 'ignored');
+const withCustom = () => { const s = playedState(); s.views[s.key].npcs.push(custom(), custom({ name: 'Two', f: 0 })); return s; };
+
+describe('custom characters (v2)', () => {
+  it('round-trips custom characters after the generated ones', () => {
+    const s = withCustom(), r = roundTrip(s), npcs = r.views[s.key].npcs;
+    expect(npcs).toHaveLength(8);
+    expect(npcs.slice(0, 6)).toEqual(s.views[s.key].npcs.slice(0, 6));
+    expect(npcs[6]).toMatchObject({ name: '<b>Rex</b>', col: '#123abc', f: -1, t: 20, x: 2, y: 3, rel: 1, custom: 1 });
+    expect(npcs[7]).toMatchObject({ name: 'Two', f: 0 });
+  });
+
+  it('sets home to the real view name, not whatever the file says', () => {
+    const s = withCustom(), r = roundTrip(s);
+    expect(r.views[s.key].npcs[6].home).toBe(mk(1, s.key).name);
+  });
+
+  it('saves custom characters apart from the generated list', () => {
+    const s = withCustom(), data = snapshot(s.path, s.hero, s.views);
+    expect(data.views[s.key]).toHaveLength(6);
+    expect(data.custom[s.key]).toHaveLength(2);
+    expect(Object.keys(data.custom)).toEqual([s.key]);
+  });
+
+  it('still loads a version 1 save (no custom list)', () => {
+    const data = validSave();
+    delete data.custom;
+    data.version = 1;
+    expect(restore(data).views.root.npcs).toHaveLength(6);
+  });
+
+  const withData = () => { const s = withCustom(); return JSON.parse(JSON.stringify(snapshot(s.path, s.hero, s.views))); };
+  const badCustom = [
+    ['an empty name', d => { d.custom[Object.keys(d.custom)[0]][0].name = ''; return d; }],
+    ['a bad colour', d => { d.custom[Object.keys(d.custom)[0]][0].col = 'url(x)'; return d; }],
+    ['a stat of 0', d => { d.custom[Object.keys(d.custom)[0]][0].st.pow = 0; return d; }],
+    ['too many in one view', d => { const k = Object.keys(d.custom)[0]; d.custom[k] = Array(7).fill(d.custom[k][0]); return d; }],
+    ['a missing custom object in v2', d => { delete d.custom; return d; }],
+  ];
+  for (const [name, make] of badCustom) {
+    it('rejects ' + name, () => {
+      expect(() => restore(make(withData()))).toThrow(/^Save rejected: /);
+    });
+  }
+});
+
 describe('restore rejects bad files', () => {
   const bad = [
     ['not an object', () => null],
     ['a list instead of an object', () => []],
-    ['an unknown version', d => ({ ...d, version: 2 })],
+    ['an unknown version', d => ({ ...d, version: 3 })],
     ['a path step off the grid', d => ({ ...d, path: [{ x: 40, y: 0 }] })],
     ['a path deeper than Street', d => ({ ...d, path: Array(6).fill({ x: 1, y: 1 }) })],
     ['a tier above High Multiverse', d => ({ ...d, hero: { ...d.hero, t: 30 } })],
