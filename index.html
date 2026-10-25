@@ -106,6 +106,7 @@
       <main id="main" class="play">
         <section class="play__map" aria-label="Map">
           <canvas id="c" width="640" height="416"></canvas>
+          <canvas id="c3" class="map3d" width="640" height="416" hidden></canvas>
           <p id="hint" class="small play__hint"></p>
           <div class="play__nav">
             <div class="pad" aria-label="Move">
@@ -117,6 +118,7 @@
             <div class="btnrow">
               <button class="btn" id="zi" type="button">Zoom in (Z)</button>
               <button class="btn" id="zo" type="button">Zoom out (X)</button>
+              <button class="btn" id="v3" type="button" aria-pressed="false">3D view (V)</button>
             </div>
             <label class="tempo">
               <span class="k">Tempo</span>

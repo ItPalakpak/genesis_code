@@ -1,0 +1,92 @@
+// The 3D map: one renderer, camera and orbit controls (drag to rotate, wheel to zoom, right-drag to pan).
+// It rebuilds the layer's objects whenever the current view changes; the game state itself stays the 2D grid.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { state, keyOf } from '../../game/state.js';
+import { buildStreet } from './street.js';
+
+// Layers that have a 3D view so far (L counts down: 0 = Street). The others keep the 2D map while 3D is on.
+const BUILDERS = { 0: buildStreet };
+const SKY = 0x9fc6e8;
+
+export const has3D = (L) => L in BUILDERS;
+
+// Drawn at the 2D map's own size and scaled up by CSS with `image-rendering: pixelated`: that gives the pixel look.
+const WIDTH = 640;
+const HEIGHT = 416;
+
+let renderer, scene, camera, controls, world;
+let builtFor = null; // the view the current objects were built from
+let wanted = false; // the player's 2D/3D choice
+let shown = false; // whether the 3D canvas is on screen right now
+let onShow = () => {};
+
+function setup(canvas) {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
+  renderer.setPixelRatio(1);
+  renderer.setSize(WIDTH, HEIGHT, false);
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(SKY);
+  scene.fog = new THREE.Fog(SKY, 45, 90);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x4a4a52, 1.6));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.8);
+  sun.position.set(-20, 40, 15);
+  scene.add(sun);
+
+  camera = new THREE.PerspectiveCamera(50, WIDTH / HEIGHT, 0.5, 200);
+  controls = new OrbitControls(camera, canvas);
+  controls.enableDamping = true;
+  controls.minDistance = 8;
+  controls.maxDistance = 70;
+  controls.maxPolarAngle = Math.PI * 0.47; // never look from under the ground
+}
+
+function resetCamera() {
+  camera.position.set(0, 26, 30);
+  controls.target.set(0, 2, 0);
+  controls.update();
+}
+
+function rebuild() {
+  if (world) {
+    scene.remove(world);
+    world.traverse((o) => {
+      o.geometry?.dispose();
+      o.material?.dispose();
+    });
+  }
+  world = BUILDERS[state.view.L](state.view, keyOf(state.path.length));
+  scene.add(world);
+  builtFor = state.view;
+  resetCamera();
+}
+
+function frame() {
+  if (!wanted) return;
+  const show = has3D(state.view.L);
+  if (show !== shown) onShow((shown = show));
+  if (show) {
+    if (builtFor !== state.view) rebuild();
+    controls.update();
+    renderer.render(scene, camera);
+  }
+  requestAnimationFrame(frame);
+}
+
+// `show(true)` = put the 3D canvas on screen, `show(false)` = the 2D map. Called when the choice or the layer changes.
+export function bind3D(canvas, show) {
+  onShow = show;
+  setup(canvas);
+}
+
+export const is3D = () => wanted;
+
+export function set3D(on) {
+  if (on === wanted) return;
+  wanted = on;
+  if (on) {
+    builtFor = null; // the view may have changed while 3D was off
+    onShow((shown = has3D(state.view.L)));
+    frame();
+  } else onShow((shown = false));
+}

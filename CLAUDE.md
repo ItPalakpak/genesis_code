@@ -16,7 +16,7 @@ Project notes live next to this file: PROJECT.md, PRD.md, TASKS.md (PRD = direct
 - Vite `8.3.5` + plain JavaScript ES modules + CSS. No framework.
 - Dev tools (dev dependencies only): Vitest `5.0.5`, ESLint `10.13` (`@eslint/js`, `globals`), Prettier `3.9.10`.
 - Rendering: HTML `<canvas>` 2D (640×416, a 40×26 grid of 16px tiles), `requestAnimationFrame` loop.
-- No backend. Saves go to localStorage (+ Export/Import JSON). Planned (approved): Three.js for 3D views.
+- No backend. Saves go to localStorage (+ Export/Import JSON). 3D: Three.js `0.186.1` (the only runtime dependency), loaded on the first switch to 3D.
 
 ## Folder structure
 ```
@@ -25,7 +25,7 @@ g_code/
 ├─ src/
 │  ├─ main.js              # entry point only: binds the UI, boots, starts the loops
 │  ├─ game/                # rules and data. No DOM; everything here is unit-tested
-│  │  ├─ world.js          # hashing, noise, map gen, names, mk(), tiers, duel()
+│  │  ├─ world.js          # hashing, noise, map gen, names, mk(), tiers, duel(); space.js = tile ↔ 3D position, street heights
 │  │  ├─ state.js          # the one shared `state` object + hero + lookups (currentView, characterAt, fullName…)
 │  │  ├─ realms.js         # realm records + multiverses: keys, seeds, add/edit/delete, buildView()
 │  │  ├─ search.js         # search index over seen/made realms, multiverses, characters; ranked results
@@ -37,7 +37,7 @@ g_code/
 │  │  ├─ custom.js         # player-made characters: checkCustom(), decorate(), esc()
 │  │  └─ *.test.js         # Vitest tests next to each module
 │  ├─ ui/                  # DOM only: reads `state`, calls game/ functions
-│  │  ├─ canvas.js         # draw loop, tileFromEvent()
+│  │  ├─ canvas.js         # 2D draw loop, tileFromEvent(); view3d.js = 2D/3D switch (V); three/ = scene + one builder per layer
 │  │  ├─ panels.js         # breadcrumb, side card, dossier, tooltip, hint (innerHTML + esc)
 │  │  ├─ input.js          # mouse, keyboard, pad; act() = run action → log → render
 │  │  ├─ controls.js       # action buttons, tempo, Export/Import/New world
@@ -69,10 +69,10 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - Opens at http://localhost:5173 (Vite default). Claude's preview uses `g-code` in the vault's `.claude/launch.json` (port 5190).
 - Opening `index.html` by double-click does **not** work (module script needs a server). The old prototype still opens that way.
 - Controls: WASD / arrows or the on-screen pad to move · `Z` or double-click a tile to zoom in · `X` to zoom out ·
-  click a character to select · buttons on the right for actions · Tempo slider 0–3 (0 = paused).
+  click a character to select · buttons on the right for actions · Tempo slider 0–3 (0 = paused). · `V` 3D view (drag rotate, wheel zoom, right-drag pan)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM). 73 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM). 180 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
