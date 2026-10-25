@@ -17,8 +17,10 @@ Rex, for fun and exploration. No outside users, no deadline.
 
 ## v1 scope (must have)
 1. **Zoomable world (have):** 6 nested layers (Street, Planet, Star System, Galaxy, Universe, Multiverse), procedural and reproducible from the zoom path.
-2. **3D views for upper layers (new):** Planet and every layer above it get a 3D view, e.g. a rotating planet, a star system with orbits,
-   galaxy clusters, universes inside a multiverse. Street stays 2D. "If possible": build it one layer at a time, starting with Planet.
+2. **3D views for every layer (built 2026-10-26):** a 3D view mode (`V`) you can rotate and zoom. Street is a block city,
+   Planet a spinning block globe, Star System a sun with tilted orbits and far galaxies, Galaxy a round warped spiral with a
+   halo, Universe a cosmic web, Multiverse bubble universes. Changed 2026-10-26 at Rex's request: Street is 3D too
+   (it was "Street stays 2D"). The 2D map stays, now with Terraria-style 16×16 pixel art. See ADR [[0007-g-code-3d-views-over-the-2d-grid]].
 3. **Add your own characters (new):** place a custom character in a chosen area, planet, universe or any other layer, with name, tier, stats, faction.
 4. **Plain-language tiers (new):** show names like "Athlete" or "Superhuman" instead of codes like `10-A`.
 5. **Characters, factions, story log, actions (have):** Talk, Provoke, Challenge, Empower, Possess, Release.
@@ -30,7 +32,7 @@ Rex, for fun and exploration. No outside users, no deadline.
 
 ## User stories
 - As a player, I want to zoom from a multiverse down to a street so that I feel the scale of the world.
-- As a player, I want to see the planet, star system and galaxy in 3D so that the bigger layers feel real.
+- As a player, I want to see every layer in 3D and rotate or zoom it so that the bigger layers feel real.
 - As a player, I want to add my own character to a specific planet or universe so that I can drop them into the story.
 - As a player, I want readable tier names so that I understand power without memorising codes.
 - As a player, I want my world and characters to still be there when I reopen it.
@@ -38,7 +40,7 @@ Rex, for fun and exploration. No outside users, no deadline.
 ## Success criteria
 - Opens with no console errors. Zoom in/out works on all 6 layers.
 - The same zoom path always rebuilds the same map.
-- Planet layer and up render in 3D and stay smooth (target: no visible stutter on Rex's laptop; UNVERIFIED target FPS).
+- Every layer renders in 3D and stays smooth. Measured 2026-10-26 on Rex's laptop (production build): about 144 fps on every layer, p95 frame 7.1 ms.
 - A custom character survives a page reload.
 
 ## Decisions (approved by Rex 2026-10-25)

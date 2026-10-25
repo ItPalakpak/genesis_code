@@ -10,7 +10,7 @@ tags: [project, project/g_code]
 **One-liner:** a just-for-fun browser simulator where you zoom through 6 nested, procedurally generated layers (Street → Multiverse) and characters on a power-tier scale fight, ally and generate a story log. For Rex only; no deadline.
 
 ## Stack
-- Frontend: Vite 8.3.5 + plain JS modules + `<canvas>` 2D. Three.js for 3D later (approved).
+- Frontend: Vite 8.3.5 + plain JS modules + `<canvas>` 2D pixel art + Three.js 0.186.1 3D views (`V`).
 - Design: Draftline (tokens, Archivo + IBM Plex Mono, 8 palettes × Auto/Light/Dark), copied from arsenic_rf_project
 - Tests: Vitest 5.0.5 (`npm test`) · Lint: ESLint 10 (`npm run lint`) · Format: Prettier 3 (`npm run format`)
 - Backend: none
@@ -34,6 +34,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm install; npm run dev
 
 ## Decisions
 - [[0006-g-code-draftline-redesign-and-module-split]] — Draftline design system 1:1 from arsenic_rf_project; code split into game/ui/storage with ESLint + Prettier.
+- [[0007-g-code-3d-views-over-the-2d-grid]] — 3D view mode (Three.js, lazy-loaded) drawn from the unchanged grid; pixel art as data; noise hash fix (save v5).
 
 ## Notes
 - Code and notes merged into `g_code/` on 2026-10-25 (was `genesis_code/`).
