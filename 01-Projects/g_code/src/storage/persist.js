@@ -16,7 +16,7 @@ function stopSaving(e) {
   say('Saving is off: ' + e.message);
 }
 
-const currentSnapshot = () => snapshot(state.path, hero, state.views);
+const currentSnapshot = () => snapshot(state, hero);
 
 export function saveNow() {
   if (saveOff) return;
@@ -32,6 +32,9 @@ function load(data) {
   const r = restore(data);
   state.path = r.path;
   state.views = r.views;
+  state.root = r.root;
+  state.multiverses = r.multiverses;
+  state.realms = r.realms;
   Object.assign(hero, r.hero);
   state.view = currentView();
   state.controlled = hero;

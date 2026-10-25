@@ -1,7 +1,7 @@
 // Breadcrumb, side card, dossier and tooltip. These use innerHTML, so every character text field goes through esc().
-import { tierLabel, keyP, placeName, LAYERS, W } from '../game/world.js';
+import { tierLabel, LAYERS, W } from '../game/world.js';
 import { esc } from '../game/custom.js';
-import { state, placeNameAt, colourOf, factionName } from '../game/state.js';
+import { state, placeNameAt, tileRealmName, colourOf, factionName } from '../game/state.js';
 import { scaleNote } from '../game/actions.js';
 import { $ } from './dom.js';
 
@@ -61,12 +61,14 @@ export function render() {
 // Hint line under the map: tile name and where zooming in would go.
 export function showHint(tile) {
   const v = state.view;
-  const name = v.g[tile.y * W + tile.x].n;
+  const t = v.g[tile.y * W + tile.x];
   $('hint').textContent =
-    name +
-    (v.L
-      ? ' – double-click or Z to enter ' + placeName(v.L - 1, keyP(state.path.concat([tile])))
-      : ' – finest layer');
+    t.n +
+    (t.erased
+      ? ' – nothing left to enter'
+      : v.L
+        ? ' – double-click or Z to enter ' + tileRealmName(tile)
+        : ' – finest layer');
 }
 
 export function showTip(c, event) {

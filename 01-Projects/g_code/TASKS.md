@@ -7,7 +7,6 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
-- [ ] Realms B: realm records + multiple multiverses (game/realms.js), save v3
 - [ ] Realms C: Realm panel — add / edit / delete realms at every layer, Add multiverse + switcher
 - [ ] Realms D: Search (characters, realms, multiverses); clicking a result opens it
 
@@ -29,6 +28,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] Realms B: realm records + multiverses (`game/realms.js`), add/edit/delete actions, erased tiles can't be entered, save v3 (v1/v2 load), 115 tests (2026-10-25)
 - [x] Realms A: path bar names are links; `jumpTo(depth)` lands on the tile you came from; mouse + keyboard (2026-10-25)
 - [x] Redesign R4: ADR [[0006-g-code-draftline-redesign-and-module-split]], docs finished (2026-10-25)
 - [x] Redesign R3: Draftline frame, top strip (Layer/Realm), path bar, map sheet + log, side column (dossier with bar stats, actions, world), #tip and dialog in panel style, theme-aware canvas labels; checked desktop, 375px, 3 palettes (2026-10-25)

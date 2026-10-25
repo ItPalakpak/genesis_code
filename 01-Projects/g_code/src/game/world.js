@@ -97,6 +97,7 @@ export const P = {
   fil: ['#b69cff', '#8fb4ff'],
   void: ['#03030a', '#05050e'],
   clus: ['#fff2c4'],
+  universe: ['#5b4f9e', '#4f7a9e'], // only for player-added universes; generated ones use hsl() in gen()
 };
 export const NAMES = {
   road: 'road',
@@ -119,6 +120,7 @@ export const NAMES = {
   fil: 'filament',
   void: 'cosmic void',
   clus: 'galaxy cluster',
+  universe: 'universe',
 };
 export function gen(L, seed) {
   const g = [],
