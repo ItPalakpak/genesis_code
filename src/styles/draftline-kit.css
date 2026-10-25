@@ -1,0 +1,24 @@
+/* Draftline UI kit pieces, copied 1:1 from arsenic_rf_project/assets/report.css: .k (line 42), .toggle/.btn (44-45),
+   theme panel (121-135), page base: *, body, grid paper (33-35), links + .small (69). Keep in sync with the source instead of editing here. */
+.k{display:block;font-size:.68rem;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+.toggle,.btn{font:600 .74rem/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;padding:10px 12px;border:2px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
+.toggle:hover{background:var(--ink);color:var(--paper)}.toggle:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+/* theme panel: Draftline palettes (hue) plus a mode switch (lightness) */
+.tcell{position:relative}
+.tpanel{position:absolute;right:0;top:calc(100% + 12px);z-index:40;width:min(calc(100vw - 40px),440px);background:var(--paper);color:var(--ink);border:2px solid var(--ink);box-shadow:6px 6px 0 var(--ink);padding:14px}
+.tpanel .k{margin:0 0 8px}.tnote{margin:12px 0 0}
+.tmode{display:grid;grid-template-columns:repeat(3,1fr);border:2px solid var(--ink);margin-bottom:16px}
+.tmode button{font:600 .74rem var(--mono);letter-spacing:.12em;text-transform:uppercase;padding:9px;border:0;background:transparent;color:var(--ink);cursor:pointer}
+.tmode button+button{border-left:2px solid var(--ink)}.tmode button[aria-checked="true"]{background:var(--ink);color:var(--paper)}
+.tpal{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.tp{appearance:none;font:inherit;color:var(--ink);background:transparent;border:2px solid var(--ink);padding:6px;cursor:pointer;display:grid;gap:6px;text-align:left;min-width:0}
+.tp b{font:800 .66rem/1.1 var(--display);letter-spacing:.02em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tp[aria-checked="true"],.tp:focus-visible,.tmode button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.pv{display:grid;grid-template-columns:1fr 1fr;border:2px solid var(--ink)}.pv i{display:block;height:34px;position:relative;background:var(--p)}
+.pv i::before{content:"";position:absolute;left:5px;top:7px;width:55%;height:4px;background:var(--i)}
+.pv i::after{content:"";position:absolute;left:5px;bottom:7px;width:16px;height:7px;background:var(--a)}.pv i+i{border-left:2px solid var(--ink)}
+@media(max-width:440px){.tpal{grid-template-columns:repeat(2,minmax(0,1fr))}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 var(--mono);padding:16px 16px 28px}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:28px 28px}
+a{color:var(--accent)}.small{font-size:.8rem;color:var(--muted)}

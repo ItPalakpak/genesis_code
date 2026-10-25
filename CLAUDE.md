@@ -40,9 +40,14 @@ g_code/
 │  │  ├─ controls.js       # action buttons, tempo, Export/Import/New world
 │  │  ├─ addDialog.js      # Add character dialog
 │  │  ├─ log.js            # "The Story So Far" (textContent)
+│  │  ├─ theme.js          # Theme panel: palette + Auto/Light/Dark, saved as g_code-palette / g_code-mode
 │  │  └─ dom.js            # $(id)
 │  ├─ storage/persist.js   # localStorage autosave, boot/load, export, import, new world
-│  └─ style.css            # all CSS
+│  ├─ styles/              # Draftline design system (see Conventions)
+│  │  ├─ tokens.css        # 1:1 copy of arsenic_rf_project report.css lines 1-31: 8 palettes × light/dark
+│  │  ├─ draftline-kit.css # 1:1 copy: page base + grid paper, .k, .toggle/.btn, theme panel, .small
+│  │  └─ theme-swatches.css# palette previews (arsenic's inline styles moved to CSS)
+│  └─ style.css            # game page styles, on Draftline tokens
 ├─ prototype/tier-realms.html  # original single-file version, kept as reference (do not edit)
 ├─ eslint.config.js, .prettierrc.json, .prettierignore
 ├─ package.json            # scripts: dev, build, preview, test, lint, format, format:check
@@ -90,7 +95,11 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 ## Conventions
 - Readable names and small functions; Prettier formats (single quotes, 110 columns). Comments say why, not what.
 - Save-format field names stay short (`t`, `st`, `f`, `rel`, `tx`) because they are in saved files; don't rename them.
-- CSS colour tokens on `:root` (`--bg`, `--fg`, `--pn`, `--bd`, `--ac`, `--mu`). Being replaced by Draftline tokens in redesign R2.
+- **Design system = Draftline** (source: `C:\Users\Acer\dev\ML Projects\arsenic_rf_project\assets\report.css`). Use only its tokens:
+  `--paper --ink --muted --grid --accent --accent-ink --tile --ok --bad`, fonts `--display` (Archivo) / `--mono` (IBM Plex Mono).
+  `tokens.css` and `draftline-kit.css` are verbatim copies, excluded from Prettier: re-copy from the source, don't edit.
+- Theme: `data-palette` on `<html>` sets the hue, `data-theme` the mode. The pre-paint script in index.html must use the
+  same storage keys as `THEME_KEYS` in ui/theme.js.
 - Layer index `L` counts **down**: 5 = Multiverse at the top, 0 = Street at the bottom. `L = 5 - path.length`.
 - Determinism: map, names, factions and NPC stats come from seeded `rng`/`hs`. Fights, movement and flavour text use `Math.random()` (not reproducible).
 - Styles live in `src/style.css`. Only runtime values stay inline: stat bar width and faction colour in `sheet()`.

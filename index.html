@@ -4,9 +4,69 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>G_Code – Story Sim Prototype</title>
+    <script>
+      /* apply the saved theme before the first paint, so the page does not flash; keys match THEME_KEYS in src/ui/theme.js */
+      try {
+        var tp = localStorage.getItem('g_code-palette'),
+          tm = localStorage.getItem('g_code-mode');
+        if (tp) document.documentElement.setAttribute('data-palette', tp);
+        if (tm) document.documentElement.setAttribute('data-theme', tm);
+      } catch (e) {
+        /* storage blocked: default theme */
+      }
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500;600&display=swap"
+    />
   </head>
   <body>
-    <h1>G_Code <small>story-sim prototype · structure view</small></h1>
+    <header class="masthead">
+      <h1>G_Code <small>story-sim prototype · structure view</small></h1>
+      <div class="tcell">
+        <button class="toggle" id="th" type="button" aria-expanded="false" aria-controls="tpanel">
+          Theme
+        </button>
+        <div class="tpanel" id="tpanel" role="dialog" aria-label="Theme and mode" hidden>
+          <p class="k">Mode</p>
+          <div class="tmode" role="radiogroup" aria-label="Mode">
+            <button type="button" role="radio" data-mode="auto">Auto</button>
+            <button type="button" role="radio" data-mode="light">Light</button>
+            <button type="button" role="radio" data-mode="dark">Dark</button>
+          </div>
+          <p class="k">Theme</p>
+          <div class="tpal" role="radiogroup" aria-label="Color theme">
+            <button class="tp" type="button" role="radio" data-palette="paper">
+              <span class="pv"><i></i><i></i></span><b>Paper</b>
+            </button>
+            <button class="tp" type="button" role="radio" data-palette="blueprint">
+              <span class="pv"><i></i><i></i></span><b>Blueprint</b>
+            </button>
+            <button class="tp" type="button" role="radio" data-palette="moss">
+              <span class="pv"><i></i><i></i></span><b>Moss</b>
+            </button>
+            <button class="tp" type="button" role="radio" data-palette="rosewood">
+              <span class="pv"><i></i><i></i></span><b>Rosewood</b>
+            </button>
+            <button class="tp" type="button" role="radio" data-palette="graphite">
+              <span class="pv"><i></i><i></i></span><b>Graphite</b>
+            </button>
+            <button class="tp" type="button" role="radio" data-palette="iris">
+              <span class="pv"><i></i><i></i></span><b>Iris</b>
+            </button>
+            <button class="tp" type="button" role="radio" data-palette="ocean">
+              <span class="pv"><i></i><i></i></span><b>Ocean</b>
+            </button>
+            <button class="tp" type="button" role="radio" data-palette="citrus">
+              <span class="pv"><i></i><i></i></span><b>Citrus</b>
+            </button>
+          </div>
+          <p class="small tnote">Saved in this browser only.</p>
+        </div>
+      </div>
+    </header>
     <div id="crumb"></div>
     <div class="wrap">
       <div class="cv">
