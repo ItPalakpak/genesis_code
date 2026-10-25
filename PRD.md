@@ -71,4 +71,4 @@ Layer base tiers: Street = Street, Planet = Town, Star System = Moon, Galaxy = S
 
 
 ## Open questions
-- Custom characters: just a form (name, tier, stats, faction), or also pick a colour/sprite?
+- Custom characters: answered 2026-10-25 — form with name, tier, stats, faction and a colour picker (built in slice 5).

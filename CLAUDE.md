@@ -27,7 +27,9 @@ g_code/
 │  ├─ world.js        # pure functions + data: hashing, noise, map gen, names, mk(), tiers, duel()
 │  ├─ world.test.js   # Vitest tests for world.js
 │  ├─ save.js         # pure save format v1: snapshot() / restore() with full validation
-│  ├─ save.test.js    # Vitest tests for save.js (round trip + 12 bad-file cases)
+│  ├─ save.test.js    # Vitest tests for save.js (round trip, v1 migration, bad files)
+│  ├─ custom.js       # player-made characters: checkCustom(), decorate(), esc()
+│  ├─ custom.test.js  # Vitest tests for custom.js
 │  └─ style.css       # all CSS (tokens on :root)
 ├─ prototype/tier-realms.html  # original single-file version, kept as reference (do not edit)
 ├─ package.json       # scripts: dev, build, preview
@@ -49,8 +51,8 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider 0–3 (0 = paused).
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node environment, no DOM). 30 tests. `world.test.js`: hashing, rng, noise, map gen,
-  golden place names, `mk`, tier scale and layer bases, `duel` rules. `save.test.js`: round trip, 12 bad-file cases.
+- **Tests:** `npm test` (Vitest, Node environment, no DOM). 55 tests. `world.test.js`: hashing, rng, noise, map gen,
+  golden place names, `mk`, tier scale and layer bases, `duel` rules. `save.test.js`: round trip, custom characters, v1 saves, bad files. `custom.test.js`: form rules, `esc`.
   `main.js` has no tests (it touches the DOM on import).
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
 - **Lint/format:** none configured. Code is hand-minified (dense one-liners).
@@ -70,7 +72,9 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 | `gen(L, seed)` | builds the tile grid for layer `L` (0 = Street … 5 = Multiverse) |
 | `mk(L, key)` | builds a view: grid + 3 factions + 6 NPCs + place name |
 | `path`, `views`, `view()` | zoom path stack; views cached by path key (`keyP` in world.js) |
-| `snapshot()` / `restore()` | save.js: state ↔ plain data; `restore` throws `Save rejected: …` before changing anything |
+| `snapshot()` / `restore()` | save.js: state ↔ plain data (v2); `restore` throws `Save rejected: …` before changing anything |
+| `checkCustom()`, `esc()` | custom.js: one rule set for the Add character form and save loading; `esc` for any text put in innerHTML |
+| `openAdd`, `#add-form` submit | main.js: Add character dialog; places the character on the controlled character's tile |
 | `boot`, `saveNow`, `load` | main.js: load save on start, autosave every 5 s + on `pagehide`, Export/Import/New world buttons |
 | `enter`, `zin`, `zout` | change layer |
 | `duel(ta, tb, roll)` | winner rule (in world.js): `d + roll*3 - 1.5 > 0`; gap of 3+ is `big` |
@@ -95,21 +99,25 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - **Zoom-in target is the hovered tile** (`hv`) if the mouse is over the canvas, otherwise the controlled character's tile.
   Pressing `Z` with the mouse resting somewhere else dives into that spot.
 - **Entering any layer resets control to the hero** and puts the hero at the centre (20,13). A possessed NPC is dropped.
-- **Saves (key `g_code.tier-realms.save`):** only numbers are stored: path, hero x/y/tier/stats, and per visited view each NPC's
-  x/y/tier/stats/rel/move target, matched by list index. Names and factions come from seeds. Not saved: possession, `hurt`, the log.
+- **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** format v2 stores the path, hero x/y/tier/stats,
+  per visited view each NPC's x/y/tier/stats/rel/move target (matched by list index), and a separate `custom` list per view
+  (name, colour, faction + numbers). v1 saves still load. Not saved: possession, `hurt`, the log.
 - **Changing world generation breaks old saves silently** (NPCs matched by index). Bump `SAVE_VERSION` when `mk`/`gen` output changes.
 - A save that fails to load is copied to `…save.broken` and a new story starts. "New world" sets `saveOff` before reloading,
   otherwise the `pagehide` autosave would write the old world straight back.
 - **Hero is shared across all views** (one object), so the hero's tier and stats carry between layers; NPCs do not.
-- Hero has faction `-1`, so every NPC treats the hero as a rival and can start fights when adjacent.
+- Faction `-1` (the hero and "Independent" custom characters) is a rival to everyone, including other `-1`s.
+- Custom characters live in `V.npcs` after the 6 generated ones (flag `custom:1`). Max 6 per view.
+- Hover/click finds only the **first** character on a tile; a new character stacks on the controller's tile until it wanders off.
+- Game keys are ignored while the Add character dialog is open (else typing W/A/S/D/Z/X moves or zooms).
 - NPCs with relation `<= -2` hunt the **currently controlled** character, not always the hero.
 - `Empower` caps at the last tier (High Multiverse) and stats at 99. Relation is clamped to −3…+3.
 - Street (L=0) is the deepest layer; zooming in there only logs a message.
 - Each layer's NPCs start at its `BASE` tier + 0–2 (Planet: Town–Mountain, Multiverse: Low Multiverse–Multiverse).
   The hero stays City Block level everywhere, so the card says "Tiny at this scale" from the Planet layer up.
 - Canvas name labels are drawn above the tile with no clamping: a selected character in row 0 or near the right edge gets its label cut off.
-- `innerHTML` is used for the card, tooltip and breadcrumb. Safe today (all text is generated from fixed word lists),
-  but becomes an XSS risk if user-typed names are ever added.
+- `innerHTML` is used for the card, tooltip and breadcrumb. Every character text field goes through `esc()` there;
+  any new text you add to those strings must too (the log and canvas use textContent/fillText and are safe).
 - Canvas colours are hard-coded in `P`, so dark/light theme only affects the page chrome, not the map.
 - Mobile: hover tooltip and double-click zoom need a mouse. The pad and Zoom buttons work on touch.
   UNVERIFIED: not tested on a real phone.
