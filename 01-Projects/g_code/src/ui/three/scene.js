@@ -23,7 +23,7 @@ const HEIGHT = 416;
 
 let renderer, scene, camera, controls, layer, cast;
 let builtFor = null; // the view the current objects were built from
-const clock = new THREE.Clock(); // seconds between frames, for orbits
+const timer = new THREE.Timer(); // seconds between frames, for orbits
 let wanted = false; // the player's 2D/3D choice
 let shown = false; // whether the 3D canvas is on screen right now
 let onShow = () => {};
@@ -88,7 +88,8 @@ function frame() {
   if (show) {
     if (builtFor !== state.view) rebuild();
     fitToScreen();
-    layer.update?.(clock.getDelta());
+    timer.update();
+    layer.update?.(timer.getDelta());
     cast.sync(state.view, layer);
     controls.update();
     renderer.render(scene, camera);
