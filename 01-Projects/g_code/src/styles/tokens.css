@@ -1,0 +1,33 @@
+/* Draftline design tokens, copied 1:1 from arsenic_rf_project/assets/report.css (lines 1-31). Do not edit values here;
+   change them in the source design system first. data-palette sets the hue, data-theme the mode (light/dark). */
+:root{--ok:#176b3c;--paper:#eee6d8;--ink:#201b17;--muted:#6a6357;--grid:rgba(32,27,23,.07);--accent:#1547c5;--accent-ink:#fff;--tile:#120f0a;--bad:#c0283a;
+--display:"Archivo","Arial Narrow","Helvetica Neue",Arial,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--paper:#1a1612;--ink:#eee6d8;--muted:#a59d8d;--grid:rgba(238,230,216,.07);--accent:#5f8aff;--ok:#5fcf8c;--accent-ink:#0b1020;--tile:#0a0806;--bad:#ff7a85;color-scheme:dark}}
+:root[data-theme="dark"]{--paper:#1a1612;--ink:#eee6d8;--muted:#a59d8d;--grid:rgba(238,230,216,.07);--accent:#5f8aff;--ok:#5fcf8c;--accent-ink:#0b1020;--tile:#0a0806;--bad:#ff7a85;color-scheme:dark}
+/* palettes from the Draftline design system: data-palette sets the hue, data-theme the mode */
+:root[data-palette="blueprint"] { --paper:#e7eef6; --paper-2:#e7eef6; --ink:#10243f; --muted:#51647c; --grid:rgba(16,36,63,.09); --accent:#b13a07; --accent-ink:#fff; --tile:#0c2038; --tile-edge:transparent; }
+:root[data-palette="moss"] { --paper:#e5e9d6; --paper-2:#e5e9d6; --ink:#1c2418; --muted:#586450; --grid:rgba(28,36,24,.08); --accent:#a63d0c; --accent-ink:#fff; --tile:#10150d; --tile-edge:transparent; }
+:root[data-palette="rosewood"] { --paper:#f0e1dc; --paper-2:#f0e1dc; --ink:#2b1719; --muted:#765659; --grid:rgba(43,23,25,.08); --accent:#b0123f; --accent-ink:#fff; --tile:#1e0f11; --tile-edge:transparent; }
+@media (prefers-color-scheme: dark) {
+:root[data-palette="blueprint"]:not([data-theme="light"]) { --paper:#0e2a4c; --paper-2:#0e2a4c; --ink:#dcebff; --muted:#8fb0d8; --grid:rgba(220,235,255,.10); --accent:#ffb43b; --accent-ink:#1a1204; --tile:#071a31; --tile-edge:rgba(220,235,255,.25); }
+:root[data-palette="moss"]:not([data-theme="light"]) { --paper:#131a11; --paper-2:#131a11; --ink:#e4ebd4; --muted:#9fae8f; --grid:rgba(228,235,212,.07); --accent:#a3e05f; --accent-ink:#0f1a05; --tile:#0a0e08; --tile-edge:rgba(228,235,212,.22); }
+:root[data-palette="rosewood"]:not([data-theme="light"]) { --paper:#1d1315; --paper-2:#1d1315; --ink:#f4e0e1; --muted:#b99a9d; --grid:rgba(244,224,225,.07); --accent:#ff7d9b; --accent-ink:#25060e; --tile:#100809; --tile-edge:rgba(244,224,225,.22); }
+}
+:root[data-palette="blueprint"][data-theme="dark"] { --paper:#0e2a4c; --paper-2:#0e2a4c; --ink:#dcebff; --muted:#8fb0d8; --grid:rgba(220,235,255,.10); --accent:#ffb43b; --accent-ink:#1a1204; --tile:#071a31; --tile-edge:rgba(220,235,255,.25); }
+:root[data-palette="moss"][data-theme="dark"] { --paper:#131a11; --paper-2:#131a11; --ink:#e4ebd4; --muted:#9fae8f; --grid:rgba(228,235,212,.07); --accent:#a3e05f; --accent-ink:#0f1a05; --tile:#0a0e08; --tile-edge:rgba(228,235,212,.22); }
+:root[data-palette="rosewood"][data-theme="dark"] { --paper:#1d1315; --paper-2:#1d1315; --ink:#f4e0e1; --muted:#b99a9d; --grid:rgba(244,224,225,.07); --accent:#ff7d9b; --accent-ink:#25060e; --tile:#100809; --tile-edge:rgba(244,224,225,.22); }
+:root[data-palette="graphite"] { --paper:#e4e6e8; --paper-2:#e4e6e8; --ink:#16191c; --muted:#596068; --grid:rgba(22,25,28,.08); --accent:#086a54; --accent-ink:#fff; --tile:#14171a; --tile-edge:transparent; }
+:root[data-palette="iris"] { --paper:#e9e5f3; --paper-2:#e9e5f3; --ink:#1f1a36; --muted:#625b80; --grid:rgba(31,26,54,.08); --accent:#6a2fd0; --accent-ink:#fff; --tile:#150f2b; --tile-edge:transparent; }
+:root[data-palette="ocean"] { --paper:#dcebe9; --paper-2:#dcebe9; --ink:#0d2b2e; --muted:#4a6a6c; --grid:rgba(13,43,46,.09); --accent:#b3301f; --accent-ink:#fff; --tile:#082226; --tile-edge:transparent; }
+:root[data-palette="citrus"] { --paper:#f1ecc8; --paper-2:#f1ecc8; --ink:#262412; --muted:#636033; --grid:rgba(38,36,18,.09); --accent:#276a0e; --accent-ink:#fff; --tile:#1c1a0b; --tile-edge:transparent; }
+@media (prefers-color-scheme: dark) {
+:root[data-palette="graphite"]:not([data-theme="light"]) { --paper:#121416; --paper-2:#121416; --ink:#e6e8ea; --muted:#9aa1a8; --grid:rgba(230,232,234,.07); --accent:#3ddc97; --accent-ink:#04150d; --tile:#08090a; --tile-edge:rgba(230,232,234,.22); }
+:root[data-palette="iris"]:not([data-theme="light"]) { --paper:#17142a; --paper-2:#17142a; --ink:#ebe7fa; --muted:#a39cc8; --grid:rgba(235,231,250,.07); --accent:#b08cff; --accent-ink:#140a2e; --tile:#0c0919; --tile-edge:rgba(235,231,250,.22); }
+:root[data-palette="ocean"]:not([data-theme="light"]) { --paper:#0b2326; --paper-2:#0b2326; --ink:#d8efec; --muted:#86b0ac; --grid:rgba(216,239,236,.08); --accent:#ff8a73; --accent-ink:#2a0a05; --tile:#061719; --tile-edge:rgba(216,239,236,.22); }
+:root[data-palette="citrus"]:not([data-theme="light"]) { --paper:#1b1a0d; --paper-2:#1b1a0d; --ink:#f3efcf; --muted:#b0ab78; --grid:rgba(243,239,207,.07); --accent:#f2d12e; --accent-ink:#1d1a02; --tile:#100f06; --tile-edge:rgba(243,239,207,.22); }
+}
+:root[data-palette="graphite"][data-theme="dark"] { --paper:#121416; --paper-2:#121416; --ink:#e6e8ea; --muted:#9aa1a8; --grid:rgba(230,232,234,.07); --accent:#3ddc97; --accent-ink:#04150d; --tile:#08090a; --tile-edge:rgba(230,232,234,.22); }
+:root[data-palette="iris"][data-theme="dark"] { --paper:#17142a; --paper-2:#17142a; --ink:#ebe7fa; --muted:#a39cc8; --grid:rgba(235,231,250,.07); --accent:#b08cff; --accent-ink:#140a2e; --tile:#0c0919; --tile-edge:rgba(235,231,250,.22); }
+:root[data-palette="ocean"][data-theme="dark"] { --paper:#0b2326; --paper-2:#0b2326; --ink:#d8efec; --muted:#86b0ac; --grid:rgba(216,239,236,.08); --accent:#ff8a73; --accent-ink:#2a0a05; --tile:#061719; --tile-edge:rgba(216,239,236,.22); }
+:root[data-palette="citrus"][data-theme="dark"] { --paper:#1b1a0d; --paper-2:#1b1a0d; --ink:#f3efcf; --muted:#b0ab78; --grid:rgba(243,239,207,.07); --accent:#f2d12e; --accent-ink:#1d1a02; --tile:#100f06; --tile-edge:rgba(243,239,207,.22); }

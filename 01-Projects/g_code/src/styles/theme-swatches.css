@@ -1,0 +1,81 @@
+/* Palette previews for the theme panel. Same values as arsenic_rf_project's inline styles, moved to CSS (no inline styles). */
+.tp[data-palette='paper'] .pv i:first-child {
+  --p: #eee6d8;
+  --i: #201b17;
+  --a: #1547c5;
+}
+.tp[data-palette='paper'] .pv i:last-child {
+  --p: #1a1612;
+  --i: #eee6d8;
+  --a: #5f8aff;
+}
+.tp[data-palette='blueprint'] .pv i:first-child {
+  --p: #e7eef6;
+  --i: #10243f;
+  --a: #b13a07;
+}
+.tp[data-palette='blueprint'] .pv i:last-child {
+  --p: #0e2a4c;
+  --i: #dcebff;
+  --a: #ffb43b;
+}
+.tp[data-palette='moss'] .pv i:first-child {
+  --p: #e5e9d6;
+  --i: #1c2418;
+  --a: #a63d0c;
+}
+.tp[data-palette='moss'] .pv i:last-child {
+  --p: #131a11;
+  --i: #e4ebd4;
+  --a: #a3e05f;
+}
+.tp[data-palette='rosewood'] .pv i:first-child {
+  --p: #f0e1dc;
+  --i: #2b1719;
+  --a: #b0123f;
+}
+.tp[data-palette='rosewood'] .pv i:last-child {
+  --p: #1d1315;
+  --i: #f4e0e1;
+  --a: #ff7d9b;
+}
+.tp[data-palette='graphite'] .pv i:first-child {
+  --p: #e4e6e8;
+  --i: #16191c;
+  --a: #086a54;
+}
+.tp[data-palette='graphite'] .pv i:last-child {
+  --p: #121416;
+  --i: #e6e8ea;
+  --a: #3ddc97;
+}
+.tp[data-palette='iris'] .pv i:first-child {
+  --p: #e9e5f3;
+  --i: #1f1a36;
+  --a: #6a2fd0;
+}
+.tp[data-palette='iris'] .pv i:last-child {
+  --p: #17142a;
+  --i: #ebe7fa;
+  --a: #b08cff;
+}
+.tp[data-palette='ocean'] .pv i:first-child {
+  --p: #dcebe9;
+  --i: #0d2b2e;
+  --a: #b3301f;
+}
+.tp[data-palette='ocean'] .pv i:last-child {
+  --p: #0b2326;
+  --i: #d8efec;
+  --a: #ff8a73;
+}
+.tp[data-palette='citrus'] .pv i:first-child {
+  --p: #f1ecc8;
+  --i: #262412;
+  --a: #276a0e;
+}
+.tp[data-palette='citrus'] .pv i:last-child {
+  --p: #1b1a0d;
+  --i: #f3efcf;
+  --a: #f2d12e;
+}

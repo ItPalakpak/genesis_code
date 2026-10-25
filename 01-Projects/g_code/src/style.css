@@ -1,67 +1,29 @@
-/* Moved from prototype/tier-realms.html <style>; static inline styles became the classes at the end. */
-:root {
-  --bg: #f3f0e8;
-  --fg: #1c1a17;
-  --pn: #fff;
-  --bd: #cdc6b5;
-  --ac: #b4472b;
-  --mu: #6d675b;
-  color-scheme: light;
-  box-sizing: border-box;
-  padding-top: env(safe-area-inset-top, 0px);
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
-    --bg: #13151b;
-    --fg: #e8e6df;
-    --pn: #1c1f29;
-    --bd: #363b4a;
-    --ac: #ee8a64;
-    --mu: #9a98a0;
-    color-scheme: dark;
-  }
-}
-:root[data-theme='dark'] {
-  --bg: #13151b;
-  --fg: #e8e6df;
-  --pn: #1c1f29;
-  --bd: #363b4a;
-  --ac: #ee8a64;
-  --mu: #9a98a0;
-  color-scheme: dark;
-}
-html,
-body {
-  margin: 0;
-}
-body {
-  background: var(--bg);
-  color: var(--fg);
-  font:
-    14px/1.4 ui-monospace,
-    Menlo,
-    Consolas,
-    monospace;
-  padding: 12px;
+/* Game page styles on Draftline tokens (styles/tokens.css). Layout gets the full Draftline treatment in redesign R3. */
+/* body font, colours and grid paper come from styles/draftline-kit.css */
+.masthead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
 }
 h1 {
   font-size: 18px;
   margin: 0 0 4px;
 }
 h1 small {
-  color: var(--mu);
+  color: var(--muted);
   font-weight: 400;
   font-size: 12px;
 }
 #crumb {
-  color: var(--mu);
+  color: var(--muted);
   margin-bottom: 8px;
   overflow-x: auto;
   white-space: nowrap;
 }
 #crumb b {
-  color: var(--ac);
+  color: var(--accent);
 }
 .wrap {
   display: flex;
@@ -77,13 +39,13 @@ canvas {
   width: 100%;
   max-width: 100%;
   image-rendering: pixelated;
-  border: 2px solid var(--bd);
+  border: 2px solid var(--ink);
   display: block;
   background: #000;
   cursor: crosshair;
 }
 #hint {
-  color: var(--mu);
+  color: var(--muted);
   font-size: 12px;
   margin-top: 4px;
   min-height: 17px;
@@ -96,8 +58,8 @@ aside {
   min-width: 0;
 }
 .panel {
-  background: var(--pn);
-  border: 1px solid var(--bd);
+  background: var(--paper);
+  border: 1px solid var(--ink);
   padding: 8px;
   font-size: 13px;
 }
@@ -113,14 +75,14 @@ aside {
     serif;
 }
 #log p:last-child {
-  color: var(--ac);
+  color: var(--accent);
 }
 #tip {
   position: fixed;
   pointer-events: none;
   z-index: 9;
-  background: var(--pn);
-  border: 1px solid var(--ac);
+  background: var(--paper);
+  border: 1px solid var(--accent);
   padding: 6px 8px;
   font-size: 12px;
   width: 220px;
@@ -135,18 +97,18 @@ aside {
 .bar i {
   display: block;
   height: 6px;
-  background: var(--ac);
+  background: var(--accent);
 }
 button {
   font: inherit;
-  background: var(--pn);
-  color: var(--fg);
-  border: 1px solid var(--bd);
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--ink);
   padding: 5px 8px;
   cursor: pointer;
 }
 button:hover {
-  border-color: var(--ac);
+  border-color: var(--accent);
 }
 .btns {
   display: flex;
@@ -171,26 +133,26 @@ input[type='range'] {
   flex: 1;
 }
 .muted {
-  color: var(--mu);
+  color: var(--muted);
 }
 .bar__label {
   width: 62px;
 }
 .card__rule {
   border: 0;
-  border-top: 1px solid var(--bd);
+  border-top: 1px solid var(--ink);
 }
 .btns--spaced {
   margin-top: 6px;
 }
 .label-muted {
-  color: var(--mu);
+  color: var(--muted);
   font-size: 12px;
 }
 .dlg {
-  background: var(--pn);
-  color: var(--fg);
-  border: 1px solid var(--ac);
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--accent);
   padding: 12px;
   width: min(320px, calc(100vw - 32px));
 }
@@ -211,7 +173,7 @@ input[type='range'] {
   font-size: 12px;
 }
 .dlg__stats {
-  border: 1px solid var(--bd);
+  border: 1px solid var(--ink);
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -227,9 +189,9 @@ input[type='range'] {
 .dlg__form input,
 .dlg__form select {
   font: inherit;
-  background: var(--bg);
-  color: var(--fg);
-  border: 1px solid var(--bd);
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--ink);
   padding: 3px;
 }
 .dlg__form > label input:not([type='color']),
@@ -238,7 +200,7 @@ input[type='range'] {
   min-width: 0;
 }
 .dlg__err {
-  color: var(--ac);
+  color: var(--accent);
   margin: 0;
   min-height: 1.2em;
   font-size: 12px;
