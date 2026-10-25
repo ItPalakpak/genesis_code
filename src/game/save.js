@@ -129,7 +129,7 @@ function readRealms(records, multiverses) {
   return out;
 }
 
-function readCustom(c, what, home) {
+function readCustom(c, what, home, id) {
   obj(c, what);
   let clean;
   try {
@@ -137,7 +137,7 @@ function readCustom(c, what, home) {
   } catch (e) {
     fail(what + ': ' + e.message.replace(/\.$/, ''));
   }
-  return decorate({ ...clean, ...readBody(c, what), ...readMoves(c, what), st: clean.st }, home);
+  return decorate({ ...clean, ...readBody(c, what), ...readMoves(c, what), st: clean.st, id }, home);
 }
 
 // Throws before touching anything, so a bad file never half-loads.
@@ -174,7 +174,9 @@ export function restore(data) {
       const v = getView(key);
       if (!Array.isArray(list) || list.length > MAX_CUSTOM)
         fail('custom characters in ' + key + ' must be a list of up to ' + MAX_CUSTOM);
-      v.npcs.push(...list.map((c, i) => readCustom(c, 'custom character ' + i + ' in ' + key, v.name)));
+      v.npcs.push(
+        ...list.map((c, i) => readCustom(c, 'custom character ' + i + ' in ' + key, v.name, `${key}#c${i}`)),
+      );
     }
   return { path, hero, views, root, multiverses, realms };
 }

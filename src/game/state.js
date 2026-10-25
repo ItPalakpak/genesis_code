@@ -1,7 +1,9 @@
 // Shared game state. Every module imports `state` and reads or writes its fields, so all of them see one world.
 import { ORIGINAL, realmKey, realmName, buildView } from './realms.js';
+import { newChronicle, record } from './story.js';
 
 export const hero = {
+  id: 'hero',
   name: 'Aren the Wanderer',
   hero: 1,
   f: -1,
@@ -35,6 +37,7 @@ export const state = {
   hover: null, // hovered tile {x, y}, or null
   picked: null, // last clicked map tile {x, y}: the Realm panel's target (null = controlled character's tile)
   frame: 0,
+  chronicle: newChronicle(), // the story so far, as beats + memory + arcs (game/story.js)
 };
 
 export const keyOf = (depth) => realmKey(state.root, state.path.slice(0, depth));
@@ -51,3 +54,16 @@ export const characterAt = (x, y) => characters().find((c) => c.x === x && c.y =
 export const colourOf = (c) => c.col || state.view.fac[c.f].c;
 export const factionName = (c) => (c.hero ? 'Wanderer' : c.f < 0 ? 'Independent' : state.view.fac[c.f].n);
 export const fullName = (c) => (c.f < 0 ? c.name : `${c.name} of the ${factionName(c)}`);
+
+// Records a story beat for an event in the current realm. `a`/`b` are characters; names are kept for the narrator,
+// since characters move and realms can be renamed later.
+export function tell(kind, a, b, extra = {}) {
+  return record(state.chronicle, {
+    kind,
+    place: keyOf(state.path.length),
+    placeName: state.view?.name,
+    ...(a ? { a: a.id, aName: a.name } : {}),
+    ...(b ? { b: b.id, bName: b.name } : {}),
+    ...extra,
+  });
+}

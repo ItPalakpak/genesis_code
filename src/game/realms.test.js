@@ -182,3 +182,12 @@ describe('checkRealmInput', () => {
     expect(checkRealmInput({ name: '', desc: '' }, { nameOptional: true })).toEqual({ name: '', desc: '' });
   });
 });
+
+describe('character ids', () => {
+  it('gives generated characters a stable id per realm and position', () => {
+    const w = freshWorld();
+    const ids = buildView(w, ORIGINAL, START).npcs.map((n) => n.id);
+    expect(ids).toEqual([0, 1, 2, 3, 4, 5].map((i) => `${keyP(START)}#${i}`));
+    expect(buildView(w, ORIGINAL, START).npcs.map((n) => n.id)).toEqual(ids);
+  });
+});

@@ -3,6 +3,7 @@ import { TIERS, BASE } from './world.js';
 import { state, hero, currentView } from './state.js';
 import { MAX_CUSTOM } from './custom.js';
 import { ORIGINAL, isErased } from './realms.js';
+import { newChronicle } from './story.js';
 import {
   zoomIn,
   zoomOut,
@@ -10,6 +11,7 @@ import {
   clickTile,
   talk,
   empower,
+  challenge,
   possess,
   release,
   addCustom,
@@ -46,6 +48,7 @@ beforeEach(() => {
   state.selected = null;
   state.hover = null;
   state.picked = null;
+  state.chronicle = newChronicle();
 });
 
 describe('zooming', () => {
@@ -154,6 +157,12 @@ describe('clicking the map', () => {
 });
 
 describe('custom characters', () => {
+  it('gives custom characters stable ids in the order they were added', () => {
+    addCustom(someone());
+    addCustom(someone());
+    expect(state.view.npcs.slice(6).map((n) => n.id)).toEqual(['root#c0', 'root#c1']);
+  });
+
   it('adds one on the controlled tile and selects it', () => {
     expect(addCustom(someone())).toContain('Rex of the');
     expect(state.selected).toMatchObject({ name: 'Rex', x: 20, y: 13, custom: 1, home: state.view.name });
@@ -293,5 +302,45 @@ describe('goTo (search results)', () => {
   it('refuses an erased realm', () => {
     deleteRealmAt([{ x: 3, y: 4 }]);
     expect(goTo(ORIGINAL, [{ x: 3, y: 4 }])).toBe('That realm was erased; there is nothing left to open.');
+  });
+});
+
+describe('story beats from actions', () => {
+  const last = () => state.chronicle.beats.at(-1);
+
+  it('records talk, provoke and empower with who did it to whom', () => {
+    const npc = (state.selected = state.view.npcs[0]);
+    talk();
+    expect(last()).toMatchObject({
+      kind: 'talk',
+      a: 'hero',
+      b: npc.id,
+      aName: hero.name,
+      bName: npc.name,
+      rel: 1,
+    });
+    empower();
+    expect(last()).toMatchObject({ kind: 'empower', b: npc.id, tier: npc.t });
+  });
+
+  it('records a challenge as a fight caused by the player', () => {
+    state.selected = state.view.npcs[0];
+    challenge();
+    expect(last()).toMatchObject({ kind: 'fight', cause: 'challenge', a: 'hero', b: state.view.npcs[0].id });
+  });
+
+  it('records arrivals with the layer, and the place on every beat', () => {
+    state.hover = { x: 3, y: 4 };
+    zoomIn();
+    expect(last()).toMatchObject({ kind: 'arrive', a: 'hero', layer: 4, placeName: state.view.name });
+  });
+
+  it('records world changes', () => {
+    addMultiverse({ name: 'Story Sky', desc: '' });
+    expect(
+      state.chronicle.beats.some(
+        (b) => b.kind === 'world' && b.action === 'new-multiverse' && b.name === 'Story Sky',
+      ),
+    ).toBe(true);
   });
 });

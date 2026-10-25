@@ -1,7 +1,7 @@
 // Player actions. Each one changes `state` and returns the story line to log (or null). The UI re-renders after.
 import { TIERS, tierLabel, LAYERS, BASE, W, H } from './world.js';
 import { checkCustom, decorate, MAX_CUSTOM } from './custom.js';
-import { state, hero, currentView, characterAt, factionName, fullName } from './state.js';
+import { state, hero, currentView, characterAt, factionName, fullName, tell } from './state.js';
 import { fight, pick, clamp } from './sim.js';
 import * as realms from './realms.js';
 
@@ -15,6 +15,7 @@ export function enter(x, y) {
   state.controlled = hero;
   state.selected = null;
   state.picked = null;
+  tell('arrive', hero, null, { layer: v.L });
   return `${hero.name} arrives in ${v.name}, a realm on the scale of a ${LAYERS[v.L].toLowerCase()}. The ${v.fac[0].n}, the ${v.fac[1].n} and the ${v.fac[2].n} all hold claims here, and none trust the others.`;
 }
 
@@ -60,8 +61,10 @@ export function clickTile(x, y) {
     if (selected.rel >= 2) {
       selected.tx = x;
       selected.ty = y;
+      tell('order', controlled, selected, { obeyed: true, x, y });
       return `${selected.name} nods and strides off, trusting ${controlled.name}’s word.`;
     }
+    tell('order', controlled, selected, { obeyed: false, x, y });
     return `${selected.name} studies ${controlled.name} coldly and does not move. Trust has not yet been earned.`;
   }
   state.selected = null;
@@ -76,6 +79,7 @@ const onOther = (act) => () =>
 
 export const talk = onOther((sel) => {
   sel.rel = Math.min(3, sel.rel + 1);
+  tell('talk', state.controlled, sel, { rel: sel.rel });
   return (
     `${state.controlled.name} sat down with ${sel.name} and spoke of ${pick(TALK_TOPICS)}.` +
     (sel.rel >= 2
@@ -86,6 +90,7 @@ export const talk = onOther((sel) => {
 
 export const provoke = onOther((sel) => {
   sel.rel = Math.max(-3, sel.rel - 1);
+  tell('provoke', state.controlled, sel, { rel: sel.rel });
   return (
     `${state.controlled.name} mocked ${sel.name} in front of the whole ${factionName(sel)}.` +
     (sel.rel <= -2
@@ -95,7 +100,7 @@ export const provoke = onOther((sel) => {
 });
 
 export const challenge = onOther((sel) => {
-  const line = fight(state.controlled, sel);
+  const line = fight(state.controlled, sel, 'challenge');
   sel.rel = Math.max(-3, sel.rel - 1);
   return line;
 });
@@ -103,15 +108,18 @@ export const challenge = onOther((sel) => {
 export const empower = onOther((sel) => {
   sel.t = Math.min(TIERS.length - 1, sel.t + 1);
   for (const k in sel.st) sel.st[k] = Math.min(99, sel.st[k] + 3);
+  tell('empower', state.controlled, sel, { tier: sel.t });
   return `Power surged through ${sel.name}. When the light faded, they stood at ${tierLabel(sel.t)}, and the balance of ${state.view.name} shifted.`;
 });
 
 export const possess = onOther((sel) => {
+  tell('possess', state.controlled, sel);
   state.controlled = sel;
   return `The story’s gaze turns to ${sel.name}. For now, their will is the one that moves the world.`;
 });
 
 export function release() {
+  tell('release', state.controlled, hero);
   state.controlled = hero;
   return `The gaze returns to ${hero.name}.`;
 }
@@ -125,9 +133,11 @@ export const addCustomRefusal = () =>
 export function addCustom(input) {
   const c = checkCustom(input);
   const { controlled, view } = state;
-  decorate(Object.assign(c, { x: controlled.x, y: controlled.y, rel: 0, tx: null, ty: null }), view.name);
+  const id = `${realms.realmKey(state.root, state.path)}#c${customCount()}`;
+  decorate(Object.assign(c, { id, x: controlled.x, y: controlled.y, rel: 0, tx: null, ty: null }), view.name);
   view.npcs.push(c);
   state.selected = c;
+  tell('newcomer', c, controlled);
   return `${fullName(c)} steps into ${view.name} at ${tierLabel(c.t)}.`;
 }
 
@@ -149,12 +159,14 @@ export function switchMultiverse(id) {
 
 export function addMultiverse(input) {
   const id = realms.addMultiverse(state, input);
+  tell('world', null, null, { action: 'new-multiverse', name: realms.realmName(state, id, []) });
   return `A new multiverse unfolds: ${realms.realmName(state, id, [])}. ` + switchMultiverse(id);
 }
 
 export function deleteMultiverse(id) {
   const name = realms.realmName(state, id, []);
   realms.deleteMultiverse(state, id);
+  tell('world', null, null, { action: 'erase-multiverse', name });
   const gone = `${name} and everything in it are gone.`;
   return state.root === id ? gone + ' ' + switchMultiverse(state.multiverses[0]) : gone;
 }
@@ -162,11 +174,14 @@ export function deleteMultiverse(id) {
 // Adds (or re-makes) the realm on a tile of the current map. Throws the form message on bad input.
 export function addRealmOnTile(tile, input) {
   realms.addRealm(state, state.root, state.path, tile, input);
+  tell('world', null, null, { action: 'add-realm', name: realmPathName(state.path.concat(tile)) });
   return `${realmPathName(state.path.concat(tile))} now stands on this map.`;
 }
 
 export function editRealmAt(path, input) {
+  const before = realmPathName(path);
   realms.editRealm(state, state.root, path, input);
+  tell('world', null, null, { action: 'rename-realm', name: realmPathName(path), before });
   return `The realm is now known as ${realmPathName(path)}.`;
 }
 
@@ -178,6 +193,7 @@ export function deleteRealmAt(path) {
     path.length <= state.path.length &&
     realms.realmKey(state.root, state.path.slice(0, path.length)) === realms.realmKey(state.root, path);
   realms.deleteRealm(state, state.root, path);
+  tell('world', null, null, { action: 'erase-realm', name });
   const gone = `${name} was erased, with everything in it.`;
   if (!inside) return gone;
   const landing = state.path[path.length - 1];

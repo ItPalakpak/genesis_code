@@ -29,6 +29,7 @@ g_code/
 │  │  ├─ state.js          # the one shared `state` object + hero + lookups (currentView, characterAt, fullName…)
 │  │  ├─ realms.js         # realm records + multiverses: keys, seeds, add/edit/delete, buildView()
 │  │  ├─ search.js         # search index over seen/made realms, multiverses, characters; ranked results
+│  │  ├─ story.js          # story chronicle: beats, memory per character, arcs (rivalry/alliance/ascent/journey), tension
 │  │  ├─ sim.js            # fight() and tick(): NPC movement, fights, flavour lines
 │  │  ├─ actions.js        # player actions (zoom, move, talk…, addCustom); each returns a story line
 │  │  ├─ save.js           # save format v3: snapshot() / restore() with full validation (v1/v2 still load)
@@ -91,6 +92,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 | `realmKey`, `seedKey`, `buildView` | realms.js | realm identity (`mv2:12,8/…`; original keeps bare keys), generation seed (`@gen` after re-add), view + edits |
 | `addRealm`, `editRealm`, `deleteRealm`, `addMultiverse` | realms.js | player edits; `actions.js` wraps them for the UI (moves you out of an erased realm) |
 | `fight()`, `tick(speed)` | sim.js | one fight; one world step (every 450 ms) returning story lines |
+| `tell()`, `record()` | state.js / story.js | every event records a beat (ids + names + place) in `state.chronicle` |
 | `zoomIn/Out`, `jumpTo`, `move`, `clickTile`, `talk`… | actions.js | player actions; return the line to log (`jumpTo` = path bar link) |
 | `snapshot()` / `restore()` | save.js | state ↔ plain data (v3); `restore` throws `Save rejected: …` before changing anything |
 | `checkCustom()`, `esc()` | custom.js | one rule set for the Add form and save loading; `esc` for text in innerHTML |
@@ -126,8 +128,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   per visited view each NPC's x/y/tier/stats/rel/move target (matched by list index), and a separate `custom` list per view
   (name, colour, faction + numbers). v1 saves still load. Not saved: possession, `hurt`, the log.
 - **Changing world generation breaks old saves silently** (NPCs matched by index). Bump `SAVE_VERSION` when `mk`/`gen` output changes.
-- A save that fails to load is copied to `…save.broken` and a new story starts. "New world" sets `saveOff` before reloading,
-  otherwise the `pagehide` autosave would write the old world straight back.
+- An unreadable save is kept as `…save.broken`. "New world" sets `saveOff` first, or `pagehide` would re-save the old world.
 - **Hero is shared across all views** (one object), so the hero's tier and stats carry between layers; NPCs do not.
 - Faction `-1` (hero, Independents) is everyone's rival; NPCs with relation ≤ −2 hunt the currently controlled character.
 - Custom characters sit in `state.view.npcs` after the 6 generated ones (`custom:1`, max 6). Hover/click finds only the first character on a tile.
@@ -136,7 +137,6 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - `Empower` caps at the last tier (High Multiverse) and stats at 99. Relation is clamped to −3…+3. Street (L=0) is the deepest layer.
 - Each layer's NPCs start at its `BASE` tier + 0–2 (Planet: Town–Mountain, Multiverse: Low Multiverse–Multiverse).
   The hero stays City Block level everywhere, so the card says "Tiny at this scale" from the Planet layer up.
-- Canvas name labels are drawn above the tile with no clamping: a selected character in row 0 or near the right edge gets its label cut off.
 - `innerHTML` is used for the card, tooltip and breadcrumb. Every character text field goes through `esc()` there;
   any new text you add to those strings must too (the log and canvas use textContent/fillText and are safe).
 - Map tiles and sprites use game colours (`P` in world.js); labels, markers and the selection box use the theme's ink/paper/accent,

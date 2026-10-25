@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { snapshot, restore, SAVE_VERSION } from './save.js';
 import { keyP, mk } from './world.js';
 import { decorate } from './custom.js';
-import { ORIGINAL, addMultiverse, addRealm, editRealm, deleteRealm, realmKey } from './realms.js';
+import { ORIGINAL, addMultiverse, addRealm, editRealm, deleteRealm, realmKey, buildView } from './realms.js';
 
 const worldOf = (s) => ({
   path: s.path,
@@ -30,7 +30,8 @@ const hero = () => ({
 function playedState() {
   const path = startPath(),
     key = keyP(path),
-    views = { root: mk(5, 'root'), [key]: mk(1, key) };
+    blank = { realms: {} },
+    views = { root: buildView(blank, ORIGINAL, []), [key]: buildView(blank, ORIGINAL, path) };
   Object.assign(views[key].npcs[0], { x: 3, y: 4, t: 20, rel: -2, tx: 5, ty: 6 });
   views[key].npcs[0].st.pow = 99;
   return { path, hero: { ...hero(), t: 14, x: 7, y: 9 }, views, key };
@@ -52,7 +53,7 @@ describe('snapshot and restore', () => {
     expect(r.path.map((p) => p.n)).toEqual(['universe', 'cosmic void', 'nebula', 'deep space']);
     expect(r.hero).toEqual({ x: 7, y: 9, t: 14, st: s.hero.st });
     expect(r.views[s.key].npcs).toEqual(s.views[s.key].npcs);
-    const fresh = mk(5, 'root');
+    const fresh = buildView({ realms: {} }, ORIGINAL, []);
     expect(r.views.root.g).toEqual(fresh.g);
     expect(r.views.root.npcs).toEqual(fresh.npcs);
   });
@@ -281,4 +282,13 @@ describe('save v3: multiverses and realm records', () => {
       expect(() => restore(make(dataOf(edited())))).toThrow(/^Save rejected: /);
     });
   }
+});
+
+describe('character ids after loading', () => {
+  it('rebuilds the same ids for generated and custom characters', () => {
+    const s = withCustom();
+    s.views[s.key].npcs.forEach((n, i) => (n.id = n.custom ? `${s.key}#c${i - 6}` : `${s.key}#${i}`));
+    const r = roundTrip(s);
+    expect(r.views[s.key].npcs.map((n) => n.id)).toEqual(s.views[s.key].npcs.map((n) => n.id));
+  });
 });
