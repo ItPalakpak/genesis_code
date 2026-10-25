@@ -1,9 +1,19 @@
-// Multiverse layer in 3D: one see-through, low-poly bubble per universe of the map (its Voronoi seed), with tiny
-// galaxies inside, and faint light along the membranes between them. Clicking a bubble enters the tile under that spot.
+// Multiverse layer in 3D: one see-through, low-poly bubble per universe of the map (its Voronoi seed), floating at
+// its own height with tiny galaxies inside, faint light along the membranes, folds of space and wormholes between
+// neighbours, pocket dimensions in the gaps and far bubbles all round. Clicking a bubble enters the tile under that spot.
 import * as THREE from 'three';
 import { W, H, hs, rng } from '../../game/world.js';
-import { MULTIVERSE_ROW, discPos, discTile, bubbles } from '../../game/space.js';
+import {
+  MULTIVERSE_ROW,
+  discPos,
+  discTile,
+  bubbles,
+  bubblePairs,
+  scatter,
+  skyPlaces,
+} from '../../game/space.js';
 import { glow, starfield } from './env.js';
+import { fold, wormhole, pocketDimension, farBubbles, dustCloud } from './bodies.js';
 
 const SPACE = 0x05030c;
 const MEMBRANE = '#cfd0ff';
@@ -40,7 +50,14 @@ function bubble(b, seed) {
 
   const group = new THREE.Group();
   group.add(skin, edges, galaxies, glow(hex, b.r * 1.6, 0.35));
-  group.position.set(b.x, 0, b.z);
+  group.position.set(b.x, b.y, b.z);
+  // Each bubble bobs and breathes at its own pace.
+  let t = (b.hue / 360) * 10;
+  group.userData.tick = (dt) => {
+    t += dt;
+    group.position.y = b.y + Math.sin(t * 0.4) * 0.4;
+    skin.material.opacity = 0.16 + Math.sin(t * 0.9) * 0.04;
+  };
   return group;
 }
 
@@ -77,10 +94,57 @@ function pickFloor() {
   return floor;
 }
 
+const MIN_SPAN = 6; // closer pairs nearly touch: a fold or wormhole there would hide inside the bubbles
+const POCKET_COLOURS = ['#9ff0ff', '#ffb0f0', '#c8ff9f', '#ffe39f'];
+const NEBULAE = ['#4f3a7a', '#6a3a5a', '#3a4f7a'];
+
+const centre = (b) => new THREE.Vector3(b.x, b.y, b.z);
+
+// The point on bubble a's skin facing bubble b, so wormholes start at the surface, not the middle.
+function facing(a, b) {
+  const from = new THREE.Vector3(a.x, a.y, a.z);
+  const to = new THREE.Vector3(b.x, b.y, b.z);
+  return from.add(to.sub(from).setLength(a.r));
+}
+
+const hueHex = (b) => '#' + new THREE.Color().setHSL(b.hue / 360, 0.5, 0.65).getHexString();
+
+// What fills a multiverse besides its universes: folds of space running centre to centre through close neighbours, wormholes
+// between the next ones, pocket dimensions in the gaps, and far bubbles and nebulae all round. None can be entered.
+function decorations(list, seed) {
+  const group = new THREE.Group();
+  const pairs = bubblePairs(list, 40)
+    .filter((p) => p.d > MIN_SPAN)
+    .slice(0, 9); // neighbours with a real gap between
+  pairs
+    .slice(0, 5)
+    .forEach(({ i, j }, k) =>
+      group.add(fold(centre(list[i]), centre(list[j]), hueHex(list[i]), seed + ':fold' + k)),
+    );
+  pairs
+    .slice(5)
+    .forEach(({ i, j }) =>
+      group.add(wormhole(facing(list[i], list[j]), facing(list[j], list[i]), hueHex(list[j]))),
+    );
+  scatter(seed + ':pockets', 6, { inner: 3, outer: 22, height: 8 }).forEach((p, i) => {
+    const pocket = pocketDimension(POCKET_COLOURS[i % POCKET_COLOURS.length], 0.8 + p.k * 0.8);
+    pocket.position.set(p.x, p.y, p.z);
+    group.add(pocket);
+  });
+  group.add(farBubbles(skyPlaces(seed + ':far', 30, 120, 170)));
+  skyPlaces(seed + ':nebulae', 3, 150, 175, -0.8, 0.3).forEach((p, i) => {
+    const cloud = dustCloud(seed + ':mn' + i, NEBULAE[i % NEBULAE.length], 35);
+    cloud.position.set(p.x, p.y, p.z);
+    group.add(cloud);
+  });
+  return group;
+}
+
 export function buildMultiverse(view, seed) {
   const world = new THREE.Group();
-  for (const b of bubbles(seed)) world.add(bubble(b, seed));
-  world.add(membranes(view), starfield(seed), pickFloor());
+  const list = bubbles(seed);
+  for (const b of list) world.add(bubble(b, seed));
+  world.add(membranes(view), starfield(seed), pickFloor(), decorations(list, seed));
   return {
     world,
     stand(x, y) {
