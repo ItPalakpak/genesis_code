@@ -9,7 +9,6 @@ project: "[[g_code]]"
 ## Next
 
 ## Backlog
-- [ ] Park tiles stay green in snowy and desert streets (map colours don't know the biome); tint them by biome?
 - [ ] Hunters attack the hero every few ticks forever and dominate the story; let a hunter lose interest after a decisive win
 - [ ] Optional AI narrator (N4): Claude via a local proxy, authored prose as fallback — decide later
 - [ ] Fix: keep a possessed character after changing layers (today `enter()` resets control to the hero)
@@ -24,6 +23,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] Park tiles take the street's biome colour (snow, sand, deep green) in 2D and 3D, set in `buildView` so the map fingerprint and saves are unchanged; 239 tests (2026-10-26)
 - [x] Landscapes: streets get a biome (temperate/desert/snowy/tropical) with block trees, bushes and flowers on park tiles and a 14-tile ring of hills, lakes and mountains round the city; planets get trees by latitude, snow caps, drifting block clouds and an atmosphere glow (2026-10-26)
 - [x] Suns can't be entered (`canEnter` in actions.js); in 3D the cores of suns, black holes, pulsars, hot stars, red giants and quasars swallow clicks (`userData.solid`); 237 tests (2026-10-26)
 - [x] Universe shapes: each universe is bent onto its own shape (amoeba, twisted strip, warped box, ring, saddle); clicks use a bent sheet's uv, so every tile stays enterable (2026-10-26)

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { keyP, mk, W, NAMES } from './world.js';
+import { keyP, mk, W, NAMES, P } from './world.js';
+import { streetBiome } from './space.js';
 import {
   ORIGINAL,
   KINDS,
@@ -189,5 +190,31 @@ describe('character ids', () => {
     const ids = buildView(w, ORIGINAL, START).npcs.map((n) => n.id);
     expect(ids).toEqual([0, 1, 2, 3, 4, 5].map((i) => `${keyP(START)}#${i}`));
     expect(buildView(w, ORIGINAL, START).npcs.map((n) => n.id)).toEqual(ids);
+  });
+});
+
+describe('park colours follow the street biome', () => {
+  const streetIn = (biome) => {
+    for (let x = 0; x < 40; x++) {
+      const path = START.concat({ x, y: 5 });
+      if (streetBiome(realmKey(ORIGINAL, path)) === biome) return path;
+    }
+    throw new Error('no ' + biome + ' street on the starting planet');
+  };
+  const parks = (view) => view.g.filter((c) => c.n === NAMES.grass).map((c) => c.c);
+
+  it('makes snowy parks white and desert parks sandy', () => {
+    const snowy = parks(buildView(freshWorld(), ORIGINAL, streetIn('snowy')));
+    expect(snowy.length).toBeGreaterThan(0);
+    expect(snowy.every((c) => P.ice.includes(c))).toBe(true);
+    const desert = parks(buildView(freshWorld(), ORIGINAL, streetIn('desert')));
+    expect(desert.every((c) => !P.grass.includes(c))).toBe(true);
+  });
+
+  it('leaves temperate parks green and other layers alone', () => {
+    const temperate = parks(buildView(freshWorld(), ORIGINAL, streetIn('temperate')));
+    expect(temperate.every((c) => P.grass.includes(c))).toBe(true);
+    const planet = buildView(freshWorld(), ORIGINAL, START);
+    expect(planet.g).toEqual(planet.baseG);
   });
 });
