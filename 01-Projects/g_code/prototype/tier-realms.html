@@ -1,369 +1,141 @@
 <!doctype html>
-<html lang="en">
-
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <title>Tier Realms – Story Sim Prototype</title>
-    <style>
-        :root {
-            --bg: #f3f0e8;
-            --fg: #1c1a17;
-            --pn: #fff;
-            --bd: #cdc6b5;
-            --ac: #b4472b;
-            --mu: #6d675b;
-            color-scheme: light;
-            box-sizing: border-box;
-            padding-top: env(safe-area-inset-top, 0px);
-            padding-bottom: env(safe-area-inset-bottom, 0px)
-        }
-
-        @media(prefers-color-scheme:dark) {
-            :root:not([data-theme="light"]) {
-                --bg: #13151b;
-                --fg: #e8e6df;
-                --pn: #1c1f29;
-                --bd: #363b4a;
-                --ac: #ee8a64;
-                --mu: #9a98a0;
-                color-scheme: dark
-            }
-        }
-
-        :root[data-theme="dark"] {
-            --bg: #13151b;
-            --fg: #e8e6df;
-            --pn: #1c1f29;
-            --bd: #363b4a;
-            --ac: #ee8a64;
-            --mu: #9a98a0;
-            color-scheme: dark
-        }
-
-        html,
-        body {
-            margin: 0
-        }
-
-        body {
-            background: var(--bg);
-            color: var(--fg);
-            font: 14px/1.4 ui-monospace, Menlo, Consolas, monospace;
-            padding: 12px
-        }
-
-        h1 {
-            font-size: 18px;
-            margin: 0 0 4px
-        }
-
-        h1 small {
-            color: var(--mu);
-            font-weight: 400;
-            font-size: 12px
-        }
-
-        #crumb {
-            color: var(--mu);
-            margin-bottom: 8px;
-            overflow-x: auto;
-            white-space: nowrap
-        }
-
-        #crumb b {
-            color: var(--ac)
-        }
-
-        .wrap {
-            display: flex;
-            gap: 12px;
-            flex-wrap: wrap;
-            align-items: flex-start
-        }
-
-        .cv {
-            flex: 1 1 420px;
-            min-width: 0
-        }
-
-        canvas {
-            width: 100%;
-            max-width: 100%;
-            image-rendering: pixelated;
-            border: 2px solid var(--bd);
-            display: block;
-            background: #000;
-            cursor: crosshair
-        }
-
-        #hint {
-            color: var(--mu);
-            font-size: 12px;
-            margin-top: 4px;
-            min-height: 17px
-        }
-
-        aside {
-            flex: 1 1 260px;
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
-            min-width: 0
-        }
-
-        .panel {
-            background: var(--pn);
-            border: 1px solid var(--bd);
-            padding: 8px;
-            font-size: 13px
-        }
-
-        #log {
-            height: 300px;
-            overflow-y: auto
-        }
-
-        #log p {
-            margin: 0 0 .8em;
-            font: 15px/1.6 Georgia, 'Times New Roman', serif
-        }
-
-        #log p:last-child {
-            color: var(--ac)
-        }
-
-        #tip {
-            position: fixed;
-            pointer-events: none;
-            z-index: 9;
-            background: var(--pn);
-            border: 1px solid var(--ac);
-            padding: 6px 8px;
-            font-size: 12px;
-            width: 220px;
-            display: none
-        }
-
-        .bar {
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            font-size: 11px
-        }
-
-        .bar i {
-            display: block;
-            height: 6px;
-            background: var(--ac)
-        }
-
-        button {
-            font: inherit;
-            background: var(--pn);
-            color: var(--fg);
-            border: 1px solid var(--bd);
-            padding: 5px 8px;
-            cursor: pointer
-        }
-
-        button:hover {
-            border-color: var(--ac)
-        }
-
-        .btns {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 4px
-        }
-
-        .pad {
-            display: grid;
-            grid-template-columns: repeat(3, 44px);
-            gap: 3px;
-            margin-top: 6px
-        }
-
-        .pad button {
-            padding: 8px 0
-        }
-
-        label {
-            display: flex;
-            gap: 8px;
-            align-items: center
-        }
-
-        input[type=range] {
-            flex: 1
-        }
-    </style>
-</head>
-
-<body>
-    <h1>Tier Realms <small>story-sim prototype · structure view</small></h1>
-    <div id="crumb"></div>
-    <div class="wrap">
-        <div class="cv"><canvas id="c" width="640" height="416"></canvas>
-            <div id="hint"></div>
-            <div class="btns" style="margin-top:6px"><button id="zi">Zoom in (Z)</button><button id="zo">Zoom out
-                    (X)</button></div>
-            <div class="pad"><span></span><button data-d="0,-1">▲</button><span></span><button
-                    data-d="-1,0">◀</button><button data-d="0,1">▼</button><button data-d="1,0">▶</button></div>
-        </div>
-        <aside>
-            <div class="panel" id="card"></div>
-            <div class="btns"><button id="talk">Talk</button><button id="prov">Provoke</button><button
-                    id="chal">Challenge</button><button id="emp">Empower +1 tier</button><button
-                    id="pos">Possess</button><button id="rel">Release</button></div>
-            <label>Tempo <input type="range" id="sp" min="0" max="3" value="1"><span id="spv">1</span></label>
-            <div style="color:var(--mu);font-size:12px">The Story So Far</div>
-            <div class="panel" id="log"></div>
-            <div id="tip"></div>
-        </aside>
-    </div>
-    <script>
-        const TIERS = ['11-C', '11-B', '11-A', '10-C', '10-B', '10-A', '9-C', '9-B', '9-A', '8-C', '8-B', '8-A', '7-C', '7-B', '7-A', '6-C', '6-B', '6-A', '5-C', '5-B', '5-A', '4-C', '4-B', '4-A'];
-        const LAYERS = ['Street', 'Planet', 'Star System', 'Galaxy', 'Universe', 'Multiverse'];
-        const BASE = [6, 9, 12, 15, 18, 21], W = 40, H = 26, T = 16;
-        const hs = s => { let h = 2166136261; s = String(s); for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) } return h >>> 0 };
-        const rng = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 };
-        function noise(s, x, y, f) {
-            const g = (i, j) => hs(s + ':' + i + ',' + j) / 4294967296, X = x / f, Y = y / f, i = Math.floor(X), j = Math.floor(Y), u = X - i, v = Y - j, q = t => t * t * (3 - 2 * t);
-            const a = g(i, j), b = g(i + 1, j), c = g(i, j + 1), d = g(i + 1, j + 1); return a + (b - a) * q(u) + (c - a) * q(v) + (a - b - c + d) * q(u) * q(v)
-        }
-        const P = {
-            road: ['#4a4a52', '#53535b'], bld: ['#8a5a44', '#7a4e3c', '#9a6a52', '#6b6f86'], grass: ['#4f8a3c', '#5a9644'], water: ['#2f5f9e', '#3668a8'],
-            ocean: ['#1f4f8f', '#265a9c'], sand: ['#d9c27a'], forest: ['#2d6a34', '#357a3c'], hills: ['#7f8a4a', '#8a9552'], mtn: ['#8d8d95', '#a5a5ad'], ice: ['#e6f0f5', '#d5e4ee'],
-            space: ['#05060f', '#080a16'], sun: ['#ffd24a', '#ffb02e'], orbit: ['#161a30'], planet: ['#4db6ac', '#e57373', '#9575cd', '#ffb74d', '#64b5f6'], belt: ['#777', '#5e5e5e'],
-            star: ['#ffffff', '#ffe9a8', '#a8c8ff', '#ffb3a8'], dust: ['#0d0b22', '#120f2c'], fil: ['#b69cff', '#8fb4ff'], void: ['#03030a', '#05050e'], clus: ['#fff2c4']
-        };
-        const NAMES = { road: 'road', bld: 'building', grass: 'park', water: 'canal', ocean: 'ocean', sand: 'coast', forest: 'forest', hills: 'hills', mtn: 'mountains', ice: 'ice cap', space: 'deep space', sun: 'sun', orbit: 'orbit lane', planet: 'planet', belt: 'asteroid belt', star: 'star', dust: 'nebula', fil: 'filament', void: 'cosmic void', clus: 'galaxy cluster' };
-        function gen(L, seed) {
-            const g = [], R = (x, y, k) => hs(seed + k + x + '_' + y), pl = {}, pts = [];
-            if (L == 2) { const r = rng(hs(seed));[5, 8, 11, 14].forEach(q => { if (r() < .85) { const a = r() * 6.28; pl[Math.round(20 + q * Math.cos(a)) + ',' + Math.round(13 + q * .7 * Math.sin(a))] = 1 } }) }
-            if (L == 5) { const r = rng(hs(seed)); for (let i = 0; i < 14; i++)pts.push([r() * W, r() * H, r() * 360]) }
-            for (let y = 0; y < H; y++)for (let x = 0; x < W; x++) {
-                let t, c, n;
-                if (L == 0) { const v = noise(seed, x, y, 6); t = (x % 9 == 4 || y % 7 == 3) ? 'road' : v < .3 ? 'water' : v > .58 ? 'bld' : 'grass' }
-                else if (L == 1) { const lat = Math.abs(y - H / 2) / (H / 2), v = noise(seed, x, y, 8) * .7 + noise(seed + 'b', x, y, 3) * .3; t = lat > .86 ? 'ice' : v < .44 ? 'ocean' : v < .5 ? 'sand' : v < .66 ? 'forest' : v < .78 ? 'hills' : 'mtn' }
-                else if (L == 2) { const r = Math.hypot(x - 20, (y - 13) / .7); t = r < 2.2 ? 'sun' : pl[x + ',' + y] ? 'planet' : (Math.abs(r - 12.5) < .7 && R(x, y, 'b') % 3 == 0) ? 'belt' : [5, 8, 11, 14].some(q => Math.abs(r - q) < .4) ? 'orbit' : 'space' }
-                else if (L == 3) { const dx = x - 20, dy = (y - 13) * 1.5, r = Math.hypot(dx, dy), th = Math.atan2(dy, dx), d = Math.exp(-r / 11) * (.35 + .65 * (.5 + .5 * Math.sin(2 * th - r * .45))) + (r < 3 ? .5 : 0); t = (R(x, y, 's') % 1000) / 1000 < d * .55 ? 'star' : d > .25 ? 'dust' : 'space' }
-                else if (L == 4) { const v = noise(seed, x, y, 5); t = Math.abs(v - .5) < .05 ? 'fil' : (v > .72 && R(x, y, 'c') % 2) ? 'clus' : 'void' }
-                else {
-                    let d1 = 1e9, d2 = 1e9, h = 0; for (const p of pts) { const d = Math.hypot(p[0] - x, (p[1] - y) * 1.2); if (d < d1) { d2 = d1; d1 = d; h = p[2] } else if (d < d2) d2 = d }
-                    if (d2 - d1 < 1.1) { c = '#cfd0ff'; n = 'membrane' } else { c = 'hsl(' + h + ',45%,' + (20 + R(x, y, 'q') % 5) + '%)'; n = 'universe' }
-                }
-                if (t) { c = P[t][R(x, y, 'p') % P[t].length]; n = NAMES[t] }
-                g.push({ c, n })
-            }
-            return g
-        }
-        const SYL = ['ka', 'ri', 'to', 've', 'lun', 'mar', 'zel', 'dra', 'si', 'or', 'ex', 'an', 'thu', 'vi'], ADJ = ['Crimson', 'Azure', 'Obsidian', 'Golden', 'Silent', 'Eternal'], NOUN = ['Order', 'Dominion', 'Clan', 'Concord', 'Empire', 'Syndicate'], FC = ['#e0533d', '#3d8be0', '#e0c13d', '#8e5be0', '#3dc98e', '#e07fb0'];
-        const FLAV = [['spill into the market in a brawl', 'shutter their stalls early, wary of what is coming'], ['raise banners along the border', 'send a fleet across the sea'], ['watch a comet shadow the system', 'repair outposts scorched by a solar flare'], ['sign a fragile pact between stars', 'mourn a star that winked out'], ['watch a galactic cluster drift apart', 'feel dark matter ripple through their archives'], ['feel their universe flicker', 'notice timelines brushing against their own']];
-        const PS = [['Quarter', 'Ward', 'Row'], ['Prime', 'Terra', 'World'], ['System', 'Reach', 'Expanse'], ['Galaxy', 'Spiral', 'Veil'], ['Universe', 'Cosmos', 'Domain'], ['Nexus', 'Multiverse', 'Omniverse']], TR = ['Ruthless', 'Curious', 'Loyal', 'Proud', 'Cunning', 'Gentle'], GL = ['To unite every faction under one banner', 'To avenge an ancient betrayal', 'To find the door between worlds', 'To outlive the stars', 'To protect a secret', 'To surpass their own tier'], CR = ['Strength is the only law', 'All paths lead home', 'We remember everything', 'Order from chaos', 'The old gods sleep lightly', 'No one climbs alone'];
-        function placeName(L, key) { const r = rng(hs(key + 'pn')); let s = ''; for (let i = 0; i < 2 + (r() < .5); i++)s += SYL[Math.floor(r() * 14)]; return cap(s) + ' ' + PS[L][Math.floor(r() * 3)] }
-        const cap = s => s[0].toUpperCase() + s.slice(1);
-        const hero = { name: 'Aren the Wanderer', hero: 1, f: -1, t: 10, x: 20, y: 13, rel: 0, col: '#f4f4f4', st: { pow: 60, spd: 55, dur: 50, int: 70, cha: 65 }, trait: 'Curious', goal: 'To see every layer of existence', home: 'Unknown' };
-        let path = [{ x: 12, y: 8, n: 'universe' }, { x: 25, y: 14, n: 'galaxy cluster' }, { x: 19, y: 9, n: 'star' }, { x: 23, y: 12, n: 'planet' }], views = {}, V, ctrl = hero, sel = null, hv = null, fr = 0;
-        function mk(L, key) {
-            const r = rng(hs(key + 'n')), fac = [], used = [];
-            for (let i = 0; i < 3; i++) { let k; do { k = Math.floor(r() * 6) } while (used.includes(k)); used.push(k); fac.push({ n: ADJ[k] + ' ' + NOUN[Math.floor(r() * 6)], c: FC[k], m: CR[Math.floor(r() * 6)] }) }
-            const npcs = []; for (let i = 0; i < 6; i++) {
-                const nm = cap(SYL[Math.floor(r() * 14)] + SYL[Math.floor(r() * 14)] + (r() < .5 ? SYL[Math.floor(r() * 14)] : ''));
-                const t = BASE[L] + Math.floor(r() * 3), s = () => 20 + Math.floor(r() * 60); npcs.push({ name: nm, f: i % 3, x: Math.floor(r() * W), y: Math.floor(r() * H), t, rel: 0, tx: null, ty: null, hurt: 0, st: { pow: s(), spd: s(), dur: s(), int: s(), cha: s() }, trait: TR[Math.floor(r() * 6)], goal: GL[Math.floor(r() * 6)], home: placeName(L, key) })
-            }
-            return { L, g: gen(L, key), npcs, fac, name: placeName(L, key) }
-        }
-        const keyP = a => a.map(p => p.x + ',' + p.y).join('/') || 'root', keyOf = n => keyP(path.slice(0, n)), pn = n => placeName(5 - n, keyOf(n));
-        function view() { const key = keyOf(path.length), L = 5 - path.length; return views[key] || (views[key] = mk(L, key)) }
-        const chars = () => [...V.npcs, hero], col = c => c.hero ? c.col : V.fac[c.f].c, fn = c => c.hero ? 'Wanderer' : V.fac[c.f].n;
-        const pick = a => a[Math.floor(Math.random() * a.length)], of = c => c.hero ? c.name : c.name + ' of the ' + fn(c);
-        function log(s) { const d = document.createElement('p'); d.textContent = s; $('log').append(d); while ($('log').children.length > 40) $('log').firstChild.remove(); $('log').scrollTop = 1e9 }
-        const $ = id => document.getElementById(id), ctx = $('c').getContext('2d'); ctx.imageSmoothingEnabled = false;
-        function enter(x, y) { V = view(); hero.x = x; hero.y = y; ctrl = hero; sel = null; log(`${hero.name} arrives in ${V.name}, a realm on the scale of a ${LAYERS[V.L].toLowerCase()}. The ${V.fac[0].n}, the ${V.fac[1].n} and the ${V.fac[2].n} all hold claims here, and none trust the others.`); ui() }
-        function zin() {
-            if (V.L == 0) return log('Street is the finest layer in this prototype.'); const p = hv || { x: ctrl.x, y: ctrl.y };
-            path.push({ x: p.x, y: p.y, n: V.g[p.y * W + p.x].n }); enter(20, 13)
-        }
-        function zout() { if (!path.length) return log('Already at the topmost layer.'); const p = path.pop(); enter(p.x, p.y) }
-        function fight(a, b) {
-            const d = a.t - b.t, w = d + (Math.random() * 3 - 1.5) > 0 ? a : b, l = w == a ? b : a, big = Math.abs(d) >= 3;
-            l.hurt = 4; l.x = Math.max(0, Math.min(W - 1, l.x + Math.round(Math.random() * 4 - 2))); l.y = Math.max(0, Math.min(H - 1, l.y + Math.round(Math.random() * 4 - 2)));
-            return big ? pick([`${of(w)} did not so much fight as end the matter. Across a gulf of ${Math.abs(d)} tiers (${TIERS[w.t]} against ${TIERS[l.t]}), ${of(l)} never stood a chance, and ${V.name} fell silent.`, `${of(l)} raised a hand, and ${of(w)} brushed it aside like dust. The difference between ${TIERS[w.t]} and ${TIERS[l.t]} was not a contest but a verdict.`]) : pick([`${of(w)} and ${of(l)} clashed above ${V.name}, ${TIERS[w.t]} against ${TIERS[l.t]}. For a long moment the outcome hung in the balance, until ${w.name} found the opening and drove ${l.name} back.`, `Steel, spell and will collided as ${of(w)} overpowered ${of(l)}. ${l.name} withdrew, bruised but alive, with a grudge to carry.`])
-        }
-        const BARS = [['pow', 'Power'], ['spd', 'Speed'], ['dur', 'Durability'], ['int', 'Intellect'], ['cha', 'Charisma']];
-        function sheet(c) {
-            const bars = BARS.map(([k, l]) => '<div class="bar"><span style="width:62px">' + l + '</span><i style="width:' + c.st[k] + 'px"></i>' + c.st[k] + '</div>').join('');
-            return '<b style="color:' + col(c) + '">' + c.name + '</b> · ' + fn(c) + '<br>Tier ' + TIERS[c.t] + ' · ' + (c.hero ? 'protagonist' : 'relation ' + c.rel) + '<br><span style="color:var(--mu)">Trait: ' + c.trait + '<br>Goal: ' + c.goal + '<br>Home: ' + c.home + '</span>' + bars + (c.hero ? '' : '<em style="color:var(--mu)">“' + V.fac[c.f].m + '”</em>')
-        }
-        function ui() {
-            const ls = []; for (let i = 0; i <= path.length; i++)ls.push(i == path.length ? '<b>' + pn(i) + '</b>' : pn(i));
-            $('crumb').innerHTML = ls.join(' ▸ ');
-            let h = 'Controlling: <b>' + ctrl.name + '</b> (' + TIERS[ctrl.t] + ')'; const d = ctrl.t - BASE[V.L];
-            h += '<br><span style="color:var(--mu)">' + (d < -1 ? 'Tiny at this scale.' : d > 3 ? 'Towers over this layer.' : 'Fits this layer.') + '</span><hr style="border:0;border-top:1px solid var(--bd)">';
-            h += sel ? sheet(sel) : 'Click or hover a character to read their dossier.';
-            $('card').innerHTML = h
-        }
-        function tick() {
-            const s = +$('sp').value; fr++; if (!s) return; const cs = chars();
-            for (const c of V.npcs) {
-                if (c.hurt > 0) { c.hurt--; continue }
-                if (c.rel <= -2) { c.tx = ctrl.x; c.ty = ctrl.y }
-                if (c.tx != null) { c.x += Math.sign(c.tx - c.x); c.y += Math.sign(c.ty - c.y); if (c.x == c.tx && c.y == c.ty) c.tx = null }
-                else if (Math.random() < .4) { c.x = Math.max(0, Math.min(W - 1, c.x + Math.floor(Math.random() * 3 - 1))); c.y = Math.max(0, Math.min(H - 1, c.y + Math.floor(Math.random() * 3 - 1))) }
-            }
-            for (let i = 0; i < cs.length; i++)for (let j = i + 1; j < cs.length; j++) {
-                const a = cs[i], b = cs[j];
-                if (Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1 && (a.f != b.f || (a.rel <= -2 && b == hero) || (b.rel <= -2 && a == hero)) && Math.random() < .2 * s) log(fight(a, b))
-            }
-            if (Math.random() < .07 * s) log(`Elsewhere in ${V.name}, the ${pick(V.fac).n} ${pick(FLAV[V.L])}.`)
-        }
-        function draw() {
-            const L = V.L;
-            for (let y = 0; y < H; y++)for (let x = 0; x < W; x++) { ctx.fillStyle = V.g[y * W + x].c; ctx.fillRect(x * T, y * T, T, T) }
-            if (hv) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.strokeRect(hv.x * T + .5, hv.y * T + .5, T - 1, T - 1) }
-            for (const c of chars()) {
-                const px = c.x * T, py = c.y * T, big = Math.max(0, Math.min(6, c.t - BASE[L])), cc = col(c);
-                ctx.globalAlpha = .55; ctx.strokeStyle = cc; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(px + 8, py + 8, 7 + big * 1.5, 0, 6.3); ctx.stroke(); ctx.globalAlpha = 1;
-                ctx.fillStyle = c.hurt ? '#ff3030' : '#f1c9a0'; ctx.fillRect(px + 6, py + 2, 4, 4);
-                ctx.fillStyle = cc; ctx.fillRect(px + 5, py + 6, 6, 6); ctx.fillStyle = '#222'; const w = (fr + c.x) % 2; ctx.fillRect(px + 5 + w, py + 12, 2, 3); ctx.fillRect(px + 9 - w, py + 12, 2, 3);
-                if (c == sel) { ctx.strokeStyle = '#ffe34a'; ctx.lineWidth = 1; ctx.strokeRect(px, py, T, T) }
-                if (c == ctrl) { ctx.fillStyle = '#fff'; ctx.fillRect(px + 6, py - 3 - (fr % 2), 4, 2) }
-                if (c == sel || c == ctrl) { ctx.font = 'bold 10px monospace'; ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 3; const t = c.name + ' ' + TIERS[c.t]; ctx.strokeText(t, px - 6, py - 6); ctx.fillText(t, px - 6, py - 6) }
-            }
-            requestAnimationFrame(draw)
-        }
-        const pos = e => { const r = $('c').getBoundingClientRect(); return { x: Math.max(0, Math.min(W - 1, Math.floor((e.clientX - r.left) / r.width * W))), y: Math.max(0, Math.min(H - 1, Math.floor((e.clientY - r.top) / r.height * H))) } };
-        $('c').addEventListener('mousemove', e => {
-            hv = pos(e); const t = V.g[hv.y * W + hv.x].n, c = chars().find(c => c.x == hv.x && c.y == hv.y), tp = $('tip');
-            $('hint').textContent = t + (V.L ? ' – double-click or Z to enter ' + placeName(V.L - 1, keyP(path.concat([hv]))) : ' – finest layer');
-            if (c) { tp.innerHTML = sheet(c); tp.style.display = 'block'; tp.style.left = Math.min(e.clientX + 14, innerWidth - 240) + 'px'; tp.style.top = e.clientY + 14 + 'px' } else tp.style.display = 'none'
-        });
-        $('c').addEventListener('mouseleave', () => { hv = null; $('hint').textContent = ''; $('tip').style.display = 'none' });
-        $('c').addEventListener('click', e => {
-            const p = pos(e), c = chars().find(c => c.x == p.x && c.y == p.y);
-            if (c) sel = c; else if (sel && sel != ctrl && !sel.hero) { if (sel.rel >= 2) { sel.tx = p.x; sel.ty = p.y; log(`${sel.name} nods and strides off, trusting ${ctrl.name}’s word.`) } else log(`${sel.name} studies ${ctrl.name} coldly and does not move. Trust has not yet been earned.`) } else sel = null; ui()
-        });
-        $('c').addEventListener('dblclick', e => { hv = pos(e); zin() });
-        function mv(dx, dy) { ctrl.x = Math.max(0, Math.min(W - 1, ctrl.x + dx)); ctrl.y = Math.max(0, Math.min(H - 1, ctrl.y + dy)) }
-        addEventListener('keydown', e => {
-            const k = e.key.toLowerCase(), m = { w: [0, -1], arrowup: [0, -1], s: [0, 1], arrowdown: [0, 1], a: [-1, 0], arrowleft: [-1, 0], d: [1, 0], arrowright: [1, 0] }[k];
-            if (m) { mv(...m); e.preventDefault() } else if (k == 'z') zin(); else if (k == 'x') zout()
-        });
-        document.querySelectorAll('.pad button').forEach(b => b.onclick = () => mv(...b.dataset.d.split(',').map(Number)));
-        $('zi').onclick = zin; $('zo').onclick = zout;
-        const need = f => () => { if (!sel || sel == ctrl) return log('Select another character first.'); f(); ui() };
-        $('talk').onclick = need(() => { sel.rel = Math.min(3, sel.rel + 1); log(`${ctrl.name} sat down with ${sel.name} and spoke of ${pick(['old wars', 'the stars above', 'debts owed', 'a shared enemy', 'the price of power'])}.` + (sel.rel >= 2 ? ` By the end, ${sel.name} called them an ally, and the ${fn(sel)} would remember it.` : ' A thread of trust formed between them.')) });
-        $('prov').onclick = need(() => { sel.rel = Math.max(-3, sel.rel - 1); log(`${ctrl.name} mocked ${sel.name} in front of the whole ${fn(sel)}.` + (sel.rel <= -2 ? ` ${sel.name} swore revenge and now hunts them across ${V.name}.` : ' The insult stung, and was not forgotten.')) });
-        $('chal').onclick = need(() => { log(fight(ctrl, sel)); sel.rel = Math.max(-3, sel.rel - 1) });
-        $('emp').onclick = need(() => { sel.t = Math.min(23, sel.t + 1); for (const k in sel.st) sel.st[k] = Math.min(99, sel.st[k] + 3); log(`Power surged through ${sel.name}. When the light faded, they stood at tier ${TIERS[sel.t]}, and the balance of ${V.name} shifted.`) });
-        $('pos').onclick = need(() => { ctrl = sel; log(`The story’s gaze turns to ${sel.name}. For now, their will is the one that moves the world.`) });
-        $('rel').onclick = () => { ctrl = hero; log(`The gaze returns to ${hero.name}.`); ui() };
-        $('sp').oninput = () => { $('spv').textContent = $('sp').value };
-        V = view(); log(`Our story opens in ${V.name}. Move with WASD, dive with Z, climb with X, and the world will write itself around you.`); ui(); setInterval(tick, 450); draw();
-        setInterval(ui, 700);
-    </script>
-</body>
-
-</html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tier Realms – Story Sim Prototype</title>
+<style>
+:root{--bg:#f3f0e8;--fg:#1c1a17;--pn:#fff;--bd:#cdc6b5;--ac:#b4472b;--mu:#6d675b;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#13151b;--fg:#e8e6df;--pn:#1c1f29;--bd:#363b4a;--ac:#ee8a64;--mu:#9a98a0;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#13151b;--fg:#e8e6df;--pn:#1c1f29;--bd:#363b4a;--ac:#ee8a64;--mu:#9a98a0;color-scheme:dark}
+html,body{margin:0}body{background:var(--bg);color:var(--fg);font:14px/1.4 ui-monospace,Menlo,Consolas,monospace;padding:12px}
+h1{font-size:18px;margin:0 0 4px}h1 small{color:var(--mu);font-weight:400;font-size:12px}
+#crumb{color:var(--mu);margin-bottom:8px;overflow-x:auto;white-space:nowrap}#crumb b{color:var(--ac)}
+.wrap{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start}
+.cv{flex:1 1 420px;min-width:0}
+canvas{width:100%;max-width:100%;image-rendering:pixelated;border:2px solid var(--bd);display:block;background:#000;cursor:crosshair}
+#hint{color:var(--mu);font-size:12px;margin-top:4px;min-height:17px}
+aside{flex:1 1 260px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.panel{background:var(--pn);border:1px solid var(--bd);padding:8px;font-size:13px}
+#log{height:300px;overflow-y:auto}#log p{margin:0 0 .8em;font:15px/1.6 Georgia,'Times New Roman',serif}#log p:last-child{color:var(--ac)}#tip{position:fixed;pointer-events:none;z-index:9;background:var(--pn);border:1px solid var(--ac);padding:6px 8px;font-size:12px;width:220px;display:none}.bar{display:flex;align-items:center;gap:6px;font-size:11px}.bar i{display:block;height:6px;background:var(--ac)}
+button{font:inherit;background:var(--pn);color:var(--fg);border:1px solid var(--bd);padding:5px 8px;cursor:pointer}
+button:hover{border-color:var(--ac)}.btns{display:flex;flex-wrap:wrap;gap:4px}
+.pad{display:grid;grid-template-columns:repeat(3,44px);gap:3px;margin-top:6px}.pad button{padding:8px 0}
+label{display:flex;gap:8px;align-items:center}input[type=range]{flex:1}
+</style></head><body>
+<h1>Tier Realms <small>story-sim prototype · structure view</small></h1>
+<div id="crumb"></div>
+<div class="wrap">
+ <div class="cv"><canvas id="c" width="640" height="416"></canvas><div id="hint"></div>
+  <div class="btns" style="margin-top:6px"><button id="zi">Zoom in (Z)</button><button id="zo">Zoom out (X)</button></div>
+  <div class="pad"><span></span><button data-d="0,-1">▲</button><span></span><button data-d="-1,0">◀</button><button data-d="0,1">▼</button><button data-d="1,0">▶</button></div>
+ </div>
+ <aside>
+  <div class="panel" id="card"></div>
+  <div class="btns"><button id="talk">Talk</button><button id="prov">Provoke</button><button id="chal">Challenge</button><button id="emp">Empower +1 tier</button><button id="pos">Possess</button><button id="rel">Release</button></div>
+  <label>Tempo <input type="range" id="sp" min="0" max="3" value="1"><span id="spv">1</span></label>
+  <div style="color:var(--mu);font-size:12px">The Story So Far</div><div class="panel" id="log"></div><div id="tip"></div>
+ </aside>
+</div>
+<script>
+const TIERS=['11-C','11-B','11-A','10-C','10-B','10-A','9-C','9-B','9-A','8-C','8-B','8-A','7-C','7-B','7-A','6-C','6-B','6-A','5-C','5-B','5-A','4-C','4-B','4-A'];
+const LAYERS=['Street','Planet','Star System','Galaxy','Universe','Multiverse'];
+const BASE=[6,9,12,15,18,21],W=40,H=26,T=16;
+const hs=s=>{let h=2166136261;s=String(s);for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0};
+const rng=a=>()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+function noise(s,x,y,f){const g=(i,j)=>hs(s+':'+i+','+j)/4294967296,X=x/f,Y=y/f,i=Math.floor(X),j=Math.floor(Y),u=X-i,v=Y-j,q=t=>t*t*(3-2*t);
+ const a=g(i,j),b=g(i+1,j),c=g(i,j+1),d=g(i+1,j+1);return a+(b-a)*q(u)+(c-a)*q(v)+(a-b-c+d)*q(u)*q(v)}
+const P={road:['#4a4a52','#53535b'],bld:['#8a5a44','#7a4e3c','#9a6a52','#6b6f86'],grass:['#4f8a3c','#5a9644'],water:['#2f5f9e','#3668a8'],
+ ocean:['#1f4f8f','#265a9c'],sand:['#d9c27a'],forest:['#2d6a34','#357a3c'],hills:['#7f8a4a','#8a9552'],mtn:['#8d8d95','#a5a5ad'],ice:['#e6f0f5','#d5e4ee'],
+ space:['#05060f','#080a16'],sun:['#ffd24a','#ffb02e'],orbit:['#161a30'],planet:['#4db6ac','#e57373','#9575cd','#ffb74d','#64b5f6'],belt:['#777','#5e5e5e'],
+ star:['#ffffff','#ffe9a8','#a8c8ff','#ffb3a8'],dust:['#0d0b22','#120f2c'],fil:['#b69cff','#8fb4ff'],void:['#03030a','#05050e'],clus:['#fff2c4']};
+const NAMES={road:'road',bld:'building',grass:'park',water:'canal',ocean:'ocean',sand:'coast',forest:'forest',hills:'hills',mtn:'mountains',ice:'ice cap',space:'deep space',sun:'sun',orbit:'orbit lane',planet:'planet',belt:'asteroid belt',star:'star',dust:'nebula',fil:'filament',void:'cosmic void',clus:'galaxy cluster'};
+function gen(L,seed){const g=[],R=(x,y,k)=>hs(seed+k+x+'_'+y),pl={},pts=[];
+ if(L==2){const r=rng(hs(seed));[5,8,11,14].forEach(q=>{if(r()<.85){const a=r()*6.28;pl[Math.round(20+q*Math.cos(a))+','+Math.round(13+q*.7*Math.sin(a))]=1}})}
+ if(L==5){const r=rng(hs(seed));for(let i=0;i<14;i++)pts.push([r()*W,r()*H,r()*360])}
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){let t,c,n;
+  if(L==0){const v=noise(seed,x,y,6);t=(x%9==4||y%7==3)?'road':v<.3?'water':v>.58?'bld':'grass'}
+  else if(L==1){const lat=Math.abs(y-H/2)/(H/2),v=noise(seed,x,y,8)*.7+noise(seed+'b',x,y,3)*.3;t=lat>.86?'ice':v<.44?'ocean':v<.5?'sand':v<.66?'forest':v<.78?'hills':'mtn'}
+  else if(L==2){const r=Math.hypot(x-20,(y-13)/.7);t=r<2.2?'sun':pl[x+','+y]?'planet':(Math.abs(r-12.5)<.7&&R(x,y,'b')%3==0)?'belt':[5,8,11,14].some(q=>Math.abs(r-q)<.4)?'orbit':'space'}
+  else if(L==3){const dx=x-20,dy=(y-13)*1.5,r=Math.hypot(dx,dy),th=Math.atan2(dy,dx),d=Math.exp(-r/11)*(.35+.65*(.5+.5*Math.sin(2*th-r*.45)))+(r<3?.5:0);t=(R(x,y,'s')%1000)/1000<d*.55?'star':d>.25?'dust':'space'}
+  else if(L==4){const v=noise(seed,x,y,5);t=Math.abs(v-.5)<.05?'fil':(v>.72&&R(x,y,'c')%2)?'clus':'void'}
+  else{let d1=1e9,d2=1e9,h=0;for(const p of pts){const d=Math.hypot(p[0]-x,(p[1]-y)*1.2);if(d<d1){d2=d1;d1=d;h=p[2]}else if(d<d2)d2=d}
+   if(d2-d1<1.1){c='#cfd0ff';n='membrane'}else{c='hsl('+h+',45%,'+(20+R(x,y,'q')%5)+'%)';n='universe'}}
+  if(t){c=P[t][R(x,y,'p')%P[t].length];n=NAMES[t]}
+  g.push({c,n})}
+ return g}
+const SYL=['ka','ri','to','ve','lun','mar','zel','dra','si','or','ex','an','thu','vi'],ADJ=['Crimson','Azure','Obsidian','Golden','Silent','Eternal'],NOUN=['Order','Dominion','Clan','Concord','Empire','Syndicate'],FC=['#e0533d','#3d8be0','#e0c13d','#8e5be0','#3dc98e','#e07fb0'];
+const FLAV=[['spill into the market in a brawl','shutter their stalls early, wary of what is coming'],['raise banners along the border','send a fleet across the sea'],['watch a comet shadow the system','repair outposts scorched by a solar flare'],['sign a fragile pact between stars','mourn a star that winked out'],['watch a galactic cluster drift apart','feel dark matter ripple through their archives'],['feel their universe flicker','notice timelines brushing against their own']];
+const PS=[['Quarter','Ward','Row'],['Prime','Terra','World'],['System','Reach','Expanse'],['Galaxy','Spiral','Veil'],['Universe','Cosmos','Domain'],['Nexus','Multiverse','Omniverse']],TR=['Ruthless','Curious','Loyal','Proud','Cunning','Gentle'],GL=['To unite every faction under one banner','To avenge an ancient betrayal','To find the door between worlds','To outlive the stars','To protect a secret','To surpass their own tier'],CR=['Strength is the only law','All paths lead home','We remember everything','Order from chaos','The old gods sleep lightly','No one climbs alone'];
+function placeName(L,key){const r=rng(hs(key+'pn'));let s='';for(let i=0;i<2+(r()<.5);i++)s+=SYL[Math.floor(r()*14)];return cap(s)+' '+PS[L][Math.floor(r()*3)]}
+const cap=s=>s[0].toUpperCase()+s.slice(1);
+const hero={name:'Aren the Wanderer',hero:1,f:-1,t:10,x:20,y:13,rel:0,col:'#f4f4f4',st:{pow:60,spd:55,dur:50,int:70,cha:65},trait:'Curious',goal:'To see every layer of existence',home:'Unknown'};
+let path=[{x:12,y:8,n:'universe'},{x:25,y:14,n:'galaxy cluster'},{x:19,y:9,n:'star'},{x:23,y:12,n:'planet'}],views={},V,ctrl=hero,sel=null,hv=null,fr=0;
+function mk(L,key){const r=rng(hs(key+'n')),fac=[],used=[];
+ for(let i=0;i<3;i++){let k;do{k=Math.floor(r()*6)}while(used.includes(k));used.push(k);fac.push({n:ADJ[k]+' '+NOUN[Math.floor(r()*6)],c:FC[k],m:CR[Math.floor(r()*6)]})}
+ const npcs=[];for(let i=0;i<6;i++){const nm=cap(SYL[Math.floor(r()*14)]+SYL[Math.floor(r()*14)]+(r()<.5?SYL[Math.floor(r()*14)]:''));
+  const t=BASE[L]+Math.floor(r()*3),s=()=>20+Math.floor(r()*60);npcs.push({name:nm,f:i%3,x:Math.floor(r()*W),y:Math.floor(r()*H),t,rel:0,tx:null,ty:null,hurt:0,st:{pow:s(),spd:s(),dur:s(),int:s(),cha:s()},trait:TR[Math.floor(r()*6)],goal:GL[Math.floor(r()*6)],home:placeName(L,key)})}
+ return{L,g:gen(L,key),npcs,fac,name:placeName(L,key)}}
+const keyP=a=>a.map(p=>p.x+','+p.y).join('/')||'root',keyOf=n=>keyP(path.slice(0,n)),pn=n=>placeName(5-n,keyOf(n));
+function view(){const key=keyOf(path.length),L=5-path.length;return views[key]||(views[key]=mk(L,key))}
+const chars=()=>[...V.npcs,hero],col=c=>c.hero?c.col:V.fac[c.f].c,fn=c=>c.hero?'Wanderer':V.fac[c.f].n;
+const pick=a=>a[Math.floor(Math.random()*a.length)],of=c=>c.hero?c.name:c.name+' of the '+fn(c);
+function log(s){const d=document.createElement('p');d.textContent=s;$('log').append(d);while($('log').children.length>40)$('log').firstChild.remove();$('log').scrollTop=1e9}
+const $=id=>document.getElementById(id),ctx=$('c').getContext('2d');ctx.imageSmoothingEnabled=false;
+function enter(x,y){V=view();hero.x=x;hero.y=y;ctrl=hero;sel=null;log(`${hero.name} arrives in ${V.name}, a realm on the scale of a ${LAYERS[V.L].toLowerCase()}. The ${V.fac[0].n}, the ${V.fac[1].n} and the ${V.fac[2].n} all hold claims here, and none trust the others.`);ui()}
+function zin(){if(V.L==0)return log('Street is the finest layer in this prototype.');const p=hv||{x:ctrl.x,y:ctrl.y};
+ path.push({x:p.x,y:p.y,n:V.g[p.y*W+p.x].n});enter(20,13)}
+function zout(){if(!path.length)return log('Already at the topmost layer.');const p=path.pop();enter(p.x,p.y)}
+function fight(a,b){const d=a.t-b.t,w=d+(Math.random()*3-1.5)>0?a:b,l=w==a?b:a,big=Math.abs(d)>=3;
+ l.hurt=4;l.x=Math.max(0,Math.min(W-1,l.x+Math.round(Math.random()*4-2)));l.y=Math.max(0,Math.min(H-1,l.y+Math.round(Math.random()*4-2)));
+ return big?pick([`${of(w)} did not so much fight as end the matter. Across a gulf of ${Math.abs(d)} tiers (${TIERS[w.t]} against ${TIERS[l.t]}), ${of(l)} never stood a chance, and ${V.name} fell silent.`,`${of(l)} raised a hand, and ${of(w)} brushed it aside like dust. The difference between ${TIERS[w.t]} and ${TIERS[l.t]} was not a contest but a verdict.`]):pick([`${of(w)} and ${of(l)} clashed above ${V.name}, ${TIERS[w.t]} against ${TIERS[l.t]}. For a long moment the outcome hung in the balance, until ${w.name} found the opening and drove ${l.name} back.`,`Steel, spell and will collided as ${of(w)} overpowered ${of(l)}. ${l.name} withdrew, bruised but alive, with a grudge to carry.`])}
+const BARS=[['pow','Power'],['spd','Speed'],['dur','Durability'],['int','Intellect'],['cha','Charisma']];
+function sheet(c){const bars=BARS.map(([k,l])=>'<div class="bar"><span style="width:62px">'+l+'</span><i style="width:'+c.st[k]+'px"></i>'+c.st[k]+'</div>').join('');
+ return '<b style="color:'+col(c)+'">'+c.name+'</b> · '+fn(c)+'<br>Tier '+TIERS[c.t]+' · '+(c.hero?'protagonist':'relation '+c.rel)+'<br><span style="color:var(--mu)">Trait: '+c.trait+'<br>Goal: '+c.goal+'<br>Home: '+c.home+'</span>'+bars+(c.hero?'':'<em style="color:var(--mu)">“'+V.fac[c.f].m+'”</em>')}
+function ui(){const ls=[];for(let i=0;i<=path.length;i++)ls.push(i==path.length?'<b>'+pn(i)+'</b>':pn(i));
+ $('crumb').innerHTML=ls.join(' ▸ ');
+ let h='Controlling: <b>'+ctrl.name+'</b> ('+TIERS[ctrl.t]+')';const d=ctrl.t-BASE[V.L];
+ h+='<br><span style="color:var(--mu)">'+(d<-1?'Tiny at this scale.':d>3?'Towers over this layer.':'Fits this layer.')+'</span><hr style="border:0;border-top:1px solid var(--bd)">';
+ h+=sel?sheet(sel):'Click or hover a character to read their dossier.';
+ $('card').innerHTML=h}
+function tick(){const s=+$('sp').value;fr++;if(!s)return;const cs=chars();
+ for(const c of V.npcs){if(c.hurt>0){c.hurt--;continue}
+  if(c.rel<=-2){c.tx=ctrl.x;c.ty=ctrl.y}
+  if(c.tx!=null){c.x+=Math.sign(c.tx-c.x);c.y+=Math.sign(c.ty-c.y);if(c.x==c.tx&&c.y==c.ty)c.tx=null}
+  else if(Math.random()<.4){c.x=Math.max(0,Math.min(W-1,c.x+Math.floor(Math.random()*3-1)));c.y=Math.max(0,Math.min(H-1,c.y+Math.floor(Math.random()*3-1)))}}
+ for(let i=0;i<cs.length;i++)for(let j=i+1;j<cs.length;j++){const a=cs[i],b=cs[j];
+  if(Math.abs(a.x-b.x)<=1&&Math.abs(a.y-b.y)<=1&&(a.f!=b.f||(a.rel<=-2&&b==hero)||(b.rel<=-2&&a==hero))&&Math.random()<.2*s)log(fight(a,b))}
+ if(Math.random()<.07*s)log(`Elsewhere in ${V.name}, the ${pick(V.fac).n} ${pick(FLAV[V.L])}.`)}
+function draw(){const L=V.L;
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){ctx.fillStyle=V.g[y*W+x].c;ctx.fillRect(x*T,y*T,T,T)}
+ if(hv){ctx.strokeStyle='#fff';ctx.lineWidth=1;ctx.strokeRect(hv.x*T+.5,hv.y*T+.5,T-1,T-1)}
+ for(const c of chars()){const px=c.x*T,py=c.y*T,big=Math.max(0,Math.min(6,c.t-BASE[L])),cc=col(c);
+  ctx.globalAlpha=.55;ctx.strokeStyle=cc;ctx.lineWidth=2;ctx.beginPath();ctx.arc(px+8,py+8,7+big*1.5,0,6.3);ctx.stroke();ctx.globalAlpha=1;
+  ctx.fillStyle=c.hurt?'#ff3030':'#f1c9a0';ctx.fillRect(px+6,py+2,4,4);
+  ctx.fillStyle=cc;ctx.fillRect(px+5,py+6,6,6);ctx.fillStyle='#222';const w=(fr+c.x)%2;ctx.fillRect(px+5+w,py+12,2,3);ctx.fillRect(px+9-w,py+12,2,3);
+  if(c==sel){ctx.strokeStyle='#ffe34a';ctx.lineWidth=1;ctx.strokeRect(px,py,T,T)}
+  if(c==ctrl){ctx.fillStyle='#fff';ctx.fillRect(px+6,py-3-(fr%2),4,2)}
+  if(c==sel||c==ctrl){ctx.font='bold 10px monospace';ctx.fillStyle='#fff';ctx.strokeStyle='#000';ctx.lineWidth=3;const t=c.name+' '+TIERS[c.t];ctx.strokeText(t,px-6,py-6);ctx.fillText(t,px-6,py-6)}}
+ requestAnimationFrame(draw)}
+const pos=e=>{const r=$('c').getBoundingClientRect();return{x:Math.max(0,Math.min(W-1,Math.floor((e.clientX-r.left)/r.width*W))),y:Math.max(0,Math.min(H-1,Math.floor((e.clientY-r.top)/r.height*H)))}};
+$('c').addEventListener('mousemove',e=>{hv=pos(e);const t=V.g[hv.y*W+hv.x].n,c=chars().find(c=>c.x==hv.x&&c.y==hv.y),tp=$('tip');
+ $('hint').textContent=t+(V.L?' – double-click or Z to enter '+placeName(V.L-1,keyP(path.concat([hv]))):' – finest layer');
+ if(c){tp.innerHTML=sheet(c);tp.style.display='block';tp.style.left=Math.min(e.clientX+14,innerWidth-240)+'px';tp.style.top=e.clientY+14+'px'}else tp.style.display='none'});
+$('c').addEventListener('mouseleave',()=>{hv=null;$('hint').textContent='';$('tip').style.display='none'});
+$('c').addEventListener('click',e=>{const p=pos(e),c=chars().find(c=>c.x==p.x&&c.y==p.y);
+ if(c)sel=c;else if(sel&&sel!=ctrl&&!sel.hero){if(sel.rel>=2){sel.tx=p.x;sel.ty=p.y;log(`${sel.name} nods and strides off, trusting ${ctrl.name}’s word.`)}else log(`${sel.name} studies ${ctrl.name} coldly and does not move. Trust has not yet been earned.`)}else sel=null;ui()});
+$('c').addEventListener('dblclick',e=>{hv=pos(e);zin()});
+function mv(dx,dy){ctrl.x=Math.max(0,Math.min(W-1,ctrl.x+dx));ctrl.y=Math.max(0,Math.min(H-1,ctrl.y+dy))}
+addEventListener('keydown',e=>{const k=e.key.toLowerCase(),m={w:[0,-1],arrowup:[0,-1],s:[0,1],arrowdown:[0,1],a:[-1,0],arrowleft:[-1,0],d:[1,0],arrowright:[1,0]}[k];
+ if(m){mv(...m);e.preventDefault()}else if(k=='z')zin();else if(k=='x')zout()});
+document.querySelectorAll('.pad button').forEach(b=>b.onclick=()=>mv(...b.dataset.d.split(',').map(Number)));
+$('zi').onclick=zin;$('zo').onclick=zout;
+const need=f=>()=>{if(!sel||sel==ctrl)return log('Select another character first.');f();ui()};
+$('talk').onclick=need(()=>{sel.rel=Math.min(3,sel.rel+1);log(`${ctrl.name} sat down with ${sel.name} and spoke of ${pick(['old wars','the stars above','debts owed','a shared enemy','the price of power'])}.`+(sel.rel>=2?` By the end, ${sel.name} called them an ally, and the ${fn(sel)} would remember it.`:' A thread of trust formed between them.'))});
+$('prov').onclick=need(()=>{sel.rel=Math.max(-3,sel.rel-1);log(`${ctrl.name} mocked ${sel.name} in front of the whole ${fn(sel)}.`+(sel.rel<=-2?` ${sel.name} swore revenge and now hunts them across ${V.name}.`:' The insult stung, and was not forgotten.'))});
+$('chal').onclick=need(()=>{log(fight(ctrl,sel));sel.rel=Math.max(-3,sel.rel-1)});
+$('emp').onclick=need(()=>{sel.t=Math.min(23,sel.t+1);for(const k in sel.st)sel.st[k]=Math.min(99,sel.st[k]+3);log(`Power surged through ${sel.name}. When the light faded, they stood at tier ${TIERS[sel.t]}, and the balance of ${V.name} shifted.`)});
+$('pos').onclick=need(()=>{ctrl=sel;log(`The story’s gaze turns to ${sel.name}. For now, their will is the one that moves the world.`)});
+$('rel').onclick=()=>{ctrl=hero;log(`The gaze returns to ${hero.name}.`);ui()};
+$('sp').oninput=()=>{$('spv').textContent=$('sp').value};
+V=view();log(`Our story opens in ${V.name}. Move with WASD, dive with Z, climb with X, and the world will write itself around you.`);ui();setInterval(tick,450);draw();
+setInterval(ui,700);
+</script></body></html>
