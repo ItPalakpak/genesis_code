@@ -1,5 +1,5 @@
 // Player actions. Each one changes `state` and returns the story line to log (or null). The UI re-renders after.
-import { TIERS, tierLabel, LAYERS, BASE, W, H } from './world.js';
+import { TIERS, tierLabel, LAYERS, BASE, W, H, NAMES } from './world.js';
 import { checkCustom, decorate, MAX_CUSTOM } from './custom.js';
 import { state, hero, currentView, characterAt, factionName, fullName, tell } from './state.js';
 import { fight, pick, clamp } from './sim.js';
@@ -19,12 +19,20 @@ export function enter(x, y) {
   return `${hero.name} arrives in ${v.name}, a realm on the scale of a ${LAYERS[v.L].toLowerCase()}. The ${v.fac[0].n}, the ${v.fac[1].n} and the ${v.fac[2].n} all hold claims here, and none trust the others.`;
 }
 
+// Places nothing can live in, so there is no realm inside them to enter.
+const UNINHABITABLE = new Set([NAMES.sun]);
+
+// Whether a tile has a realm inside it you can zoom into.
+export const canEnter = (cell) => !cell.erased && !UNINHABITABLE.has(cell.n);
+
 // Dives into the hovered tile, or the controlled character's tile when nothing is hovered.
 export function zoomIn() {
   const v = state.view;
   if (v.L === 0) return 'Street is the finest layer in this prototype.';
   const p = state.hover || { x: state.controlled.x, y: state.controlled.y };
-  if (v.g[p.y * W + p.x].erased) return 'That realm was erased; there is nothing left to enter.';
+  const cell = v.g[p.y * W + p.x];
+  if (cell.erased) return 'That realm was erased; there is nothing left to enter.';
+  if (!canEnter(cell)) return 'That is a sun. Nothing can live inside it, so there is nothing to enter.';
   state.path.push({ x: p.x, y: p.y, n: v.g[p.y * W + p.x].n });
   return enter(CENTRE.x, CENTRE.y);
 }

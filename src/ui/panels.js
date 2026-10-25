@@ -2,7 +2,7 @@
 import { tierLabel, LAYERS, W } from '../game/world.js';
 import { esc } from '../game/custom.js';
 import { state, placeNameAt, tileRealmName, colourOf, factionName } from '../game/state.js';
-import { scaleNote } from '../game/actions.js';
+import { scaleNote, canEnter } from '../game/actions.js';
 import { $ } from './dom.js';
 
 export const STAT_LABELS = [
@@ -71,9 +71,11 @@ export function showHint(tile) {
     t.n +
     (t.erased
       ? ' – nothing left to enter'
-      : v.L
-        ? ' – double-click or Z to enter ' + tileRealmName(tile)
-        : ' – finest layer');
+      : !canEnter(t)
+        ? ' – too hot for life, nothing to enter'
+        : v.L
+          ? ' – double-click or Z to enter ' + tileRealmName(tile)
+          : ' – finest layer');
 }
 
 export function showTip(c, event) {
