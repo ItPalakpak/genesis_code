@@ -23,6 +23,8 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] Universe shapes: each universe is bent onto its own shape (amoeba, twisted strip, warped box, ring, saddle); clicks use a bent sheet's uv, so every tile stays enterable (2026-10-26)
+- [x] Lively space: decorations that can't be entered (`three/bodies.js`) on every space layer: dead planets, comets, rock rings, dust clouds and too-hot stars (System); supermassive and small black holes, pulsars, hypergiants, red giants, clusters (Galaxy); quasars, black holes, galaxies along the web, knots, far galaxies (Universe); drifting bubbles, folds, wormholes, pocket dimensions, far bubbles (Multiverse). Still ~144 fps every layer, heap flat; 227 tests (2026-10-26)
 - [x] 3D-7: speed check (production build, ~144 fps every layer, p95 7.1 ms, heap flat over 10 round trips), PRD updated (every layer 3D), ADR [[0007-g-code-3d-views-over-the-2d-grid]] (2026-10-26)
 - [x] Galaxy not flat: round disc with fading rim (no more rectangle), warped edge, bulge, halo with globular clusters, warped click floor, background galaxies; far galaxies use the same shape (2026-10-26)
 - [x] Star System not flat: each orbit tilted its own way, tilted thick belt, far spiral galaxies and other suns in the sky (2026-10-26)
