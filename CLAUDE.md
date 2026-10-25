@@ -1,10 +1,10 @@
-# g_code — Tier Realms (story-sim prototype)
+# g_code — G_Code (story-sim prototype)
 
 Project notes live next to this file: PROJECT.md, PRD.md, TASKS.md. Read PRD.md for where the project is heading.
 (Folder was `genesis_code/` until 2026-10-25.)
 
 ## What it does
-- **Tier Realms** is a single-page, browser-based "story simulation" prototype.
+- **G_Code** (called "Tier Realms" until 2026-10-25) is a single-page, browser-based "story simulation" prototype.
 - The world has 6 nested layers: Street → Planet → Star System → Galaxy → Universe → Multiverse.
   You zoom into any tile to enter the layer below, or zoom out to the layer above.
 - Each layer view is procedurally generated from a seed (its zoom path), so the same path always gives the same map, names and factions.

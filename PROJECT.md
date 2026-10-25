@@ -5,7 +5,7 @@ created: 2026-10-25
 tags: [project, project/g_code]
 ---
 
-# g_code — Tier Realms
+# g_code — G_Code
 
 **One-liner:** a just-for-fun browser simulator where you zoom through 6 nested, procedurally generated layers (Street → Multiverse) and characters on a power-tier scale fight, ally and generate a story log. For Rex only; no deadline.
 
