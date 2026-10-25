@@ -31,6 +31,14 @@ export function zoomOut() {
   return enter(p.x, p.y);
 }
 
+// Path bar link: climb straight to `depth` (0 = top), landing on the tile that leads back down, like zooming out.
+export function jumpTo(depth) {
+  if (depth >= state.path.length) return null;
+  const p = state.path[depth];
+  state.path = state.path.slice(0, depth);
+  return enter(p.x, p.y);
+}
+
 export function move(dx, dy) {
   const c = state.controlled;
   c.x = clamp(c.x + dx, 0, W - 1);

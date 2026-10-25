@@ -5,6 +5,7 @@ import { MAX_CUSTOM } from './custom.js';
 import {
   zoomIn,
   zoomOut,
+  jumpTo,
   clickTile,
   talk,
   empower,
@@ -53,6 +54,36 @@ describe('zooming', () => {
     zoomIn();
     zoomOut();
     expect([hero.x, hero.y, state.path.length]).toEqual([3, 4, 0]);
+  });
+
+  it('jumps up several layers at once, landing where zooming out step by step would', () => {
+    const dive = () => {
+      for (const [x, y] of [
+        [3, 4],
+        [7, 8],
+        [11, 12],
+      ]) {
+        state.hover = { x, y };
+        zoomIn();
+      }
+    };
+    dive();
+    zoomOut();
+    zoomOut();
+    const stepwise = { path: [...state.path], at: [hero.x, hero.y], view: state.view.name };
+    zoomOut(); // back to the top, then dive again and jump
+    dive();
+    expect(jumpTo(1)).toContain(`arrives in ${stepwise.view}`);
+    expect({ path: [...state.path], at: [hero.x, hero.y], view: state.view.name }).toEqual(stepwise);
+  });
+
+  it('jumping to the current layer, or past it, changes nothing', () => {
+    state.hover = { x: 3, y: 4 };
+    zoomIn();
+    const before = state.view;
+    expect(jumpTo(1)).toBeNull();
+    expect(jumpTo(5)).toBeNull();
+    expect(state.view).toBe(before);
   });
 
   it('stops at Street', () => {

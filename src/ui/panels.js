@@ -14,6 +14,7 @@ export const STAT_LABELS = [
 ];
 const TIP_WIDTH = 284; // #tip width (270px) + its 2px border and offset shadow
 const TIP_OFFSET = 14;
+let lastCrumbHtml = '';
 
 // Stat bars use the Draftline .bars/.track/.fill kit; widths and the swatch colour are the only inline (runtime) styles.
 export function dossier(c) {
@@ -35,8 +36,18 @@ export function dossier(c) {
 export function render() {
   const depth = state.path.length;
   const crumbs = [];
-  for (let i = 0; i <= depth; i++) crumbs.push(i === depth ? `<b>${placeNameAt(i)}</b>` : placeNameAt(i));
-  $('crumb').innerHTML = crumbs.join(' ▸ ');
+  // Ancestors are buttons (ui/input.js handles the click); the current realm is plain text.
+  for (let i = 0; i <= depth; i++) {
+    const name = esc(placeNameAt(i));
+    crumbs.push(
+      i === depth
+        ? `<b aria-current="location">${name}</b>`
+        : `<button class="crumb" type="button" data-depth="${i}" title="Go to ${name}">${name}</button>`,
+    );
+  }
+  // Rebuild only on change: replacing the buttons mid-click (render runs every 700 ms) would drop the click and focus.
+  const crumbHtml = crumbs.join(' ▸ ');
+  if (crumbHtml !== lastCrumbHtml) $('crumb').innerHTML = lastCrumbHtml = crumbHtml;
   $('layer').textContent = LAYERS[state.view.L];
   $('realm').textContent = state.view.name;
 

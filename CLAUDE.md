@@ -86,7 +86,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 | `duel(ta, tb, roll)` | world.js | winner rule `d + roll*3 - 1.5 > 0`; gap of 3+ is `big` |
 | `state`, `hero`, `currentView()` | state.js | path, views cache, view on screen, controlled, selected, hover, frame |
 | `fight()`, `tick(speed)` | sim.js | one fight; one world step (every 450 ms) returning story lines |
-| `zoomIn/Out`, `move`, `clickTile`, `talk`… | actions.js | player actions; return the line to log |
+| `zoomIn/Out`, `jumpTo`, `move`, `clickTile`, `talk`… | actions.js | player actions; return the line to log (`jumpTo` = path bar link) |
 | `snapshot()` / `restore()` | save.js | state ↔ plain data (v2); `restore` throws `Save rejected: …` before changing anything |
 | `checkCustom()`, `esc()` | custom.js | one rule set for the Add form and save loading; `esc` for text in innerHTML |
 | `render()`, `dossier()` | ui/panels.js | strip Layer/Realm, path bar, side card (every 700 ms and after each action) |
@@ -111,6 +111,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   (cosmic void, nebula, deep space). Never shown; `restore` recomputes `n` from the maps.
 - **Zoom-in target is the hovered tile** (`state.hover`) if the mouse is over the canvas, otherwise the controlled character's tile.
   Pressing `Z` with the mouse resting somewhere else dives into that spot.
+- **Path bar links** are rebuilt only when the path changes (render runs every 700 ms; replacing the buttons mid-click drops the click).
 - **Entering any layer resets control to the hero** and puts the hero at the centre (20,13). A possessed NPC is dropped.
 - **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** format v2 stores the path, hero x/y/tier/stats,
   per visited view each NPC's x/y/tier/stats/rel/move target (matched by list index), and a separate `custom` list per view
