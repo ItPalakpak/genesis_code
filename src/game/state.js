@@ -1,7 +1,5 @@
 // Shared game state. Every module imports `state` and reads or writes its fields, so all of them see one world.
-import { keyP, mk, placeName } from './world.js';
-
-const TOP_LAYER = 5;
+import { ORIGINAL, realmKey, realmName, buildView } from './realms.js';
 
 export const hero = {
   name: 'Aren the Wanderer',
@@ -27,7 +25,10 @@ export const state = {
     { x: 19, y: 9, n: 'star' },
     { x: 23, y: 12, n: 'planet' },
   ],
-  views: {}, // every visited view, keyed by zoom path
+  root: ORIGINAL, // the multiverse on screen
+  multiverses: [ORIGINAL], // ids, in the order they were made
+  realms: {}, // player edits on top of the generated world (game/realms.js)
+  views: {}, // every visited view, keyed by realmKey(root, path)
   view: null, // the view on screen
   controlled: hero,
   selected: null,
@@ -35,12 +36,13 @@ export const state = {
   frame: 0,
 };
 
-export const keyOf = (depth) => keyP(state.path.slice(0, depth));
-export const placeNameAt = (depth) => placeName(TOP_LAYER - depth, keyOf(depth));
+export const keyOf = (depth) => realmKey(state.root, state.path.slice(0, depth));
+export const placeNameAt = (depth) => realmName(state, state.root, state.path.slice(0, depth));
+export const tileRealmName = (tile) => realmName(state, state.root, state.path.concat(tile));
 
 export function currentView() {
   const key = keyOf(state.path.length);
-  return state.views[key] || (state.views[key] = mk(TOP_LAYER - state.path.length, key));
+  return state.views[key] || (state.views[key] = buildView(state, state.root, state.path));
 }
 
 export const characters = () => [...state.view.npcs, hero];

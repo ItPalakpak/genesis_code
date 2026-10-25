@@ -28,9 +28,10 @@ g_code/
 │  ├─ game/                # rules and data. No DOM; everything here is unit-tested
 │  │  ├─ world.js          # hashing, noise, map gen, names, mk(), tiers, duel()
 │  │  ├─ state.js          # the one shared `state` object + hero + lookups (currentView, characterAt, fullName…)
+│  │  ├─ realms.js         # realm records + multiverses: keys, seeds, add/edit/delete, buildView()
 │  │  ├─ sim.js            # fight() and tick(): NPC movement, fights, flavour lines
 │  │  ├─ actions.js        # player actions (zoom, move, talk…, addCustom); each returns a story line
-│  │  ├─ save.js           # save format v2: snapshot() / restore() with full validation
+│  │  ├─ save.js           # save format v3: snapshot() / restore() with full validation (v1/v2 still load)
 │  │  ├─ custom.js         # player-made characters: checkCustom(), decorate(), esc()
 │  │  └─ *.test.js         # Vitest tests next to each module
 │  ├─ ui/                  # DOM only: reads `state`, calls game/ functions
@@ -84,10 +85,12 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 | `hs()`, `rng()`, `noise()` | world.js | FNV-1a hash, seeded PRNG (mulberry32-style), 2D value noise |
 | `gen(L, seed)`, `mk(L, key)`, `keyP()` | world.js | tile grid for layer `L`; a view (grid + 3 factions + 6 NPCs + name); seed key of a zoom path |
 | `duel(ta, tb, roll)` | world.js | winner rule `d + roll*3 - 1.5 > 0`; gap of 3+ is `big` |
-| `state`, `hero`, `currentView()` | state.js | path, views cache, view on screen, controlled, selected, hover, frame |
+| `state`, `hero`, `currentView()` | state.js | root (multiverse), multiverses, realms, path, views cache, view, controlled, selected, hover |
+| `realmKey`, `seedKey`, `buildView` | realms.js | realm identity (`mv2:12,8/…`; original keeps bare keys), generation seed (`@gen` after re-add), view + edits |
+| `addRealm`, `editRealm`, `deleteRealm`, `addMultiverse` | realms.js | player edits; `actions.js` wraps them for the UI (moves you out of an erased realm) |
 | `fight()`, `tick(speed)` | sim.js | one fight; one world step (every 450 ms) returning story lines |
 | `zoomIn/Out`, `jumpTo`, `move`, `clickTile`, `talk`… | actions.js | player actions; return the line to log (`jumpTo` = path bar link) |
-| `snapshot()` / `restore()` | save.js | state ↔ plain data (v2); `restore` throws `Save rejected: …` before changing anything |
+| `snapshot()` / `restore()` | save.js | state ↔ plain data (v3); `restore` throws `Save rejected: …` before changing anything |
 | `checkCustom()`, `esc()` | custom.js | one rule set for the Add form and save loading; `esc` for text in innerHTML |
 | `render()`, `dossier()` | ui/panels.js | strip Layer/Realm, path bar, side card (every 700 ms and after each action) |
 | `boot`, `saveNow`, `importFile`… | storage/persist.js | load on start, autosave every 5 s + `pagehide`, Export/Import/New world |
@@ -113,7 +116,10 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   Pressing `Z` with the mouse resting somewhere else dives into that spot.
 - **Path bar links** are rebuilt only when the path changes (render runs every 700 ms; replacing the buttons mid-click drops the click).
 - **Entering any layer resets control to the hero** and puts the hero at the centre (20,13). A possessed NPC is dropped.
-- **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** format v2 stores the path, hero x/y/tier/stats,
+- **Hybrid world:** generated realms need no storage; `state.realms[key]` only exists for a realm the player named, described,
+  added on a tile (`kind`, `gen`) or erased (`deleted`). Erasing removes the realm's views and every record below it.
+  The original multiverse keeps bare keys (`root`, `12,8`…) so old saves and the starting path stay identical.
+- **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** format v3 adds `root`, `multiverses`, `realms`; v2 stores the path, hero x/y/tier/stats,
   per visited view each NPC's x/y/tier/stats/rel/move target (matched by list index), and a separate `custom` list per view
   (name, colour, faction + numbers). v1 saves still load. Not saved: possession, `hurt`, the log.
 - **Changing world generation breaks old saves silently** (NPCs matched by index). Bump `SAVE_VERSION` when `mk`/`gen` output changes.

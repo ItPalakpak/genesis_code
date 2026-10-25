@@ -2,6 +2,15 @@ import { describe, it, expect } from 'vitest';
 import { snapshot, restore, SAVE_VERSION } from './save.js';
 import { keyP, mk } from './world.js';
 import { decorate } from './custom.js';
+import { ORIGINAL, addMultiverse, addRealm, editRealm, deleteRealm, realmKey } from './realms.js';
+
+const worldOf = (s) => ({
+  path: s.path,
+  views: s.views,
+  root: s.root || ORIGINAL,
+  multiverses: s.multiverses || [ORIGINAL],
+  realms: s.realms || {},
+});
 
 // Same starting path as main.js.
 const startPath = () => [
@@ -27,10 +36,10 @@ function playedState() {
   return { path, hero: { ...hero(), t: 14, x: 7, y: 9 }, views, key };
 }
 
-const roundTrip = (s) => restore(JSON.parse(JSON.stringify(snapshot(s.path, s.hero, s.views))));
+const roundTrip = (s) => restore(JSON.parse(JSON.stringify(snapshot(worldOf(s), s.hero))));
 const validSave = () => {
   const s = playedState();
-  return JSON.parse(JSON.stringify(snapshot(s.path, s.hero, s.views)));
+  return JSON.parse(JSON.stringify(snapshot(worldOf(s), s.hero)));
 };
 
 describe('snapshot and restore', () => {
@@ -43,7 +52,9 @@ describe('snapshot and restore', () => {
     expect(r.path.map((p) => p.n)).toEqual(['universe', 'cosmic void', 'nebula', 'deep space']);
     expect(r.hero).toEqual({ x: 7, y: 9, t: 14, st: s.hero.st });
     expect(r.views[s.key].npcs).toEqual(s.views[s.key].npcs);
-    expect(r.views.root).toEqual(mk(5, 'root'));
+    const fresh = mk(5, 'root');
+    expect(r.views.root.g).toEqual(fresh.g);
+    expect(r.views.root.npcs).toEqual(fresh.npcs);
   });
 
   it('recomputes path tile names instead of trusting the file', () => {
@@ -111,7 +122,7 @@ describe('custom characters (v2)', () => {
 
   it('saves custom characters apart from the generated list', () => {
     const s = withCustom(),
-      data = snapshot(s.path, s.hero, s.views);
+      data = snapshot(worldOf(s), s.hero);
     expect(data.views[s.key]).toHaveLength(6);
     expect(data.custom[s.key]).toHaveLength(2);
     expect(Object.keys(data.custom)).toEqual([s.key]);
@@ -132,7 +143,7 @@ describe('custom characters (v2)', () => {
 
   const withData = () => {
     const s = withCustom();
-    return JSON.parse(JSON.stringify(snapshot(s.path, s.hero, s.views)));
+    return JSON.parse(JSON.stringify(snapshot(worldOf(s), s.hero)));
   };
   const badCustom = [
     [
@@ -183,7 +194,7 @@ describe('restore rejects bad files', () => {
   const bad = [
     ['not an object', () => null],
     ['a list instead of an object', () => []],
-    ['an unknown version', (d) => ({ ...d, version: 3 })],
+    ['an unknown version', (d) => ({ ...d, version: 4 })],
     ['a path step off the grid', (d) => ({ ...d, path: [{ x: 40, y: 0 }] })],
     ['a path deeper than Street', (d) => ({ ...d, path: Array(6).fill({ x: 1, y: 1 }) })],
     ['a tier above High Multiverse', (d) => ({ ...d, hero: { ...d.hero, t: 30 } })],
@@ -210,6 +221,64 @@ describe('restore rejects bad files', () => {
   for (const [name, make] of bad) {
     it(name, () => {
       expect(() => restore(make(validSave()))).toThrow(/^Save rejected: /);
+    });
+  }
+});
+
+describe('save v3: multiverses and realm records', () => {
+  const edited = () => {
+    const s = { ...playedState(), root: ORIGINAL, multiverses: [ORIGINAL], realms: {} };
+    addMultiverse(s, { name: 'Second Sky', desc: 'Notes' });
+    addRealm(s, ORIGINAL, [], { x: 1, y: 2 }, { name: 'Added U', desc: '', kind: 'universe' });
+    editRealm(s, ORIGINAL, s.path.slice(0, 2), { name: 'Renamed Galaxy', desc: 'Line\nTwo' });
+    deleteRealm(s, ORIGINAL, [{ x: 30, y: 20 }]);
+    return s;
+  };
+  const dataOf = (s) => JSON.parse(JSON.stringify(snapshot(worldOf(s), s.hero)));
+
+  it('round-trips multiverses, the current one and realm records', () => {
+    const s = edited();
+    const r = restore(dataOf(s));
+    expect([r.root, r.multiverses]).toEqual([ORIGINAL, [ORIGINAL, 'mv2']]);
+    expect(r.realms).toEqual(s.realms);
+  });
+
+  it('rebuilds a saved view under its record name, with residents homed there', () => {
+    const s = edited();
+    editRealm(s, ORIGINAL, s.path, { name: 'Home Planet', desc: '' }); // s.path is the saved Planet view
+    const v = restore(dataOf(s)).views[s.key];
+    expect(v.name).toBe('Home Planet');
+    expect(v.npcs.every((n) => n.home === 'Home Planet')).toBe(true);
+  });
+
+  it('loads a v2 save as one original multiverse with no records', () => {
+    const data = dataOf(playedState());
+    data.version = 2;
+    delete data.root;
+    delete data.multiverses;
+    delete data.realms;
+    const r = restore(data);
+    expect([r.root, r.multiverses, r.realms]).toEqual([ORIGINAL, [ORIGINAL], {}]);
+  });
+
+  const bad = [
+    ['an unknown current multiverse', (d) => ({ ...d, root: 'mv9' })],
+    ['a bad multiverse id', (d) => ({ ...d, multiverses: [ORIGINAL, 'evil'] })],
+    ['duplicate multiverse ids', (d) => ({ ...d, multiverses: [ORIGINAL, ORIGINAL] })],
+    ['a record for an unknown multiverse', (d) => ({ ...d, realms: { 'mv7:root': { name: 'X' } } })],
+    ['a record key that is not a path', (d) => ({ ...d, realms: { __proto__x: { name: 'X' } } })],
+    ['a realm name over 40 characters', (d) => ({ ...d, realms: { '1,1': { name: 'x'.repeat(41) } } })],
+    ['a kind that does not fit the layer', (d) => ({ ...d, realms: { '1,1': { kind: 'forest', gen: 1 } } })],
+    ['erasing the top of a multiverse', (d) => ({ ...d, realms: { root: { deleted: true } } })],
+    ['deleted set to something other than true', (d) => ({ ...d, realms: { '1,1': { deleted: 'yes' } } })],
+    [
+      'a path through an erased realm',
+      (d) => ({ ...d, realms: { [realmKey(ORIGINAL, d.path.slice(0, 1))]: { deleted: true } } }),
+    ],
+  ];
+  for (const [name, make] of bad) {
+    it('rejects ' + name, () => {
+      expect(() => restore(make(dataOf(edited())))).toThrow(/^Save rejected: /);
     });
   }
 });

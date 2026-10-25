@@ -1,0 +1,201 @@
+// Realm records: the player's edits on top of the generated world (hybrid model). Generated realms need no storage;
+// a record only exists for a realm the player named, described, added on a tile, or erased.
+//
+// Keys: a realm is identified by its multiverse and zoom path. The original multiverse keeps the old bare keys
+// ('root', '12,8', '12,8/25,14'…) so existing saves and maps stay identical; added multiverses are prefixed ('mv2:root').
+// Seeds: same as the key, except a realm re-made with "Add realm" carries '@gen', so its whole subtree is regenerated.
+import { keyP, mk, placeName, P, NAMES, W } from './world.js';
+
+export const ORIGINAL = 'root';
+export const TOP = 5; // layer index of a multiverse
+export const NAME_MAX = 40;
+export const DESC_MAX = 240;
+export const MAX_MULTIVERSES = 12;
+const ERASED_TILE = { c: '#2b2723', n: 'erased', erased: true };
+
+// Tile kinds a player can give an added realm, by the layer of the map it sits on (Street maps have no realms below).
+export const KINDS = {
+  5: ['universe'],
+  4: ['clus', 'fil', 'void'],
+  3: ['star', 'dust', 'space'],
+  2: ['planet', 'sun', 'belt', 'orbit', 'space'],
+  1: ['forest', 'hills', 'mtn', 'ocean', 'sand', 'ice'],
+};
+
+const fail = (m) => {
+  throw new Error(m);
+};
+const prefix = (root) => (root === ORIGINAL ? '' : root + ':');
+
+export const realmKey = (root, path) => prefix(root) + keyP(path);
+
+export function parseKey(key) {
+  const i = key.indexOf(':');
+  const root = i < 0 ? ORIGINAL : key.slice(0, i);
+  const rest = i < 0 ? key : key.slice(i + 1);
+  const path =
+    rest === 'root'
+      ? []
+      : rest.split('/').map((step) => {
+          const [x, y] = step.split(',').map(Number);
+          return { x, y };
+        });
+  return { root, path };
+}
+
+export function seedKey(realms, root, path) {
+  const steps = path.map((p, i) => {
+    const gen = realms[realmKey(root, path.slice(0, i + 1))]?.gen;
+    return p.x + ',' + p.y + (gen ? '@' + gen : '');
+  });
+  return prefix(root) + (steps.length ? steps.join('/') : 'root');
+}
+
+const layerOf = (path) => TOP - path.length;
+
+export function realmName(world, root, path) {
+  return (
+    world.realms[realmKey(root, path)]?.name || placeName(layerOf(path), seedKey(world.realms, root, path))
+  );
+}
+
+// True when this realm, or any realm above it, has been erased.
+export function isErased(world, root, path) {
+  return path.some((_, i) => world.realms[realmKey(root, path.slice(0, i + 1))]?.deleted);
+}
+
+// Records of realms that sit directly on this view's map.
+function childRecords(world, root, path) {
+  const parentKey = realmKey(root, path);
+  const out = [];
+  for (const [key, rec] of Object.entries(world.realms)) {
+    const k = parseKey(key);
+    if (
+      k.root === root &&
+      k.path.length === path.length + 1 &&
+      realmKey(root, k.path.slice(0, -1)) === parentKey
+    ) {
+      out.push({ tile: k.path[k.path.length - 1], rec });
+    }
+  }
+  return out;
+}
+
+// Paints erased tiles and the kind of added realms onto the generated map.
+function decorate(world, view, root, path) {
+  view.baseG ||= view.g; // a view made by plain mk() has no decorations yet
+  view.g = view.baseG.slice();
+  for (const { tile, rec } of childRecords(world, root, path)) {
+    const i = tile.y * W + tile.x;
+    if (rec.deleted) view.g[i] = ERASED_TILE;
+    else if (rec.kind) view.g[i] = { c: P[rec.kind][0], n: NAMES[rec.kind] };
+  }
+}
+
+export function buildView(world, root, path) {
+  const view = mk(layerOf(path), seedKey(world.realms, root, path));
+  view.baseG = view.g;
+  decorate(world, view, root, path);
+  view.name = realmName(world, root, path);
+  for (const npc of view.npcs) npc.home = view.name;
+  return view;
+}
+
+function redecorateParent(world, root, path) {
+  const parent = path.slice(0, -1);
+  const view = world.views[realmKey(root, parent)];
+  if (view) decorate(world, view, root, parent);
+}
+
+// Removes a realm's cached view and everything below it (views and records). The realm's own record is kept.
+function dropSubtree(world, root, path) {
+  const key = realmKey(root, path);
+  const inside = (k) => {
+    const p = parseKey(k);
+    if (p.root !== root || p.path.length <= path.length) return false;
+    return realmKey(root, p.path.slice(0, path.length)) === key;
+  };
+  delete world.views[key];
+  for (const k of Object.keys(world.views)) if (inside(k)) delete world.views[k];
+  for (const k of Object.keys(world.realms)) if (inside(k)) delete world.realms[k];
+}
+
+// eslint-disable-next-line no-control-regex -- rejecting control characters is the point
+const CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f]/; // everything except \n
+
+export function checkRealmInput(input, { nameOptional = false } = {}) {
+  const name = typeof input?.name === 'string' ? input.name.trim() : '';
+  const desc = typeof input?.desc === 'string' ? input.desc.trim() : '';
+  if ((!name && !nameOptional) || name.length > NAME_MAX) fail(`Name must be 1 to ${NAME_MAX} characters.`);
+  // eslint-disable-next-line no-control-regex -- rejecting control characters is the point
+  if (/[\u0000-\u001f\u007f]/.test(name)) fail('Name cannot contain control characters.');
+  if (desc.length > DESC_MAX) fail(`Description can be at most ${DESC_MAX} characters.`);
+  if (CONTROL.test(desc)) fail('Description cannot contain control characters.');
+  return { name, desc };
+}
+
+const textFields = ({ name, desc }) => ({ ...(name ? { name } : {}), ...(desc ? { desc } : {}) });
+
+export function addMultiverse(world, input) {
+  if (world.multiverses.length >= MAX_MULTIVERSES)
+    fail(`There can be at most ${MAX_MULTIVERSES} multiverses.`);
+  const clean = checkRealmInput(input, { nameOptional: true });
+  const used = new Set(world.multiverses);
+  let n = 2;
+  while (used.has('mv' + n)) n++;
+  const id = 'mv' + n;
+  world.multiverses.push(id);
+  const fields = textFields(clean);
+  if (Object.keys(fields).length) world.realms[realmKey(id, [])] = fields;
+  return id;
+}
+
+export function deleteMultiverse(world, id) {
+  if (!world.multiverses.includes(id)) fail('That multiverse does not exist.');
+  if (world.multiverses.length === 1) fail('You cannot delete the last multiverse.');
+  const mine = (k) => parseKey(k).root === id;
+  for (const k of Object.keys(world.views)) if (mine(k)) delete world.views[k];
+  for (const k of Object.keys(world.realms)) if (mine(k)) delete world.realms[k];
+  world.multiverses = world.multiverses.filter((m) => m !== id);
+}
+
+// Creates (or re-creates) the realm on `tile` of the map at `path`. Its interior is regenerated from a new seed.
+export function addRealm(world, root, path, tile, input) {
+  const layer = layerOf(path);
+  if (layer === 0) fail('A Street is the finest layer; there is nothing below it to add.');
+  if (isErased(world, root, path)) fail('This realm was erased.');
+  if (!KINDS[layer].includes(input?.kind)) fail('Kind must be one of: ' + KINDS[layer].join(', ') + '.');
+  const clean = checkRealmInput(input);
+  const childPath = path.concat({ x: tile.x, y: tile.y });
+  const key = realmKey(root, childPath);
+  const gen = (world.realms[key]?.gen || 0) + 1;
+  dropSubtree(world, root, childPath);
+  world.realms[key] = { ...textFields(clean), kind: input.kind, gen };
+  redecorateParent(world, root, childPath);
+  return key;
+}
+
+export function editRealm(world, root, path, input) {
+  if (isErased(world, root, path)) fail('This realm was erased.');
+  const clean = checkRealmInput(input);
+  const key = realmKey(root, path);
+  const rec = { ...world.realms[key] };
+  delete rec.name; // an emptied description must not survive from the old record
+  delete rec.desc;
+  world.realms[key] = { ...rec, ...textFields(clean) };
+  const view = world.views[key];
+  if (view) {
+    view.name = clean.name;
+    for (const npc of view.npcs) npc.home = clean.name;
+  }
+}
+
+// Erases a realm and everything inside it. Erasing the top of a multiverse deletes that multiverse.
+export function deleteRealm(world, root, path) {
+  if (!path.length) return deleteMultiverse(world, root);
+  const key = realmKey(root, path);
+  const gen = world.realms[key]?.gen;
+  dropSubtree(world, root, path);
+  world.realms[key] = { deleted: true, ...(gen ? { gen } : {}) };
+  redecorateParent(world, root, path);
+}

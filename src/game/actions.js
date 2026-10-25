@@ -3,6 +3,7 @@ import { TIERS, tierLabel, LAYERS, BASE, W, H } from './world.js';
 import { checkCustom, decorate, MAX_CUSTOM } from './custom.js';
 import { state, hero, currentView, characterAt, factionName, fullName } from './state.js';
 import { fight, pick, clamp } from './sim.js';
+import * as realms from './realms.js';
 
 const CENTRE = { x: 20, y: 13 };
 const TALK_TOPICS = ['old wars', 'the stars above', 'debts owed', 'a shared enemy', 'the price of power'];
@@ -21,6 +22,7 @@ export function zoomIn() {
   const v = state.view;
   if (v.L === 0) return 'Street is the finest layer in this prototype.';
   const p = state.hover || { x: state.controlled.x, y: state.controlled.y };
+  if (v.g[p.y * W + p.x].erased) return 'That realm was erased; there is nothing left to enter.';
   state.path.push({ x: p.x, y: p.y, n: v.g[p.y * W + p.x].n });
   return enter(CENTRE.x, CENTRE.y);
 }
@@ -132,4 +134,52 @@ export function addCustom(input) {
 export function scaleNote() {
   const d = state.controlled.t - BASE[state.view.L];
   return d < -1 ? 'Tiny at this scale.' : d > 3 ? 'Towers over this layer.' : 'Fits this layer.';
+}
+
+// Realm editing (hybrid world: generated realms + player records, see realms.js). Paths are full zoom paths.
+const realmPathName = (path) => realms.realmName(state, state.root, path);
+
+export function switchMultiverse(id) {
+  if (!state.multiverses.includes(id)) return 'That multiverse does not exist.';
+  state.root = id;
+  state.path = [];
+  return enter(CENTRE.x, CENTRE.y);
+}
+
+export function addMultiverse(input) {
+  const id = realms.addMultiverse(state, input);
+  return `A new multiverse unfolds: ${realms.realmName(state, id, [])}. ` + switchMultiverse(id);
+}
+
+export function deleteMultiverse(id) {
+  const name = realms.realmName(state, id, []);
+  realms.deleteMultiverse(state, id);
+  const gone = `${name} and everything in it are gone.`;
+  return state.root === id ? gone + ' ' + switchMultiverse(state.multiverses[0]) : gone;
+}
+
+// Adds (or re-makes) the realm on a tile of the current map. Throws the form message on bad input.
+export function addRealmOnTile(tile, input) {
+  realms.addRealm(state, state.root, state.path, tile, input);
+  return `${realmPathName(state.path.concat(tile))} now stands on this map.`;
+}
+
+export function editRealmAt(path, input) {
+  realms.editRealm(state, state.root, path, input);
+  return `The realm is now known as ${realmPathName(path)}.`;
+}
+
+// Erases a realm. If you are inside it (or it is the current realm), you are moved up to its parent map.
+export function deleteRealmAt(path) {
+  if (!path.length) return deleteMultiverse(state.root);
+  const name = realmPathName(path);
+  const inside =
+    path.length <= state.path.length &&
+    realms.realmKey(state.root, state.path.slice(0, path.length)) === realms.realmKey(state.root, path);
+  realms.deleteRealm(state, state.root, path);
+  const gone = `${name} was erased, with everything in it.`;
+  if (!inside) return gone;
+  const landing = state.path[path.length - 1];
+  state.path = state.path.slice(0, path.length - 1);
+  return gone + ' ' + enter(landing.x, landing.y);
 }

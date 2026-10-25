@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { TIERS, BASE } from './world.js';
 import { state, hero, currentView } from './state.js';
 import { MAX_CUSTOM } from './custom.js';
+import { ORIGINAL, isErased } from './realms.js';
 import {
   zoomIn,
   zoomOut,
@@ -14,6 +15,12 @@ import {
   addCustom,
   canAddCustom,
   scaleNote,
+  switchMultiverse,
+  addMultiverse,
+  deleteMultiverse,
+  addRealmOnTile,
+  editRealmAt,
+  deleteRealmAt,
 } from './actions.js';
 
 const someone = () => ({
@@ -26,6 +33,9 @@ const someone = () => ({
 
 beforeEach(() => {
   state.path = [];
+  state.root = ORIGINAL;
+  state.multiverses = [ORIGINAL];
+  state.realms = {};
   state.views = {};
   state.view = currentView();
   Object.assign(hero, { x: 20, y: 13, t: 10 });
@@ -164,5 +174,60 @@ describe('scaleNote', () => {
     expect(scaleNote()).toBe('Tiny at this scale.');
     hero.t = BASE[state.view.L] + 4;
     expect(scaleNote()).toBe('Towers over this layer.');
+  });
+});
+
+describe('realm editing', () => {
+  const dive = (...tiles) => {
+    for (const [x, y] of tiles) {
+      state.hover = { x, y };
+      zoomIn();
+    }
+    state.hover = null;
+  };
+
+  it('adds a multiverse and moves you to its top, with a different world', () => {
+    const startName = state.view.name;
+    expect(addMultiverse({ name: 'Second Sky', desc: '' })).toContain('Second Sky');
+    expect([state.root, state.path.length, state.view.name]).toEqual(['mv2', 0, 'Second Sky']);
+    switchMultiverse(ORIGINAL);
+    expect(state.view.name).toBe(startName);
+  });
+
+  it('deleting the multiverse you are in moves you to the first one left', () => {
+    addMultiverse({ name: 'Temp', desc: '' });
+    deleteMultiverse('mv2');
+    expect([state.root, state.multiverses]).toEqual([ORIGINAL, [ORIGINAL]]);
+    expect(() => deleteMultiverse(ORIGINAL)).toThrow(/last multiverse/);
+  });
+
+  it('adds a realm on a tile of the current map; zooming in enters it under its new name', () => {
+    addRealmOnTile({ x: 2, y: 3 }, { name: 'Made Here', desc: '', kind: 'universe' });
+    state.hover = { x: 2, y: 3 };
+    expect(zoomIn()).toContain('arrives in Made Here');
+  });
+
+  it('edits the current realm name', () => {
+    dive([3, 4]);
+    editRealmAt(state.path, { name: 'Renamed', desc: '' });
+    expect(state.view.name).toBe('Renamed');
+  });
+
+  it('erasing the realm you are in moves you up onto its erased tile, which cannot be entered', () => {
+    dive([3, 4], [5, 6]);
+    const doomed = state.path.slice(0, 1);
+    expect(deleteRealmAt(doomed)).toContain('was erased');
+    expect(state.path).toEqual([]);
+    expect([hero.x, hero.y]).toEqual([3, 4]);
+    expect(isErased(state, ORIGINAL, doomed)).toBe(true);
+    state.hover = { x: 3, y: 4 };
+    expect(zoomIn()).toBe('That realm was erased; there is nothing left to enter.');
+  });
+
+  it('erasing a realm on the map you are viewing keeps you where you are', () => {
+    dive([3, 4]);
+    const tile = state.path.concat({ x: 9, y: 9 });
+    deleteRealmAt(tile);
+    expect(state.path).toHaveLength(1);
   });
 });
