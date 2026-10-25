@@ -1,0 +1,23 @@
+/* Moved from prototype/tier-realms.html <style>; static inline styles became the classes at the end. */
+:root{--bg:#f3f0e8;--fg:#1c1a17;--pn:#fff;--bd:#cdc6b5;--ac:#b4472b;--mu:#6d675b;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#13151b;--fg:#e8e6df;--pn:#1c1f29;--bd:#363b4a;--ac:#ee8a64;--mu:#9a98a0;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#13151b;--fg:#e8e6df;--pn:#1c1f29;--bd:#363b4a;--ac:#ee8a64;--mu:#9a98a0;color-scheme:dark}
+html,body{margin:0}body{background:var(--bg);color:var(--fg);font:14px/1.4 ui-monospace,Menlo,Consolas,monospace;padding:12px}
+h1{font-size:18px;margin:0 0 4px}h1 small{color:var(--mu);font-weight:400;font-size:12px}
+#crumb{color:var(--mu);margin-bottom:8px;overflow-x:auto;white-space:nowrap}#crumb b{color:var(--ac)}
+.wrap{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start}
+.cv{flex:1 1 420px;min-width:0}
+canvas{width:100%;max-width:100%;image-rendering:pixelated;border:2px solid var(--bd);display:block;background:#000;cursor:crosshair}
+#hint{color:var(--mu);font-size:12px;margin-top:4px;min-height:17px}
+aside{flex:1 1 260px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.panel{background:var(--pn);border:1px solid var(--bd);padding:8px;font-size:13px}
+#log{height:300px;overflow-y:auto}#log p{margin:0 0 .8em;font:15px/1.6 Georgia,'Times New Roman',serif}#log p:last-child{color:var(--ac)}#tip{position:fixed;pointer-events:none;z-index:9;background:var(--pn);border:1px solid var(--ac);padding:6px 8px;font-size:12px;width:220px;display:none}.bar{display:flex;align-items:center;gap:6px;font-size:11px}.bar i{display:block;height:6px;background:var(--ac)}
+button{font:inherit;background:var(--pn);color:var(--fg);border:1px solid var(--bd);padding:5px 8px;cursor:pointer}
+button:hover{border-color:var(--ac)}.btns{display:flex;flex-wrap:wrap;gap:4px}
+.pad{display:grid;grid-template-columns:repeat(3,44px);gap:3px;margin-top:6px}.pad button{padding:8px 0}
+label{display:flex;gap:8px;align-items:center}input[type=range]{flex:1}
+.muted{color:var(--mu)}
+.bar__label{width:62px}
+.card__rule{border:0;border-top:1px solid var(--bd)}
+.btns--spaced{margin-top:6px}
+.label-muted{color:var(--mu);font-size:12px}

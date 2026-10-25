@@ -1,0 +1,106 @@
+# g_code — Tier Realms (story-sim prototype)
+
+Project notes live next to this file: PROJECT.md, PRD.md, TASKS.md. Read PRD.md for where the project is heading.
+(Folder was `genesis_code/` until 2026-10-25.)
+
+## What it does
+- **Tier Realms** is a single-page, browser-based "story simulation" prototype.
+- The world has 6 nested layers: Street → Planet → Star System → Galaxy → Universe → Multiverse.
+  You zoom into any tile to enter the layer below, or zoom out to the layer above.
+- Each layer view is procedurally generated from a seed (its zoom path), so the same path always gives the same map, names and factions.
+- Each view has 3 factions and 6 NPCs. NPCs wander, fight rival factions, and the game writes a narrative log ("The Story So Far").
+- The player controls **Aren the Wanderer** (tier 8-B) and can Talk, Provoke, Challenge, Empower, Possess and Release other characters.
+- Power uses a 24-step tier scale from `11-C` (weakest) to `4-A`, borrowed from the VS Battles wiki. PRD plans to replace codes with plain names (Athlete, Superhuman, …).
+- Purpose: a just-for-fun simulator. Planned: 3D views for Planet layer and up, and user-added characters (see PRD.md).
+
+## Stack
+- Vite `8.3.5` (dev dependency only) + plain JavaScript ES modules + CSS. No framework.
+- Rendering: HTML `<canvas>` 2D (640×416, a 40×26 grid of 16px tiles), `requestAnimationFrame` loop.
+- No backend, no storage. Planned (approved): Three.js for 3D views, Vitest for tests, localStorage for saves.
+
+## Folder structure
+```
+g_code/
+├─ index.html         # markup; loads src/main.js as a module
+├─ src/
+│  ├─ main.js         # game state, input, tick, draw, UI (imports world.js and style.css)
+│  ├─ world.js        # pure functions + data: hashing, noise, map gen, names, mk()
+│  └─ style.css       # all CSS (tokens on :root)
+├─ prototype/tier-realms.html  # original single-file version, kept as reference (do not edit)
+├─ package.json       # scripts: dev, build, preview
+├─ CLAUDE.md          # this file
+├─ PROJECT.md         # summary, stack, links
+├─ PRD.md             # scope and decisions
+└─ TASKS.md           # backlog
+```
+- Not its own git repo. It sits untracked inside the vault repo (`vibe-vault`). `.gitignore` covers `node_modules/` and `dist/`.
+
+## How to run
+In PowerShell (first time: `npm install`):
+```powershell
+cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
+```
+- Opens at http://localhost:5173 (Vite default). Claude's preview uses `g-code` in the vault's `.claude/launch.json` (port 5190).
+- Opening `index.html` by double-click does **not** work (module script needs a server). The old prototype still opens that way.
+- Controls: WASD / arrows or the on-screen pad to move · `Z` or double-click a tile to zoom in · `X` to zoom out ·
+  click a character to select · buttons on the right for actions · Tempo slider 0–3 (0 = paused).
+
+## Test / build
+- **Tests:** none yet. Vitest comes in slice 3 (TASKS.md).
+- **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
+- **Lint/format:** none configured. Code is hand-minified (dense one-liners).
+- Manual check: the starting breadcrumb must read exactly
+  `Drathu Multiverse ▸ Mardra Universe ▸ Exor Veil ▸ Exdrathu Expanse ▸ Veto Prime`. If it changes, map/name generation changed.
+  Also: log gets new lines, Z/X change layers, no console errors.
+
+## Code map (`world.js` = first 8 rows, `main.js` = the rest)
+| Piece | What it does |
+|---|---|
+| `TIERS`, `LAYERS`, `BASE` | tier labels, layer names, base tier index per layer `[6,9,12,15,18,21]` |
+| `W`, `H`, `T` | grid width 40, height 26, tile size 16px |
+| `hs()` | FNV-1a string hash (seed source) |
+| `rng()` | seeded PRNG (mulberry32-style) |
+| `noise()` | 2D value noise with smoothstep |
+| `P`, `NAMES` | tile palettes and tile labels |
+| `gen(L, seed)` | builds the tile grid for layer `L` (0 = Street … 5 = Multiverse) |
+| `mk(L, key)` | builds a view: grid + 3 factions + 6 NPCs + place name |
+| `path`, `views`, `view()` | zoom path stack; views cached by path key |
+| `enter`, `zin`, `zout` | change layer |
+| `fight(a, b)` | tier difference + random roll decides winner; returns story text |
+| `tick()` | every 450ms: NPC movement, fights, ambient flavour lines |
+| `draw()` | canvas render each frame |
+| `ui()` / `sheet()` | breadcrumb, side card, character dossier (refreshes every 700ms) |
+
+## Conventions (as found)
+- Very short names (`V`, `hv`, `ctrl`, `sel`, `fr`, `$`) and compressed one-line functions.
+- CSS colour tokens on `:root` (`--bg`, `--fg`, `--pn`, `--bd`, `--ac`, `--mu`) with a dark-mode override and `data-theme` switch.
+- Layer index `L` counts **down**: 5 = Multiverse at the top, 0 = Street at the bottom. `L = 5 - path.length`.
+- Determinism: map, names, factions and NPC stats come from seeded `rng`/`hs`. Fights, movement and flavour text use `Math.random()` (not reproducible).
+- Styles live in `src/style.css`. Only runtime values stay inline: stat bar width and faction colour in `sheet()`.
+  New classes use BEM-ish names (`.bar__label`, `.card__rule`, `.btns--spaced`).
+- `world.js` must stay pure (no DOM, no shared mutable state) so it can be unit-tested. Game state (`V`, `path`, `ctrl`, `sel`, …)
+  lives in `main.js` as module-level `let`s.
+
+## Gotchas
+- **Starts at the Planet layer, not the top.** `path` is pre-filled with 4 steps (universe → galaxy cluster → star → planet).
+- **Zoom-in target is the hovered tile** (`hv`) if the mouse is over the canvas, otherwise the controlled character's tile.
+  Pressing `Z` with the mouse resting somewhere else dives into that spot.
+- **Entering any layer resets control to the hero** and puts the hero at the centre (20,13). A possessed NPC is dropped.
+- **Views are cached for the session only.** NPC changes (relations, tiers) persist while you move between layers, but a reload resets everything. Nothing is saved.
+- **Hero is shared across all views** (one object), so the hero's tier and stats carry between layers; NPCs do not.
+- Hero has faction `-1`, so every NPC treats the hero as a rival and can start fights when adjacent.
+- NPCs with relation `<= -2` hunt the **currently controlled** character, not always the hero.
+- `Empower` caps at tier index 23 (`4-A`) and stats at 99. Relation is clamped to −3…+3.
+- Street (L=0) is the deepest layer; zooming in there only logs a message.
+- **Tier scale stops at 4-A (Multi-Solar System), but layers go up to Multiverse.** `BASE` puts Galaxy at 6-C, Universe at 5-C
+  and Multiverse at 4-C, so "universe-scale" NPCs are only star-level. Needs a longer scale (see PRD).
+- `innerHTML` is used for the card, tooltip and breadcrumb. Safe today (all text is generated from fixed word lists),
+  but becomes an XSS risk if user-typed names are ever added.
+- Canvas colours are hard-coded in `P`, so dark/light theme only affects the page chrome, not the map.
+- Mobile: hover tooltip and double-click zoom need a mouse. The pad and Zoom buttons work on touch.
+  UNVERIFIED: not tested on a real phone.
+
+## Working rules for this folder
+- Build in the slices listed in TASKS.md; ask before adding any dependency beyond Vite, Three.js and Vitest.
+- Small edits only; do not un-minify or reformat whole files unasked.
+- After a change, run the dev server, check the breadcrumb and the console, and stop the server when done.

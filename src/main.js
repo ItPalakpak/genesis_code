@@ -1,0 +1,68 @@
+import './style.css';
+import {TIERS,LAYERS,BASE,W,H,T,FLAV,placeName,mk} from './world.js';
+const hero={name:'Aren the Wanderer',hero:1,f:-1,t:10,x:20,y:13,rel:0,col:'#f4f4f4',st:{pow:60,spd:55,dur:50,int:70,cha:65},trait:'Curious',goal:'To see every layer of existence',home:'Unknown'};
+let path=[{x:12,y:8,n:'universe'},{x:25,y:14,n:'galaxy cluster'},{x:19,y:9,n:'star'},{x:23,y:12,n:'planet'}],views={},V,ctrl=hero,sel=null,hv=null,fr=0;
+const keyP=a=>a.map(p=>p.x+','+p.y).join('/')||'root',keyOf=n=>keyP(path.slice(0,n)),pn=n=>placeName(5-n,keyOf(n));
+function view(){const key=keyOf(path.length),L=5-path.length;return views[key]||(views[key]=mk(L,key))}
+const chars=()=>[...V.npcs,hero],col=c=>c.hero?c.col:V.fac[c.f].c,fn=c=>c.hero?'Wanderer':V.fac[c.f].n;
+const pick=a=>a[Math.floor(Math.random()*a.length)],of=c=>c.hero?c.name:c.name+' of the '+fn(c);
+function log(s){const d=document.createElement('p');d.textContent=s;$('log').append(d);while($('log').children.length>40)$('log').firstChild.remove();$('log').scrollTop=1e9}
+const $=id=>document.getElementById(id),ctx=$('c').getContext('2d');ctx.imageSmoothingEnabled=false;
+function enter(x,y){V=view();hero.x=x;hero.y=y;ctrl=hero;sel=null;log(`${hero.name} arrives in ${V.name}, a realm on the scale of a ${LAYERS[V.L].toLowerCase()}. The ${V.fac[0].n}, the ${V.fac[1].n} and the ${V.fac[2].n} all hold claims here, and none trust the others.`);ui()}
+function zin(){if(V.L==0)return log('Street is the finest layer in this prototype.');const p=hv||{x:ctrl.x,y:ctrl.y};
+ path.push({x:p.x,y:p.y,n:V.g[p.y*W+p.x].n});enter(20,13)}
+function zout(){if(!path.length)return log('Already at the topmost layer.');const p=path.pop();enter(p.x,p.y)}
+function fight(a,b){const d=a.t-b.t,w=d+(Math.random()*3-1.5)>0?a:b,l=w==a?b:a,big=Math.abs(d)>=3;
+ l.hurt=4;l.x=Math.max(0,Math.min(W-1,l.x+Math.round(Math.random()*4-2)));l.y=Math.max(0,Math.min(H-1,l.y+Math.round(Math.random()*4-2)));
+ return big?pick([`${of(w)} did not so much fight as end the matter. Across a gulf of ${Math.abs(d)} tiers (${TIERS[w.t]} against ${TIERS[l.t]}), ${of(l)} never stood a chance, and ${V.name} fell silent.`,`${of(l)} raised a hand, and ${of(w)} brushed it aside like dust. The difference between ${TIERS[w.t]} and ${TIERS[l.t]} was not a contest but a verdict.`]):pick([`${of(w)} and ${of(l)} clashed above ${V.name}, ${TIERS[w.t]} against ${TIERS[l.t]}. For a long moment the outcome hung in the balance, until ${w.name} found the opening and drove ${l.name} back.`,`Steel, spell and will collided as ${of(w)} overpowered ${of(l)}. ${l.name} withdrew, bruised but alive, with a grudge to carry.`])}
+const BARS=[['pow','Power'],['spd','Speed'],['dur','Durability'],['int','Intellect'],['cha','Charisma']];
+function sheet(c){const bars=BARS.map(([k,l])=>'<div class="bar"><span class="bar__label">'+l+'</span><i style="width:'+c.st[k]+'px"></i>'+c.st[k]+'</div>').join('');
+ return '<b style="color:'+col(c)+'">'+c.name+'</b> · '+fn(c)+'<br>Tier '+TIERS[c.t]+' · '+(c.hero?'protagonist':'relation '+c.rel)+'<br><span class="muted">Trait: '+c.trait+'<br>Goal: '+c.goal+'<br>Home: '+c.home+'</span>'+bars+(c.hero?'':'<em class="muted">“'+V.fac[c.f].m+'”</em>')}
+function ui(){const ls=[];for(let i=0;i<=path.length;i++)ls.push(i==path.length?'<b>'+pn(i)+'</b>':pn(i));
+ $('crumb').innerHTML=ls.join(' ▸ ');
+ let h='Controlling: <b>'+ctrl.name+'</b> ('+TIERS[ctrl.t]+')';const d=ctrl.t-BASE[V.L];
+ h+='<br><span class="muted">'+(d<-1?'Tiny at this scale.':d>3?'Towers over this layer.':'Fits this layer.')+'</span><hr class="card__rule">';
+ h+=sel?sheet(sel):'Click or hover a character to read their dossier.';
+ $('card').innerHTML=h}
+function tick(){const s=+$('sp').value;fr++;if(!s)return;const cs=chars();
+ for(const c of V.npcs){if(c.hurt>0){c.hurt--;continue}
+  if(c.rel<=-2){c.tx=ctrl.x;c.ty=ctrl.y}
+  if(c.tx!=null){c.x+=Math.sign(c.tx-c.x);c.y+=Math.sign(c.ty-c.y);if(c.x==c.tx&&c.y==c.ty)c.tx=null}
+  else if(Math.random()<.4){c.x=Math.max(0,Math.min(W-1,c.x+Math.floor(Math.random()*3-1)));c.y=Math.max(0,Math.min(H-1,c.y+Math.floor(Math.random()*3-1)))}}
+ for(let i=0;i<cs.length;i++)for(let j=i+1;j<cs.length;j++){const a=cs[i],b=cs[j];
+  if(Math.abs(a.x-b.x)<=1&&Math.abs(a.y-b.y)<=1&&(a.f!=b.f||(a.rel<=-2&&b==hero)||(b.rel<=-2&&a==hero))&&Math.random()<.2*s)log(fight(a,b))}
+ if(Math.random()<.07*s)log(`Elsewhere in ${V.name}, the ${pick(V.fac).n} ${pick(FLAV[V.L])}.`)}
+function draw(){const L=V.L;
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){ctx.fillStyle=V.g[y*W+x].c;ctx.fillRect(x*T,y*T,T,T)}
+ if(hv){ctx.strokeStyle='#fff';ctx.lineWidth=1;ctx.strokeRect(hv.x*T+.5,hv.y*T+.5,T-1,T-1)}
+ for(const c of chars()){const px=c.x*T,py=c.y*T,big=Math.max(0,Math.min(6,c.t-BASE[L])),cc=col(c);
+  ctx.globalAlpha=.55;ctx.strokeStyle=cc;ctx.lineWidth=2;ctx.beginPath();ctx.arc(px+8,py+8,7+big*1.5,0,6.3);ctx.stroke();ctx.globalAlpha=1;
+  ctx.fillStyle=c.hurt?'#ff3030':'#f1c9a0';ctx.fillRect(px+6,py+2,4,4);
+  ctx.fillStyle=cc;ctx.fillRect(px+5,py+6,6,6);ctx.fillStyle='#222';const w=(fr+c.x)%2;ctx.fillRect(px+5+w,py+12,2,3);ctx.fillRect(px+9-w,py+12,2,3);
+  if(c==sel){ctx.strokeStyle='#ffe34a';ctx.lineWidth=1;ctx.strokeRect(px,py,T,T)}
+  if(c==ctrl){ctx.fillStyle='#fff';ctx.fillRect(px+6,py-3-(fr%2),4,2)}
+  if(c==sel||c==ctrl){ctx.font='bold 10px monospace';ctx.fillStyle='#fff';ctx.strokeStyle='#000';ctx.lineWidth=3;const t=c.name+' '+TIERS[c.t];ctx.strokeText(t,px-6,py-6);ctx.fillText(t,px-6,py-6)}}
+ requestAnimationFrame(draw)}
+const pos=e=>{const r=$('c').getBoundingClientRect();return{x:Math.max(0,Math.min(W-1,Math.floor((e.clientX-r.left)/r.width*W))),y:Math.max(0,Math.min(H-1,Math.floor((e.clientY-r.top)/r.height*H)))}};
+$('c').addEventListener('mousemove',e=>{hv=pos(e);const t=V.g[hv.y*W+hv.x].n,c=chars().find(c=>c.x==hv.x&&c.y==hv.y),tp=$('tip');
+ $('hint').textContent=t+(V.L?' – double-click or Z to enter '+placeName(V.L-1,keyP(path.concat([hv]))):' – finest layer');
+ if(c){tp.innerHTML=sheet(c);tp.style.display='block';tp.style.left=Math.min(e.clientX+14,innerWidth-240)+'px';tp.style.top=e.clientY+14+'px'}else tp.style.display='none'});
+$('c').addEventListener('mouseleave',()=>{hv=null;$('hint').textContent='';$('tip').style.display='none'});
+$('c').addEventListener('click',e=>{const p=pos(e),c=chars().find(c=>c.x==p.x&&c.y==p.y);
+ if(c)sel=c;else if(sel&&sel!=ctrl&&!sel.hero){if(sel.rel>=2){sel.tx=p.x;sel.ty=p.y;log(`${sel.name} nods and strides off, trusting ${ctrl.name}’s word.`)}else log(`${sel.name} studies ${ctrl.name} coldly and does not move. Trust has not yet been earned.`)}else sel=null;ui()});
+$('c').addEventListener('dblclick',e=>{hv=pos(e);zin()});
+function mv(dx,dy){ctrl.x=Math.max(0,Math.min(W-1,ctrl.x+dx));ctrl.y=Math.max(0,Math.min(H-1,ctrl.y+dy))}
+addEventListener('keydown',e=>{const k=e.key.toLowerCase(),m={w:[0,-1],arrowup:[0,-1],s:[0,1],arrowdown:[0,1],a:[-1,0],arrowleft:[-1,0],d:[1,0],arrowright:[1,0]}[k];
+ if(m){mv(...m);e.preventDefault()}else if(k=='z')zin();else if(k=='x')zout()});
+document.querySelectorAll('.pad button').forEach(b=>b.onclick=()=>mv(...b.dataset.d.split(',').map(Number)));
+$('zi').onclick=zin;$('zo').onclick=zout;
+const need=f=>()=>{if(!sel||sel==ctrl)return log('Select another character first.');f();ui()};
+$('talk').onclick=need(()=>{sel.rel=Math.min(3,sel.rel+1);log(`${ctrl.name} sat down with ${sel.name} and spoke of ${pick(['old wars','the stars above','debts owed','a shared enemy','the price of power'])}.`+(sel.rel>=2?` By the end, ${sel.name} called them an ally, and the ${fn(sel)} would remember it.`:' A thread of trust formed between them.'))});
+$('prov').onclick=need(()=>{sel.rel=Math.max(-3,sel.rel-1);log(`${ctrl.name} mocked ${sel.name} in front of the whole ${fn(sel)}.`+(sel.rel<=-2?` ${sel.name} swore revenge and now hunts them across ${V.name}.`:' The insult stung, and was not forgotten.'))});
+$('chal').onclick=need(()=>{log(fight(ctrl,sel));sel.rel=Math.max(-3,sel.rel-1)});
+$('emp').onclick=need(()=>{sel.t=Math.min(23,sel.t+1);for(const k in sel.st)sel.st[k]=Math.min(99,sel.st[k]+3);log(`Power surged through ${sel.name}. When the light faded, they stood at tier ${TIERS[sel.t]}, and the balance of ${V.name} shifted.`)});
+$('pos').onclick=need(()=>{ctrl=sel;log(`The story’s gaze turns to ${sel.name}. For now, their will is the one that moves the world.`)});
+$('rel').onclick=()=>{ctrl=hero;log(`The gaze returns to ${hero.name}.`);ui()};
+$('sp').oninput=()=>{$('spv').textContent=$('sp').value};
+V=view();log(`Our story opens in ${V.name}. Move with WASD, dive with Z, climb with X, and the world will write itself around you.`);ui();setInterval(tick,450);draw();
+setInterval(ui,700);

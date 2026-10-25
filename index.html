@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tier Realms – Story Sim Prototype</title>
+</head><body>
+<h1>Tier Realms <small>story-sim prototype · structure view</small></h1>
+<div id="crumb"></div>
+<div class="wrap">
+ <div class="cv"><canvas id="c" width="640" height="416"></canvas><div id="hint"></div>
+  <div class="btns btns--spaced"><button id="zi">Zoom in (Z)</button><button id="zo">Zoom out (X)</button></div>
+  <div class="pad"><span></span><button data-d="0,-1">▲</button><span></span><button data-d="-1,0">◀</button><button data-d="0,1">▼</button><button data-d="1,0">▶</button></div>
+ </div>
+ <aside>
+  <div class="panel" id="card"></div>
+  <div class="btns"><button id="talk">Talk</button><button id="prov">Provoke</button><button id="chal">Challenge</button><button id="emp">Empower +1 tier</button><button id="pos">Possess</button><button id="rel">Release</button></div>
+  <label>Tempo <input type="range" id="sp" min="0" max="3" value="1"><span id="spv">1</span></label>
+  <div class="label-muted">The Story So Far</div><div class="panel" id="log"></div><div id="tip"></div>
+ </aside>
+</div>
+<script type="module" src="/src/main.js"></script>
+</body></html>
