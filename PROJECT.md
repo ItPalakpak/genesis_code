@@ -13,7 +13,7 @@ tags: [project, project/g_code]
 - Frontend: Vite 8.3.5 + plain JS modules + `<canvas>` 2D. Three.js for 3D later (approved).
 - Tests: Vitest 5.0.5 (`npm test`)
 - Backend: none
-- Database: none. Approved: localStorage + Export/Import JSON
+- Database: none. Saves in browser localStorage + Export/Import JSON (slice 4)
 - Hosting/deploy: none — runs locally
 
 ## How to run

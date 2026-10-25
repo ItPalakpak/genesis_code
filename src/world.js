@@ -6,6 +6,8 @@ export const TIERS=[['11-C','Microscopic'],['11-B','Insect'],['11-A','Small Anim
  ['5-C','Moon'],['5-B','Planet'],['5-A','Large Planet'],['4-C','Star'],['4-B','Solar System'],['4-A','Multi-Solar System'],
  ['3-C','Galaxy'],['3-B','Multi-Galaxy'],['3-A','Universe'],['2-C','Low Multiverse'],['2-B','Multiverse'],['2-A','High Multiverse']].map(([code,name])=>({code,name}));
 export const tierLabel=t=>TIERS[t].name+' level';
+// A view's seed key is its zoom path: 'root' at the top, then 'x,y/x,y/...'.
+export const keyP=a=>a.map(p=>p.x+','+p.y).join('/')||'root';
 // roll in [0,1): a gap of 2+ tiers always wins, equal tiers are a coin flip; 3+ is a one-sided "big" fight.
 export const duel=(ta,tb,roll)=>{const d=ta-tb;return{aWins:d+(roll*3-1.5)>0,big:Math.abs(d)>=3}};
 export const LAYERS=['Street','Planet','Star System','Galaxy','Universe','Multiverse'];

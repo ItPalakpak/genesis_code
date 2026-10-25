@@ -16,7 +16,7 @@ Project notes live next to this file: PROJECT.md, PRD.md, TASKS.md. Read PRD.md 
 ## Stack
 - Vite `8.3.5` + Vitest `5.0.5` (dev dependencies only) + plain JavaScript ES modules + CSS. No framework.
 - Rendering: HTML `<canvas>` 2D (640×416, a 40×26 grid of 16px tiles), `requestAnimationFrame` loop.
-- No backend, no storage. Planned (approved): Three.js for 3D views, localStorage for saves.
+- No backend. Saves go to localStorage (+ Export/Import JSON). Planned (approved): Three.js for 3D views.
 
 ## Folder structure
 ```
@@ -26,6 +26,8 @@ g_code/
 │  ├─ main.js         # game state, input, tick, draw, UI (imports world.js and style.css)
 │  ├─ world.js        # pure functions + data: hashing, noise, map gen, names, mk(), tiers, duel()
 │  ├─ world.test.js   # Vitest tests for world.js
+│  ├─ save.js         # pure save format v1: snapshot() / restore() with full validation
+│  ├─ save.test.js    # Vitest tests for save.js (round trip + 12 bad-file cases)
 │  └─ style.css       # all CSS (tokens on :root)
 ├─ prototype/tier-realms.html  # original single-file version, kept as reference (do not edit)
 ├─ package.json       # scripts: dev, build, preview
@@ -47,8 +49,9 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider 0–3 (0 = paused).
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node environment, no DOM). 15 tests in `src/world.test.js`: hashing, rng, noise, map gen,
-  golden place names, `mk`, tier scale and layer bases, `duel` rules. `main.js` has no tests (it touches the DOM on import).
+- **Tests:** `npm test` (Vitest, Node environment, no DOM). 30 tests. `world.test.js`: hashing, rng, noise, map gen,
+  golden place names, `mk`, tier scale and layer bases, `duel` rules. `save.test.js`: round trip, 12 bad-file cases.
+  `main.js` has no tests (it touches the DOM on import).
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
 - **Lint/format:** none configured. Code is hand-minified (dense one-liners).
 - Manual check: the starting breadcrumb must read exactly
@@ -66,7 +69,9 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 | `P`, `NAMES` | tile palettes and tile labels |
 | `gen(L, seed)` | builds the tile grid for layer `L` (0 = Street … 5 = Multiverse) |
 | `mk(L, key)` | builds a view: grid + 3 factions + 6 NPCs + place name |
-| `path`, `views`, `view()` | zoom path stack; views cached by path key |
+| `path`, `views`, `view()` | zoom path stack; views cached by path key (`keyP` in world.js) |
+| `snapshot()` / `restore()` | save.js: state ↔ plain data; `restore` throws `Save rejected: …` before changing anything |
+| `boot`, `saveNow`, `load` | main.js: load save on start, autosave every 5 s + on `pagehide`, Export/Import/New world buttons |
 | `enter`, `zin`, `zout` | change layer |
 | `duel(ta, tb, roll)` | winner rule (in world.js): `d + roll*3 - 1.5 > 0`; gap of 3+ is `big` |
 | `fight(a, b)` | calls `duel` with `Math.random()`, moves the loser, returns story text |
@@ -85,11 +90,16 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   lives in `main.js` as module-level `let`s.
 
 ## Gotchas
-- **Starts at the Planet layer, not the top.** `path` is pre-filled with 4 steps (universe → galaxy cluster → star → planet).
+- **Starts at the Planet layer, not the top.** `path` is pre-filled with 4 steps. Their hard-coded `n` labels (galaxy cluster, star, planet) don't match the real tiles
+  (cosmic void, nebula, deep space). Never shown; `restore` recomputes `n` from the maps.
 - **Zoom-in target is the hovered tile** (`hv`) if the mouse is over the canvas, otherwise the controlled character's tile.
   Pressing `Z` with the mouse resting somewhere else dives into that spot.
 - **Entering any layer resets control to the hero** and puts the hero at the centre (20,13). A possessed NPC is dropped.
-- **Views are cached for the session only.** NPC changes (relations, tiers) persist while you move between layers, but a reload resets everything. Nothing is saved.
+- **Saves (key `g_code.tier-realms.save`):** only numbers are stored: path, hero x/y/tier/stats, and per visited view each NPC's
+  x/y/tier/stats/rel/move target, matched by list index. Names and factions come from seeds. Not saved: possession, `hurt`, the log.
+- **Changing world generation breaks old saves silently** (NPCs matched by index). Bump `SAVE_VERSION` when `mk`/`gen` output changes.
+- A save that fails to load is copied to `…save.broken` and a new story starts. "New world" sets `saveOff` before reloading,
+  otherwise the `pagehide` autosave would write the old world straight back.
 - **Hero is shared across all views** (one object), so the hero's tier and stats carry between layers; NPCs do not.
 - Hero has faction `-1`, so every NPC treats the hero as a rival and can start fights when adjacent.
 - NPCs with relation `<= -2` hunt the **currently controlled** character, not always the hero.

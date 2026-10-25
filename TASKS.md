@@ -7,10 +7,9 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
-- [ ] Slice 4: save to localStorage + Export/Import JSON
+- [ ] Slice 5: "Add character" form — place a custom character at the current layer and tile
 
 ## Backlog
-- [ ] Slice 5: "Add character" form — place a custom character at the current layer and tile
 - [ ] Slice 6: Three.js 3D Planet view (sphere coloured from the Planet layer map), toggle 2D/3D
 - [ ] Slice 7: 3D Star System view (sun, planets on orbits, asteroid belt)
 - [ ] Slice 8: 3D Galaxy and Universe views (spiral stars, clusters, filaments)
@@ -20,12 +19,14 @@ project: "[[g_code]]"
 - [ ] Touch support: tap-to-inspect instead of hover tooltip
 - [ ] Replace `innerHTML` with safe DOM building before slice 5 (custom names are user input)
 - [ ] Decide: should the hero start stronger than City Block level? (shows "Tiny at this scale" from Planet up)
+- [ ] Fix or drop the hard-coded `n` labels in main.js's start path (3 of 4 don't match their tiles; unused)
 - [ ] Clamp canvas name labels inside the canvas (cut off at top row / right edge)
 
 ## Blocked / waiting
 - [ ] Custom character fields (form only, or colour/sprite too?) — needed before slice 5, see [[PRD]]
 
 ## Done
+- [x] Slice 4: localStorage autosave + Export/Import JSON + New world; `save.js` with validation, 30 tests (2026-10-25)
 - [x] Slice 3: Vitest 5.0.5 + 15 tests for world.js; fight winner rule moved to `duel()` (2026-10-25)
 - [x] Slice 2: plain tier names, 30-step scale to High Multiverse, new layer base tiers (2026-10-25)
 - [x] `g_code/` committed to the vault repo on `feat/g-code` (2026-10-25)
