@@ -1,5 +1,5 @@
 // 3D layout of a view: where each grid tile sits in the 3D scene and how tall it stands. No DOM, no Three.js.
-import { W, H, NAMES, GALAXY_ROW, hs, rng, spiralDensity } from './world.js';
+import { W, H, NAMES, GALAXY_ROW, hs, rng, noise, spiralDensity, multiverseSeeds } from './world.js';
 
 // Street column heights in blocks. Ground is 2 high so canals (1) sit visibly lower.
 const GROUND = 2;
@@ -102,4 +102,49 @@ export function galaxyStars(seed, count) {
     stars.push({ x, y: (r() + r() + r() - 1.5) * thickness, z, heat: Math.exp(-dist / 8) });
   }
   return stars;
+}
+
+// Universe: the cosmic web floats at different heights, so it reads as 3D. Rows are one unit, like columns.
+export const UNIVERSE_ROW = 1;
+const WEB_DEPTH = 6; // heights run from -3 to +3
+
+export const universeDepth = (seed, x, y) => (noise(seed + ':depth', x, y, 7) - 0.5) * WEB_DEPTH;
+
+// Pairs of touching filament tiles (sideways, down and both diagonals), each pair once: the strands of the web.
+export function filamentLinks(g) {
+  const isFil = (x, y) => x >= 0 && x < W && y < H && g[y * W + x].n === NAMES.fil;
+  const links = [];
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      if (!isFil(x, y)) continue;
+      for (const [dx, dy] of [
+        [1, 0],
+        [-1, 1],
+        [0, 1],
+        [1, 1],
+      ])
+        if (isFil(x + dx, y + dy))
+          links.push([
+            { x, y },
+            { x: x + dx, y: y + dy },
+          ]);
+    }
+  return links;
+}
+
+// Multiverse: one bubble universe per Voronoi seed of the map. gen() measures rows as 1.2 units.
+export const MULTIVERSE_ROW = 1.2;
+const BUBBLE_MIN = 1.5;
+const BUBBLE_SHARE = 0.45; // of the distance to the nearest other bubble, so neighbours never touch
+
+export function bubbles(seed) {
+  const centres = multiverseSeeds(seed).map((p) => ({
+    x: p.x - W / 2,
+    z: (p.y - H / 2) * MULTIVERSE_ROW,
+    hue: p.hue,
+  }));
+  return centres.map((c) => {
+    const nearest = Math.min(...centres.filter((o) => o !== c).map((o) => Math.hypot(o.x - c.x, o.z - c.z)));
+    return { ...c, r: Math.max(BUBBLE_MIN, nearest * BUBBLE_SHARE) };
+  });
 }

@@ -140,6 +140,12 @@ export function spiralDensity(dx, dz) {
   return Math.exp(-r / 11) * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(2 * th - r * 0.45))) + (r < 3 ? 0.5 : 0);
 }
 
+// The 14 points a Multiverse map grows its universes from (one Voronoi cell each), with each one's hue.
+export function multiverseSeeds(seed) {
+  const r = rng(hs(seed));
+  return Array.from({ length: 14 }, () => ({ x: r() * W, y: r() * H, hue: r() * 360 }));
+}
+
 export function gen(L, seed) {
   const g = [],
     R = (x, y, k) => hs(seed + k + x + '_' + y),
@@ -154,10 +160,7 @@ export function gen(L, seed) {
       }
     });
   }
-  if (L === 5) {
-    const r = rng(hs(seed));
-    for (let i = 0; i < 14; i++) pts.push([r() * W, r() * H, r() * 360]);
-  }
+  if (L === 5) for (const p of multiverseSeeds(seed)) pts.push([p.x, p.y, p.hue]);
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       let t, c, n;

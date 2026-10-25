@@ -1,5 +1,5 @@
 // 2D/3D switch (the "3D view (V)" button and V key) and the mouse on the 3D map.
-// Layers without a 3D view yet keep the 2D map while 3D is on. Three.js loads on the first switch to 3D.
+// Three.js loads on the first switch to 3D, so the 2D game starts without it.
 import { state, characterAt } from '../game/state.js';
 import { zoomIn, clickTile } from '../game/actions.js';
 import { act } from './input.js';
@@ -7,7 +7,6 @@ import { showHint, showTip, clearHover } from './panels.js';
 import { $ } from './dom.js';
 
 const ON_LABEL = '3D view (V)';
-const WAITING_LABEL = '3D: Street to Galaxy so far (V)';
 const FAILED_LABEL = '3D could not load – retry (V)';
 const DRAG_PX = 5; // a press that moves further than this rotated the view; it is not a click
 
@@ -18,7 +17,6 @@ function show(on) {
   if (on) state.hover = null; // the hidden 2D map gets no mouseleave, and Z would dive into a stale tile
   $('c3').hidden = !on;
   $('c').hidden = on;
-  $('v3').textContent = scene.is3D() && !on ? WAITING_LABEL : ON_LABEL;
 }
 
 async function loadScene() {
@@ -39,6 +37,7 @@ async function toggle3D() {
     $('v3').textContent = FAILED_LABEL;
     return;
   }
+  $('v3').textContent = ON_LABEL; // clears a failed-load label after a successful retry
   s.set3D(!s.is3D());
   $('v3').setAttribute('aria-pressed', String(s.is3D()));
 }
