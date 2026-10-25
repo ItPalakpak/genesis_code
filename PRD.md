@@ -51,8 +51,8 @@ Rex, for fun and exploration. No outside users, no deadline.
   Trade-off: clearing browser data wipes the save, hence the export button.
 - **Tier names:** a new scale with plain names (list below). Codes kept internally for ordering.
 
-## Proposed tier scale
-Current scale (24 steps, from VS Battles; names recalled from memory, UNVERIFIED against the wiki):
+## Tier scale (built in slice 2)
+30 steps. Codes follow VS Battles style; names are ours (some recalled from the wiki, UNVERIFIED; that no longer matters since these are our labels).
 
 | Group | Steps |
 |---|---|
@@ -64,11 +64,11 @@ Current scale (24 steps, from VS Battles; names recalled from memory, UNVERIFIED
 | Tectonic | Island · Country · Continent |
 | Substellar | Moon · Planet · Large Planet |
 | Stellar | Star · Solar System · Multi-Solar System |
+| Galactic | Galaxy · Multi-Galaxy · Universe |
+| Multiversal | Low Multiverse · Multiverse · High Multiverse |
 
-**Data problem found:** the scale stops at Multi-Solar System, but the world goes up to Multiverse.
-Today Galaxy NPCs are Island-level and Multiverse NPCs are only Star-level. Proposal: add
-Galactic (Galaxy · Multi-Galaxy · Universe) and Multiversal (Low Multiverse · Multiverse · High Multiverse),
-then re-align each layer's base tier. Approved 2026-10-25.
+Layer base tiers: Street = Street, Planet = Town, Star System = Moon, Galaxy = Star, Universe = Galaxy, Multiverse = Low Multiverse.
+
 
 ## Open questions
 - Custom characters: just a form (name, tier, stats, faction), or also pick a colour/sprite?

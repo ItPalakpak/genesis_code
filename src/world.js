@@ -1,7 +1,13 @@
 // Pure world generation: seeded hashing, noise, maps, names and view contents. No DOM, no shared state.
-export const TIERS=['11-C','11-B','11-A','10-C','10-B','10-A','9-C','9-B','9-A','8-C','8-B','8-A','7-C','7-B','7-A','6-C','6-B','6-A','5-C','5-B','5-A','4-C','4-B','4-A'];
+// Tier index t is what the game compares; codes follow the VS Battles style, names are what players see.
+export const TIERS=[['11-C','Microscopic'],['11-B','Insect'],['11-A','Small Animal'],['10-C','Below Average Human'],['10-B','Human'],['10-A','Athlete'],
+ ['9-C','Street'],['9-B','Wall'],['9-A','Small Building'],['8-C','Building'],['8-B','City Block'],['8-A','Multi-City Block'],
+ ['7-C','Town'],['7-B','City'],['7-A','Mountain'],['6-C','Island'],['6-B','Country'],['6-A','Continent'],
+ ['5-C','Moon'],['5-B','Planet'],['5-A','Large Planet'],['4-C','Star'],['4-B','Solar System'],['4-A','Multi-Solar System'],
+ ['3-C','Galaxy'],['3-B','Multi-Galaxy'],['3-A','Universe'],['2-C','Low Multiverse'],['2-B','Multiverse'],['2-A','High Multiverse']].map(([code,name])=>({code,name}));
+export const tierLabel=t=>TIERS[t].name+' level';
 export const LAYERS=['Street','Planet','Star System','Galaxy','Universe','Multiverse'];
-export const BASE=[6,9,12,15,18,21],W=40,H=26,T=16;
+export const BASE=[6,12,18,21,24,27],W=40,H=26,T=16;
 export const hs=s=>{let h=2166136261;s=String(s);for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0};
 export const rng=a=>()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
 export function noise(s,x,y,f){const g=(i,j)=>hs(s+':'+i+','+j)/4294967296,X=x/f,Y=y/f,i=Math.floor(X),j=Math.floor(Y),u=X-i,v=Y-j,q=t=>t*t*(3-2*t);
