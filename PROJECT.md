@@ -11,7 +11,7 @@ tags: [project, project/g_code]
 
 ## Stack
 - Frontend: Vite 8.3.5 + plain JS modules + `<canvas>` 2D. Three.js for 3D later (approved).
-- Tests: Vitest planned (slice 3)
+- Tests: Vitest 5.0.5 (`npm test`)
 - Backend: none
 - Database: none. Approved: localStorage + Export/Import JSON
 - Hosting/deploy: none — runs locally
@@ -22,14 +22,14 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm install; npm run dev
 ```
 - Build: `npm run build`, then `npm run preview`.
 - Verified 2026-10-25 (slice 1): dev and built versions load with no console errors; starting map matches the prototype.
-- No tests or linter yet.
+- Tests: `npm test` (15 passing, 2026-10-25). No linter yet.
 
 ## Links
 - Code: `index.html` + `src/` (this folder); original prototype in `prototype/tier-realms.html`
 - Code guide: `CLAUDE.md` (this folder)
-- Repo: none (untracked folder inside the vault repo)
+- Repo: vault repo, branch `feat/g-code` (not pushed)
 - Live URL: none
-- Design/reference: tier scale `11-C` … `4-A` from the VS Battles wiki; to be renamed to plain names
+- Design/reference: tier codes follow the VS Battles wiki style; UI shows plain names (slice 2)
 
 ## Decisions
 - None recorded yet.

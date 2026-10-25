@@ -1,5 +1,5 @@
 import './style.css';
-import {TIERS,tierLabel,LAYERS,BASE,W,H,T,FLAV,placeName,mk} from './world.js';
+import {TIERS,tierLabel,duel,LAYERS,BASE,W,H,T,FLAV,placeName,mk} from './world.js';
 const hero={name:'Aren the Wanderer',hero:1,f:-1,t:10,x:20,y:13,rel:0,col:'#f4f4f4',st:{pow:60,spd:55,dur:50,int:70,cha:65},trait:'Curious',goal:'To see every layer of existence',home:'Unknown'};
 let path=[{x:12,y:8,n:'universe'},{x:25,y:14,n:'galaxy cluster'},{x:19,y:9,n:'star'},{x:23,y:12,n:'planet'}],views={},V,ctrl=hero,sel=null,hv=null,fr=0;
 const keyP=a=>a.map(p=>p.x+','+p.y).join('/')||'root',keyOf=n=>keyP(path.slice(0,n)),pn=n=>placeName(5-n,keyOf(n));
@@ -12,7 +12,7 @@ function enter(x,y){V=view();hero.x=x;hero.y=y;ctrl=hero;sel=null;log(`${hero.na
 function zin(){if(V.L==0)return log('Street is the finest layer in this prototype.');const p=hv||{x:ctrl.x,y:ctrl.y};
  path.push({x:p.x,y:p.y,n:V.g[p.y*W+p.x].n});enter(20,13)}
 function zout(){if(!path.length)return log('Already at the topmost layer.');const p=path.pop();enter(p.x,p.y)}
-function fight(a,b){const d=a.t-b.t,w=d+(Math.random()*3-1.5)>0?a:b,l=w==a?b:a,big=Math.abs(d)>=3;
+function fight(a,b){const d=a.t-b.t,{aWins,big}=duel(a.t,b.t,Math.random()),w=aWins?a:b,l=w==a?b:a;
  l.hurt=4;l.x=Math.max(0,Math.min(W-1,l.x+Math.round(Math.random()*4-2)));l.y=Math.max(0,Math.min(H-1,l.y+Math.round(Math.random()*4-2)));
  return big?pick([`${of(w)} did not so much fight as end the matter. Across a gulf of ${Math.abs(d)} tiers (${tierLabel(w.t)} against ${tierLabel(l.t)}), ${of(l)} never stood a chance, and ${V.name} fell silent.`,`${of(l)} raised a hand, and ${of(w)} brushed it aside like dust. The difference between ${tierLabel(w.t)} and ${tierLabel(l.t)} was not a contest but a verdict.`]):pick([`${of(w)} and ${of(l)} clashed above ${V.name}, ${tierLabel(w.t)} against ${tierLabel(l.t)}. For a long moment the outcome hung in the balance, until ${w.name} found the opening and drove ${l.name} back.`,`Steel, spell and will collided as ${of(w)} overpowered ${of(l)}. ${l.name} withdrew, bruised but alive, with a grudge to carry.`])}
 const BARS=[['pow','Power'],['spd','Speed'],['dur','Durability'],['int','Intellect'],['cha','Charisma']];
