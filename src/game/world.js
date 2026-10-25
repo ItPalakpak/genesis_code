@@ -1,0 +1,293 @@
+// Pure world generation: seeded hashing, noise, maps, names and view contents. No DOM, no shared state.
+// Tier index t is what the game compares; codes follow the VS Battles style, names are what players see.
+export const TIERS = [
+  ['11-C', 'Microscopic'],
+  ['11-B', 'Insect'],
+  ['11-A', 'Small Animal'],
+  ['10-C', 'Below Average Human'],
+  ['10-B', 'Human'],
+  ['10-A', 'Athlete'],
+  ['9-C', 'Street'],
+  ['9-B', 'Wall'],
+  ['9-A', 'Small Building'],
+  ['8-C', 'Building'],
+  ['8-B', 'City Block'],
+  ['8-A', 'Multi-City Block'],
+  ['7-C', 'Town'],
+  ['7-B', 'City'],
+  ['7-A', 'Mountain'],
+  ['6-C', 'Island'],
+  ['6-B', 'Country'],
+  ['6-A', 'Continent'],
+  ['5-C', 'Moon'],
+  ['5-B', 'Planet'],
+  ['5-A', 'Large Planet'],
+  ['4-C', 'Star'],
+  ['4-B', 'Solar System'],
+  ['4-A', 'Multi-Solar System'],
+  ['3-C', 'Galaxy'],
+  ['3-B', 'Multi-Galaxy'],
+  ['3-A', 'Universe'],
+  ['2-C', 'Low Multiverse'],
+  ['2-B', 'Multiverse'],
+  ['2-A', 'High Multiverse'],
+].map(([code, name]) => ({ code, name }));
+export const tierLabel = (t) => TIERS[t].name + ' level';
+// A view's seed key is its zoom path: 'root' at the top, then 'x,y/x,y/...'.
+export const keyP = (a) => a.map((p) => p.x + ',' + p.y).join('/') || 'root';
+// roll in [0,1): a gap of 2+ tiers always wins, equal tiers are a coin flip; 3+ is a one-sided "big" fight.
+export const duel = (ta, tb, roll) => {
+  const d = ta - tb;
+  return { aWins: d + (roll * 3 - 1.5) > 0, big: Math.abs(d) >= 3 };
+};
+export const LAYERS = ['Street', 'Planet', 'Star System', 'Galaxy', 'Universe', 'Multiverse'];
+export const BASE = [6, 12, 18, 21, 24, 27],
+  W = 40,
+  H = 26,
+  T = 16;
+export const hs = (s) => {
+  let h = 2166136261;
+  s = String(s);
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+};
+export const rng = (a) => () => {
+  a |= 0;
+  a = (a + 0x6d2b79f5) | 0;
+  let t = Math.imul(a ^ (a >>> 15), 1 | a);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+export function noise(s, x, y, f) {
+  const g = (i, j) => hs(s + ':' + i + ',' + j) / 4294967296,
+    X = x / f,
+    Y = y / f,
+    i = Math.floor(X),
+    j = Math.floor(Y),
+    u = X - i,
+    v = Y - j,
+    q = (t) => t * t * (3 - 2 * t);
+  const a = g(i, j),
+    b = g(i + 1, j),
+    c = g(i, j + 1),
+    d = g(i + 1, j + 1);
+  return a + (b - a) * q(u) + (c - a) * q(v) + (a - b - c + d) * q(u) * q(v);
+}
+export const P = {
+  road: ['#4a4a52', '#53535b'],
+  bld: ['#8a5a44', '#7a4e3c', '#9a6a52', '#6b6f86'],
+  grass: ['#4f8a3c', '#5a9644'],
+  water: ['#2f5f9e', '#3668a8'],
+  ocean: ['#1f4f8f', '#265a9c'],
+  sand: ['#d9c27a'],
+  forest: ['#2d6a34', '#357a3c'],
+  hills: ['#7f8a4a', '#8a9552'],
+  mtn: ['#8d8d95', '#a5a5ad'],
+  ice: ['#e6f0f5', '#d5e4ee'],
+  space: ['#05060f', '#080a16'],
+  sun: ['#ffd24a', '#ffb02e'],
+  orbit: ['#161a30'],
+  planet: ['#4db6ac', '#e57373', '#9575cd', '#ffb74d', '#64b5f6'],
+  belt: ['#777', '#5e5e5e'],
+  star: ['#ffffff', '#ffe9a8', '#a8c8ff', '#ffb3a8'],
+  dust: ['#0d0b22', '#120f2c'],
+  fil: ['#b69cff', '#8fb4ff'],
+  void: ['#03030a', '#05050e'],
+  clus: ['#fff2c4'],
+};
+export const NAMES = {
+  road: 'road',
+  bld: 'building',
+  grass: 'park',
+  water: 'canal',
+  ocean: 'ocean',
+  sand: 'coast',
+  forest: 'forest',
+  hills: 'hills',
+  mtn: 'mountains',
+  ice: 'ice cap',
+  space: 'deep space',
+  sun: 'sun',
+  orbit: 'orbit lane',
+  planet: 'planet',
+  belt: 'asteroid belt',
+  star: 'star',
+  dust: 'nebula',
+  fil: 'filament',
+  void: 'cosmic void',
+  clus: 'galaxy cluster',
+};
+export function gen(L, seed) {
+  const g = [],
+    R = (x, y, k) => hs(seed + k + x + '_' + y),
+    pl = {},
+    pts = [];
+  if (L === 2) {
+    const r = rng(hs(seed));
+    [5, 8, 11, 14].forEach((q) => {
+      if (r() < 0.85) {
+        const a = r() * 6.28;
+        pl[Math.round(20 + q * Math.cos(a)) + ',' + Math.round(13 + q * 0.7 * Math.sin(a))] = 1;
+      }
+    });
+  }
+  if (L === 5) {
+    const r = rng(hs(seed));
+    for (let i = 0; i < 14; i++) pts.push([r() * W, r() * H, r() * 360]);
+  }
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      let t, c, n;
+      if (L === 0) {
+        const v = noise(seed, x, y, 6);
+        t = x % 9 === 4 || y % 7 === 3 ? 'road' : v < 0.3 ? 'water' : v > 0.58 ? 'bld' : 'grass';
+      } else if (L === 1) {
+        const lat = Math.abs(y - H / 2) / (H / 2),
+          v = noise(seed, x, y, 8) * 0.7 + noise(seed + 'b', x, y, 3) * 0.3;
+        t =
+          lat > 0.86
+            ? 'ice'
+            : v < 0.44
+              ? 'ocean'
+              : v < 0.5
+                ? 'sand'
+                : v < 0.66
+                  ? 'forest'
+                  : v < 0.78
+                    ? 'hills'
+                    : 'mtn';
+      } else if (L === 2) {
+        const r = Math.hypot(x - 20, (y - 13) / 0.7);
+        t =
+          r < 2.2
+            ? 'sun'
+            : pl[x + ',' + y]
+              ? 'planet'
+              : Math.abs(r - 12.5) < 0.7 && R(x, y, 'b') % 3 === 0
+                ? 'belt'
+                : [5, 8, 11, 14].some((q) => Math.abs(r - q) < 0.4)
+                  ? 'orbit'
+                  : 'space';
+      } else if (L === 3) {
+        const dx = x - 20,
+          dy = (y - 13) * 1.5,
+          r = Math.hypot(dx, dy),
+          th = Math.atan2(dy, dx),
+          d =
+            Math.exp(-r / 11) * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(2 * th - r * 0.45))) + (r < 3 ? 0.5 : 0);
+        t = (R(x, y, 's') % 1000) / 1000 < d * 0.55 ? 'star' : d > 0.25 ? 'dust' : 'space';
+      } else if (L === 4) {
+        const v = noise(seed, x, y, 5);
+        t = Math.abs(v - 0.5) < 0.05 ? 'fil' : v > 0.72 && R(x, y, 'c') % 2 ? 'clus' : 'void';
+      } else {
+        let d1 = 1e9,
+          d2 = 1e9,
+          h = 0;
+        for (const p of pts) {
+          const d = Math.hypot(p[0] - x, (p[1] - y) * 1.2);
+          if (d < d1) {
+            d2 = d1;
+            d1 = d;
+            h = p[2];
+          } else if (d < d2) d2 = d;
+        }
+        if (d2 - d1 < 1.1) {
+          c = '#cfd0ff';
+          n = 'membrane';
+        } else {
+          c = 'hsl(' + h + ',45%,' + (20 + (R(x, y, 'q') % 5)) + '%)';
+          n = 'universe';
+        }
+      }
+      if (t) {
+        c = P[t][R(x, y, 'p') % P[t].length];
+        n = NAMES[t];
+      }
+      g.push({ c, n });
+    }
+  return g;
+}
+export const SYL = ['ka', 'ri', 'to', 've', 'lun', 'mar', 'zel', 'dra', 'si', 'or', 'ex', 'an', 'thu', 'vi'],
+  ADJ = ['Crimson', 'Azure', 'Obsidian', 'Golden', 'Silent', 'Eternal'],
+  NOUN = ['Order', 'Dominion', 'Clan', 'Concord', 'Empire', 'Syndicate'],
+  FC = ['#e0533d', '#3d8be0', '#e0c13d', '#8e5be0', '#3dc98e', '#e07fb0'];
+export const FLAV = [
+  ['spill into the market in a brawl', 'shutter their stalls early, wary of what is coming'],
+  ['raise banners along the border', 'send a fleet across the sea'],
+  ['watch a comet shadow the system', 'repair outposts scorched by a solar flare'],
+  ['sign a fragile pact between stars', 'mourn a star that winked out'],
+  ['watch a galactic cluster drift apart', 'feel dark matter ripple through their archives'],
+  ['feel their universe flicker', 'notice timelines brushing against their own'],
+];
+export const PS = [
+    ['Quarter', 'Ward', 'Row'],
+    ['Prime', 'Terra', 'World'],
+    ['System', 'Reach', 'Expanse'],
+    ['Galaxy', 'Spiral', 'Veil'],
+    ['Universe', 'Cosmos', 'Domain'],
+    ['Nexus', 'Multiverse', 'Omniverse'],
+  ],
+  TR = ['Ruthless', 'Curious', 'Loyal', 'Proud', 'Cunning', 'Gentle'],
+  GL = [
+    'To unite every faction under one banner',
+    'To avenge an ancient betrayal',
+    'To find the door between worlds',
+    'To outlive the stars',
+    'To protect a secret',
+    'To surpass their own tier',
+  ],
+  CR = [
+    'Strength is the only law',
+    'All paths lead home',
+    'We remember everything',
+    'Order from chaos',
+    'The old gods sleep lightly',
+    'No one climbs alone',
+  ];
+export function placeName(L, key) {
+  const r = rng(hs(key + 'pn'));
+  let s = '';
+  for (let i = 0; i < 2 + (r() < 0.5); i++) s += SYL[Math.floor(r() * 14)];
+  return cap(s) + ' ' + PS[L][Math.floor(r() * 3)];
+}
+export const cap = (s) => s[0].toUpperCase() + s.slice(1);
+export function mk(L, key) {
+  const r = rng(hs(key + 'n')),
+    fac = [],
+    used = [];
+  for (let i = 0; i < 3; i++) {
+    let k;
+    do {
+      k = Math.floor(r() * 6);
+    } while (used.includes(k));
+    used.push(k);
+    fac.push({ n: ADJ[k] + ' ' + NOUN[Math.floor(r() * 6)], c: FC[k], m: CR[Math.floor(r() * 6)] });
+  }
+  const npcs = [];
+  for (let i = 0; i < 6; i++) {
+    const nm = cap(
+      SYL[Math.floor(r() * 14)] + SYL[Math.floor(r() * 14)] + (r() < 0.5 ? SYL[Math.floor(r() * 14)] : ''),
+    );
+    const t = BASE[L] + Math.floor(r() * 3),
+      s = () => 20 + Math.floor(r() * 60);
+    npcs.push({
+      name: nm,
+      f: i % 3,
+      x: Math.floor(r() * W),
+      y: Math.floor(r() * H),
+      t,
+      rel: 0,
+      tx: null,
+      ty: null,
+      hurt: 0,
+      st: { pow: s(), spd: s(), dur: s(), int: s(), cha: s() },
+      trait: TR[Math.floor(r() * 6)],
+      goal: GL[Math.floor(r() * 6)],
+      home: placeName(L, key),
+    });
+  }
+  return { L, g: gen(L, key), npcs, fac, name: placeName(L, key) };
+}

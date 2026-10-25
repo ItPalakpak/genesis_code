@@ -11,7 +11,7 @@ tags: [project, project/g_code]
 
 ## Stack
 - Frontend: Vite 8.3.5 + plain JS modules + `<canvas>` 2D. Three.js for 3D later (approved).
-- Tests: Vitest 5.0.5 (`npm test`)
+- Tests: Vitest 5.0.5 (`npm test`) · Lint: ESLint 10 (`npm run lint`) · Format: Prettier 3 (`npm run format`)
 - Backend: none
 - Database: none. Saves in browser localStorage + Export/Import JSON (slice 4)
 - Hosting/deploy: none — runs locally
@@ -22,7 +22,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm install; npm run dev
 ```
 - Build: `npm run build`, then `npm run preview`.
 - Verified 2026-10-25 (slice 1): dev and built versions load with no console errors; starting map matches the prototype.
-- Tests: `npm test` (15 passing, 2026-10-25). No linter yet.
+- Checks: `npm test` (73 passing), `npm run lint`, `npm run format:check` (2026-10-25).
 
 ## Links
 - Code: `index.html` + `src/` (this folder); original prototype in `prototype/tier-realms.html`

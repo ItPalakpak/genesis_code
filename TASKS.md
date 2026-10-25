@@ -7,7 +7,10 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
-- [ ] Redesign with the Draftline design system (arsenic_rf_project) and restructure the code — plan first
+- [ ] Fix: NPC reaching its move target clears `tx` but not `ty`; the next autosave is then rejected on load (test first)
+- [ ] Redesign R2: Draftline tokens (1:1 from arsenic_rf_project) + theme panel (8 palettes × Auto/Light/Dark)
+- [ ] Redesign R3: Draftline layout and components
+- [ ] Redesign R4: ADR + docs
 
 ## Backlog
 - [ ] Slice 6: Three.js 3D Planet view (sphere coloured from the Planet layer map), toggle 2D/3D
@@ -26,6 +29,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] Redesign R1: split main.js into `game/` `ui/` `storage/`, readable code, ESLint + Prettier, 73 tests; old vs new matched step by step in the browser (2026-10-25)
 - [x] Slice 5: Add character dialog (name, tier, stats, faction, colour), Independents, save v2, `esc()` on innerHTML, 55 tests (2026-10-25)
 - [x] Renamed Tier Realms → G_Code (2026-10-25)
 - [x] Slice 4: localStorage autosave + Export/Import JSON + New world; `save.js` with validation, 30 tests (2026-10-25)

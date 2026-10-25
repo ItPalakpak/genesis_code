@@ -1,0 +1,137 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { TIERS, BASE } from './world.js';
+import { state, hero, currentView } from './state.js';
+import { MAX_CUSTOM } from './custom.js';
+import {
+  zoomIn,
+  zoomOut,
+  clickTile,
+  talk,
+  empower,
+  possess,
+  release,
+  addCustom,
+  canAddCustom,
+  scaleNote,
+} from './actions.js';
+
+const someone = () => ({
+  name: 'Rex',
+  col: '#123456',
+  f: 0,
+  t: 12,
+  st: { pow: 50, spd: 50, dur: 50, int: 50, cha: 50 },
+});
+
+beforeEach(() => {
+  state.path = [];
+  state.views = {};
+  state.view = currentView();
+  Object.assign(hero, { x: 20, y: 13, t: 10 });
+  state.controlled = hero;
+  state.selected = null;
+  state.hover = null;
+});
+
+describe('zooming', () => {
+  it('refuses to climb above the top layer', () => {
+    expect(zoomOut()).toBe('Already at the topmost layer.');
+  });
+
+  it('dives into the hovered tile and puts the hero in the centre', () => {
+    state.hover = { x: 3, y: 4 };
+    Object.assign(hero, { x: 0, y: 0 });
+    expect(zoomIn()).toContain(`arrives in ${state.view.name}`);
+    expect(state.path).toHaveLength(1);
+    expect(state.path[0]).toMatchObject({ x: 3, y: 4 });
+    expect([hero.x, hero.y]).toEqual([20, 13]);
+    expect(state.view.L).toBe(4);
+  });
+
+  it('comes back out to the tile it entered', () => {
+    state.hover = { x: 3, y: 4 };
+    zoomIn();
+    zoomOut();
+    expect([hero.x, hero.y, state.path.length]).toEqual([3, 4, 0]);
+  });
+
+  it('stops at Street', () => {
+    state.path = [1, 2, 3, 4, 5].map((x) => ({ x, y: 1 }));
+    state.view = currentView();
+    expect(zoomIn()).toBe('Street is the finest layer in this prototype.');
+  });
+});
+
+describe('actions on another character', () => {
+  it('need someone other than the controlled character', () => {
+    expect(talk()).toBe('Select another character first.');
+    state.selected = hero;
+    expect(talk()).toBe('Select another character first.');
+  });
+
+  it('talk raises trust up to 3', () => {
+    const npc = (state.selected = state.view.npcs[0]);
+    for (let i = 0; i < 5; i++) talk();
+    expect(npc.rel).toBe(3);
+  });
+
+  it('empower stops at the top tier and stats stop at 99', () => {
+    const npc = (state.selected = state.view.npcs[0]);
+    for (let i = 0; i < 40; i++) empower();
+    expect(npc.t).toBe(TIERS.length - 1);
+    expect(Object.values(npc.st).every((v) => v === 99)).toBe(true);
+  });
+
+  it('possess and release move control', () => {
+    const npc = (state.selected = state.view.npcs[0]);
+    possess();
+    expect(state.controlled).toBe(npc);
+    release();
+    expect(state.controlled).toBe(hero);
+  });
+});
+
+describe('clicking the map', () => {
+  it('selects a character on the tile', () => {
+    const npc = state.view.npcs[0];
+    clickTile(npc.x, npc.y);
+    expect(state.selected).toBe(npc);
+  });
+
+  it('sends a trusting selected character to an empty tile, but not an untrusting one', () => {
+    const npc = (state.selected = state.view.npcs[0]);
+    const empty = { x: 39, y: 25 };
+    expect(clickTile(empty.x, empty.y)).toContain('does not move');
+    npc.rel = 2;
+    expect(clickTile(empty.x, empty.y)).toContain('strides off');
+    expect([npc.tx, npc.ty]).toEqual([39, 25]);
+  });
+});
+
+describe('custom characters', () => {
+  it('adds one on the controlled tile and selects it', () => {
+    expect(addCustom(someone())).toContain('Rex of the');
+    expect(state.selected).toMatchObject({ name: 'Rex', x: 20, y: 13, custom: 1, home: state.view.name });
+  });
+
+  it('throws the form message for bad input and adds nothing', () => {
+    expect(() => addCustom({ ...someone(), name: '' })).toThrow(/Name must be/);
+    expect(state.view.npcs).toHaveLength(6);
+  });
+
+  it('allows at most MAX_CUSTOM per view', () => {
+    for (let i = 0; i < MAX_CUSTOM; i++) addCustom(someone());
+    expect(canAddCustom()).toBe(false);
+  });
+});
+
+describe('scaleNote', () => {
+  it('compares the controlled tier with the layer base', () => {
+    hero.t = BASE[state.view.L];
+    expect(scaleNote()).toBe('Fits this layer.');
+    hero.t = BASE[state.view.L] - 2;
+    expect(scaleNote()).toBe('Tiny at this scale.');
+    hero.t = BASE[state.view.L] + 4;
+    expect(scaleNote()).toBe('Towers over this layer.');
+  });
+});

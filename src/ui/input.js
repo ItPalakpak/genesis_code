@@ -1,0 +1,64 @@
+// Mouse on the map, keyboard (WASD/arrows, Z/X) and the on-screen pad.
+import { state, characterAt } from '../game/state.js';
+import { zoomIn, zoomOut, move, clickTile } from '../game/actions.js';
+import { tileFromEvent } from './canvas.js';
+import { render, showHint, showTip, clearHover } from './panels.js';
+import { say } from './log.js';
+import { $ } from './dom.js';
+
+const KEY_MOVES = {
+  w: [0, -1],
+  arrowup: [0, -1],
+  s: [0, 1],
+  arrowdown: [0, 1],
+  a: [-1, 0],
+  arrowleft: [-1, 0],
+  d: [1, 0],
+  arrowright: [1, 0],
+};
+
+// Runs an action, logs its line and redraws the side panel.
+export const act =
+  (fn) =>
+  (...args) => {
+    say(fn(...args));
+    render();
+  };
+
+export function bindInput({ isTyping }) {
+  const canvas = $('c');
+  canvas.addEventListener('mousemove', (e) => {
+    const tile = (state.hover = tileFromEvent(canvas, e));
+    showHint(tile);
+    showTip(characterAt(tile.x, tile.y), e);
+  });
+  canvas.addEventListener('mouseleave', () => {
+    state.hover = null;
+    clearHover();
+  });
+  canvas.addEventListener('click', (e) => {
+    const tile = tileFromEvent(canvas, e);
+    act(clickTile)(tile.x, tile.y);
+  });
+  canvas.addEventListener('dblclick', (e) => {
+    state.hover = tileFromEvent(canvas, e);
+    act(zoomIn)();
+  });
+
+  addEventListener('keydown', (e) => {
+    if (isTyping()) return; // typing a name in the Add character dialog must not move or zoom
+    const key = e.key.toLowerCase();
+    const step = KEY_MOVES[key];
+    if (step) {
+      move(...step);
+      e.preventDefault();
+    } else if (key === 'z') act(zoomIn)();
+    else if (key === 'x') act(zoomOut)();
+  });
+
+  document.querySelectorAll('.pad button').forEach((b) => {
+    b.onclick = () => move(...b.dataset.d.split(',').map(Number));
+  });
+  $('zi').onclick = act(zoomIn);
+  $('zo').onclick = act(zoomOut);
+}
