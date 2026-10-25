@@ -37,7 +37,7 @@ g_code/
 │  │  ├─ custom.js         # player-made characters: checkCustom(), decorate(), esc()
 │  │  └─ *.test.js         # Vitest tests next to each module
 │  ├─ ui/                  # DOM only: reads `state`, calls game/ functions
-│  │  ├─ canvas.js         # 2D draw loop, tileFromEvent(); view3d.js = 2D/3D switch (V); three/ = scene + one builder per layer; pixelArt.js = patterns → cached canvases
+│  │  ├─ canvas.js         # 2D draw loop, tileFromEvent(); view3d.js = 2D/3D switch (V) + 3D mouse; three/ = scene, tileAt() picking, characters, one builder per layer; pixelArt.js = patterns → cached canvases
 │  │  ├─ panels.js         # breadcrumb, side card, dossier, tooltip, hint (innerHTML + esc)
 │  │  ├─ input.js          # mouse, keyboard, pad; act() = run action → log → render
 │  │  ├─ controls.js       # action buttons, tempo, Export/Import/New world
@@ -69,7 +69,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - Opens at http://localhost:5173 (Vite default). Claude's preview uses `g-code` in the vault's `.claude/launch.json` (port 5190).
 - Opening `index.html` by double-click does **not** work (module script needs a server). The old prototype still opens that way.
 - Controls: WASD / arrows or the on-screen pad to move · `Z` or double-click a tile to zoom in · `X` to zoom out ·
-  click a character to select · buttons on the right for actions · Tempo slider 0–3 (0 = paused). · `V` 3D view (drag rotate, wheel zoom, right-drag pan)
+  click a character to select · buttons on the right for actions · Tempo slider 0–3 (0 = paused). · `V` 3D view (drag rotate, wheel zooms to the cursor, right-drag pan; click/double-click as in 2D)
 
 ## Test / build
 - **Tests:** `npm test` (Vitest, Node, no DOM). 190 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
