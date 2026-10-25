@@ -1,7 +1,6 @@
 # g_code — G_Code (story-sim prototype)
 
-Project notes live next to this file: PROJECT.md, PRD.md, TASKS.md. Read PRD.md for where the project is heading.
-(Folder was `genesis_code/` until 2026-10-25.)
+Project notes live next to this file: PROJECT.md, PRD.md, TASKS.md (PRD = direction). Folder was `genesis_code/` until 2026-10-25.
 
 ## What it does
 - **G_Code** (called "Tier Realms" until 2026-10-25) is a single-page, browser-based "story simulation" prototype.
