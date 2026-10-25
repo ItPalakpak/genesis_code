@@ -46,8 +46,9 @@ const readBody = (b, what) => ({
   t: int(b.t, 0, TIERS.length - 1, what + '.t'),
   st: Object.fromEntries(STATS.map((k) => [k, int(obj(b.st, what + '.st')[k], 0, 99, what + '.st.' + k)])),
 });
+// tx == null means "no target". Saves made before the arrival fix can still hold a stale ty, so ignore it.
 const target = (n, what) =>
-  n.tx == null && n.ty == null
+  n.tx == null
     ? { tx: null, ty: null }
     : { tx: int(n.tx, 0, W - 1, what + '.tx'), ty: int(n.ty, 0, H - 1, what + '.ty') };
 const readMoves = (n, what) => ({ rel: int(n.rel, -3, 3, what + '.rel'), ...target(n, what) });
