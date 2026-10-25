@@ -1,0 +1,173 @@
+// Realm panel: multiverse switcher, the realm you are in, and the picked tile's realm, with add / edit / delete.
+// Buttons are static markup and every text is set with textContent, so the 700 ms refresh never replaces a button
+// mid-click and player-typed names can't inject HTML.
+import { W, NAMES } from '../game/world.js';
+import { KINDS, TOP, realmName } from '../game/realms.js';
+import { state } from '../game/state.js';
+import {
+  switchMultiverse,
+  addMultiverse,
+  deleteMultiverse,
+  addRealmOnTile,
+  editRealmAt,
+  deleteRealmAt,
+  describeRealm,
+  targetTile,
+} from '../game/actions.js';
+import { render } from './panels.js';
+import { say } from './log.js';
+import { $ } from './dom.js';
+
+let afterChange = () => {};
+let lastOptions = '';
+let submit = null; // what the open realm dialog does with { name, desc, kind }
+
+function fillMultiverseSelect() {
+  const names = state.multiverses.map((id) => [id, realmName(state, id, [])]);
+  const signature = JSON.stringify(names);
+  if (signature !== lastOptions) {
+    // Rebuild only on change, so an open dropdown is not reset by the refresh.
+    $('mv-select').replaceChildren(...names.map(([id, name]) => new Option(name, id)));
+    lastOptions = signature;
+  }
+  $('mv-select').value = state.root;
+}
+
+function showRealm(prefix, info) {
+  $(prefix + '-name').textContent = info.erased ? 'Erased' : info.name;
+  $(prefix + '-desc').textContent = info.erased ? '' : info.desc;
+  $(prefix + '-edit').disabled = info.erased;
+  $(prefix + '-del').disabled = info.erased;
+}
+
+export function renderRealmPanel() {
+  fillMultiverseSelect();
+  const onlyOne = state.multiverses.length === 1;
+  $('mv-del').disabled = onlyOne;
+
+  const here = describeRealm(state.path);
+  showRealm('here', here);
+  $('here-layer').textContent = here.layer + (here.edited ? ' · edited by you' : '');
+  if (!state.path.length) $('here-del').disabled = onlyOne; // the top of a multiverse is the multiverse
+
+  // Street maps have no realms on their tiles, so the tile card is hidden there.
+  const onStreet = state.view.L === 0;
+  $('tile-card').hidden = onStreet;
+  if (onStreet) return;
+  const tile = targetTile();
+  const info = describeRealm(state.path.concat(tile));
+  showRealm('tile', info);
+  $('tile-xy').textContent = `(${tile.x}, ${tile.y})`;
+  const terrain = state.view.g[tile.y * W + tile.x].n;
+  $('tile-meta').textContent =
+    `${info.layer} · on ${terrain}` + (info.edited && !info.erased ? ' · edited by you' : '');
+  $('tile-add').textContent = info.erased ? 'Restore as new realm' : 'Add realm here';
+}
+
+// --- realm dialog (shared by New multiverse, Edit, Add realm) ---
+function openDialog({ title, note, ok, name = '', desc = '', kinds = null, onSubmit }) {
+  const form = $('realm-form');
+  form.reset();
+  $('realm-dlg-h').textContent = title;
+  $('realm-dlg-note').textContent = note;
+  $('realm-ok').textContent = ok;
+  form.elements.name.value = name;
+  form.elements.desc.value = desc;
+  $('realm-kind-field').hidden = !kinds;
+  if (kinds) form.elements.kind.replaceChildren(...kinds.map((k) => new Option(NAMES[k], k)));
+  $('realm-err').textContent = '';
+  submit = onSubmit;
+  $('realm-dlg').showModal();
+}
+
+const done = (line) => {
+  say(line);
+  render();
+  afterChange();
+};
+
+function confirmErase(name) {
+  return confirm(
+    `Erase "${name}" and everything inside it? This cannot be undone. Export first if you want to keep a copy.`,
+  );
+}
+
+export function bindRealmPanel({ onChange }) {
+  afterChange = onChange;
+
+  $('mv-select').onchange = (e) => done(switchMultiverse(e.target.value));
+  $('mv-add').onclick = () =>
+    openDialog({
+      title: 'New multiverse',
+      note: 'A whole new generated world. Leave the name empty to get a generated one.',
+      ok: 'Create',
+      onSubmit: (input) => addMultiverse(input),
+    });
+  $('mv-del').onclick = () => {
+    const name = realmName(state, state.root, []);
+    if (confirmErase(name)) done(deleteMultiverse(state.root));
+  };
+
+  $('here-edit').onclick = () => {
+    const info = describeRealm(state.path);
+    openDialog({
+      title: 'Edit this realm',
+      note: `${info.layer}: the realm you are in.`,
+      ok: 'Save',
+      name: info.name,
+      desc: info.desc,
+      onSubmit: (input) => editRealmAt(state.path, input),
+    });
+  };
+  $('here-del').onclick = () => {
+    if (confirmErase(describeRealm(state.path).name)) done(deleteRealmAt(state.path));
+  };
+
+  $('tile-add').onclick = () => {
+    const tile = targetTile();
+    const info = describeRealm(state.path.concat(tile));
+    openDialog({
+      title: 'Add a realm here',
+      note: `A new ${info.layer.toLowerCase()} on tile (${tile.x}, ${tile.y}). Whatever was there is replaced, with a fresh inside.`,
+      ok: 'Add',
+      kinds: KINDS[TOP - state.path.length],
+      onSubmit: (input) => addRealmOnTile(tile, input),
+    });
+  };
+  $('tile-edit').onclick = () => {
+    const path = state.path.concat(targetTile());
+    const info = describeRealm(path);
+    openDialog({
+      title: 'Edit realm on this tile',
+      note: `${info.layer} on tile (${path.at(-1).x}, ${path.at(-1).y}).`,
+      ok: 'Save',
+      name: info.name,
+      desc: info.desc,
+      onSubmit: (input) => editRealmAt(path, input),
+    });
+  };
+  $('tile-del').onclick = () => {
+    const path = state.path.concat(targetTile());
+    if (confirmErase(describeRealm(path).name)) done(deleteRealmAt(path));
+  };
+
+  $('realm-cancel').onclick = () => $('realm-dlg').close();
+  $('realm-form').onsubmit = (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const input = {
+      name: form.elements.name.value,
+      desc: form.elements.desc.value,
+      kind: form.elements.kind.value,
+    };
+    let line;
+    try {
+      line = submit(input);
+    } catch (err) {
+      $('realm-err').textContent = err.message;
+      return;
+    }
+    $('realm-dlg').close();
+    done(line);
+  };
+}

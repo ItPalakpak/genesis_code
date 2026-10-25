@@ -14,6 +14,7 @@ export function enter(x, y) {
   hero.y = y;
   state.controlled = hero;
   state.selected = null;
+  state.picked = null;
   return `${hero.name} arrives in ${v.name}, a realm on the scale of a ${LAYERS[v.L].toLowerCase()}. The ${v.fac[0].n}, the ${v.fac[1].n} and the ${v.fac[2].n} all hold claims here, and none trust the others.`;
 }
 
@@ -182,4 +183,18 @@ export function deleteRealmAt(path) {
   const landing = state.path[path.length - 1];
   state.path = state.path.slice(0, path.length - 1);
   return gone + ' ' + enter(landing.x, landing.y);
+}
+
+// Realm panel target on the current map: the picked tile, or the tile of the character you control.
+export const targetTile = () => state.picked || { x: state.controlled.x, y: state.controlled.y };
+
+export function describeRealm(path) {
+  const rec = state.realms[realms.realmKey(state.root, path)];
+  return {
+    name: realmPathName(path),
+    desc: rec?.desc || '',
+    layer: LAYERS[realms.TOP - path.length],
+    erased: realms.isErased(state, state.root, path),
+    edited: Boolean(rec),
+  };
 }

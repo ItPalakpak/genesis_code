@@ -21,6 +21,8 @@ import {
   addRealmOnTile,
   editRealmAt,
   deleteRealmAt,
+  describeRealm,
+  targetTile,
 } from './actions.js';
 
 const someone = () => ({
@@ -42,6 +44,7 @@ beforeEach(() => {
   state.controlled = hero;
   state.selected = null;
   state.hover = null;
+  state.picked = null;
 });
 
 describe('zooming', () => {
@@ -229,5 +232,34 @@ describe('realm editing', () => {
     const tile = state.path.concat({ x: 9, y: 9 });
     deleteRealmAt(tile);
     expect(state.path).toHaveLength(1);
+  });
+});
+
+describe('realm panel helpers', () => {
+  it("targets the picked tile, or the controlled character's tile when nothing is picked", () => {
+    expect(targetTile()).toEqual({ x: hero.x, y: hero.y });
+    state.picked = { x: 4, y: 5 };
+    expect(targetTile()).toEqual({ x: 4, y: 5 });
+  });
+
+  it('forgets the picked tile when you change map', () => {
+    state.picked = { x: 4, y: 5 };
+    state.hover = { x: 4, y: 5 };
+    zoomIn();
+    expect(state.picked).toBeNull();
+  });
+
+  it('describes a realm: name, description, layer, and whether it can be edited', () => {
+    addRealmOnTile({ x: 2, y: 3 }, { name: 'Mine', desc: 'Notes here', kind: 'universe' });
+    expect(describeRealm([{ x: 2, y: 3 }])).toEqual({
+      name: 'Mine',
+      desc: 'Notes here',
+      layer: 'Universe',
+      erased: false,
+      edited: true,
+    });
+    deleteRealmAt([{ x: 2, y: 3 }]);
+    expect(describeRealm([{ x: 2, y: 3 }])).toMatchObject({ erased: true, layer: 'Universe' });
+    expect(describeRealm([])).toMatchObject({ layer: 'Multiverse', erased: false, edited: false });
   });
 });

@@ -65,6 +65,13 @@ function drawFrame(ctx) {
       ctx.fillRect(x * T, y * T, T, T);
     }
   }
+  if (state.picked) {
+    ctx.setLineDash([3, 2]);
+    ctx.strokeStyle = theme.accent;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(state.picked.x * T + 1, state.picked.y * T + 1, T - 2, T - 2);
+    ctx.setLineDash([]);
+  }
   if (state.hover) {
     ctx.strokeStyle = theme.paper;
     ctx.lineWidth = 1;

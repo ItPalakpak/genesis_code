@@ -6,8 +6,6 @@ import { STAT_LABELS, render } from './panels.js';
 import { say } from './log.js';
 import { $ } from './dom.js';
 
-export const isAddDialogOpen = () => $('add-dlg').open;
-
 function open() {
   if (!canAddCustom()) return say(addCustomRefusal());
   const form = $('add-form');

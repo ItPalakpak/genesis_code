@@ -33,6 +33,10 @@ export function dossier(c) {
   );
 }
 
+// Other panels (e.g. the Realm panel) refresh with this one; registering avoids a circular import.
+const renderHooks = [];
+export const onRender = (fn) => renderHooks.push(fn);
+
 export function render() {
   const depth = state.path.length;
   const crumbs = [];
@@ -56,6 +60,7 @@ export function render() {
     `<span class="k">Controlling</span><b class="dossier__name">${esc(c.name)}</b><br>` +
     `<span class="dossier__meta">${tierLabel(c.t)} · ${scaleNote()}</span><hr class="card__rule">` +
     (state.selected ? dossier(state.selected) : 'Click or hover a character to read their dossier.');
+  for (const hook of renderHooks) hook();
 }
 
 // Hint line under the map: tile name and where zooming in would go.
