@@ -1,10 +1,10 @@
 // Characters in 3D: the same 16×24 pixel sprites as the 2D map, as billboards that always face the camera,
-// standing on top of their tile's column. Tier ring at the feet, accent ring when selected, a marker over the one you control.
+// standing where the layer says (on a column, on a globe). Tier ring at the feet, accent ring when selected,
+// a marker over the one you control, name labels.
 import * as THREE from 'three';
-import { TIERS, BASE, W } from '../../game/world.js';
+import { TIERS, BASE } from '../../game/world.js';
 import { state, characters, colourOf } from '../../game/state.js';
 import { clamp } from '../../game/sim.js';
-import { tileToWorld, streetHeight } from '../../game/space.js';
 import { lookOf } from '../../game/pixelPatterns.js';
 import { spriteCanvas } from '../pixelArt.js';
 import { THEME_EVENT } from '../theme.js';
@@ -12,7 +12,8 @@ import { THEME_EVENT } from '../theme.js';
 const MAX_RING = 6;
 const WALK_EASE = 0.18; // share of the remaining distance a sprite covers each frame, so steps glide
 const SNAP_DISTANCE = 3; // further than this (a jump, a new layer) and the sprite just appears there
-const LABEL_HEIGHT = 0.42;
+const LABEL_HEIGHT = 0.045; // share of the view's height: labels keep one size at any zoom
+const RING_FACING = new THREE.Vector3(0, 0, 1); // RingGeometry lies in the XY plane
 
 const theme = { ink: '#201b17', paper: '#eee6d8', accent: '#1547c5' };
 function refreshTheme() {
@@ -38,7 +39,6 @@ function flatRing(inner, outer, colour, opacity) {
     new THREE.RingGeometry(inner, outer, 28),
     new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity, side: THREE.DoubleSide }),
   );
-  mesh.rotation.x = -Math.PI / 2;
   return mesh;
 }
 
@@ -58,7 +58,9 @@ function labelSprite(text) {
   ctx.fillText(text, 8, 29);
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthTest: false, transparent: true }));
+  const sprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map, depthTest: false, transparent: true, sizeAttenuation: false }),
+  );
   sprite.scale.set((LABEL_HEIGHT * canvas.width) / canvas.height, LABEL_HEIGHT, 1);
   sprite.center.set(0.5, 0);
   sprite.renderOrder = 2; // labels stay readable in front of buildings
@@ -97,11 +99,19 @@ export function createCharacters(scene) {
     return entries.get(c);
   }
 
-  function place(e, target) {
-    if (!e.at || e.at.distanceTo(target) > SNAP_DISTANCE) e.at = target.clone();
-    else e.at.lerp(target, WALK_EASE);
+  // Lay a ring flat on the ground at `at`, facing `up`.
+  function lay(ring, at, up, lift, scale) {
+    ring.position.copy(at).addScaledVector(up, lift);
+    ring.quaternion.setFromUnitVectors(RING_FACING, up);
+    ring.scale.setScalar(scale);
+  }
+
+  function place(e, target, size) {
+    if (!e.at || e.at.distanceTo(target.at) > SNAP_DISTANCE * size) e.at = target.at.clone();
+    else e.at.lerp(target.at, WALK_EASE);
+    e.up = target.up;
     e.sprite.position.copy(e.at);
-    e.ring.position.set(e.at.x, e.at.y + 0.02, e.at.z);
+    e.sprite.scale.set(size, 1.5 * size, 1);
   }
 
   function remove(...objects) {
@@ -121,7 +131,7 @@ export function createCharacters(scene) {
     if (labels.has(c)) dropLabel(c);
   }
 
-  function syncLabel(c, show, at) {
+  function syncLabel(c, show, e, size) {
     const text = c.name + ' · ' + TIERS[c.t].name;
     let label = labels.get(c);
     if (label && (!show || label.userData.text !== text)) {
@@ -134,38 +144,39 @@ export function createCharacters(scene) {
       labels.set(c, label);
       group.add(label);
     }
-    label.position.set(at.x, at.y + 1.75, at.z);
+    label.position.copy(e.at).addScaledVector(e.up, 1.75 * size);
   }
 
   // Called every frame: adds, moves and removes sprites to match the current view's characters.
-  function sync(view, seed) {
+  function sync(view, layer) {
     const alive = new Set(characters());
     for (const c of [...entries.keys()]) if (!alive.has(c)) drop(c);
 
     selectedRing.visible = marker.visible = false;
     for (const c of alive) {
       const e = entryFor(c);
-      const p = tileToWorld(c.x, c.y);
-      place(e, new THREE.Vector3(p.x, streetHeight(view.g[c.y * W + c.x], c.x, c.y, seed), p.z));
+      const size = layer.size;
+      place(e, layer.stand(c.x, c.y), size);
 
       const colour = colourOf(c);
       const frame = (state.frame + c.x) % 2;
       e.sprite.material.map = textureOf(spriteCanvas(frame, lookOf(c.name, colour, c.hurt)));
       const ring = clamp(c.t - BASE[view.L], 0, MAX_RING); // bigger ring = stronger than this layer's base tier
-      e.ring.scale.setScalar(1 + ring * 0.18);
+      lay(e.ring, e.at, e.up, 0.02, size * (1 + ring * 0.18));
       e.ring.material.color.set(colour);
 
       if (c === state.selected) {
         selectedRing.visible = true;
         selectedRing.material.color.set(theme.accent);
-        selectedRing.position.set(e.at.x, e.at.y + 0.03, e.at.z);
+        lay(selectedRing, e.at, e.up, 0.03, size);
       }
       if (c === state.controlled) {
         marker.visible = true;
         marker.material.color.set(theme.paper);
-        marker.position.set(e.at.x, e.at.y + 1.7 + (state.frame % 2) * 0.06, e.at.z);
+        marker.position.copy(e.at).addScaledVector(e.up, (1.7 + (state.frame % 2) * 0.06) * size);
+        marker.scale.setScalar(size);
       }
-      syncLabel(c, c === state.selected || c === state.controlled, e.at);
+      syncLabel(c, c === state.selected || c === state.controlled, e, size);
     }
   }
 

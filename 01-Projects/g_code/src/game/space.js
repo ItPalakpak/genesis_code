@@ -10,13 +10,6 @@ const FLOORS_RANGE = 6; // buildings get 3–8 floors on top of the ground
 // Grid tile (x, y) → centre of that tile on the 3D floor. The map is centred on the origin, y on the grid is z in 3D.
 export const tileToWorld = (x, y) => ({ x: x - W / 2 + 0.5, z: y - H / 2 + 0.5 });
 
-// 3D floor point → grid tile, or null outside the map. Inverse of tileToWorld.
-export function worldToTile(x, z) {
-  const tx = Math.floor(x + W / 2);
-  const ty = Math.floor(z + H / 2);
-  return tx >= 0 && tx < W && ty >= 0 && ty < H ? { x: tx, y: ty } : null;
-}
-
 // Height in blocks of the Street tile `cell` at (x, y). The seed keeps a building's height the same on every visit.
 export function streetHeight(cell, x, y, seed) {
   if (cell.n === NAMES.water) return CANAL;
@@ -25,12 +18,46 @@ export function streetHeight(cell, x, y, seed) {
 }
 
 // One column per tile: grid position, block count and the tile's colour.
-export function streetColumns(g, seed) {
+function columns(g, height) {
   const cols = [];
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const cell = g[y * W + x];
-      cols.push({ x, y, h: streetHeight(cell, x, y, seed), c: cell.c, n: cell.n });
+      cols.push({ x, y, h: height(cell, x, y), c: cell.c, n: cell.n });
     }
   return cols;
 }
+
+export const streetColumns = (g, seed) => columns(g, (cell, x, y) => streetHeight(cell, x, y, seed));
+
+// Planet as a globe: the 40×26 map wraps around a sphere, x = longitude, y = latitude (row 0 = north pole).
+// The radius makes one row of latitude about one block tall.
+export const GLOBE_R = H / Math.PI;
+export const GLOBE_LAYER = 0.35; // thickness of one block layer on the globe
+const PLANET_HEIGHTS = {
+  [NAMES.ocean]: 1,
+  [NAMES.sand]: 2,
+  [NAMES.forest]: 3,
+  [NAMES.hills]: 4,
+  [NAMES.mtn]: 6,
+  [NAMES.ice]: 3,
+};
+
+// Block layers of a Planet tile: oceans lowest, mountains highest. Unknown kinds (player-added) sit at coast level.
+export const planetHeight = (cell) => PLANET_HEIGHTS[cell.n] ?? 2;
+export const planetColumns = (g) => columns(g, planetHeight);
+
+// Longitude and latitude (radians) of a tile's centre.
+export const globeAngles = (x, y) => ({
+  lon: ((x + 0.5) / W) * 2 * Math.PI,
+  lat: (0.5 - (y + 0.5) / H) * Math.PI,
+});
+
+// Unit vector from the globe's centre through a tile; "up" for anything standing on that tile.
+export function globeUp(x, y) {
+  const { lon, lat } = globeAngles(x, y);
+  return { x: Math.cos(lat) * Math.cos(lon), y: Math.sin(lat), z: -Math.cos(lat) * Math.sin(lon) };
+}
+
+// Distance from the globe's centre to the top of a tile's column.
+export const globeSurface = (cell) => GLOBE_R + planetHeight(cell) * GLOBE_LAYER;

@@ -3,13 +3,13 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { state, keyOf } from '../../game/state.js';
-import { worldToTile } from '../../game/space.js';
 import { buildStreet } from './street.js';
+import { buildPlanet } from './planet.js';
 import { createCharacters } from './characters.js';
 
 // Layers that have a 3D view so far (L counts down: 0 = Street). The others keep the 2D map while 3D is on.
-const BUILDERS = { 0: buildStreet };
-const SKY = 0x9fc6e8;
+// A builder returns { world, stand(x, y) → { at, up }, size (character scale), look (sky, camera, spin) }.
+const BUILDERS = { 0: buildStreet, 1: buildPlanet };
 
 export const has3D = (L) => L in BUILDERS;
 
@@ -18,9 +18,8 @@ export const has3D = (L) => L in BUILDERS;
 const WIDTH = 640;
 const HEIGHT = 416;
 
-let renderer, scene, camera, controls, world, cast;
+let renderer, scene, camera, controls, layer, cast;
 let builtFor = null; // the view the current objects were built from
-let seed = null; // that view's generation seed (building heights, where characters stand)
 let wanted = false; // the player's 2D/3D choice
 let shown = false; // whether the 3D canvas is on screen right now
 let onShow = () => {};
@@ -29,8 +28,6 @@ function setup(canvas) {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
   fitToScreen();
   scene = new THREE.Scene();
-  scene.background = new THREE.Color(SKY);
-  scene.fog = new THREE.Fog(SKY, 45, 90);
   scene.add(new THREE.HemisphereLight(0xffffff, 0x4a4a52, 1.6));
   const sun = new THREE.DirectionalLight(0xffffff, 1.8);
   sun.position.set(-20, 40, 15);
@@ -40,9 +37,7 @@ function setup(canvas) {
   controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
   controls.zoomToCursor = true; // the wheel zooms toward what you point at, not the map centre
-  controls.minDistance = 8;
-  controls.maxDistance = 70;
-  controls.maxPolarAngle = Math.PI * 0.47; // never look from under the ground
+  controls.addEventListener('start', () => (controls.autoRotate = false)); // a spinning planet stops when grabbed
   cast = createCharacters(scene);
 }
 
@@ -54,26 +49,36 @@ function fitToScreen() {
   if (canvas.width !== w || canvas.height !== h) renderer.setSize(w, h, false);
 }
 
-function resetCamera() {
-  camera.position.set(0, 26, 30);
-  controls.target.set(0, 2, 0);
+// Sky, camera and controls for the layer just built.
+function applyLook(look) {
+  scene.background = new THREE.Color(look.background);
+  scene.fog = look.fog ? new THREE.Fog(look.background, ...look.fog) : null;
+  [controls.minDistance, controls.maxDistance] = look.distance;
+  controls.maxPolarAngle = look.maxPolar;
+  controls.autoRotate = look.spin > 0;
+  controls.autoRotateSpeed = look.spin;
+  // Damping keeps the last layer's spin and zoom going; one undamped update spends it before the camera moves.
+  controls.enableDamping = false;
+  controls.update();
+  controls.enableDamping = true;
+  camera.position.set(...look.camera);
+  controls.target.set(...look.target);
   controls.update();
 }
 
 function rebuild() {
-  if (world) {
-    scene.remove(world);
-    world.traverse((o) => {
+  if (layer) {
+    scene.remove(layer.world);
+    layer.world.traverse((o) => {
       o.geometry?.dispose();
       [].concat(o.material ?? []).forEach((mat) => mat.dispose()); // textures are cached and stay
     });
   }
-  seed = keyOf(state.path.length);
-  world = BUILDERS[state.view.L](state.view, seed);
-  scene.add(world);
+  layer = BUILDERS[state.view.L](state.view, keyOf(state.path.length));
+  scene.add(layer.world);
   cast.clear();
   builtFor = state.view;
-  resetCamera();
+  applyLook(layer.look);
 }
 
 function frame() {
@@ -83,7 +88,7 @@ function frame() {
   if (show) {
     if (builtFor !== state.view) rebuild();
     fitToScreen();
-    cast.sync(state.view, seed);
+    cast.sync(state.view, layer);
     controls.update();
     renderer.render(scene, camera);
   }
@@ -110,9 +115,6 @@ export function set3D(on) {
 
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
-const blockAt = new THREE.Matrix4();
-const blockPos = new THREE.Vector3();
-
 // The grid tile under the mouse: a character's own tile if the pointer is on their sprite, else the block's tile.
 export function tileAt(event) {
   if (!shown) return null;
@@ -124,9 +126,6 @@ export function tileAt(event) {
     const c = who.object.userData.character;
     return { x: c.x, y: c.y };
   }
-  const hit = raycaster.intersectObjects(world.children, false)[0];
-  if (!hit) return null;
-  hit.object.getMatrixAt(hit.instanceId, blockAt);
-  blockPos.setFromMatrixPosition(blockAt);
-  return worldToTile(blockPos.x, blockPos.z);
+  const hit = raycaster.intersectObjects(layer.world.children, false).find((h) => h.object.userData.tiles);
+  return hit ? hit.object.userData.tiles[hit.instanceId] : null;
 }

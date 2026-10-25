@@ -1,26 +1,23 @@
 import { describe, it, expect } from 'vitest';
 import { gen, W, H, NAMES } from './world.js';
-import { tileToWorld, worldToTile, streetHeight, streetColumns } from './space.js';
+import {
+  tileToWorld,
+  streetHeight,
+  streetColumns,
+  GLOBE_R,
+  GLOBE_LAYER,
+  planetHeight,
+  planetColumns,
+  globeUp,
+  globeSurface,
+} from './space.js';
 
 const SEED = '12,8/25,14/19,9/23,12/20,13';
 
-describe('tile ↔ world position', () => {
-  it('puts the map centre at the origin and round-trips every corner', () => {
+describe('tile → world position', () => {
+  it('puts the map centre at the origin, one unit per tile', () => {
     expect(tileToWorld(20, 13)).toEqual({ x: 0.5, z: 0.5 });
-    for (const [x, y] of [
-      [0, 0],
-      [W - 1, 0],
-      [0, H - 1],
-      [W - 1, H - 1],
-    ]) {
-      const p = tileToWorld(x, y);
-      expect(worldToTile(p.x, p.z)).toEqual({ x, y });
-    }
-  });
-
-  it('returns null outside the map', () => {
-    expect(worldToTile(-W, 0)).toBeNull();
-    expect(worldToTile(0, H)).toBeNull();
+    expect(tileToWorld(0, 0)).toEqual({ x: -W / 2 + 0.5, z: -H / 2 + 0.5 });
   });
 });
 
@@ -45,5 +42,36 @@ describe('street columns', () => {
     expect(streetHeight(bld, 3, 4, SEED)).toBe(streetHeight(bld, 3, 4, SEED));
     const heights = new Set(Array.from({ length: 40 }, (_, i) => streetHeight(bld, i, 0, SEED)));
     expect(heights.size).toBeGreaterThan(1);
+  });
+});
+
+describe('planet globe', () => {
+  const g = gen(1, '12,8/25,14/19,9/23,12');
+  const len = (v) => Math.hypot(v.x, v.y, v.z);
+  const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+
+  it('points "up" away from the centre, north at the top row and south at the bottom', () => {
+    expect(len(globeUp(7, 9))).toBeCloseTo(1, 10);
+    expect(globeUp(0, 0).y).toBeGreaterThan(0.99);
+    expect(globeUp(0, H - 1).y).toBeLessThan(-0.99);
+  });
+
+  it('wraps around: the first and last columns are neighbours like any other two', () => {
+    const step = dot(globeUp(5, 13), globeUp(6, 13));
+    expect(dot(globeUp(0, 13), globeUp(W - 1, 13))).toBeCloseTo(step, 10);
+  });
+
+  it('raises mountains above land and land above oceans', () => {
+    const h = (n) => planetHeight({ n });
+    expect(h(NAMES.mtn)).toBeGreaterThan(h(NAMES.forest));
+    expect(h(NAMES.forest)).toBeGreaterThan(h(NAMES.ocean));
+    expect(h('something new')).toBe(h(NAMES.sand));
+    expect(globeSurface({ n: NAMES.ocean })).toBeCloseTo(GLOBE_R + GLOBE_LAYER, 10);
+  });
+
+  it('has one column per tile with the tile colour', () => {
+    const cols = planetColumns(g);
+    expect(cols).toHaveLength(W * H);
+    expect(cols[3]).toMatchObject({ x: 3, y: 0, c: g[3].c, h: planetHeight(g[3]) });
   });
 });
