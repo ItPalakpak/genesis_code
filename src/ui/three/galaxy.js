@@ -2,9 +2,18 @@
 // bulging core, a halo of old stars and globular clusters around it, other galaxies far off, the map's star tiles
 // as bright clickable stars and nebula haze on the dust tiles. The camera circles slowly.
 import * as THREE from 'three';
-import { NAMES, W, H, hs } from '../../game/world.js';
-import { GALAXY_ROW, discPos, discTile, galaxyStars, galaxyHalo, galaxyWarp } from '../../game/space.js';
+import { NAMES, W, H, hs, rng } from '../../game/world.js';
+import {
+  GALAXY_ROW,
+  discPos,
+  discTile,
+  galaxyStars,
+  galaxyHalo,
+  galaxyWarp,
+  scatter,
+} from '../../game/space.js';
 import { glow, starfield, distantSky } from './env.js';
+import { blackHole, neutronStar, hotStar, redGiant, dustCloud } from './bodies.js';
 
 const SPACE = 0x03030a;
 const CLOUD_STARS = 9000;
@@ -91,6 +100,47 @@ function pickFloor(seed) {
   return floor;
 }
 
+const CLOUD_COLOURS = ['#6b4fa0', '#a04f8a', '#4f6ba0', '#a0604f'];
+
+// A ball of young stars that formed together.
+function openCluster(seed) {
+  const r = rng(hs(seed + ':open'));
+  const coords = [];
+  for (let i = 0; i < 70; i++) {
+    const d = r() ** 2 * 0.9; // packed toward the middle
+    const v = new THREE.Vector3(r() - 0.5, r() - 0.5, r() - 0.5).normalize().multiplyScalar(d);
+    coords.push(v.x, v.y, v.z);
+  }
+  return new THREE.Points(
+    new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(coords, 3)),
+    new THREE.PointsMaterial({ color: 0xdfe8ff, size: 0.1, transparent: true, depthWrite: false }),
+  );
+}
+
+// What lives in a galaxy besides its map tiles: a supermassive black hole at the heart, pulsars, stars too hot
+// for life, red giants, smaller black holes, dust clouds and star clusters, all riding the warped disc.
+// None of these can be entered.
+function decorations(seed) {
+  const group = new THREE.Group();
+  const onWarp = (p, lift = 0) => new THREE.Vector3(p.x, galaxyWarp(seed, p.x, p.z) + lift, p.z);
+  group.add(blackHole(1.1, seed + ':heart'));
+  const place = (name, count, ring, make) =>
+    scatter(seed + ':' + name, count, ring).forEach((p, i) => {
+      const body = make(p, i);
+      body.position.copy(onWarp(p, p.y));
+      group.add(body);
+    });
+  place('pulsars', 6, { inner: 4, outer: 18, height: 1.5 }, (p, i) => neutronStar(seed + ':ns' + i));
+  place('hyper', 4, { inner: 5, outer: 17, height: 1 }, (p) => hotStar(1.4 + p.k));
+  place('giants', 5, { inner: 6, outer: 19, height: 1 }, (p) => redGiant(1.2 + p.k));
+  place('holes', 2, { inner: 7, outer: 16, height: 1 }, (p, i) => blackHole(0.22, seed + ':bh' + i));
+  place('clouds', 6, { inner: 5, outer: 18, height: 1 }, (p, i) =>
+    dustCloud(seed + ':dc' + i, CLOUD_COLOURS[i % CLOUD_COLOURS.length], 4 + p.k * 3),
+  );
+  place('clusters', 6, { inner: 4, outer: 19, height: 2 }, (p, i) => openCluster(seed + ':oc' + i));
+  return group;
+}
+
 export function buildGalaxy(view, seed) {
   const world = new THREE.Group();
   world.add(
@@ -100,6 +150,7 @@ export function buildGalaxy(view, seed) {
     glow('#ffffff', 4),
     starfield(seed),
     distantSky(seed, { suns: 0 }), // other galaxies; single far suns would sit inside this one
+    decorations(seed),
     pickFloor(seed),
   );
   for (let y = 0; y < H; y++)

@@ -180,12 +180,12 @@ export function neutronStar(seed) {
   const beams = new THREE.Group();
   for (const dir of [1, -1]) {
     const beam = new THREE.Mesh(
-      new THREE.ConeGeometry(0.18, 3, 12, 1, true),
+      new THREE.ConeGeometry(0.14, 2, 12, 1, true),
       additive({ color: '#9fd0ff', opacity: 0.35 }),
     );
     // A cone's tip is at +y. Flip the upper one so both tips sit on the star and the beams open outward.
     if (dir > 0) beam.rotation.x = Math.PI;
-    beam.position.y = dir * 1.5;
+    beam.position.y = dir; // half the beam length: the tip lands on the star
     beams.add(beam);
   }
   beams.rotation.z = 0.5 + r() * 0.6; // beams tilted off the spin axis, so they sweep
