@@ -1,6 +1,7 @@
 // Shared game state. Every module imports `state` and reads or writes its fields, so all of them see one world.
 import { ORIGINAL, realmKey, realmName, buildView } from './realms.js';
 import { newChronicle, record } from './story.js';
+import { newBook } from './book.js';
 
 export const hero = {
   id: 'hero',
@@ -38,6 +39,7 @@ export const state = {
   picked: null, // last clicked map tile {x, y}: the Realm panel's target (null = controlled character's tile)
   frame: 0,
   chronicle: newChronicle(), // the story so far, as beats + memory + arcs (game/story.js)
+  book: newBook(), // the story as told: chapters and paragraphs (game/book.js)
 };
 
 export const keyOf = (depth) => realmKey(state.root, state.path.slice(0, depth));

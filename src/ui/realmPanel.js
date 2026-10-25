@@ -15,7 +15,7 @@ import {
   targetTile,
 } from '../game/actions.js';
 import { render } from './panels.js';
-import { say } from './log.js';
+import { report } from './story.js';
 import { $ } from './dom.js';
 
 let afterChange = () => {};
@@ -81,7 +81,7 @@ function openDialog({ title, note, ok, name = '', desc = '', kinds = null, onSub
 }
 
 const done = (line) => {
-  say(line);
+  report(line);
   render();
   afterChange();
 };

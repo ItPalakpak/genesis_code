@@ -7,12 +7,11 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
-- [ ] Story N2: narrator — authored prose library, callbacks from memory, trait voices, pacing, chapters, no-repeat window
-- [ ] Story N3: book-style log, longer history, chronicle + pages in save v4
-
-## Backlog
 - [ ] Slice 6: Three.js 3D Planet view (sphere coloured from the Planet layer map), toggle 2D/3D
 
+## Backlog
+- [ ] Hunters attack the hero every few ticks forever and dominate the story; let a hunter lose interest after a decisive win
+- [ ] Optional AI narrator (N4): Claude via a local proxy, authored prose as fallback — decide later
 - [ ] Slice 7: 3D Star System view (sun, planets on orbits, asteroid belt)
 - [ ] Slice 8: 3D Galaxy and Universe views (spiral stars, clusters, filaments)
 - [ ] Slice 9: 3D Multiverse view (universe bubbles)
@@ -28,6 +27,8 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] Story N3: narrator wired in; book-style log (chapters, prose, notes); story saved in v4; v1–v3 start Chapter I (2026-10-26)
+- [x] Story N2: narrator with trait voices, callbacks, arcs, pacing, chapters; samples in story-samples.md (2026-10-25)
 - [x] Story N1: chronicle (beats, memory, arcs, tension) recorded from every event; stable character ids; log text unchanged (2026-10-25)
 - [x] Realms D: Search panel ("/" or Search button) over multiverses, seen/made realms and characters; clicking or Enter opens it via `goTo` (selects characters); 128 tests (2026-10-25)
 - [x] Realms C: Realm panel (multiverse switcher, new/delete multiverse, edit/delete current realm, add/edit/delete/restore the picked tile's realm), picked-tile marker, 118 tests (2026-10-25)
