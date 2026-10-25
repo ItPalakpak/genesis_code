@@ -26,6 +26,9 @@ import {
   universeDepth,
   filamentLinks,
   bubbles,
+  bubblePairs,
+  webNodes,
+  scatter,
 } from './space.js';
 
 const SEED = '12,8/25,14/19,9/23,12/20,13';
@@ -168,9 +171,39 @@ describe('galaxy warp and halo', () => {
 });
 
 describe('universe web', () => {
-  it('floats tiles at fixed heights between -3 and 3', () => {
+  it('floats tiles at fixed heights between -5 and 5, using a good part of that range', () => {
     expect(universeDepth('u', 4, 5)).toBe(universeDepth('u', 4, 5));
-    for (let x = 0; x < W; x++) expect(Math.abs(universeDepth('u', x, 7))).toBeLessThanOrEqual(3);
+    const heights = [];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) heights.push(universeDepth('u', x, y));
+    expect(Math.max(...heights.map(Math.abs))).toBeLessThanOrEqual(5);
+    expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(4);
+  });
+
+  it('finds the knots where three or more strands meet (diagonal neighbours count)', () => {
+    const web = (tiles) => {
+      const g = Array.from({ length: W * H }, () => ({ n: NAMES.void }));
+      for (const [x, y] of tiles) g[y * W + x] = { n: NAMES.fil };
+      return g;
+    };
+    expect(
+      webNodes(
+        web([
+          [4, 5],
+          [5, 5],
+          [6, 5],
+        ]),
+      ),
+    ).toEqual([]); // a straight strand has no knot
+    const t = web([
+      [4, 5],
+      [5, 5],
+      [6, 5],
+      [5, 4],
+    ]); // a T: the stem tile also touches all three
+    expect(webNodes(t)).toEqual([
+      { x: 5, y: 4 },
+      { x: 5, y: 5 },
+    ]);
   });
 
   it('links touching filament tiles once each, and nothing else', () => {
@@ -196,6 +229,19 @@ describe('universe web', () => {
 
 describe('multiverse bubbles', () => {
   const list = bubbles('root');
+
+  it('floats bubbles at different heights, at most 4 above or below the middle', () => {
+    expect(list.every((b) => Math.abs(b.y) <= 4)).toBe(true);
+    expect(Math.max(...list.map((b) => b.y)) - Math.min(...list.map((b) => b.y))).toBeGreaterThan(3);
+  });
+
+  it('pairs the closest bubbles first, each pair once', () => {
+    const pairs = bubblePairs(list, 5);
+    expect(pairs).toHaveLength(5);
+    expect(pairs.every((p) => p.i < p.j)).toBe(true);
+    expect(new Set(pairs.map((p) => p.i + '-' + p.j)).size).toBe(5);
+    expect(pairs.map((p) => p.d)).toEqual([...pairs.map((p) => p.d)].sort((a, b) => a - b));
+  });
 
   it('makes one bubble per universe seed, the same every time', () => {
     expect(list).toHaveLength(14);
@@ -255,5 +301,27 @@ describe('sky places', () => {
       expect(height).toBeGreaterThanOrEqual(-0.7);
       expect(height).toBeLessThanOrEqual(-0.2);
     }
+  });
+});
+
+describe('scatter', () => {
+  it('places fixed spots inside the ring and the height band', () => {
+    const spots = scatter('s', 200, { inner: 4, outer: 18, height: 6 });
+    expect(scatter('s', 200, { inner: 4, outer: 18, height: 6 })).toEqual(spots);
+    for (const p of spots) {
+      const d = Math.hypot(p.x, p.z);
+      expect(d).toBeGreaterThanOrEqual(4 - 1e-9);
+      expect(d).toBeLessThanOrEqual(18 + 1e-9);
+      expect(Math.abs(p.y)).toBeLessThanOrEqual(3);
+      expect(p.k).toBeGreaterThanOrEqual(0);
+      expect(p.k).toBeLessThan(1);
+    }
+  });
+
+  it('spreads evenly over the ring, not bunched at the middle', () => {
+    const spots = scatter('s', 2000, { outer: 10 });
+    const inside = spots.filter((p) => Math.hypot(p.x, p.z) < 5).length; // a quarter of the area
+    expect(inside / 2000).toBeGreaterThan(0.2);
+    expect(inside / 2000).toBeLessThan(0.3);
   });
 });

@@ -22,6 +22,8 @@ const WIDTH = 640;
 const HEIGHT = 416;
 
 let renderer, scene, camera, controls, layer, cast;
+let ticks = []; // userData.tick of every moving decoration in the layer (see bodies.js)
+const MAX_STEP = 0.1; // seconds: after a pause (hidden tab) things carry on instead of jumping
 let builtFor = null; // the view the current objects were built from
 const timer = new THREE.Timer(); // seconds between frames, for orbits
 let on3D = false; // the player's 2D/3D choice
@@ -75,6 +77,8 @@ function rebuild() {
   }
   layer = BUILDERS[state.view.L](state.view, keyOf(state.path.length));
   scene.add(layer.world);
+  ticks = [];
+  layer.world.traverse((o) => o.userData.tick && ticks.push(o.userData.tick));
   cast.clear();
   builtFor = state.view;
   applyLook(layer.look);
@@ -85,7 +89,9 @@ function frame() {
   if (builtFor !== state.view) rebuild();
   fitToScreen();
   timer.update();
-  layer.update?.(timer.getDelta());
+  const dt = Math.min(timer.getDelta(), MAX_STEP);
+  layer.update?.(dt);
+  for (const tick of ticks) tick(dt);
   cast.sync(state.view, layer);
   controls.update();
   renderer.render(scene, camera);
