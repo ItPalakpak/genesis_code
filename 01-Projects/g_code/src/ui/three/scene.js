@@ -6,12 +6,13 @@ import { state, keyOf } from '../../game/state.js';
 import { buildStreet } from './street.js';
 import { buildPlanet } from './planet.js';
 import { buildSystem } from './system.js';
+import { buildGalaxy } from './galaxy.js';
 import { createCharacters } from './characters.js';
 
 // Layers that have a 3D view so far (L counts down: 0 = Street). The others keep the 2D map while 3D is on.
 // A builder returns { world, stand(x, y) → { at, up }, size (character scale), look (sky, camera, spin),
 // update(seconds)? } and gives every clickable object `userData.pick(hit) → tile`.
-const BUILDERS = { 0: buildStreet, 1: buildPlanet, 2: buildSystem };
+const BUILDERS = { 0: buildStreet, 1: buildPlanet, 2: buildSystem, 3: buildGalaxy };
 
 export const has3D = (L) => L in BUILDERS;
 
@@ -70,8 +71,7 @@ function rebuild() {
     scene.remove(layer.world);
     layer.world.traverse((o) => {
       o.geometry?.dispose();
-      if (o.userData.ownsMap) o.material.map.dispose(); // block and sprite textures are cached and stay
-      [].concat(o.material ?? []).forEach((mat) => mat.dispose());
+      [].concat(o.material ?? []).forEach((mat) => mat.dispose()); // textures are cached and stay
     });
   }
   layer = BUILDERS[state.view.L](state.view, keyOf(state.path.length));

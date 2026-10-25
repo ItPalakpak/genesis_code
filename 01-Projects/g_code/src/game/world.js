@@ -129,6 +129,17 @@ export const NAMES = {
   clus: 'galaxy cluster',
   universe: 'universe',
 };
+// Galaxy rows are 1.5 units apart: the 2D map squashes the disc to fit 26 rows.
+export const GALAXY_ROW = 1.5;
+
+// How crowded with stars a galaxy is at (dx, dz) from its centre: two spiral arms fading outward, a bright core.
+// The Galaxy map and the 3D star cloud both use it.
+export function spiralDensity(dx, dz) {
+  const r = Math.hypot(dx, dz);
+  const th = Math.atan2(dz, dx);
+  return Math.exp(-r / 11) * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(2 * th - r * 0.45))) + (r < 3 ? 0.5 : 0);
+}
+
 export function gen(L, seed) {
   const g = [],
     R = (x, y, k) => hs(seed + k + x + '_' + y),
@@ -181,12 +192,7 @@ export function gen(L, seed) {
                   ? 'orbit'
                   : 'space';
       } else if (L === 3) {
-        const dx = x - 20,
-          dy = (y - 13) * 1.5,
-          r = Math.hypot(dx, dy),
-          th = Math.atan2(dy, dx),
-          d =
-            Math.exp(-r / 11) * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(2 * th - r * 0.45))) + (r < 3 ? 0.5 : 0);
+        const d = spiralDensity(x - 20, (y - 13) * GALAXY_ROW);
         t = (R(x, y, 's') % 1000) / 1000 < d * 0.55 ? 'star' : d > 0.25 ? 'dust' : 'space';
       } else if (L === 4) {
         const v = noise(seed, x, y, 5);
