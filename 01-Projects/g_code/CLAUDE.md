@@ -14,31 +14,42 @@ Project notes live next to this file: PROJECT.md, PRD.md, TASKS.md. Read PRD.md 
 - Purpose: a just-for-fun simulator. Planned: 3D views for Planet layer and up, and user-added characters (see PRD.md).
 
 ## Stack
-- Vite `8.3.5` + Vitest `5.0.5` (dev dependencies only) + plain JavaScript ES modules + CSS. No framework.
+- Vite `8.3.5` + plain JavaScript ES modules + CSS. No framework.
+- Dev tools (dev dependencies only): Vitest `5.0.5`, ESLint `10.13` (`@eslint/js`, `globals`), Prettier `3.9.10`.
 - Rendering: HTML `<canvas>` 2D (640×416, a 40×26 grid of 16px tiles), `requestAnimationFrame` loop.
 - No backend. Saves go to localStorage (+ Export/Import JSON). Planned (approved): Three.js for 3D views.
 
 ## Folder structure
 ```
 g_code/
-├─ index.html         # markup; loads src/main.js as a module
+├─ index.html              # markup; loads src/main.js as a module
 ├─ src/
-│  ├─ main.js         # game state, input, tick, draw, UI (imports world.js and style.css)
-│  ├─ world.js        # pure functions + data: hashing, noise, map gen, names, mk(), tiers, duel()
-│  ├─ world.test.js   # Vitest tests for world.js
-│  ├─ save.js         # pure save format v1: snapshot() / restore() with full validation
-│  ├─ save.test.js    # Vitest tests for save.js (round trip, v1 migration, bad files)
-│  ├─ custom.js       # player-made characters: checkCustom(), decorate(), esc()
-│  ├─ custom.test.js  # Vitest tests for custom.js
-│  └─ style.css       # all CSS (tokens on :root)
+│  ├─ main.js              # entry point only: binds the UI, boots, starts the loops
+│  ├─ game/                # rules and data. No DOM; everything here is unit-tested
+│  │  ├─ world.js          # hashing, noise, map gen, names, mk(), tiers, duel()
+│  │  ├─ state.js          # the one shared `state` object + hero + lookups (currentView, characterAt, fullName…)
+│  │  ├─ sim.js            # fight() and tick(): NPC movement, fights, flavour lines
+│  │  ├─ actions.js        # player actions (zoom, move, talk…, addCustom); each returns a story line
+│  │  ├─ save.js           # save format v2: snapshot() / restore() with full validation
+│  │  ├─ custom.js         # player-made characters: checkCustom(), decorate(), esc()
+│  │  └─ *.test.js         # Vitest tests next to each module
+│  ├─ ui/                  # DOM only: reads `state`, calls game/ functions
+│  │  ├─ canvas.js         # draw loop, tileFromEvent()
+│  │  ├─ panels.js         # breadcrumb, side card, dossier, tooltip, hint (innerHTML + esc)
+│  │  ├─ input.js          # mouse, keyboard, pad; act() = run action → log → render
+│  │  ├─ controls.js       # action buttons, tempo, Export/Import/New world
+│  │  ├─ addDialog.js      # Add character dialog
+│  │  ├─ log.js            # "The Story So Far" (textContent)
+│  │  └─ dom.js            # $(id)
+│  ├─ storage/persist.js   # localStorage autosave, boot/load, export, import, new world
+│  └─ style.css            # all CSS
 ├─ prototype/tier-realms.html  # original single-file version, kept as reference (do not edit)
-├─ package.json       # scripts: dev, build, preview
-├─ CLAUDE.md          # this file
-├─ PROJECT.md         # summary, stack, links
-├─ PRD.md             # scope and decisions
-└─ TASKS.md           # backlog
+├─ eslint.config.js, .prettierrc.json, .prettierignore
+├─ package.json            # scripts: dev, build, preview, test, lint, format, format:check
+└─ CLAUDE.md, PROJECT.md, PRD.md, TASKS.md
 ```
-- Not its own git repo. It sits untracked inside the vault repo (`vibe-vault`). `.gitignore` covers `node_modules/` and `dist/`.
+- Dependency direction: `main → ui/storage → game`. `game/` never imports from `ui/` or `storage/`.
+- Tracked in the vault repo (`vibe-vault`), branch `feat/g-code`. `.gitignore` covers `node_modules/` and `dist/`.
 
 ## How to run
 In PowerShell (first time: `npm install`):
@@ -51,52 +62,45 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider 0–3 (0 = paused).
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node environment, no DOM). 55 tests. `world.test.js`: hashing, rng, noise, map gen,
-  golden place names, `mk`, tier scale and layer bases, `duel` rules. `save.test.js`: round trip, custom characters, v1 saves, bad files. `custom.test.js`: form rules, `esc`.
-  `main.js` has no tests (it touches the DOM on import).
+- **Tests:** `npm test` (Vitest, Node, no DOM). 73 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+  `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
+  `ui/` and `storage/` have no unit tests (they need a DOM); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
-- **Lint/format:** none configured. Code is hand-minified (dense one-liners).
+- **Lint/format:** `npm run lint` (ESLint, must be 0 problems) · `npm run format` / `npm run format:check` (Prettier).
 - Manual check: the starting breadcrumb must read exactly
   `Drathu Multiverse ▸ Mardra Universe ▸ Exor Veil ▸ Exdrathu Expanse ▸ Veto Prime`. If it changes, map/name generation changed.
   Also: log gets new lines, Z/X change layers, no console errors.
 
-## Code map (`world.js` = first 8 rows, `main.js` = the rest)
-| Piece | What it does |
-|---|---|
-| `TIERS`, `tierLabel()`, `LAYERS`, `BASE` | `{code,name}` per tier, display text ("Town level"), layer names, base tier index per layer `[6,12,18,21,24,27]` |
-| `W`, `H`, `T` | grid width 40, height 26, tile size 16px |
-| `hs()` | FNV-1a string hash (seed source) |
-| `rng()` | seeded PRNG (mulberry32-style) |
-| `noise()` | 2D value noise with smoothstep |
-| `P`, `NAMES` | tile palettes and tile labels |
-| `gen(L, seed)` | builds the tile grid for layer `L` (0 = Street … 5 = Multiverse) |
-| `mk(L, key)` | builds a view: grid + 3 factions + 6 NPCs + place name |
-| `path`, `views`, `view()` | zoom path stack; views cached by path key (`keyP` in world.js) |
-| `snapshot()` / `restore()` | save.js: state ↔ plain data (v2); `restore` throws `Save rejected: …` before changing anything |
-| `checkCustom()`, `esc()` | custom.js: one rule set for the Add character form and save loading; `esc` for any text put in innerHTML |
-| `openAdd`, `#add-form` submit | main.js: Add character dialog; places the character on the controlled character's tile |
-| `boot`, `saveNow`, `load` | main.js: load save on start, autosave every 5 s + on `pagehide`, Export/Import/New world buttons |
-| `enter`, `zin`, `zout` | change layer |
-| `duel(ta, tb, roll)` | winner rule (in world.js): `d + roll*3 - 1.5 > 0`; gap of 3+ is `big` |
-| `fight(a, b)` | calls `duel` with `Math.random()`, moves the loser, returns story text |
-| `tick()` | every 450ms: NPC movement, fights, ambient flavour lines |
-| `draw()` | canvas render each frame |
-| `ui()` / `sheet()` | breadcrumb, side card, character dossier (refreshes every 700ms) |
+## Code map
+| Piece | Where | What it does |
+|---|---|---|
+| `TIERS`, `tierLabel()`, `LAYERS`, `BASE` | world.js | `{code,name}` per tier, "Town level", layer names, base tier per layer `[6,12,18,21,24,27]` |
+| `W`, `H`, `T` | world.js | grid width 40, height 26, tile size 16px |
+| `hs()`, `rng()`, `noise()` | world.js | FNV-1a hash, seeded PRNG (mulberry32-style), 2D value noise |
+| `gen(L, seed)`, `mk(L, key)`, `keyP()` | world.js | tile grid for layer `L`; a view (grid + 3 factions + 6 NPCs + name); seed key of a zoom path |
+| `duel(ta, tb, roll)` | world.js | winner rule `d + roll*3 - 1.5 > 0`; gap of 3+ is `big` |
+| `state`, `hero`, `currentView()` | state.js | path, views cache, view on screen, controlled, selected, hover, frame |
+| `fight()`, `tick(speed)` | sim.js | one fight; one world step (every 450 ms) returning story lines |
+| `zoomIn/Out`, `move`, `clickTile`, `talk`… | actions.js | player actions; return the line to log |
+| `snapshot()` / `restore()` | save.js | state ↔ plain data (v2); `restore` throws `Save rejected: …` before changing anything |
+| `checkCustom()`, `esc()` | custom.js | one rule set for the Add form and save loading; `esc` for text in innerHTML |
+| `render()`, `dossier()` | ui/panels.js | breadcrumb + side card (every 700 ms and after each action) |
+| `boot`, `saveNow`, `importFile`… | storage/persist.js | load on start, autosave every 5 s + `pagehide`, Export/Import/New world |
 
-## Conventions (as found)
-- Very short names (`V`, `hv`, `ctrl`, `sel`, `fr`, `$`) and compressed one-line functions.
-- CSS colour tokens on `:root` (`--bg`, `--fg`, `--pn`, `--bd`, `--ac`, `--mu`) with a dark-mode override and `data-theme` switch.
+## Conventions
+- Readable names and small functions; Prettier formats (single quotes, 110 columns). Comments say why, not what.
+- Save-format field names stay short (`t`, `st`, `f`, `rel`, `tx`) because they are in saved files; don't rename them.
+- CSS colour tokens on `:root` (`--bg`, `--fg`, `--pn`, `--bd`, `--ac`, `--mu`). Being replaced by Draftline tokens in redesign R2.
 - Layer index `L` counts **down**: 5 = Multiverse at the top, 0 = Street at the bottom. `L = 5 - path.length`.
 - Determinism: map, names, factions and NPC stats come from seeded `rng`/`hs`. Fights, movement and flavour text use `Math.random()` (not reproducible).
 - Styles live in `src/style.css`. Only runtime values stay inline: stat bar width and faction colour in `sheet()`.
   New classes use BEM-ish names (`.bar__label`, `.card__rule`, `.btns--spaced`).
-- `world.js` must stay pure (no DOM, no shared mutable state) so it can be unit-tested. Put new game rules there and test them. Game state (`V`, `path`, `ctrl`, `sel`, …)
-  lives in `main.js` as module-level `let`s.
+- New game rules go in `src/game/` with a test; `ui/` only displays and wires events. Shared state lives in `state` (state.js).
 
 ## Gotchas
 - **Starts at the Planet layer, not the top.** `path` is pre-filled with 4 steps. Their hard-coded `n` labels (galaxy cluster, star, planet) don't match the real tiles
   (cosmic void, nebula, deep space). Never shown; `restore` recomputes `n` from the maps.
-- **Zoom-in target is the hovered tile** (`hv`) if the mouse is over the canvas, otherwise the controlled character's tile.
+- **Zoom-in target is the hovered tile** (`state.hover`) if the mouse is over the canvas, otherwise the controlled character's tile.
   Pressing `Z` with the mouse resting somewhere else dives into that spot.
 - **Entering any layer resets control to the hero** and puts the hero at the centre (20,13). A possessed NPC is dropped.
 - **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** format v2 stores the path, hero x/y/tier/stats,
@@ -107,7 +111,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   otherwise the `pagehide` autosave would write the old world straight back.
 - **Hero is shared across all views** (one object), so the hero's tier and stats carry between layers; NPCs do not.
 - Faction `-1` (the hero and "Independent" custom characters) is a rival to everyone, including other `-1`s.
-- Custom characters live in `V.npcs` after the 6 generated ones (flag `custom:1`). Max 6 per view.
+- Custom characters live in `state.view.npcs` after the 6 generated ones (flag `custom:1`). Max 6 per view.
 - Hover/click finds only the **first** character on a tile; a new character stacks on the controller's tile until it wanders off.
 - Game keys are ignored while the Add character dialog is open (else typing W/A/S/D/Z/X moves or zooms).
 - NPCs with relation `<= -2` hunt the **currently controlled** character, not always the hero.
@@ -123,6 +127,6 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   UNVERIFIED: not tested on a real phone.
 
 ## Working rules for this folder
-- Build in the slices listed in TASKS.md; ask before adding any dependency beyond Vite, Three.js and Vitest.
-- Small edits only; do not un-minify or reformat whole files unasked.
-- After a change, run the dev server, check the breadcrumb and the console, and stop the server when done.
+- Build in the slices listed in TASKS.md; ask before adding any dependency not already in package.json (Three.js is pre-approved).
+- Before saying done: `npm test`, `npm run lint`, `npm run format:check`, `npm run build`, then the dev server (breadcrumb + console).
+- Stop the dev server when done.

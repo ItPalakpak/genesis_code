@@ -1,0 +1,72 @@
+// Breadcrumb, side card, dossier and tooltip. These use innerHTML, so every character text field goes through esc().
+import { tierLabel, keyP, placeName, W } from '../game/world.js';
+import { esc } from '../game/custom.js';
+import { state, placeNameAt, colourOf, factionName } from '../game/state.js';
+import { scaleNote } from '../game/actions.js';
+import { $ } from './dom.js';
+
+export const STAT_LABELS = [
+  ['pow', 'Power'],
+  ['spd', 'Speed'],
+  ['dur', 'Durability'],
+  ['int', 'Intellect'],
+  ['cha', 'Charisma'],
+];
+const TIP_WIDTH = 240;
+const TIP_OFFSET = 14;
+
+export function dossier(c) {
+  const bars = STAT_LABELS.map(
+    ([k, label]) =>
+      `<div class="bar"><span class="bar__label">${label}</span><i style="width:${c.st[k]}px"></i>${c.st[k]}</div>`,
+  ).join('');
+  const motto = c.f < 0 ? '' : `<em class="muted">“${state.view.fac[c.f].m}”</em>`;
+  return (
+    `<b style="color:${colourOf(c)}">${esc(c.name)}</b> · ${factionName(c)}<br>` +
+    `${tierLabel(c.t)} · ${c.hero ? 'protagonist' : 'relation ' + c.rel}<br>` +
+    `<span class="muted">Trait: ${esc(c.trait)}<br>Goal: ${esc(c.goal)}<br>Home: ${esc(c.home)}</span>` +
+    bars +
+    motto
+  );
+}
+
+export function render() {
+  const depth = state.path.length;
+  const crumbs = [];
+  for (let i = 0; i <= depth; i++) crumbs.push(i === depth ? `<b>${placeNameAt(i)}</b>` : placeNameAt(i));
+  $('crumb').innerHTML = crumbs.join(' ▸ ');
+
+  const c = state.controlled;
+  $('card').innerHTML =
+    `Controlling: <b>${esc(c.name)}</b> (${tierLabel(c.t)})` +
+    `<br><span class="muted">${scaleNote()}</span><hr class="card__rule">` +
+    (state.selected ? dossier(state.selected) : 'Click or hover a character to read their dossier.');
+}
+
+// Hint line under the map: tile name and where zooming in would go.
+export function showHint(tile) {
+  const v = state.view;
+  const name = v.g[tile.y * W + tile.x].n;
+  $('hint').textContent =
+    name +
+    (v.L
+      ? ' – double-click or Z to enter ' + placeName(v.L - 1, keyP(state.path.concat([tile])))
+      : ' – finest layer');
+}
+
+export function showTip(c, event) {
+  const tip = $('tip');
+  if (!c) {
+    tip.style.display = 'none';
+    return;
+  }
+  tip.innerHTML = dossier(c);
+  tip.style.display = 'block';
+  tip.style.left = Math.min(event.clientX + TIP_OFFSET, innerWidth - TIP_WIDTH) + 'px';
+  tip.style.top = event.clientY + TIP_OFFSET + 'px';
+}
+
+export function clearHover() {
+  $('hint').textContent = '';
+  $('tip').style.display = 'none';
+}

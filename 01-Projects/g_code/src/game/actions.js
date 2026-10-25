@@ -1,0 +1,127 @@
+// Player actions. Each one changes `state` and returns the story line to log (or null). The UI re-renders after.
+import { TIERS, tierLabel, LAYERS, BASE, W, H } from './world.js';
+import { checkCustom, decorate, MAX_CUSTOM } from './custom.js';
+import { state, hero, currentView, characterAt, factionName, fullName } from './state.js';
+import { fight, pick, clamp } from './sim.js';
+
+const CENTRE = { x: 20, y: 13 };
+const TALK_TOPICS = ['old wars', 'the stars above', 'debts owed', 'a shared enemy', 'the price of power'];
+
+export function enter(x, y) {
+  const v = (state.view = currentView());
+  hero.x = x;
+  hero.y = y;
+  state.controlled = hero;
+  state.selected = null;
+  return `${hero.name} arrives in ${v.name}, a realm on the scale of a ${LAYERS[v.L].toLowerCase()}. The ${v.fac[0].n}, the ${v.fac[1].n} and the ${v.fac[2].n} all hold claims here, and none trust the others.`;
+}
+
+// Dives into the hovered tile, or the controlled character's tile when nothing is hovered.
+export function zoomIn() {
+  const v = state.view;
+  if (v.L === 0) return 'Street is the finest layer in this prototype.';
+  const p = state.hover || { x: state.controlled.x, y: state.controlled.y };
+  state.path.push({ x: p.x, y: p.y, n: v.g[p.y * W + p.x].n });
+  return enter(CENTRE.x, CENTRE.y);
+}
+
+export function zoomOut() {
+  if (!state.path.length) return 'Already at the topmost layer.';
+  const p = state.path.pop();
+  return enter(p.x, p.y);
+}
+
+export function move(dx, dy) {
+  const c = state.controlled;
+  c.x = clamp(c.x + dx, 0, W - 1);
+  c.y = clamp(c.y + dy, 0, H - 1);
+}
+
+// Clicking a tile selects the character on it; clicking empty ground sends a trusting selected NPC there.
+export function clickTile(x, y) {
+  const { selected, controlled } = state;
+  const c = characterAt(x, y);
+  if (c) {
+    state.selected = c;
+    return null;
+  }
+  if (selected && selected !== controlled && !selected.hero) {
+    if (selected.rel >= 2) {
+      selected.tx = x;
+      selected.ty = y;
+      return `${selected.name} nods and strides off, trusting ${controlled.name}’s word.`;
+    }
+    return `${selected.name} studies ${controlled.name} coldly and does not move. Trust has not yet been earned.`;
+  }
+  state.selected = null;
+  return null;
+}
+
+// Actions on the selected character need someone other than the one you control.
+const onOther = (act) => () =>
+  !state.selected || state.selected === state.controlled
+    ? 'Select another character first.'
+    : act(state.selected);
+
+export const talk = onOther((sel) => {
+  sel.rel = Math.min(3, sel.rel + 1);
+  return (
+    `${state.controlled.name} sat down with ${sel.name} and spoke of ${pick(TALK_TOPICS)}.` +
+    (sel.rel >= 2
+      ? ` By the end, ${sel.name} called them an ally, and the ${factionName(sel)} would remember it.`
+      : ' A thread of trust formed between them.')
+  );
+});
+
+export const provoke = onOther((sel) => {
+  sel.rel = Math.max(-3, sel.rel - 1);
+  return (
+    `${state.controlled.name} mocked ${sel.name} in front of the whole ${factionName(sel)}.` +
+    (sel.rel <= -2
+      ? ` ${sel.name} swore revenge and now hunts them across ${state.view.name}.`
+      : ' The insult stung, and was not forgotten.')
+  );
+});
+
+export const challenge = onOther((sel) => {
+  const line = fight(state.controlled, sel);
+  sel.rel = Math.max(-3, sel.rel - 1);
+  return line;
+});
+
+export const empower = onOther((sel) => {
+  sel.t = Math.min(TIERS.length - 1, sel.t + 1);
+  for (const k in sel.st) sel.st[k] = Math.min(99, sel.st[k] + 3);
+  return `Power surged through ${sel.name}. When the light faded, they stood at ${tierLabel(sel.t)}, and the balance of ${state.view.name} shifted.`;
+});
+
+export const possess = onOther((sel) => {
+  state.controlled = sel;
+  return `The story’s gaze turns to ${sel.name}. For now, their will is the one that moves the world.`;
+});
+
+export function release() {
+  state.controlled = hero;
+  return `The gaze returns to ${hero.name}.`;
+}
+
+export const customCount = () => state.view.npcs.filter((c) => c.custom).length;
+export const canAddCustom = () => customCount() < MAX_CUSTOM;
+export const addCustomRefusal = () =>
+  `${state.view.name} already holds ${MAX_CUSTOM} characters of your making.`;
+
+// Throws checkCustom's message when the input is invalid, so the form can show it.
+export function addCustom(input) {
+  const c = checkCustom(input);
+  const { controlled, view } = state;
+  decorate(Object.assign(c, { x: controlled.x, y: controlled.y, rel: 0, tx: null, ty: null }), view.name);
+  view.npcs.push(c);
+  state.selected = c;
+  return `${fullName(c)} steps into ${view.name} at ${tierLabel(c.t)}.`;
+}
+
+// How big the controlled character is compared with this layer.
+export function scaleNote() {
+  const d = state.controlled.t - BASE[state.view.L];
+  return d < -1 ? 'Tiny at this scale.' : d > 3 ? 'Towers over this layer.' : 'Fits this layer.';
+}

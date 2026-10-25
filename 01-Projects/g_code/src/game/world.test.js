@@ -20,11 +20,12 @@ describe('hs and rng', () => {
   });
 
   it('noise stays inside [0, 1]', () => {
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const v = noise('seed', x, y, 6);
-      expect(v).toBeGreaterThanOrEqual(0);
-      expect(v).toBeLessThanOrEqual(1);
-    }
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const v = noise('seed', x, y, 6);
+        expect(v).toBeGreaterThanOrEqual(0);
+        expect(v).toBeLessThanOrEqual(1);
+      }
   });
 });
 
@@ -57,7 +58,7 @@ describe('mk', () => {
   it('makes 3 different factions and 6 NPCs within the layer tier band', () => {
     LAYERS.forEach((_, L) => {
       const v = mk(L, 'key' + L);
-      expect(new Set(v.fac.map(f => f.n)).size).toBe(3);
+      expect(new Set(v.fac.map((f) => f.n)).size).toBe(3);
       expect(v.npcs).toHaveLength(6);
       for (const n of v.npcs) {
         expect(n.t).toBeGreaterThanOrEqual(BASE[L]);
@@ -74,7 +75,7 @@ describe('mk', () => {
 describe('tiers', () => {
   it('has 30 unique codes from Microscopic to High Multiverse', () => {
     expect(TIERS).toHaveLength(30);
-    expect(new Set(TIERS.map(t => t.code)).size).toBe(30);
+    expect(new Set(TIERS.map((t) => t.code)).size).toBe(30);
     expect(tierLabel(0)).toBe('Microscopic level');
     expect(tierLabel(12)).toBe('Town level');
     expect(tierLabel(TIERS.length - 1)).toBe('High Multiverse level');
@@ -82,7 +83,12 @@ describe('tiers', () => {
 
   it('starts each layer at its agreed tier group (PRD slice 2)', () => {
     expect(BASE.map(tierLabel)).toEqual([
-      'Street level', 'Town level', 'Moon level', 'Star level', 'Galaxy level', 'Low Multiverse level',
+      'Street level',
+      'Town level',
+      'Moon level',
+      'Star level',
+      'Galaxy level',
+      'Low Multiverse level',
     ]);
   });
 

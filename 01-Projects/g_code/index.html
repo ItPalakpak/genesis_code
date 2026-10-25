@@ -1,41 +1,71 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>G_Code – Story Sim Prototype</title>
-</head><body>
-<h1>G_Code <small>story-sim prototype · structure view</small></h1>
-<div id="crumb"></div>
-<div class="wrap">
- <div class="cv"><canvas id="c" width="640" height="416"></canvas><div id="hint"></div>
-  <div class="btns btns--spaced"><button id="zi">Zoom in (Z)</button><button id="zo">Zoom out (X)</button></div>
-  <div class="pad"><span></span><button data-d="0,-1">▲</button><span></span><button data-d="-1,0">◀</button><button data-d="0,1">▼</button><button data-d="1,0">▶</button></div>
- </div>
- <aside>
-  <div class="panel" id="card"></div>
-  <div class="btns"><button id="talk">Talk</button><button id="prov">Provoke</button><button id="chal">Challenge</button><button id="emp">Empower +1 tier</button><button id="pos">Possess</button><button id="rel">Release</button></div>
-  <label>Tempo <input type="range" id="sp" min="0" max="3" value="1"><span id="spv">1</span></label>
-  <div class="btns"><button id="add">Add character</button><button id="exp">Export</button><button id="imp">Import</button><button id="new">New world</button><input type="file" id="imp-file" accept=".json,application/json" hidden></div>
-  <div class="label-muted">The Story So Far</div><div class="panel" id="log"></div><div id="tip"></div>
- </aside>
-</div>
-<dialog id="add-dlg" class="dlg">
- <form id="add-form" class="dlg__form">
-  <h2 class="dlg__title">Add a character</h2>
-  <p class="muted dlg__note">They appear on the tile of the character you control.</p>
-  <label>Name <input name="name" maxlength="24" required autocomplete="off"></label>
-  <label>Tier <select name="t"></select></label>
-  <fieldset class="dlg__stats"><legend>Stats (1–99)</legend>
-   <label>Power <input type="number" name="pow" min="1" max="99" value="50" required></label>
-   <label>Speed <input type="number" name="spd" min="1" max="99" value="50" required></label>
-   <label>Durability <input type="number" name="dur" min="1" max="99" value="50" required></label>
-   <label>Intellect <input type="number" name="int" min="1" max="99" value="50" required></label>
-   <label>Charisma <input type="number" name="cha" min="1" max="99" value="50" required></label>
-  </fieldset>
-  <label>Faction <select name="f"></select></label>
-  <label>Colour <input type="color" name="col" value="#e0b03d"></label>
-  <p id="add-err" class="dlg__err" role="alert"></p>
-  <div class="btns"><button type="button" id="add-cancel">Cancel</button><button type="submit">Add</button></div>
- </form>
-</dialog>
-<script type="module" src="/src/main.js"></script>
-</body></html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>G_Code – Story Sim Prototype</title>
+  </head>
+  <body>
+    <h1>G_Code <small>story-sim prototype · structure view</small></h1>
+    <div id="crumb"></div>
+    <div class="wrap">
+      <div class="cv">
+        <canvas id="c" width="640" height="416"></canvas>
+        <div id="hint"></div>
+        <div class="btns btns--spaced">
+          <button id="zi">Zoom in (Z)</button><button id="zo">Zoom out (X)</button>
+        </div>
+        <div class="pad">
+          <span></span><button data-d="0,-1">▲</button><span></span><button data-d="-1,0">◀</button
+          ><button data-d="0,1">▼</button><button data-d="1,0">▶</button>
+        </div>
+      </div>
+      <aside>
+        <div class="panel" id="card"></div>
+        <div class="btns">
+          <button id="talk">Talk</button><button id="prov">Provoke</button><button id="chal">Challenge</button
+          ><button id="emp">Empower +1 tier</button><button id="pos">Possess</button
+          ><button id="rel">Release</button>
+        </div>
+        <label>Tempo <input type="range" id="sp" min="0" max="3" value="1" /><span id="spv">1</span></label>
+        <div class="btns">
+          <button id="add">Add character</button><button id="exp">Export</button
+          ><button id="imp">Import</button><button id="new">New world</button
+          ><input type="file" id="imp-file" accept=".json,application/json" hidden />
+        </div>
+        <div class="label-muted">The Story So Far</div>
+        <div class="panel" id="log"></div>
+        <div id="tip"></div>
+      </aside>
+    </div>
+    <dialog id="add-dlg" class="dlg">
+      <form id="add-form" class="dlg__form">
+        <h2 class="dlg__title">Add a character</h2>
+        <p class="muted dlg__note">They appear on the tile of the character you control.</p>
+        <label>Name <input name="name" maxlength="24" required autocomplete="off" /></label>
+        <label
+          >Tier
+          <select name="t"></select
+        ></label>
+        <fieldset class="dlg__stats">
+          <legend>Stats (1–99)</legend>
+          <label>Power <input type="number" name="pow" min="1" max="99" value="50" required /></label>
+          <label>Speed <input type="number" name="spd" min="1" max="99" value="50" required /></label>
+          <label>Durability <input type="number" name="dur" min="1" max="99" value="50" required /></label>
+          <label>Intellect <input type="number" name="int" min="1" max="99" value="50" required /></label>
+          <label>Charisma <input type="number" name="cha" min="1" max="99" value="50" required /></label>
+        </fieldset>
+        <label
+          >Faction
+          <select name="f"></select
+        ></label>
+        <label>Colour <input type="color" name="col" value="#e0b03d" /></label>
+        <p id="add-err" class="dlg__err" role="alert"></p>
+        <div class="btns">
+          <button type="button" id="add-cancel">Cancel</button><button type="submit">Add</button>
+        </div>
+      </form>
+    </dialog>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,50 @@
+// Shared game state. Every module imports `state` and reads or writes its fields, so all of them see one world.
+import { keyP, mk, placeName } from './world.js';
+
+const TOP_LAYER = 5;
+
+export const hero = {
+  name: 'Aren the Wanderer',
+  hero: 1,
+  f: -1,
+  t: 10,
+  x: 20,
+  y: 13,
+  rel: 0,
+  col: '#f4f4f4',
+  st: { pow: 60, spd: 55, dur: 50, int: 70, cha: 65 },
+  trait: 'Curious',
+  goal: 'To see every layer of existence',
+  home: 'Unknown',
+};
+
+export const state = {
+  // Zoom path from the top layer; each step is the tile entered on the layer above.
+  // The `n` labels are cosmetic and 3 of 4 don't match their tiles (see CLAUDE.md gotchas).
+  path: [
+    { x: 12, y: 8, n: 'universe' },
+    { x: 25, y: 14, n: 'galaxy cluster' },
+    { x: 19, y: 9, n: 'star' },
+    { x: 23, y: 12, n: 'planet' },
+  ],
+  views: {}, // every visited view, keyed by zoom path
+  view: null, // the view on screen
+  controlled: hero,
+  selected: null,
+  hover: null, // hovered tile {x, y}, or null
+  frame: 0,
+};
+
+export const keyOf = (depth) => keyP(state.path.slice(0, depth));
+export const placeNameAt = (depth) => placeName(TOP_LAYER - depth, keyOf(depth));
+
+export function currentView() {
+  const key = keyOf(state.path.length);
+  return state.views[key] || (state.views[key] = mk(TOP_LAYER - state.path.length, key));
+}
+
+export const characters = () => [...state.view.npcs, hero];
+export const characterAt = (x, y) => characters().find((c) => c.x === x && c.y === y);
+export const colourOf = (c) => c.col || state.view.fac[c.f].c;
+export const factionName = (c) => (c.hero ? 'Wanderer' : c.f < 0 ? 'Independent' : state.view.fac[c.f].n);
+export const fullName = (c) => (c.f < 0 ? c.name : `${c.name} of the ${factionName(c)}`);
