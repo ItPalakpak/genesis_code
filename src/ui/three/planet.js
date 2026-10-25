@@ -1,26 +1,100 @@
-// Planet layer in 3D: the map wrapped round a globe of pixel-art blocks, mountains standing out and oceans
-// sunk low, in front of a starfield. Columns narrow toward the poles, like lines of longitude.
+// Planet layer in 3D: the map wrapped round a globe of pixel-art blocks, mountains standing out (snow-capped away
+// from the equator) and oceans sunk low, trees on the forests, block clouds drifting round, a thin blue atmosphere
+// and a starfield. Columns narrow toward the poles, like lines of longitude.
 import * as THREE from 'three';
-import { NAMES, W, H } from '../../game/world.js';
-import { GLOBE_R, GLOBE_LAYER, planetColumns, globeAngles, globeUp, globeSurface } from '../../game/space.js';
+import { NAMES, P, W, H } from '../../game/world.js';
+import {
+  GLOBE_R,
+  GLOBE_LAYER,
+  planetColumns,
+  globeAngles,
+  globeUp,
+  globeSurface,
+  planetPlants,
+  snowCap,
+  planetClouds,
+} from '../../game/space.js';
 import { SOIL, tileVariant } from '../../game/pixelPatterns.js';
-import { blockSet } from './blocks.js';
-import { daylight, starfield } from './env.js';
+import { blockSet, addPlant } from './blocks.js';
+import { daylight, starfield, glow } from './env.js';
 
 const SPACE = 0x05060f;
 const CORE = 0x5a3d26; // dirt brown, close to the soil blocks
+const PLANT_CUBE = 0.12; // tree cubes on the globe: a tree is about two block layers tall
+const CLOUD_CUBE = 0.45;
+const CLOUD_HEIGHT = GLOBE_R + 3.2; // above the highest mountains (6 layers ≈ 2.1)
+const AIR = '#7ab8ff';
 
 const v3 = (p) => new THREE.Vector3(p.x, p.y, p.z);
 
 // A unit box turned so its top faces `up`, stretched to one tile of the globe at radius r.
 function globeBlock(m, x, y, r) {
-  const { lon, lat } = globeAngles(x, y);
-  const up = v3(globeUp(x, y));
-  const east = new THREE.Vector3(-Math.sin(lon), 0, -Math.cos(lon));
-  const north = new THREE.Vector3().crossVectors(east, up);
+  const { lat } = globeAngles(x, y);
+  const { up, east, north } = tileFrame(x, y);
   m.makeBasis(east, up, north);
   m.scale(new THREE.Vector3((2 * Math.PI * r * Math.cos(lat)) / W, GLOBE_LAYER, (Math.PI * r) / H));
   return m.setPosition(up.multiplyScalar(r));
+}
+
+// The directions round a tile's spot on the globe: up (out of the ground), east and north along it.
+function tileFrame(x, y) {
+  const { lon } = globeAngles(x, y);
+  const up = v3(globeUp(x, y));
+  const east = new THREE.Vector3(-Math.sin(lon), 0, -Math.cos(lon));
+  return { up, east, north: new THREE.Vector3().crossVectors(east, up) };
+}
+
+// Trees on the forests, standing straight out of the ground wherever they are on the globe.
+function addTrees(blocks, view, seed) {
+  for (const plant of planetPlants(view.g, seed)) {
+    const { up, east, north } = tileFrame(plant.x, plant.y);
+    const ground = up.clone().multiplyScalar(globeSurface(view.g[plant.y * W + plant.x]));
+    const place = (x, y, z, m) =>
+      m
+        .makeBasis(east, up, north)
+        .scale(new THREE.Vector3(PLANT_CUBE, PLANT_CUBE, PLANT_CUBE))
+        .setPosition(
+          ground
+            .clone()
+            .addScaledVector(east, x * PLANT_CUBE)
+            .addScaledVector(up, (y + 0.5) * PLANT_CUBE)
+            .addScaledVector(north, z * PLANT_CUBE),
+        );
+    addPlant(blocks, plant.kind, seed + ':' + plant.x + ',' + plant.y, place, { x: plant.x, y: plant.y });
+  }
+}
+
+// Block clouds above the mountains, drifting slowly round the planet. They are not part of the map: no clicks.
+function clouds(seed) {
+  const list = planetClouds(seed);
+  const total = list.reduce((n, c) => n + c.puffs.length, 0);
+  const puffs = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1, 1, 1),
+    new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.88 }),
+    total,
+  );
+  const m = new THREE.Matrix4();
+  let i = 0;
+  for (const cloud of list) {
+    const up = new THREE.Vector3(
+      Math.cos(cloud.lat) * Math.cos(cloud.lon),
+      Math.sin(cloud.lat),
+      -Math.cos(cloud.lat) * Math.sin(cloud.lon),
+    );
+    const east = new THREE.Vector3(-Math.sin(cloud.lon), 0, -Math.cos(cloud.lon));
+    const north = new THREE.Vector3().crossVectors(east, up);
+    for (const p of cloud.puffs) {
+      const at = up
+        .clone()
+        .multiplyScalar(CLOUD_HEIGHT)
+        .addScaledVector(east, p.a * CLOUD_CUBE)
+        .addScaledVector(north, p.b * CLOUD_CUBE);
+      m.makeBasis(east, up, north).scale(new THREE.Vector3(CLOUD_CUBE, CLOUD_CUBE * 0.6, CLOUD_CUBE));
+      puffs.setMatrixAt(i++, m.setPosition(at));
+    }
+  }
+  puffs.userData.tick = (dt) => (puffs.rotation.y += dt * 0.03); // winds slightly faster than the planet's turn
+  return puffs;
 }
 
 export function buildPlanet(view, seed) {
@@ -32,15 +106,18 @@ export function buildPlanet(view, seed) {
     for (let level = 0; level < col.h; level++) {
       const isTile = level === col.h - 1 || col.n === NAMES.mtn; // mountains are rock all the way down
       const r = GLOBE_R + (level + 0.5) * GLOBE_LAYER; // the column's top ends at globeSurface()
-      blocks.add(isTile ? col.n : SOIL, isTile ? col.c : '', variant, globeBlock(m, col.x, col.y, r), tile);
+      const snowy = col.n === NAMES.mtn && level === col.h - 1 && snowCap(seed, col.x, col.y);
+      const [name, colour] = snowy ? [NAMES.ice, P.ice[0]] : isTile ? [col.n, col.c] : [SOIL, ''];
+      blocks.add(name, colour, variant, globeBlock(m, col.x, col.y, r), tile);
     }
   }
+  addTrees(blocks, view, seed);
   const world = blocks.build();
   const core = new THREE.Mesh(
     new THREE.SphereGeometry(GLOBE_R + GLOBE_LAYER / 2, 48, 32),
     new THREE.MeshLambertMaterial({ color: CORE }),
   ); // fills the slivers between blocks near the poles
-  world.add(core, starfield(seed), daylight());
+  world.add(core, starfield(seed), daylight(), clouds(seed), glow(AIR, (GLOBE_R + 3) * 2.4, 0.35));
   return {
     world,
     stand(x, y) {
