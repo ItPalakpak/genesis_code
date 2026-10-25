@@ -1,10 +1,13 @@
-// Map rendering: tiles, then characters with a tier ring, sprite, selection box and name label.
+// Map rendering: pixel-art tiles (flat colour in space), then characters with a tier ring, sprite, selection box and name label.
 import { TIERS, BASE, W, H, T } from '../game/world.js';
 import { state, characters, colourOf } from '../game/state.js';
 import { clamp } from '../game/sim.js';
 import { THEME_EVENT } from './theme.js';
+import { hasPattern, tileVariant, lookOf, SPRITE_H } from '../game/pixelPatterns.js';
+import { tileCanvas, spriteCanvas } from './pixelArt.js';
 
 const MAX_RING = 6;
+const SPRITE_RISE = SPRITE_H - T;
 const LABEL_FONT = '600 10px "IBM Plex Mono", monospace';
 
 // Labels, markers and the selection box follow the Draftline theme; map tiles keep their game colours.
@@ -24,27 +27,22 @@ function drawCharacter(ctx, c, layer) {
   ctx.strokeStyle = colour;
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.arc(px + 8, py + 8, 7 + ring * 1.5, 0, 6.3);
+  ctx.ellipse(px + 8, py + 14, 6 + ring * 1.5, 3 + ring * 0.75, 0, 0, 6.3); // ground ring at the feet
   ctx.stroke();
   ctx.globalAlpha = 1;
 
-  ctx.fillStyle = c.hurt ? '#ff3030' : '#f1c9a0';
-  ctx.fillRect(px + 6, py + 2, 4, 4);
-  ctx.fillStyle = colour;
-  ctx.fillRect(px + 5, py + 6, 6, 6);
-  ctx.fillStyle = '#222';
-  const step = (state.frame + c.x) % 2; // two-frame walk cycle
-  ctx.fillRect(px + 5 + step, py + 12, 2, 3);
-  ctx.fillRect(px + 9 - step, py + 12, 2, 3);
+  // Sprites are 1.5 tiles tall: the feet sit on the character's tile, the head pokes into the tile above.
+  const frame = (state.frame + c.x) % 2; // two-frame walk cycle
+  ctx.drawImage(spriteCanvas(frame, lookOf(c.name, colour, c.hurt)), px, py - SPRITE_RISE);
 
   if (c === state.selected) {
     ctx.strokeStyle = theme.accent;
     ctx.lineWidth = 2;
-    ctx.strokeRect(px + 1, py + 1, T - 2, T - 2);
+    ctx.strokeRect(px + 1, py - SPRITE_RISE + 1, T - 2, T + SPRITE_RISE - 2);
   }
   if (c === state.controlled) {
     ctx.fillStyle = theme.paper;
-    ctx.fillRect(px + 6, py - 3 - (state.frame % 2), 4, 2);
+    ctx.fillRect(px + 6, py - SPRITE_RISE - 4 - (state.frame % 2), 4, 2);
   }
   if (c === state.selected || c === state.controlled) {
     ctx.font = LABEL_FONT;
@@ -52,8 +50,8 @@ function drawCharacter(ctx, c, layer) {
     ctx.strokeStyle = theme.ink;
     ctx.lineWidth = 3;
     const label = c.name + ' · ' + TIERS[c.t].name;
-    ctx.strokeText(label, px - 6, py - 6);
-    ctx.fillText(label, px - 6, py - 6);
+    ctx.strokeText(label, px - 6, py - SPRITE_RISE - 7);
+    ctx.fillText(label, px - 6, py - SPRITE_RISE - 7);
   }
 }
 
@@ -61,8 +59,13 @@ function drawFrame(ctx) {
   const v = state.view;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
-      ctx.fillStyle = v.g[y * W + x].c;
-      ctx.fillRect(x * T, y * T, T, T);
+      const cell = v.g[y * W + x];
+      if (hasPattern(cell.n))
+        ctx.drawImage(tileCanvas(cell.n, 'top', cell.c, tileVariant(x, y)), x * T, y * T);
+      else {
+        ctx.fillStyle = cell.c;
+        ctx.fillRect(x * T, y * T, T, T);
+      }
     }
   }
   if (state.picked) {

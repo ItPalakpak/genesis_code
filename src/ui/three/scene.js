@@ -11,7 +11,8 @@ const SKY = 0x9fc6e8;
 
 export const has3D = (L) => L in BUILDERS;
 
-// Drawn at the 2D map's own size and scaled up by CSS with `image-rendering: pixelated`: that gives the pixel look.
+// Same shape as the 2D map. Drawn at the screen's real resolution: the pixel look comes from the
+// 16×16 textures with sharp (nearest) filtering, so blurring the whole image would only lose detail.
 const WIDTH = 640;
 const HEIGHT = 416;
 
@@ -23,8 +24,7 @@ let onShow = () => {};
 
 function setup(canvas) {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
-  renderer.setPixelRatio(1);
-  renderer.setSize(WIDTH, HEIGHT, false);
+  fitToScreen();
   scene = new THREE.Scene();
   scene.background = new THREE.Color(SKY);
   scene.fog = new THREE.Fog(SKY, 45, 90);
@@ -41,6 +41,14 @@ function setup(canvas) {
   controls.maxPolarAngle = Math.PI * 0.47; // never look from under the ground
 }
 
+// Match the drawing buffer to the canvas's size on screen (it changes with the window and the 960px layout switch).
+function fitToScreen() {
+  const canvas = renderer.domElement;
+  const w = Math.round(canvas.clientWidth * devicePixelRatio) || WIDTH;
+  const h = Math.round((w * HEIGHT) / WIDTH);
+  if (canvas.width !== w || canvas.height !== h) renderer.setSize(w, h, false);
+}
+
 function resetCamera() {
   camera.position.set(0, 26, 30);
   controls.target.set(0, 2, 0);
@@ -52,7 +60,7 @@ function rebuild() {
     scene.remove(world);
     world.traverse((o) => {
       o.geometry?.dispose();
-      o.material?.dispose();
+      [].concat(o.material ?? []).forEach((mat) => mat.dispose()); // textures are cached and stay
     });
   }
   world = BUILDERS[state.view.L](state.view, keyOf(state.path.length));
@@ -67,6 +75,7 @@ function frame() {
   if (show !== shown) onShow((shown = show));
   if (show) {
     if (builtFor !== state.view) rebuild();
+    fitToScreen();
     controls.update();
     renderer.render(scene, camera);
   }
