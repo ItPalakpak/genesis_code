@@ -9,8 +9,8 @@ Project notes live next to this file: PROJECT.md, PRD.md, TASKS.md. Read PRD.md 
   You zoom into any tile to enter the layer below, or zoom out to the layer above.
 - Each layer view is procedurally generated from a seed (its zoom path), so the same path always gives the same map, names and factions.
 - Each view has 3 factions and 6 NPCs. NPCs wander, fight rival factions, and the game writes a narrative log ("The Story So Far").
-- The player controls **Aren the Wanderer** (tier 8-B) and can Talk, Provoke, Challenge, Empower, Possess and Release other characters.
-- Power uses a 24-step tier scale from `11-C` (weakest) to `4-A`, borrowed from the VS Battles wiki. PRD plans to replace codes with plain names (Athlete, Superhuman, …).
+- The player controls **Aren the Wanderer** (City Block level) and can Talk, Provoke, Challenge, Empower, Possess and Release other characters.
+- Power uses a 30-step tier scale, Microscopic (weakest) to High Multiverse. Codes (`11-C` … `2-A`, VS Battles style) stay in data; the UI shows names only.
 - Purpose: a just-for-fun simulator. Planned: 3D views for Planet layer and up, and user-added characters (see PRD.md).
 
 ## Stack
@@ -56,7 +56,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 ## Code map (`world.js` = first 8 rows, `main.js` = the rest)
 | Piece | What it does |
 |---|---|
-| `TIERS`, `LAYERS`, `BASE` | tier labels, layer names, base tier index per layer `[6,9,12,15,18,21]` |
+| `TIERS`, `tierLabel()`, `LAYERS`, `BASE` | `{code,name}` per tier, display text ("Town level"), layer names, base tier index per layer `[6,12,18,21,24,27]` |
 | `W`, `H`, `T` | grid width 40, height 26, tile size 16px |
 | `hs()` | FNV-1a string hash (seed source) |
 | `rng()` | seeded PRNG (mulberry32-style) |
@@ -90,10 +90,11 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - **Hero is shared across all views** (one object), so the hero's tier and stats carry between layers; NPCs do not.
 - Hero has faction `-1`, so every NPC treats the hero as a rival and can start fights when adjacent.
 - NPCs with relation `<= -2` hunt the **currently controlled** character, not always the hero.
-- `Empower` caps at tier index 23 (`4-A`) and stats at 99. Relation is clamped to −3…+3.
+- `Empower` caps at the last tier (High Multiverse) and stats at 99. Relation is clamped to −3…+3.
 - Street (L=0) is the deepest layer; zooming in there only logs a message.
-- **Tier scale stops at 4-A (Multi-Solar System), but layers go up to Multiverse.** `BASE` puts Galaxy at 6-C, Universe at 5-C
-  and Multiverse at 4-C, so "universe-scale" NPCs are only star-level. Needs a longer scale (see PRD).
+- Each layer's NPCs start at its `BASE` tier + 0–2 (Planet: Town–Mountain, Multiverse: Low Multiverse–Multiverse).
+  The hero stays City Block level everywhere, so the card says "Tiny at this scale" from the Planet layer up.
+- Canvas name labels are drawn above the tile with no clamping: a selected character in row 0 or near the right edge gets its label cut off.
 - `innerHTML` is used for the card, tooltip and breadcrumb. Safe today (all text is generated from fixed word lists),
   but becomes an XSS risk if user-typed names are ever added.
 - Canvas colours are hard-coded in `P`, so dark/light theme only affects the page chrome, not the map.
