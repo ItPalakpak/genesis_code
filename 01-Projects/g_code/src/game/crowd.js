@@ -40,12 +40,14 @@ function sidewalkLines(first, count, every) {
 const isTrail = (g) => g.some((cell) => cell.n === NAMES.road && cell.label === 'trail');
 
 // Passers-by on a street: none on natural streets (civ null) or trails.
-export function makeCrowd(g, seed, civ) {
+// `blocked`: tiles with something on them that fills the tile at people's height (game/obstacles.js lowObstacles).
+export function makeCrowd(g, seed, civ, blocked = new Set()) {
   const rows = g.length / W;
   const frame = streetFrame(seed);
   const crowd = {
     rows,
     g,
+    blocked,
     base: frame.base,
     gx0: frame.gx0,
     gy0: frame.gy0,
@@ -106,10 +108,11 @@ const cellAt = (crowd, x, y) => {
     ty = Math.floor(y);
   return tx < 0 || ty < 0 || tx >= W || ty >= crowd.rows ? null : crowd.g[ty * W + tx];
 };
-// A sidewalk spot: on the map, not water and not the road itself.
+// A sidewalk spot: on the map, not water, not the road itself and not through a bush or a fountain.
 function walkable(crowd, { x, y }) {
   const cell = cellAt(crowd, x, y);
-  return !!cell && cell.n !== NAMES.water && cell.n !== NAMES.road;
+  if (!cell || cell.n === NAMES.water || cell.n === NAMES.road) return false;
+  return !crowd.blocked.has(Math.floor(y) * W + Math.floor(x));
 }
 
 // The next corner along p's line in its direction, or just past the map's edge if there is none.
@@ -132,6 +135,7 @@ function segment(crowd, p) {
     const cell = cellAt(crowd, along(pos).x, along(pos).y);
     if (!cell) return road ? null : 'out'; // nobody walks off the map across a road with no crossing
     if (cell.n === NAMES.water) return null;
+    if (crowd.blocked.has(Math.floor(along(pos).y) * W + Math.floor(along(pos).x))) return null;
     if (cell.n === NAMES.road) road = true;
   }
   return road ? 'cross' : 'walk';

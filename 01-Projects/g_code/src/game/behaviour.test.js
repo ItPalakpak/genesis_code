@@ -17,7 +17,8 @@ import {
 } from './behaviour.js';
 
 const water = { n: NAMES.water },
-  land = { n: NAMES.grass };
+  land = { n: NAMES.grass },
+  beach = { n: NAMES.sand }; // open land with no trees, for hand-made streets
 
 describe('choosing what to do next', () => {
   it('never does the same kind of thing twice in a row', () => {
@@ -186,7 +187,7 @@ describe('at the water', () => {
     state.path = STREET;
     state.views = {};
     state.view = currentView();
-    state.view.g = Array.from({ length: W * H }, (_, i) => (i % W >= 10 && i % W <= 14 ? water : land));
+    state.view.g = Array.from({ length: W * H }, (_, i) => (i % W >= 10 && i % W <= 14 ? water : beach));
     state.controlled = hero;
     Object.assign(hero, { x: 0, y: 0 });
     state.frame = 0;

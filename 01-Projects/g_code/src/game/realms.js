@@ -6,6 +6,7 @@
 // Seeds: same as the key, except a realm re-made with "Add realm" carries '@gen', so its whole subtree is regenerated.
 import { keyP, mk, gen, placeName, P, NAMES, W, H } from './world.js';
 import { interchangeLand, HIGHWAY_FROM } from './highways.js';
+import { clearSpot } from './obstacles.js';
 import { streetLook, dressStreet, seaField, wildStreet } from './streetLook.js';
 import { civLevel } from './civilization.js';
 import { factionsFor, linkParents } from './factions.js';
@@ -137,6 +138,7 @@ export function buildView(world, root, path) {
   decorate(world, view, root, path);
   view.name = realmName(world, root, path);
   view.npcs.forEach((npc, i) => {
+    Object.assign(npc, clearSpot(view, npc.x, npc.y)); // nobody starts inside a tree
     npc.home = view.name;
     npc.id = `${key}#${i}`; // stable across reloads: the story chronicle remembers characters by id
   });

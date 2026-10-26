@@ -148,8 +148,8 @@ describe('routes on a street', () => {
   it('walks round a building wall through its gap instead of through it', () => {
     const view = START_STREET();
     expect(view.L).toBe(0);
-    // a hand-made street: open ground, a wall of buildings at x = 10 with a gap at y = 20
-    view.g = Array.from({ length: W * H }, () => ({ n: NAMES.grass, c: '#4f8a3c' }));
+    // a hand-made street: open ground (sand, so no trees grow in the way), a wall of buildings at x = 10 with a gap at y = 20
+    view.g = Array.from({ length: W * H }, () => ({ n: NAMES.sand, c: '#d8c48a' }));
     for (let y = 0; y < H; y++) if (y !== 20) view.g[y * W + 10] = { n: NAMES.bld, c: '#8a5a44' };
     vi.spyOn(Math, 'random').mockReturnValue(0.99);
     const npc = view.npcs[0];

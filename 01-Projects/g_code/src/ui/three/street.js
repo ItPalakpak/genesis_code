@@ -10,6 +10,7 @@ import {
   streetHeight,
   tileToWorld,
   streetPlants,
+  plantLook,
   streetLandscape,
 } from '../../game/space.js';
 import { streetStructures, parkFeatures, featureCubes } from '../../game/structures.js';
@@ -59,21 +60,22 @@ const BOAT = [
 ];
 const BOAT_LOOK = { hull: [BARK, '#6b4a2b'], mast: [BARK, '#4a3426'], sail: [NAMES.ice, '#f4f1e8'] };
 
-// Trees, bushes and flowers on the park tiles, standing on top of each tile's column.
+// Trees, bushes and flowers on the park tiles, standing on top of each tile's column, each at its own size
+// (plantLook). Placed from the map's own seed, as game/obstacles.js does, so characters walk round exactly these.
 // Returns the set of planted tiles, so park features go elsewhere. Tiles opened down to a subway station (`open`)
 // get no plant and count as taken.
 function addPlants(blocks, view, seed, look, open) {
   const planted = new Set(open);
-  for (const plant of streetPlants(view.g, seed, look)) {
+  for (const plant of streetPlants(view.g, view.seed, look)) {
     if (open.has(plant.y * W + plant.x)) continue;
     planted.add(plant.y * W + plant.x);
     const p = tileToWorld(plant.x, plant.y);
     const ground = streetHeight(view.g[plant.y * W + plant.x], plant.x, plant.y, seed);
+    const plantSeed = view.seed + ':' + plant.x + ',' + plant.y;
+    const cube = PLANT_CUBE * plantLook(plant.kind, plantSeed).scale;
     const place = (x, y, z, m) =>
-      m
-        .makeScale(PLANT_CUBE, PLANT_CUBE, PLANT_CUBE)
-        .setPosition(p.x + x * PLANT_CUBE, ground + (y + 0.5) * PLANT_CUBE, p.z + z * PLANT_CUBE);
-    addPlant(blocks, plant.kind, seed + ':' + plant.x + ',' + plant.y, place, { x: plant.x, y: plant.y });
+      m.makeScale(cube, cube, cube).setPosition(p.x + x * cube, ground + (y + 0.5) * cube, p.z + z * cube);
+    addPlant(blocks, plant.kind, plantSeed, place, { x: plant.x, y: plant.y });
   }
   return planted;
 }
@@ -153,7 +155,7 @@ function skyIslandGroup(seed, look) {
 // Fountains, lamp posts and benches on park tiles without a plant.
 function addFeatures(blocks, view, seed, look, planted) {
   const m = new THREE.Matrix4();
-  for (const feature of parkFeatures(view.g, seed, planted))
+  for (const feature of parkFeatures(view.g, view.seed, planted))
     for (const c of featureCubes(feature, look.water)) {
       m.makeScale(c.s, c.s, c.s).setPosition(c.x - W / 2, GROUND + c.y + c.s / 2, c.z - H / 2);
       blocks.add(c.mat, c.c, 0, m, { x: feature.x, y: feature.y });

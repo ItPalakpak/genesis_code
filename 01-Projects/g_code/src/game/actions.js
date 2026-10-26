@@ -1,5 +1,6 @@
 // Player actions. Each one changes `state` and returns the story line to log (or null). The UI re-renders after.
 import { TIERS, tierLabel, LAYERS, BASE, W, H, NAMES } from './world.js';
+import { obstacles, clearSpot } from './obstacles.js';
 import { checkCustom, decorate, MAX_CUSTOM } from './custom.js';
 import { state, hero, currentView, characterAt, factionName, fullName, tell } from './state.js';
 import { fight, pick, clamp } from './sim.js';
@@ -12,8 +13,10 @@ const TALK_TOPICS = ['old wars', 'the stars above', 'debts owed', 'a shared enem
 
 export function enter(x, y) {
   const v = (state.view = currentView());
-  hero.x = x;
-  hero.y = y;
+  // never arrive inside a tree or a fountain: the nearest tile beside it instead
+  const spot = clearSpot(v, x, y);
+  hero.x = spot.x;
+  hero.y = spot.y;
   hero.step = null; // arriving in a new realm is a jump, not a walk
   state.controlled = hero;
   state.selected = null;
@@ -78,6 +81,8 @@ export function move(dx, dy) {
   const c = state.controlled;
   const x = clamp(c.x + dx, 0, W - 1),
     y = clamp(c.y + dy, 0, H - 1);
+  // trees, bushes and fountains are solid (rooftops are not: the hero may stand on a building)
+  if (state.view.L === 0 && c.act?.kind !== 'fly' && obstacles(state.view).has(y * W + x)) return;
   if (x !== c.x || y !== c.y) startStep(c, x, y, state.frame, PACE.player);
 }
 

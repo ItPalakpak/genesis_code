@@ -4,6 +4,7 @@ import { state, characters } from '../game/state.js';
 import { civLevel } from '../game/civilization.js';
 import { makeTraffic, stepTraffic, vehicleSpot } from '../game/traffic.js';
 import { makeCrowd, stepCrowd, spotOf, crowdSpots } from '../game/crowd.js';
+import { lowObstacles } from '../game/obstacles.js';
 import { streetHighways } from '../game/highways.js';
 import { makeHighwayTraffic, stepHighway } from '../game/highwayTraffic.js';
 import { makeSkyTraffic, stepSky } from '../game/skyTraffic.js';
@@ -60,7 +61,7 @@ export function liveTraffic() {
     live = {
       view,
       traffic: makeTraffic(view.g, view.seed, civ),
-      crowd: makeCrowd(view.g, view.seed, civ),
+      crowd: makeCrowd(view.g, view.seed, civ, lowObstacles(view)),
       highway: makeHighwayTraffic(streetHighways(view.g, view.seed, civ), view.seed),
       sky: makeSkyTraffic(view.g, view.seed, civ),
       t: 0,
