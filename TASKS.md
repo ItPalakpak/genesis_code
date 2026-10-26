@@ -9,7 +9,6 @@ project: "[[g_code]]"
 ## Next
 
 ## Backlog
-- [ ] Measure 3D speed at full-window size on the laptop (not measured: browser pane was hidden); cap the pixel ratio if it drops
 - [ ] At full zoom-out the low-detail ring comes into the foreground; consider full detail for ring 2 or a closer zoom limit
 - [ ] Territory in the 3D views (today 2D only)
 - [ ] Hunters attack the hero every few ticks forever and dominate the story; let a hunter lose interest after a decisive win
@@ -26,6 +25,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] 3D speed at full window (1920×1080 buffer): 143–144 fps on Planet–Multiverse, Street 134 fps, zoomed-out street 130 fps / p95 10.2 ms; pixel-ratio cap 1 only reached 137 fps, so no cap (cost is block count, not pixels) (2026-10-26)
 - [x] Full-window realm view: map fills the window, floating top bar, story panel, tabbed side panel (Character / Realm / World) and bottom control bar; phone bottom sheet with a Story tab; opens in 3D; ADR [[0008-g-code-full-window-realm-view]] (2026-10-26)
 - [x] Double-click a neighbouring street in 3D (ground, structures, far ring or a standing character) to walk across, arriving on that tile; hover names the street; 307 tests (2026-10-26)
 - [x] Seamless streets (one planet-wide layout, coastlines from the planet's oceans, save v7) and a horizon: the 8 neighbouring streets in full with their characters standing, 16 more in low detail into the fog; Street 144 fps / p95 7.6 ms once built (~0.24 s to build); 304 tests (2026-10-26)
