@@ -1,10 +1,21 @@
 // Simulation: fights and the per-tick world update. No DOM; functions return story lines for the UI to log.
-import { duel, tierLabel, W, H, FLAV } from './world.js';
+import { duel, tierLabel, W, H, FLAV, NAMES } from './world.js';
 import { state, hero, characters, fullName, tell } from './state.js';
 import { advance } from './story.js';
 import { PACE, startStep, stepDone } from './motion.js';
 import { findPath, nearestOpen } from './paths.js';
-import { idle, walkTo, runTo, fightWith, pause, nextActivity, stepMotion, LENGTH } from './behaviour.js';
+import {
+  idle,
+  walkTo,
+  runTo,
+  fightWith,
+  pause,
+  nextActivity,
+  stepMotion,
+  goalScore,
+  remember,
+  LENGTH,
+} from './behaviour.js';
 
 export const HURT_TICKS = 4;
 
@@ -73,13 +84,31 @@ function runFrom(c, from) {
 }
 
 // Somewhere to go: a random open tile not far away, or null.
+// Somewhere to go: the best of a few open tiles round about, going on rather than back (goalScore), or null.
+const GOAL_TRIES = 10;
 function pickGoal(c) {
-  const spot = openNear(
-    c.x + Math.round((Math.random() * 2 - 1) * WANDER_TILES),
-    c.y + Math.round((Math.random() * 2 - 1) * WANDER_TILES),
-  );
-  return spot && (spot.x !== c.x || spot.y !== c.y) ? spot : null;
+  const spots = [];
+  for (let k = 0; k < GOAL_TRIES; k++) {
+    const spot = openNear(
+      c.x + Math.round((Math.random() * 2 - 1) * WANDER_TILES),
+      c.y + Math.round((Math.random() * 2 - 1) * WANDER_TILES),
+    );
+    if (spot) spots.push(spot);
+  }
+  for (const strict of [true, false]) {
+    let best = null,
+      bestScore = -Infinity;
+    for (const spot of spots) {
+      const score = goalScore(c, spot, strict);
+      if (score > bestScore) [best, bestScore] = [spot, score];
+    }
+    if (best) return best;
+  }
+  return null;
 }
+
+const SHORE_PAUSE = 1; // ticks at the water's edge before wading in or stepping into the boat
+const SHAKE_OFF = 2; // ticks shaking off after climbing out
 
 // One step along the route to the activity's destination: 'moved', 'arrived', or 'stuck' (no way there).
 function stepAlong(c, kind) {
@@ -90,6 +119,13 @@ function stepAlong(c, kind) {
   const next = route[0];
   const g = state.view.g;
   const motion = stepMotion(c, g[c.y * W + c.x], g[next.y * W + next.x], kind);
+  const boarding = motion === 'row' && g[c.y * W + c.x].n !== NAMES.water;
+  const edge = next.x + ',' + next.y;
+  if ((motion === 'wadeIn' || boarding) && a.edge !== edge) {
+    a.edge = edge; // stop at the water's edge first
+    a.hold = { why: 'edge', until: state.frame + SHORE_PAUSE };
+    return 'moved';
+  }
   const pace =
     kind === 'fly' ? PACE.fly : SWIM_MOTIONS.has(motion) ? PACE.swim : kind === 'run' ? PACE.run : PACE.walk;
   startStep(c, next.x, next.y, state.frame, pace, motion);
@@ -102,6 +138,7 @@ function moveOn(c) {
   const last = c.act?.kind;
   const goal = last === 'idle' || Math.random() < 0.5 ? pickGoal(c) : null;
   c.act = nextActivity(c, f, Math.random, { street: state.view.L === 0, goal });
+  if (c.act.kind === 'walk' || c.act.kind === 'fly') remember(c, c, c.act);
   syncTarget(c);
 }
 
@@ -115,7 +152,10 @@ function moveNpc(c) {
   if (c.rel <= -2 && !flying(c)) {
     // a hunter runs at the controlled character, to the nearest spot it can reach
     const spot = nearestOpen(state.view, state.controlled.x, state.controlled.y) || state.controlled;
+    const before = c.act;
+    if (before?.hold && f < before.hold.until) return; // still pausing at the water's edge
     c.act = runTo(f, spot.x, spot.y);
+    c.act.edge = before?.edge; // the chase is rebuilt every tick; keep "already paused at this edge"
     syncTarget(c);
     if (stepAlong(c, 'run') !== 'moved') {
       c.act = idle(f, Math.random, 'run');
@@ -131,6 +171,15 @@ function moveNpc(c) {
   if (a.kind === 'idle') {
     if (f >= a.until) moveOn(c);
   } else if (a.kind === 'walk' || a.kind === 'run') {
+    if (a.hold) {
+      if (f < a.hold.until) return; // at the water's edge, or shaking off
+      a.hold = null;
+    }
+    if (c.step?.motion === 'climbOut' && a.shookAt !== c.step.at) {
+      a.shookAt = c.step.at;
+      a.hold = { why: 'shake', until: f + SHAKE_OFF };
+      return;
+    }
     if (f >= a.until || stepAlong(c, a.kind) !== 'moved') {
       c.act = a.kind === 'run' ? pause(f, 'breath', Math.random) : idle(f, Math.random, 'walk');
       syncTarget(c);

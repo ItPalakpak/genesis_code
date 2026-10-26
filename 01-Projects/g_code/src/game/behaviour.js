@@ -5,7 +5,9 @@
 //   run   — away from a fight at a run, then 'breath': stop and catch their breath
 //   fight — square up and trade blows for a few ticks (sim.js resolves it), then 'recover' or run
 //   fly   — 'takeoff', 'cruise' over the rooftops, 'land', then stand
-// The same kind never follows itself; every activity has a length or a destination and a limit.
+// The same kind never follows itself; every activity has a length or a destination and a limit. Destinations keep
+// to the way a character was heading and avoid places it just left (goalScore), so nobody paces back and forth.
+// At the water a walker stops at the edge before wading in, and shakes off after climbing out (`act.hold`).
 // Pure: the simulation (sim.js) moves characters and calls these to decide and to describe what they are doing.
 import { hs, NAMES } from './world.js';
 
@@ -108,4 +110,28 @@ export function flightHeight(c, t) {
   if (a.phase === 'takeoff') return ease;
   if (a.phase === 'land') return 1 - ease;
   return 1;
+}
+
+// Where to go next should feel like a walk, not a shuttle: keep roughly the way the character was heading and never
+// go back to somewhere it just left. Higher is better; -Infinity rules a spot out. `strict` false drops the heading
+// rule (for a dead end), but never the memory.
+const RECENT = 4; // places remembered
+const NEAR_RECENT = 3; // tiles: closer than this to a remembered place counts as going back
+export function goalScore(c, spot, strict = true) {
+  const dx = spot.x - c.x,
+    dy = spot.y - c.y,
+    d = Math.hypot(dx, dy);
+  if (d < 2) return -Infinity;
+  if ((c.recent ?? []).some((r) => Math.hypot(r.x - spot.x, r.y - spot.y) < NEAR_RECENT)) return -Infinity;
+  const h = c.heading;
+  const ahead = h ? (dx * h.x + dy * h.y) / d : 0; // -1 straight back … 1 straight on
+  if (strict && ahead < -0.2) return -Infinity;
+  return ahead + d / 10;
+}
+
+// Remembers a journey from `from` to `to`: the way it heads, and the place it left.
+export function remember(c, from, to) {
+  const d = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+  c.heading = { x: (to.x - from.x) / d, y: (to.y - from.y) / d };
+  c.recent = [...(c.recent ?? []), { x: from.x, y: from.y }].slice(-RECENT);
 }
