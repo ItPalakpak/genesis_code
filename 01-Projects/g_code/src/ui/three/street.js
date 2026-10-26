@@ -13,6 +13,7 @@ import {
   streetLandscape,
 } from '../../game/space.js';
 import { streetStructures, parkFeatures, featureCubes } from '../../game/structures.js';
+import { onWater } from '../../game/figure.js';
 import { streetLook, streetBoats } from '../../game/streetLook.js';
 import { islandVoxels, skyIslands } from '../../game/islands.js';
 import { SOIL, BARK, tileVariant } from '../../game/pixelPatterns.js';
@@ -180,7 +181,7 @@ export function buildStreet(view, seed) {
       const i = y * W + x;
       const height =
         view.g[i].n === NAMES.bld ? GROUND + (tops.get(i) ?? 0) : streetHeight(view.g[i], x, y, seed);
-      return { at: new THREE.Vector3(p.x, height, p.z), up: UP };
+      return { at: new THREE.Vector3(p.x, height, p.z), up: UP, water: onWater(view.g[i]) };
     },
     size: 1, // characters are one block wide
     look: {

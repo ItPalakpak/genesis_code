@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { NAMES, P, W, H, hs } from '../../game/world.js';
 import { PLANET_TYPES, PLANET_SIZES, planetType, planetSize, planetCities } from '../../game/planetTypes.js';
 import { islandVoxels, planetIslands } from '../../game/islands.js';
+import { onWater } from '../../game/figure.js';
 import {
   GLOBE_R,
   GLOBE_LAYER,
@@ -216,7 +217,8 @@ export function buildPlanet(view, seed) {
     world,
     stand(x, y) {
       const up = v3(globeUp(x, y));
-      return { at: up.clone().multiplyScalar(globeSurface(view.g[y * W + x]) * scale), up };
+      const cell = view.g[y * W + x];
+      return { at: up.clone().multiplyScalar(globeSurface(cell) * scale), up, water: onWater(cell) };
     },
     size: 0.45, // smaller than a block: the planet is the star here
     look: {
