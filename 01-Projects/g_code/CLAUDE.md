@@ -41,7 +41,7 @@ g_code/
 │  │  ├─ traffic.js        # vehicles, lanes, signal cycle, following, turns; crowd.js = passers-by on sidewalks and crossings
 │  │  ├─ subway.js         # subway lines under main roads, stations + openings, planet-wide train timetable, tunnel boxes
 │  │  ├─ elevated.js       # monorails (north-south) and suspended trains (east-west) on pylons over roads, Type I+
-│  │  ├─ highways.js       # elevated highways + cloverleaf interchanges, interchange land; highwayTraffic.js = cars on lanes and ramps
+│  │  ├─ highways.js       # elevated highways, decks, gantries, interchange land; interchange.js = stack ramps; highwayTraffic.js = cars
 │  │  ├─ skyTraffic.js     # flying cars in sky lanes over the roads, Type II+ (second tier from Type III)
 │  │  ├─ islands.js        # floating island shapes; where they float over planets and in street skies
 │  │  ├─ motion.js         # steps that take time (from, at, ticks, motion); paths.js = Dijkstra routes round buildings/water
@@ -54,7 +54,7 @@ g_code/
 │  │  ├─ narrator.js       # beats → chapters + prose (trait voices, callbacks, pacing); book.js keeps the pages
 │  │  ├─ sim.js            # fight() and tick(): NPC movement, fights, flavour lines
 │  │  ├─ actions.js        # player actions (zoom, move, talk…, addCustom); each returns a story line
-│  │  ├─ save.js           # save format v12 (+ story): snapshot() / restore() with full validation (v1–v11 load)
+│  │  ├─ save.js           # save format v13 (+ story): snapshot() / restore() with full validation (v1–v12 load)
 │  │  ├─ custom.js         # player-made characters: checkCustom(), decorate(), esc()
 │  │  └─ *.test.js         # Vitest tests next to each module
 │  ├─ ui/                  # DOM only: reads `state`, calls game/ functions
@@ -154,7 +154,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - **Hybrid world:** generated realms need no storage; `state.realms[key]` only exists for a realm the player named, described,
   added on a tile (`kind`, `gen`) or erased (`deleted`). Erasing removes the realm's views and every record below it.
   The original multiverse keeps bare keys (`root`, `12,8`…) so old saves and the starting path stay identical.
-- **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** v12 = v11 fields, made after every second road became a 4-lane main road; v11 = v10 fields, made after lots round highway interchanges (Type I+) became park; v10 = v9 fields, made after streets got 10 NPCs (`npcCount`; a v9 street's 6 keep their state, the 4 new ones start fresh); v9 = v8 fields, made after natural planets' streets became wild land; v8 = v7 fields, made after roads became two lanes wide; v7 = v6 fields, made after streets became one seamless planet-wide layout (every street's ground changed); v6 = v5 fields, made after streets started following their planet (a v5 save's characters on an ocean-tile street may now stand on water); v5 = v4 fields, made after the 2026-10-26 terrain fix; v4 adds `story` (chronicle + pages); v3 adds `root`, `multiverses`, `realms`; v2 stores the path, hero x/y/tier/stats,
+- **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** v13 = v12 fields, made after interchanges became stacks with cleared land; v12 = v11 fields, made after every second road became a 4-lane main road; v11 = v10 fields, made after lots round highway interchanges (Type I+) became park; v10 = v9 fields, made after streets got 10 NPCs (`npcCount`; a v9 street's 6 keep their state, the 4 new ones start fresh); v9 = v8 fields, made after natural planets' streets became wild land; v8 = v7 fields, made after roads became two lanes wide; v7 = v6 fields, made after streets became one seamless planet-wide layout (every street's ground changed); v6 = v5 fields, made after streets started following their planet (a v5 save's characters on an ocean-tile street may now stand on water); v5 = v4 fields, made after the 2026-10-26 terrain fix; v4 adds `story` (chronicle + pages); v3 adds `root`, `multiverses`, `realms`; v2 stores the path, hero x/y/tier/stats,
   per visited view each NPC's x/y/tier/stats/rel/move target (matched by list index), and a separate `custom` list per view
   (name, colour, faction + numbers). v1–v3 load (they begin a new Chapter I). Not saved: possession, `hurt`, notes.
 - **Changing world generation breaks old saves silently** (NPCs matched by index). Bump `SAVE_VERSION` when `mk`/`gen` output changes; the map fingerprint test in world.test.js fails when it does.
@@ -219,17 +219,24 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   between subway stations. Trains use subway.js `trainsAt` (any line with `spacing`, `stationAt`, `trainLen`, `phase`). 3D drawing
   for both railways is shared in `ui/three/rails.js` (`boxMeshes`, `railTrains`). No stairs up to the elevated stations yet.
 - **Highways (2026-10-26):** `game/highways.js`, Type I+. Over every 8th north-south road (deck top 6.6 = 19.8 m) and every 6th
-  east-west road (8.4 = 25.2 m, so they pass over each other); one lane each way, centre-line pylons clear of junctions. Each crossing
-  is a cloverleaf: per way in, an outer quarter-turn ramp (leaves 19 tiles before, radius 18.5) and a 270° loop (radius 2.5), rising
-  between the levels on a cosine profile; a test checks no two ramps meet at similar heights. `interchangeLand` (in `buildView`,
-  save v11) turns lots within 20 tiles of a crossing into park so no building pokes through a ramp. Ramps reach over the neighbouring
-  streets. `highwayTraffic.js`: gaps, slow-down before a planned ramp, wait at a ramp's end to merge, off at edges and back. Boxes
-  may carry `yaw`/`pitch` (rails.js turns them). Main decks are drawn 20 tiles past each edge.
-- **Flying cars (2026-10-26):** `game/skyTraffic.js`, Type II+: lanes over the roads only (never over lots), north-south at 10.5
-  (31.5 m), east-west at 12.5, a second tier 4 higher from Type III; keep right, gaps, turn at crossings and climb/drop to the new
+  east-west road (8.4 = 25.2 m), both main roads: 4 lanes (2 each way, median barrier, lane dashes, edge lines, asphalt on a
+  concrete slab), widening to 6 inside an interchange (merging lanes). Hammerhead piers on the centre line clear of junctions;
+  noise barriers along the approaches; sign gantries (CITY / EXIT) and a VMS before each exit (`signs`, painted on canvases in 3D).
+- **Stack interchange (2026-10-26):** `game/interchange.js` (after Rex's multi-level interchange sheet). Per way in: a trunk off the
+  outer lane at 30 tiles splits into a right turn (quarter turn to the crossing highway's merging lane; halfway round a branch
+  spirals down a helix in the corner park to the ground road below, where `handOver` gives the vehicle to street traffic) and a
+  left flyover (out right, then over the middle in an X: north-south ones at 11.5, east-west at 10). Ramps stay level while on a
+  main deck and reach the target level before joining, so no deck sits on a deck; tests check every pair of ramps and decks.
+  Grades: right turns 10%, helixes 17%, flyovers ~35% (streets are small). `interchangeLand` (buildView, save v13) clears lots
+  within 30 tiles and every street but the two highway main roads within 23. Elevated lines are kept out of interchanges
+  (monorail on north-south roads 3 and 5 of every 8, suspended on east-west road 3 of every 6); the east-west subway moved to
+  roads 1 of every 3. No on-ramps from the ground yet: highway cars come in at the street edges.
+- **Flying cars (2026-10-26):** `game/skyTraffic.js`, Type II+: lanes over the roads only (never over lots), north-south at 13.5
+  (40.5 m, over the top flyovers), east-west at 15.5, a second tier 4 higher from Type III; keep right, gaps, turn at crossings and climb/drop to the new
   lane (1.5 blocks/s). Tallest structures are ~23 blocks, so lanes stay over roads. ADR [[0010-g-code-city-transport]].
 - **Height bands (2026-10-26):** things that cross over junctions keep their own bands, bottom to top: monorail (elevated.js `BANDS`),
-  suspended railway, north-south highway, east-west highway, north-south sky lane, east-west sky lane. A test in elevated.test.js
+  suspended railway, north-south highway, east-west highway, flyovers (east-west then north-south), north-south sky lane,
+  east-west sky lane. A test in elevated.test.js
   checks every crossing pair (with a truck on a deck, a bus in the sky); change one height and re-run it.
 - **Speed (2026-10-26):** all street simulation (roads, crowd, highway, sky) costs < 0.1 ms a frame. Render fps NOT measured: the
   browser pane throttles frames (8 fps seen while hidden); measure in a normal browser window.

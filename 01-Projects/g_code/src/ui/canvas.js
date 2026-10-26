@@ -13,7 +13,8 @@ import { liveTraffic } from './traffic.js';
 import { spotOf } from '../game/crowd.js';
 import { streetSubway, trainsAt, trackAt, TRAIN, TRAIN_LEN, STATION } from '../game/subway.js';
 import { civLevel } from '../game/civilization.js';
-import { HIGHWAY_COLOURS, DECK } from '../game/highways.js';
+import { HIGHWAY_COLOURS, LEVEL, REACH } from '../game/highways.js';
+import { MAIN_HALF, RAMP_W } from '../game/interchange.js';
 import { highwaySpot } from '../game/highwayTraffic.js';
 import { SKY_PARTS, SKY_COLOURS, skySpot } from '../game/skyTraffic.js';
 import {
@@ -406,28 +407,26 @@ function drawHighways(ctx) {
   if (!live) return;
   const { hw, vehicles } = live.highway;
   const layers = [
-    ...hw.roads.filter((r) => r.axis === 'ns').map((r) => ({ road: r, h: 0 })),
+    ...hw.roads.map((road) => ({ road, h: LEVEL[road.axis] })),
     ...hw.ramps.map((ramp) => ({ ramp, h: ramp.pts.reduce((sum, p) => sum + p.h, 0) / ramp.pts.length })),
-    ...hw.roads.filter((r) => r.axis === 'ew').map((r) => ({ road: r, h: 99 })),
   ].sort((a, b) => a.h - b.h);
   for (const layer of layers) {
-    ctx.fillStyle = ctx.strokeStyle = HIGHWAY_COLOURS.deck;
+    ctx.fillStyle = ctx.strokeStyle = HIGHWAY_COLOURS.asphalt;
     if (layer.road) {
-      const { axis, road, width } = layer.road;
-      const centre = road + width / 2;
+      const { axis, road, centre } = layer.road;
       const line = { axis };
-      lineRect(
-        ctx,
-        line,
-        0,
-        axis === 'ns' ? H : W,
-        centre - DECK.main / 2 - 0.05,
-        centre + DECK.main / 2 + 0.05,
-      );
-      ctx.fillStyle = HIGHWAY_COLOURS.line;
-      lineRect(ctx, line, 0, axis === 'ns' ? H : W, centre - 0.03, centre + 0.03);
+      const len = axis === 'ns' ? H : W;
+      lineRect(ctx, line, 0, len, centre - MAIN_HALF.plain, centre + MAIN_HALF.plain);
+      // six lanes inside an interchange
+      for (const c of hw.crossings) {
+        if ((axis === 'ns' ? c.nsRoad : c.ewRoad) !== road) continue;
+        const at = axis === 'ns' ? c.y : c.x;
+        lineRect(ctx, line, at - REACH, at + REACH, centre - MAIN_HALF.zone, centre + MAIN_HALF.zone);
+      }
+      ctx.fillStyle = HIGHWAY_COLOURS.barrier;
+      lineRect(ctx, line, 0, len, centre - 0.06, centre + 0.06);
     } else {
-      ctx.lineWidth = DECK.lane * T;
+      ctx.lineWidth = RAMP_W * T;
       ctx.beginPath();
       layer.ramp.pts.forEach((p, i) => (i ? ctx.lineTo(p.x * T, p.y * T) : ctx.moveTo(p.x * T, p.y * T)));
       ctx.stroke();

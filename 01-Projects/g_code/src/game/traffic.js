@@ -325,6 +325,23 @@ function comeBack(traffic, v, step) {
   Object.assign(v, { lane: li, p, v: v.top / 2, off: false, plan: null });
 }
 
+// A vehicle coming down a highway ramp joins the street's traffic: on the ground lane running `dir` (+1 / −1)
+// along `axis` at map coordinate `across`, at `along`. It takes the place of a vehicle of the same type waiting off
+// the street, so the views' vehicle counts stay as they were. Returns whether it could join.
+export function handOver(traffic, { axis, dir, across, along }, type) {
+  const li = traffic.lanes.findIndex(
+    (l) => l.axis === axis && l.dir === dir && l.tile === Math.floor(across),
+  );
+  if (li < 0) return false;
+  const lane = traffic.lanes[li];
+  const p = travel(lane, along);
+  if (p < 0 || p >= lane.length || !lane.open[Math.floor(p)]) return false;
+  const v = traffic.vehicles.find((o) => o.off && o.type === type);
+  if (!v || !fits(traffic, li, p, v.len, v)) return false;
+  Object.assign(v, { lane: li, p, v: v.top / 2, off: false, plan: null });
+  return true;
+}
+
 // Runs the traffic from time t for dt seconds. `people` are characters on the map ({ x, y } tile centres).
 export function stepTraffic(traffic, t, dt, people = []) {
   for (let done = 0; done < dt; done += MAX_DT) {

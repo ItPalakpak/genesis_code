@@ -5,6 +5,7 @@ import { W } from '../../game/world.js';
 import { trainsAt, trackAt } from '../../game/subway.js';
 
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
+const SEE_THROUGH = { glass: 0.35, noise: 0.55 }; // skylights; highway noise barrier panels
 const MAX_TRAINS = 3; // per track: a track holds one train every two stations, so at most three reach into a street
 
 // Boxes { x, y, z, w, h, d, kind, c, tile?, yaw?, pitch? } (y = bottom, from the bottom of the ground). `light` glows, `glass` is
@@ -26,8 +27,8 @@ export function boxMeshes(group, boxes, rows) {
         ? new THREE.MeshBasicMaterial({ color: c })
         : new THREE.MeshLambertMaterial({
             color: c,
-            transparent: kind === 'glass',
-            opacity: kind === 'glass' ? 0.35 : 1,
+            transparent: SEE_THROUGH[kind] !== undefined,
+            opacity: SEE_THROUGH[kind] ?? 1,
           });
     const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), material, list.length);
     list.forEach((b, i) => {

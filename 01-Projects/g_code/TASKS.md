@@ -7,7 +7,8 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
-- [ ] F3 Interchange after Rex's multi-level engineering sheet: stack with flyover ramps over the mainline, ramp termini and merging lanes (no stacked decks), overpass structures, 6-lane mainline in the zone with barrier + markings, retaining walls, noise barriers, sign gantries / VMS, slope + drainage details; on/off ramps down to street roads
+- [ ] Interchange on-ramps from the ground roads up to the highways (today only off: helixes down)
+- [ ] Gentler left flyovers (~35% today) once interchanges can be bigger
 - [ ] F4 32×32 block textures (was 16×16): brick joints, window frames, panel lines
 - [ ] F5 Elevated railways, highways and interchanges drawn over the neighbouring streets out to the horizon, with moving trains/cars
 - [ ] F6 Measure render fps in a normal browser window; simplify the far ring if needed
@@ -31,6 +32,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] F3 Stack interchange after Rex's engineering sheet: 4-lane highways widening to 6 with merging lanes, trunk exits splitting into right turns, left flyovers crossing in an X (levels 3/4) and helix ramps down to the ground roads (cars hand over to street traffic); no deck on deck (tests); median barrier, markings, asphalt on concrete, hammerhead piers, noise barriers, sign gantries + VMS, retaining walls; land cleared, elevated lines kept out, save v13; 434 tests. Not drawn: drainage culverts, slope stabilisation, pavement layers below the surface (2026-10-26)
 - [x] F2 Every second road is a 4-lane main road (double yellow, white lane dashes, two lanes each way in traffic), side streets stay 2; bridge lanes are concrete with steel railings (no wood); traffic, crowd, subway, elevated, highways and sky lanes follow each road's width; save v12; 432 tests (2026-10-26)
 - [x] F1 Suspended trains no longer pass through monorail trains at junctions: every crossing layer has its own height band (suspended railway raised to 14–19 m, highways to 20/25 m, sky lanes to 31/37 m); band test; 429 tests (2026-10-26)
 - [x] S7 Flying cars (Type II+, second tier from III) in sky lanes over the roads, 3D + 2D; simulation < 0.1 ms/frame (render fps unmeasured: pane throttled); ADR [[0010-g-code-city-transport]]; 428 tests (2026-10-26)

@@ -13,7 +13,7 @@ import {
   ELEVATED_TRAIN_LEN,
   BANDS,
 } from './elevated.js';
-import { LEVEL, DECK } from './highways.js';
+import { LEVEL, DECK, FLYOVER } from './highways.js';
 import { SKY_LEVEL, SKY_VEHICLES } from './skyTraffic.js';
 
 const KEYS = ['road/planet/3,5', 'road/planet/12,9', 'road/planet/30,14', 'road/planet/7,20'];
@@ -105,10 +105,11 @@ describe('elevated trains', () => {
 });
 
 describe('layers that cross', () => {
-  it('keep their own height bands: monorail, suspended railway, both highways, sky lanes', () => {
+  it('keep their own height bands: monorail, suspended railway, both highways, flyovers, sky lanes', () => {
     const truck = VEHICLES.truck.size[1];
     const train = (kind) => [BANDS[kind][0], BANDS[kind][1]];
     const deck = (axis) => [LEVEL[axis] - DECK.slab, LEVEL[axis] + truck]; // a deck with a truck on it
+    const fly = (axis) => [FLYOVER[axis] - DECK.slab, FLYOVER[axis] + truck];
     const sky = (axis) => [SKY_LEVEL[axis], SKY_LEVEL[axis] + SKY_VEHICLES.skybus.size[1]];
     const apart = ([a0, a1], [b0, b1]) => a1 < b0 || b1 < a0;
     // pairs that meet over a junction: a north-south thing crossing an east-west one
@@ -121,6 +122,11 @@ describe('layers that cross', () => {
       [sky('ns'), sky('ew')],
       [sky('ns'), train('hanging')],
       [deck('ns'), sky('ew')],
+      // the interchange's flyovers: over both decks and each other, under the sky lanes
+      [fly('ns'), fly('ew')],
+      [fly('ew'), deck('ew')],
+      [fly('ns'), deck('ew')],
+      [sky('ns'), fly('ns')],
     ];
     for (const [a, b] of crossings) expect(apart(a, b)).toBe(true);
     // a suspended car hangs clear under its own beam
