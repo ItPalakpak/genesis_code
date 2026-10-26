@@ -1,8 +1,9 @@
 // Planet layer in 3D: the map wrapped round a globe of pixel-art blocks, mountains standing out (snow-capped away
-// from the equator) and oceans sunk low, trees on the forests, block clouds drifting round, a thin blue atmosphere
-// and a starfield. Columns narrow toward the poles, like lines of longitude.
+// from the equator) and oceans sunk low, trees on the forests, block clouds drifting round, an atmosphere glow
+// and a starfield. The planet's type (game/planetTypes.js) colours the air, clouds and snow. Columns narrow toward the poles, like lines of longitude.
 import * as THREE from 'three';
-import { NAMES, P, W, H } from '../../game/world.js';
+import { NAMES, W, H } from '../../game/world.js';
+import { PLANET_TYPES, planetType } from '../../game/planetTypes.js';
 import {
   GLOBE_R,
   GLOBE_LAYER,
@@ -23,7 +24,6 @@ const CORE = 0x5a3d26; // dirt brown, close to the soil blocks
 const PLANT_CUBE = 0.12; // tree cubes on the globe: a tree is about two block layers tall
 const CLOUD_CUBE = 0.45;
 const CLOUD_HEIGHT = GLOBE_R + 3.2; // above the highest mountains (6 layers ≈ 2.1)
-const AIR = '#7ab8ff';
 
 const v3 = (p) => new THREE.Vector3(p.x, p.y, p.z);
 
@@ -65,12 +65,12 @@ function addTrees(blocks, view, seed) {
 }
 
 // Block clouds above the mountains, drifting slowly round the planet. They are not part of the map: no clicks.
-function clouds(seed) {
+function clouds(seed, [colour, opacity]) {
   const list = planetClouds(seed);
   const total = list.reduce((n, c) => n + c.puffs.length, 0);
   const puffs = new THREE.InstancedMesh(
     new THREE.BoxGeometry(1, 1, 1),
-    new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.88 }),
+    new THREE.MeshLambertMaterial({ color: colour, transparent: true, opacity }),
     total,
   );
   const m = new THREE.Matrix4();
@@ -98,6 +98,8 @@ function clouds(seed) {
 }
 
 export function buildPlanet(view, seed) {
+  const type = PLANET_TYPES[planetType(seed)];
+  const snow = type.colours[NAMES.ice][0];
   const blocks = blockSet();
   const m = new THREE.Matrix4();
   for (const col of planetColumns(view.g)) {
@@ -107,17 +109,23 @@ export function buildPlanet(view, seed) {
       const isTile = level === col.h - 1 || col.n === NAMES.mtn; // mountains are rock all the way down
       const r = GLOBE_R + (level + 0.5) * GLOBE_LAYER; // the column's top ends at globeSurface()
       const snowy = col.n === NAMES.mtn && level === col.h - 1 && snowCap(seed, col.x, col.y);
-      const [name, colour] = snowy ? [NAMES.ice, P.ice[0]] : isTile ? [col.n, col.c] : [SOIL, ''];
+      const [name, colour] = snowy ? [NAMES.ice, snow] : isTile ? [col.n, col.c] : [SOIL, ''];
       blocks.add(name, colour, variant, globeBlock(m, col.x, col.y, r), tile);
     }
   }
-  addTrees(blocks, view, seed);
+  if (type.trees) addTrees(blocks, view, seed);
   const world = blocks.build();
   const core = new THREE.Mesh(
     new THREE.SphereGeometry(GLOBE_R + GLOBE_LAYER / 2, 48, 32),
     new THREE.MeshLambertMaterial({ color: CORE }),
   ); // fills the slivers between blocks near the poles
-  world.add(core, starfield(seed), daylight(), clouds(seed), glow(AIR, (GLOBE_R + 3) * 2.4, 0.35));
+  world.add(
+    core,
+    starfield(seed),
+    daylight(),
+    clouds(seed, type.clouds),
+    glow(type.air, (GLOBE_R + 3) * 2.4, 0.35),
+  );
   return {
     world,
     stand(x, y) {

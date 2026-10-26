@@ -7,6 +7,7 @@
 import { keyP, mk, gen, placeName, P, NAMES, W } from './world.js';
 import { streetBiome, tintParks } from './space.js';
 import { factionsFor, linkParents } from './factions.js';
+import { planetType, tintPlanet } from './planetTypes.js';
 
 export const ORIGINAL = 'root';
 export const TOP = 5; // layer index of a multiverse
@@ -111,7 +112,9 @@ export function buildView(world, root, path) {
     const upperL = view.L + 1;
     linkParents(view.fac, factionsFor(upperL, seedKey(world.realms, root, path.slice(0, -1))), upperL, seed);
   }
-  if (view.L === 0) view.g = tintParks(view.g, streetBiome(key)); // same key as the 3D view, so both agree
+  // Same key as the 3D view, so the 2D and 3D maps agree.
+  if (view.L === 0) view.g = tintParks(view.g, streetBiome(key));
+  if (view.L === 1) view.g = tintPlanet(view.g, planetType(key));
   view.baseG = view.g;
   decorate(world, view, root, path);
   view.name = realmName(world, root, path);
