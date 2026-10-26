@@ -7,6 +7,12 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
+- [ ] S2 Vehicles in 3D and 2D: 7 types (instanced), traffic lights that change colour
+- [ ] S3 Crowd: sidewalk pedestrians that wait at crossings; 6 → 10 real NPCs on streets (save v10)
+- [ ] S4 Subway: lines under main roads, station stairs, skylights, `U` underground view
+- [ ] S5 Trains: monorail + hanging train on pylons (Type I+)
+- [ ] S6 Interchanges: elevated highways every few streets, stack/cloverleaf where two cross (Type I+)
+- [ ] S7 Flying cars in sky lanes (Type II+); speed check; docs + ADR 0010
 
 ## Backlog
 - [ ] Tie civilization level to factions, tiers and the story (today it is scenery and a label)
@@ -27,6 +33,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] S1 Traffic logic (`game/traffic.js`): right-hand lanes from the road layout, junction signal cycle (offset from the planet-wide junction, so neighbours agree), safe gaps and smooth braking, stop on red/amber, don't block the box, left/right turns (left yields to oncoming), stop for people, turn round at water; none on natural streets; 387 tests (2026-10-26)
 - [x] No back-and-forth: destinations keep the heading and avoid recently left places; realistic shore transitions (stop at the edge, wade in upright to the waist, lean into a swim, stand up and walk out, shake off; rowers sit down into and stand up out of the boat; ripples in 3D, gradual waterline in 2D); 377 tests (2026-10-26)
 - [x] Natural movement: steps take time and are drawn smoothly (no snapping), real routes round buildings, activities with start/middle/end (idle looks and stretches, walks with wading in, swimming and climbing out or rowing, runs and catching breath, fights that square up and settle, flights with take-off and landing), 3D poses and 2D cues; 370 tests; Street 144 fps (2026-10-26)
 - [x] Kardashev civilizations: levels 0–V rolled top-down (many realms natural), shown and explained in the Realm tab; map pins above the street; planets (cities, bases, spaceports, satellites, ring, elevators, hover cities, warships, shield), advanced street kinds with moving pods/cars, Dyson swarm/sphere, ringworld, caged stars, fleets, star-gates, multiverse lattice; natural streets are wilds and trails (save v9); Type IV realms 136–144 fps; 342 tests; ADR [[0009-g-code-kardashev-civilizations]] (2026-10-26)
