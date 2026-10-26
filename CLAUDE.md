@@ -48,6 +48,7 @@ g_code/
 │  ├─ ui/                  # DOM only: reads `state`, calls game/ functions
 │  │  ├─ canvas.js         # 2D draw loop, tileFromEvent(); view3d.js = 2D/3D switch (V) + 3D mouse; three/ = scene, tileAt() via userData.pick, characters, env, blocks, bodies (decorations, no pick), a builder per layer; pixelArt.js = patterns → cached canvases
 │  │  ├─ panels.js         # breadcrumb, side card, dossier, tooltip, hint (innerHTML + esc)
+│  │  ├─ hud.js            # floating panels: side-panel tabs, folding, --hud-top/--hud-bottom (saved per browser)
 │  │  ├─ input.js          # mouse, keyboard, pad; act() = run action → log → render
 │  │  ├─ controls.js       # action buttons, tempo, Export/Import/New world
 │  │  ├─ addDialog.js      # Add character dialog
@@ -176,8 +177,11 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - `innerHTML` is used for the card, tooltip and breadcrumb. Every character text field goes through `esc()` there;
   any new text you add to those strings must too (the log and canvas use textContent/fillText and are safe).
 - Map tiles/sprites use game colours; canvas labels and selection use theme ink/paper/accent (refreshed on `THEME_EVENT`).
-- Layout: frame → sticky top strip (G_Code | Layer | Realm | Theme) + path bar → two columns (map + log | dossier, actions, realm, world),
-  stacked below 960px; the Layer cell hides below 760px (kit rule). Checked at 375px: no sideways scroll.
+- Layout (ADR [[0008-g-code-full-window-realm-view]]): the map fills the window (`.stage`; the page never scrolls) and the UI
+  floats over it: top bar (G_Code | Layer | Realm | Search, Theme + path), story panel (left), side panel (right; tabs Character
+  = dossier + actions, Realm, World), control bar (bottom, hint above). `ui/hud.js` runs tabs/folding and sets `--hud-top` /
+  `--hud-bottom`. Phones (≤760px): side panel = bottom sheet with a Story tab. Opens in 3D unless the browser chose 2D
+  (`g_code-view`). Element ids are unchanged. Checked at 1366×768 and 375px: no scroll, every control reachable.
 - Mobile: tooltip and double-click zoom need a mouse; pad and Zoom buttons work on touch. UNVERIFIED on a real phone.
 
 ## Working rules for this folder

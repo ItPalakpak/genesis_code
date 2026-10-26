@@ -43,63 +43,198 @@
   outline-offset: 2px;
 }
 
-/* Two columns: map sheet + side column; stacked below 960px */
-.play {
+/* Full-window realm view. The page never scrolls: the map fills the window and every control floats on top of it
+   in panels that scroll inside (hud.js sets --hud-top under the top bar and --hud-bottom over the control bar). */
+.hud-page {
+  padding: 0;
+  height: 100dvh;
+  overflow: hidden;
+}
+.stage {
+  position: fixed;
+  inset: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr);
-}
-.play__map {
-  padding: clamp(14px, 2.4vw, 28px);
-  border-right: 2px solid var(--ink);
-  min-width: 0;
-}
-.play__side {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-@media (max-width: 960px) {
-  .play {
-    grid-template-columns: 1fr;
-  }
-  .play__map {
-    border-right: 0;
-    border-bottom: 2px solid var(--ink);
-  }
-}
-
-/* Map */
-canvas {
-  display: block;
-  width: 100%;
-  max-width: 100%;
-  border: 2px solid var(--ink);
+  place-items: center;
   background: var(--tile);
+}
+.stage canvas {
+  display: block;
   image-rendering: pixelated;
   cursor: crosshair;
 }
-canvas[hidden] {
+.stage canvas[hidden] {
   display: none;
 }
+#c {
+  width: min(100vw, calc(100dvh * 640 / 416)); /* the 2D map keeps its shape and fills one side */
+  height: auto;
+  aspect-ratio: 640 / 416;
+}
 .map3d {
+  position: absolute; /* pinned to the window: in the grid, the canvas and its row would keep growing each other */
+  inset: 0;
+  width: 100%;
+  height: 100%;
   cursor: grab;
 }
 .map3d:active {
   cursor: grabbing;
 }
+
+/* Floating panels */
+.hud {
+  position: fixed;
+  z-index: 10;
+}
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: color-mix(in srgb, var(--paper) 90%, transparent);
+  border: 2px solid var(--ink);
+  box-shadow: 6px 6px 0 var(--ink);
+}
+.hud.hud--top {
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  z-index: 20; /* its Search and Theme pop-ups open over the other panels */
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  box-shadow: 6px 6px 0 var(--ink);
+}
+.hud--top .crumbs {
+  border-bottom: 0;
+}
+.hud--story,
+.hud--side {
+  top: var(--hud-top, 150px);
+  bottom: var(--hud-bottom, 110px);
+}
+.hud--story {
+  left: 12px;
+  width: min(340px, 30vw);
+}
+.hud--side {
+  right: 12px;
+  width: min(380px, 32vw);
+}
+.panel[data-folded] {
+  bottom: auto;
+}
+.panel[data-folded] .panel__body {
+  display: none;
+}
+.panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 2px solid var(--ink);
+}
+.panel[data-folded] .panel__head {
+  border-bottom: 0;
+}
+.panel__head .k {
+  margin: 0;
+  font-family: var(--mono);
+  font-weight: 400;
+}
+.panel__fold {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  font: 600 0.95rem/1 var(--mono);
+  border: 2px solid var(--ink);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+.panel__fold:hover {
+  background: var(--ink);
+  color: var(--paper);
+}
+.panel__fold:focus-visible,
+.tab:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.panel__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px;
+}
+.panel__body.box {
+  border: 0;
+}
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.tab {
+  font: 600 0.7rem/1 var(--mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 8px 10px;
+  border: 2px solid var(--ink);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+.tab:hover,
+.tab[aria-selected='true'] {
+  background: var(--ink);
+  color: var(--paper);
+}
+.tab--sheet {
+  display: none; /* the Story tab only exists in the phone's bottom sheet */
+}
+.pane__k {
+  margin: 16px 0 10px;
+  font-family: var(--mono);
+  font-weight: 400;
+}
+
+/* Control bar along the bottom, under the side panels, with the hover hint above it */
+.hud--controls {
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none; /* the gaps round the bar let clicks through to the map */
+}
+.hud--controls > * {
+  pointer-events: auto;
+}
 .play__hint {
-  min-height: 1.6em;
-  margin: 8px 0 14px;
-  max-width: none;
+  max-width: 100%;
+  margin: 0;
+  padding: 4px 10px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+}
+.play__hint:empty {
+  visibility: hidden;
 }
 .play__nav {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
-  gap: 14px 22px;
+  gap: 10px 16px;
+  padding: 10px 14px;
+  background: color-mix(in srgb, var(--paper) 90%, transparent);
+  border: 2px solid var(--ink);
+  box-shadow: 6px 6px 0 var(--ink);
 }
 .pad {
   display: grid;
@@ -140,20 +275,79 @@ canvas[hidden] {
   color: var(--paper);
 }
 
-/* Side column blocks */
-.side__block {
-  padding: 16px 18px;
-  border-bottom: 2px solid var(--ink);
+/* Phones: the side panel becomes a bottom sheet with a Story tab, sitting on the control bar */
+@media (max-width: 760px) {
+  .hud.hud--top {
+    top: 8px;
+    left: 8px;
+    right: 8px;
+  }
+  .hud--side {
+    top: auto;
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-height: 36dvh;
+  }
+  .tab--sheet {
+    display: inline-block;
+  }
+  .hud--story {
+    display: none;
+  }
+  .hud-page[data-sheet='story'] .hud--story {
+    display: flex;
+    top: auto;
+    left: 8px;
+    right: 8px;
+    width: auto;
+    height: 34dvh;
+  }
+  .hud-page[data-sheet='story'] .hud--story .panel__head {
+    display: none;
+  }
+  .hud-page[data-sheet='story'] .hud--side {
+    bottom: calc(var(--hud-bottom, 110px) + 34dvh - 2px);
+    max-height: none;
+  }
+  .hud-page[data-sheet='story'] #side-body {
+    display: none;
+  }
+  .hud--controls {
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+  }
+  /* pad on the left, a 2 × 2 block of buttons beside it, tempo underneath */
+  .play__nav {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    width: 100%;
+    padding: 8px;
+    gap: 8px;
+  }
+  .play__nav .btnrow {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+  }
+  .play__nav .btn {
+    padding: 8px 6px;
+    font-size: 0.66rem;
+    letter-spacing: 0.06em;
+  }
+  .pad {
+    grid-template-columns: repeat(3, 32px);
+  }
+  .tempo {
+    grid-column: 1 / -1;
+  }
+  .stage {
+    place-items: start center; /* the 2D map sits just under the top bar, clear of the sheet */
+    padding-top: var(--hud-top, 140px);
+  }
 }
-.side__block:last-child {
-  border-bottom: 0;
-}
-.side__block .k {
-  margin: 0 0 10px;
-  font-family: var(--mono);
-  font-weight: 400;
-}
-
 /* Dossier (side card and tooltip) */
 #card {
   font-size: 0.86rem;
@@ -220,18 +414,8 @@ canvas[hidden] {
 }
 
 /* Story log (under the map) */
-.play__log {
-  margin-top: 22px;
-}
-.play__log .k {
-  margin: 0 0 10px;
-  font-family: var(--mono);
-  font-weight: 400;
-}
 .log {
-  height: 360px;
-  overflow-y: auto;
-  padding: 18px clamp(14px, 3vw, 28px);
+  padding: 14px 16px;
 }
 
 /* The book: chapters, paragraphs and system notes (ui/log.js) */
