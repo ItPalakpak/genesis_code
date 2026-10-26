@@ -11,6 +11,8 @@ import {
   SEAT,
   seatedDrop,
   STREET_FIGURE_SIZE,
+  usesPin,
+  PIN,
   METRES_PER_BLOCK,
 } from './figure.js';
 import { NAMES } from './world.js';
@@ -90,5 +92,17 @@ describe('boats', () => {
 
   it('makes a street figure a person of 1.75 m where one block is a 3 m storey', () => {
     expect(FIGURE_HEIGHT * STREET_FIGURE_SIZE * METRES_PER_BLOCK).toBeCloseTo(1.75, 5);
+  });
+});
+
+describe('map pins above the street', () => {
+  it('shows people as figures on the street and as pins from the Planet layer up', () => {
+    expect(usesPin(0)).toBe(false);
+    for (const L of [1, 2, 3, 4, 5]) expect(usesPin(L)).toBe(true);
+  });
+
+  it('stands a pin about as tall as a figure, a thin beacon under a head marker', () => {
+    expect(PIN.beacon[1] + PIN.head * 2).toBeCloseTo(FIGURE_HEIGHT + 0.3, 5);
+    expect(PIN.beacon[0]).toBeLessThan(PIN.head);
   });
 });

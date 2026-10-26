@@ -87,6 +87,12 @@ export const METRES_PER_BLOCK = 3;
 export const PERSON_METRES = 1.75;
 export const STREET_FIGURE_SIZE = PERSON_METRES / METRES_PER_BLOCK / FIGURE_HEIGHT;
 
+// Above the street a person is far too small to see at true scale (a planet is millions of times taller), so from
+// the Planet layer up a character shows as a map pin instead: a beacon line on their spot with a head marker on top,
+// in their colour. Sizes in figure units, like FIGURE_PARTS.
+export const usesPin = (L) => L >= 1;
+export const PIN = { beacon: [0.06, 1.4, 0.06], head: 0.2 };
+
 // Characters on water sit in a small rowboat: canals, sea streets and planet oceans alike. Seated, the hips rest on
 // the bench (the body drops so the hip joint is at SEAT.y), sitting a little aft (SEAT.z), legs straight forward.
 export const onWater = (cell) => cell?.n === NAMES.water || cell?.n === NAMES.ocean;
