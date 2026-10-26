@@ -30,6 +30,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] Characters no longer walk through trees, bushes, cacti or fountains (routes, hero moves, arrival, NPC starts, sidewalk crowd); trees vary in size (0.8–1.3×), leaf shade and autumn colour; 445 tests (2026-10-26)
 - [x] F5 Horizon: the neighbours' elevated railways (moving trains) and highways + interchanges (cars on the main lanes) drawn over both rings, each interchange once; street build ~0.26 s, 292 meshes; 437 tests (2026-10-26)
 - [x] F4 Block textures 32×32 (was 16×16) with finer detail: bevelled bricks, four-pane framed windows with lintels and sills, gravel roofs with vents/skylights, asphalt aggregate, pavement layers, grass blades, pebbles, reflecting glass, brushed metal, bevelled stone; 2D map draws them at 16 px; 435 tests (2026-10-26)
 - [x] F3 Stack interchange after Rex's engineering sheet: 4-lane highways widening to 6 with merging lanes, trunk exits splitting into right turns, left flyovers crossing in an X (levels 3/4) and helix ramps down to the ground roads (cars hand over to street traffic); no deck on deck (tests); median barrier, markings, asphalt on concrete, hammerhead piers, noise barriers, sign gantries + VMS, retaining walls; land cleared, elevated lines kept out, save v13; 434 tests. Not drawn: drainage culverts, slope stabilisation, pavement layers below the surface (2026-10-26)

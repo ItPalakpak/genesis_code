@@ -1,5 +1,6 @@
 // 3D layout of a view: where each grid tile sits in the 3D scene and how tall it stands. No DOM, no Three.js.
 import { W, H, NAMES, P, hs, rng, noise, spiralDensity, multiverseSeeds } from './world.js';
+import { shade } from './pixelPatterns.js';
 
 // Street column heights in blocks. Ground is 2 high so canals (1) sit visibly lower.
 export const GROUND = 2;
@@ -420,19 +421,68 @@ export function tintParks(g, palette) {
 }
 
 // Plants on a street's park tiles: about a third get a tree of the biome's kinds, some a bush or flowers.
+// Plants that fill their tile at people's height: on a tile beside a road they would grow over the sidewalk, so
+// there they give way to flowers.
+const LOW_AND_WIDE = new Set(['bush', 'cactus']);
 export function streetPlants(g, seed, look = plainLook(seed)) {
   const r = rng(hs(seed + ':plants'));
   const plants = [];
+  const rows = g.length / W;
+  const byRoad = (x, y) =>
+    [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ].some(
+      ([dx, dy]) =>
+        g[(y + dy) * W + (x + dx)]?.n === NAMES.road && x + dx >= 0 && x + dx < W && y + dy < rows,
+    );
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       if (g[y * W + x].n !== NAMES.grass) continue;
       const roll = r();
       const pick = r();
+      let kind = null;
       if (roll < 0.35) {
-        if (look.trees.length) plants.push({ x, y, kind: look.trees[Math.floor(pick * look.trees.length)] });
-      } else if (roll < 0.5 && look.flowers) plants.push({ x, y, kind: pick < 0.5 ? 'bush' : 'flowers' });
+        if (look.trees.length) kind = look.trees[Math.floor(pick * look.trees.length)];
+      } else if (roll < 0.5 && look.flowers) kind = pick < 0.5 ? 'bush' : 'flowers';
+      if (kind && LOW_AND_WIDE.has(kind) && byRoad(x, y)) kind = look.flowers ? 'flowers' : null;
+      if (kind) plants.push({ x, y, kind });
     }
   return plants;
+}
+
+// How one plant looks: its size (trees 0.8–1.3 times the usual, bushes a little less), the shade of its leaves (a
+// few steps lighter or darker, and now and then an oak or a bush turned autumn orange, gold or red), its blossom's
+// pink and its bark. Picked from the plant's own seed, so a tree looks the same every visit. Colours come from a
+// short list, so a street's trees stay a few dozen kinds of block.
+const LEAF = {
+  oak: '#3f8a3c',
+  pine: '#2d5a3c',
+  snowpine: '#2d5a3c',
+  palm: '#4f9a3c',
+  jungle: '#2f7a34',
+  bush: '#4a8f3a',
+  cherry: '#3f8a3c',
+  cactus: '#3f8a3c',
+  flowers: '#3f8a3c',
+};
+const AUTUMN = ['#c0782e', '#d4a33a', '#a8452c'];
+const TURNS = new Set(['oak', 'bush']); // the kinds that can show autumn colours
+const BLOSSOM = ['#e8a0c0', '#f4c2d6', '#d77fa8', '#f7f3e8'];
+const BARKS = ['#6b4a2b', '#5a3d24', '#7a5a38'];
+export const LEAF_SHADES = [0.82, 0.91, 1, 1.09, 1.18];
+export const PLANT_SIZES = { tree: [0.8, 1.3], bush: [0.75, 1.1], flowers: [1, 1] };
+const pickOf = (list, seed, salt) => list[hs(seed + salt) % list.length];
+export function plantLook(kind, seed) {
+  const [lo, hi] = PLANT_SIZES[kind === 'bush' || kind === 'flowers' ? kind : 'tree'];
+  const scale = lo + ((hs(seed + ':size') % 1000) / 1000) * (hi - lo);
+  const turned = TURNS.has(kind) && hs(seed + ':autumn') % 100 < 12;
+  const leaf = turned
+    ? pickOf(AUTUMN, seed, ':turned')
+    : shade(LEAF[kind] ?? LEAF.oak, pickOf(LEAF_SHADES, seed, ':shade'));
+  return { scale, leaf, blossom: pickOf(BLOSSOM, seed, ':blossom'), bark: pickOf(BARKS, seed, ':bark') };
 }
 
 // A plant as small cubes ("voxels", a third of a tile wide): x and z run -1…1 across its tile (palm fronds reach

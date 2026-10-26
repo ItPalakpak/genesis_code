@@ -234,6 +234,12 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - **Flying cars (2026-10-26):** `game/skyTraffic.js`, Type II+: lanes over the roads only (never over lots), north-south at 13.5
   (40.5 m, over the top flyovers), east-west at 15.5, a second tier 4 higher from Type III; keep right, gaps, turn at crossings and climb/drop to the new
   lane (1.5 blocks/s). Tallest structures are ~23 blocks, so lanes stay over roads. ADR [[0010-g-code-city-transport]].
+- **Obstacles and trees (2026-10-26):** `game/obstacles.js`: trees, bushes, cacti and fountains are solid (`tileCost` Infinity,
+  hero `move` refused, flyers pass); only dressed streets (`view.look`) have them, so bare test maps stay open. Bushes, cacti and
+  fountains (`lowObstacles`) also keep the sidewalk crowd off; bushes/cacti never grow beside a road. `clearSpot` keeps the hero
+  (`enter`) and generated NPCs (`buildView`) from starting inside one. Plants and park features are placed from `view.seed` in
+  3D too, so drawing and rules agree. `plantLook(kind, seed)`: size 0.8–1.3 (bushes 0.75–1.1), 5 leaf shades, 12% of oaks and
+  bushes in autumn colours, blossom pinks, 3 barks.
 - **Horizon (2026-10-26):** `ui/three/horizon.js` draws the neighbours' elevated railways (trains on the shared timetable,
   `line.offset`) and highways + interchanges (cars on their main lanes only; ramp traffic runs on the current street) over ring 1
   (full detail) and ring 2 (structure only), as one instanced set moved out by each street's offset. Each interchange is drawn

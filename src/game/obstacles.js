@@ -1,0 +1,49 @@
+// What stands in the way on a street besides buildings: trees, bushes and cacti (game/space.js streetPlants) and
+// fountains (structures.js parkFeatures). People walk round them; flyers go over. Flowers, lamps and benches are
+// small enough to step past. The same plants and features as the 3D street draws (both use the map's own seed).
+import { W, H, NAMES } from './world.js';
+import { streetPlants } from './space.js';
+import { parkFeatures } from './structures.js';
+
+const SOLID_FEATURES = new Set(['fountain']);
+const LOW = new Set(['bush', 'cactus']); // fill their tile at people's height, right to its edges
+const cache = new WeakMap(); // per street map: { all, low } sets of blocked tile indices
+const NONE = { all: new Set(), low: new Set() };
+
+// Tiles nobody walks onto (trees, bushes, cacti, fountains).
+export const obstacles = (view) => solidOf(view).all;
+// The ones that reach a tile's edges at people's height (bushes, cacti, fountains): passers-by on the sidewalk strip
+// at a tile's edge keep clear of these, while a tree's trunk stands in the middle under a high canopy.
+export const lowObstacles = (view) => solidOf(view).low;
+
+function solidOf(view) {
+  // only dressed streets (buildView gives them a look) have plants; a bare map (plain mk(), tests) is open
+  if (view.L !== 0 || !view.look) return NONE;
+  if (cache.has(view.g)) return cache.get(view.g);
+  const plants = streetPlants(view.g, view.seed, view.look);
+  const planted = new Set(plants.map((p) => p.y * W + p.x));
+  const all = new Set(plants.filter((p) => p.kind !== 'flowers').map((p) => p.y * W + p.x));
+  const low = new Set(plants.filter((p) => LOW.has(p.kind)).map((p) => p.y * W + p.x));
+  for (const f of parkFeatures(view.g, view.seed, planted))
+    if (SOLID_FEATURES.has(f.kind)) for (const set of [all, low]) set.add(f.y * W + f.x);
+  for (const set of [all, low]) for (const i of set) if (view.g[i].n !== NAMES.grass) set.delete(i); // park only
+  const sets = { all, low };
+  cache.set(view.g, sets);
+  return sets;
+}
+
+// (x, y) if nothing stands there, else the nearest tile beside it that is clear (rooftops count: the hero may stand
+// on a building). For arriving somewhere and for people who would otherwise start inside a tree.
+export function clearSpot(view, x, y) {
+  const solid = obstacles(view);
+  if (!solid.has(y * W + x)) return { x, y };
+  for (let ring = 1; ring < 6; ring++)
+    for (let dy = -ring; dy <= ring; dy++)
+      for (let dx = -ring; dx <= ring; dx++) {
+        const nx = x + dx,
+          ny = y + dy;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring || nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        if (!solid.has(ny * W + nx)) return { x: nx, y: ny };
+      }
+  return { x, y };
+}
