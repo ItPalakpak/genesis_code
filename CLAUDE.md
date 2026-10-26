@@ -34,6 +34,9 @@ g_code/
 │  │  ├─ planetTypes.js    # planet atmospheres (8 types: colours, air, clouds, labels, flooding), sizes, city tiles
 │  │  ├─ streetLook.js     # a street's look from its planet type + planet tile: biome, colours, sea/shore, boats
 │  │  ├─ structures.js     # building lots → rectangles → 28 structure types as cubes; park fountains/lamps/benches
+│  │  ├─ civilization.js   # Kardashev level per realm (top-down, inherited) or null = natural; labels and descriptions
+│  │  ├─ planetCiv.js      # what a planet's civilization built: bases, ports, orbiters, ring, hover cities, warships
+│  │  ├─ spaceCiv.js       # Dyson swarm/sphere, stations, traffic (system); ringworld, caged stars, fleets (galaxy); gates, lattice
 │  │  ├─ roads.js          # road design from lanes: centre dashes, zebra crossings, kerbs, lamps, traffic lights, piers
 │  │  ├─ islands.js        # floating island shapes; where they float over planets and in street skies
 │  │  ├─ figure.js         # 3D character figure parts, colours, limb swing, idle facing; rowboats on water
@@ -43,7 +46,7 @@ g_code/
 │  │  ├─ narrator.js       # beats → chapters + prose (trait voices, callbacks, pacing); book.js keeps the pages
 │  │  ├─ sim.js            # fight() and tick(): NPC movement, fights, flavour lines
 │  │  ├─ actions.js        # player actions (zoom, move, talk…, addCustom); each returns a story line
-│  │  ├─ save.js           # save format v8 (+ story): snapshot() / restore() with full validation (v1–v7 load)
+│  │  ├─ save.js           # save format v9 (+ story): snapshot() / restore() with full validation (v1–v8 load)
 │  │  ├─ custom.js         # player-made characters: checkCustom(), decorate(), esc()
 │  │  └─ *.test.js         # Vitest tests next to each module
 │  ├─ ui/                  # DOM only: reads `state`, calls game/ functions
@@ -143,7 +146,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - **Hybrid world:** generated realms need no storage; `state.realms[key]` only exists for a realm the player named, described,
   added on a tile (`kind`, `gen`) or erased (`deleted`). Erasing removes the realm's views and every record below it.
   The original multiverse keeps bare keys (`root`, `12,8`…) so old saves and the starting path stay identical.
-- **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** v8 = v7 fields, made after roads became two lanes wide; v7 = v6 fields, made after streets became one seamless planet-wide layout (every street's ground changed); v6 = v5 fields, made after streets started following their planet (a v5 save's characters on an ocean-tile street may now stand on water); v5 = v4 fields, made after the 2026-10-26 terrain fix; v4 adds `story` (chronicle + pages); v3 adds `root`, `multiverses`, `realms`; v2 stores the path, hero x/y/tier/stats,
+- **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** v9 = v8 fields, made after natural planets' streets became wild land; v8 = v7 fields, made after roads became two lanes wide; v7 = v6 fields, made after streets became one seamless planet-wide layout (every street's ground changed); v6 = v5 fields, made after streets started following their planet (a v5 save's characters on an ocean-tile street may now stand on water); v5 = v4 fields, made after the 2026-10-26 terrain fix; v4 adds `story` (chronicle + pages); v3 adds `root`, `multiverses`, `realms`; v2 stores the path, hero x/y/tier/stats,
   per visited view each NPC's x/y/tier/stats/rel/move target (matched by list index), and a separate `custom` list per view
   (name, colour, faction + numbers). v1–v3 load (they begin a new Chapter I). Not saved: possession, `hurt`, notes.
 - **Changing world generation breaks old saves silently** (NPCs matched by index). Bump `SAVE_VERSION` when `mk`/`gen` output changes; the map fingerprint test in world.test.js fails when it does.
@@ -161,6 +164,9 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - **Real scale on the street:** 1 block = one 3 m storey; a street figure is 1.75 m (`STREET_FIGURE_SIZE` ≈ 0.39 of the planet-layer
   figure). Roads are 6 m (two lanes), sidewalks 1 m × 15 cm, lamps 7.5 m. In a boat a figure sits (`SEAT`: hips on the bench,
   legs turned forward), in 3D and on neighbours' figures. Pier lanes (water beside them) are plank decks over water.
+- **Civilization (ADR [[0009-g-code-kardashev-civilizations]]):** `civLevel(root, path)` → 0–5 or null (natural). Builders get
+  `ctx = { around, civ }` from scene.js. From the Planet layer up characters are map pins (`usesPin`). Natural streets: `wildStreet`
+  (lots → wild land, roads → trails, no road furniture). Advanced street kinds come from `structureTypesFor(civ)`.
 - **3D characters are block figures** (game/figure.js): they face the way they walk, never the camera; clicks hit any part (`cast.bodies()`).
   Galaxy/Universe/Multiverse have no lights, so the figures' group carries its own hemisphere light there.
   Anyone on a water tile (`onWater`: canal, sea, planet ocean) rides a rowboat: in 3D when `stand()` returns `water`, in 2D a pixel boat.
