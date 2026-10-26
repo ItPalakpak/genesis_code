@@ -7,6 +7,8 @@ import {
   STRUCTURE_TYPES,
   parkFeatures,
   featureCubes,
+  structureTypesFor,
+  ADVANCED_TYPES,
 } from './structures.js';
 import { hasPattern } from './pixelPatterns.js';
 
@@ -131,5 +133,54 @@ describe('park features', () => {
     );
     expect(water.length).toBeGreaterThan(0);
     expect(water.every((c) => c.c === '#123456')).toBe(true);
+  });
+});
+
+describe('structures by civilization level', () => {
+  it('builds advanced kinds only from Type II, and drops old-fashioned ones from Type III', () => {
+    expect(structureTypesFor(1).some((k) => ADVANCED_TYPES.includes(k))).toBe(false);
+    expect(structureTypesFor(2)).toEqual(expect.arrayContaining(ADVANCED_TYPES));
+    expect(structureTypesFor(2)).toContain('windmill');
+    expect(structureTypesFor(3)).not.toContain('windmill');
+    expect(structureTypesFor(3)).toContain('tower');
+  });
+
+  it('puts advanced structures in Type II streets, nowhere in Type I streets', () => {
+    let advanced = 0;
+    for (const key of streets) {
+      const g = gen(0, key);
+      for (const s of streetStructures(g, key, 1).structures) expect(ADVANCED_TYPES).not.toContain(s.kind);
+      advanced += streetStructures(g, key, 2).structures.filter((s) =>
+        ADVANCED_TYPES.includes(s.kind),
+      ).length;
+    }
+    expect(advanced).toBeGreaterThan(0);
+  });
+
+  it('builds every advanced kind from drawable cubes, keeps hovering cubes out of standing heights, and moves along the lot', () => {
+    const seen = new Set();
+    for (const key of streets) {
+      const g = gen(0, key);
+      const { structures, tops } = streetStructures(g, key, 3);
+      for (const s of structures) {
+        seen.add(s.kind);
+        for (const c of s.cubes) expect(hasPattern(c.mat)).toBe(true);
+        const floating = s.cubes.filter((c) => c.float);
+        for (const c of floating) {
+          const i = Math.floor(c.z) * W + Math.floor(c.x);
+          expect(tops.get(i) ?? 0).toBeLessThan(c.y);
+        }
+        for (const m of s.movers) {
+          const points = m.path === 'line' ? [m.from, m.to] : [m.centre];
+          for (const [x, , z] of points) {
+            expect(x).toBeGreaterThanOrEqual(s.rect.x - 1);
+            expect(x).toBeLessThanOrEqual(s.rect.x + s.rect.w + 1);
+            expect(z).toBeGreaterThanOrEqual(s.rect.y - 1);
+            expect(z).toBeLessThanOrEqual(s.rect.y + s.rect.h + 1);
+          }
+        }
+      }
+    }
+    expect([...seen]).toEqual(expect.arrayContaining(ADVANCED_TYPES));
   });
 });

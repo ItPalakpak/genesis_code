@@ -330,8 +330,21 @@ function plain(base) {
   return t;
 }
 
+// Light that glows (holo bands, landing lights, engines): a bright face with a brighter rim. Drawn unlit (blocks.js).
+function glowPanel(base) {
+  const t = canvas16(base);
+  for (let i = 0; i < TILE; i++) {
+    t.set(i, 0, shade(base, 1.3));
+    t.set(0, i, shade(base, 1.3));
+    t.set(i, TILE - 1, shade(base, 1.3));
+    t.set(TILE - 1, i, shade(base, 1.3));
+  }
+  return t;
+}
+
 export const MATERIALS = {
   plain,
+  glow: glowPanel,
   glass: glassPanel,
   metal: metalPanel,
   rooftile: roofTiles,

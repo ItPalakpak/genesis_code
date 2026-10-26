@@ -21,8 +21,9 @@ function texture(name, face, colour, variant) {
   return textures.get(key);
 }
 
-// BoxGeometry faces in order: +x, -x, +y (top), -y (bottom), +z, -z.
+// BoxGeometry faces in order: +x, -x, +y (top), -y (bottom), +z, -z. Glowing blocks ignore the light.
 function materials(name, colour, variant) {
+  if (name === 'glow') return new THREE.MeshBasicMaterial({ map: texture(name, 'top', colour, variant) });
   const side = new THREE.MeshLambertMaterial({ map: texture(name, 'side', colour, variant) });
   const top = new THREE.MeshLambertMaterial({ map: texture(name, 'top', colour, variant) });
   return [side, side, top, side, side, side];
