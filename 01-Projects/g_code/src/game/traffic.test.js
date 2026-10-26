@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { gen, NAMES, W, streetFrame } from './world.js';
-import { roadKind } from './roads.js';
+import { roadKind, streetRoads } from './roads.js';
 import { TRAIL } from './streetLook.js';
 import {
   makeTraffic,
@@ -11,6 +11,8 @@ import {
   canWalk,
   CYCLE,
   VEHICLES,
+  VEHICLE_PARTS,
+  PART_COLOURS,
 } from './traffic.js';
 
 const KEYS = ['road/planet/3,5', 'road/planet/12,9', 'road/planet/30,14'];
@@ -19,11 +21,8 @@ const run = (traffic, seconds, people = [], from = 0) => {
   for (let t = from; t < from + seconds; t += 0.05) stepTraffic(traffic, t, 0.05, people);
 };
 // Gap between two vehicles on the same lane, bumper to bumper.
-const bumperGap = (traffic, a, b) => {
-  const length = traffic.lanes[a.lane].length;
-  const d = Math.min((((b.p - a.p) % length) + length) % length, (((a.p - b.p) % length) + length) % length);
-  return d - (a.len + b.len) / 2;
-};
+const bumperGap = (a, b) => Math.abs(b.p - a.p) - (a.len + b.len) / 2;
+const onMap = (g, { x, y }) => x >= 0 && y >= 0 && x < W && y < g.length / W;
 
 describe('signals', () => {
   it('never gives green to both roads of a junction, and runs a full cycle', () => {
@@ -102,18 +101,33 @@ describe('stepTraffic', () => {
       for (let second = 0; second < 60; second++) {
         run(traffic, 1, [], second);
         for (const v of traffic.vehicles) {
-          const { x, y } = vehicleSpot(traffic, v);
-          expect(cellAt(g, x, y).n).toBe(NAMES.road);
+          if (v.off) continue;
+          const spot = vehicleSpot(traffic, v);
+          if (onMap(g, spot)) expect(cellAt(g, spot.x, spot.y).n).toBe(NAMES.road);
           expect(v.v).toBeLessThanOrEqual(v.top + 1e-9);
           for (const o of traffic.vehicles)
-            if (o !== v && o.lane === v.lane) expect(bumperGap(traffic, v, o)).toBeGreaterThan(0);
+            if (o !== v && !o.off && o.lane === v.lane) expect(bumperGap(v, o)).toBeGreaterThan(0);
         }
       }
       const moved = traffic.vehicles.filter((v, i) => {
+        if (v.off) return true; // drove off the street
         const now = vehicleSpot(traffic, v);
         return Math.hypot(now.x - start[i].x, now.y - start[i].y) > 1;
       });
       expect(moved.length).toBeGreaterThan(traffic.vehicles.length / 2);
+    }
+  });
+
+  it('never locks up: over five minutes every vehicle keeps driving, leaving and coming back', () => {
+    for (const key of [...KEYS, 'x/7,7']) {
+      const traffic = makeTraffic(gen(0, key), key, 0);
+      const lastMoved = new Map();
+      for (let t = 0; t < 300; t += 0.1) {
+        stepTraffic(traffic, t, 0.1);
+        for (const v of traffic.vehicles) if (v.off || v.v > 0.1) lastMoved.set(v, t);
+      }
+      for (const v of traffic.vehicles) expect(lastMoved.get(v)).toBeGreaterThan(240);
+      expect(traffic.vehicles.filter((v) => !v.off).length).toBeGreaterThan(traffic.vehicles.length / 2);
     }
   });
 
@@ -129,14 +143,16 @@ describe('stepTraffic', () => {
   it('stops for a red light before the junction, then goes on green', () => {
     const key = KEYS[0];
     const traffic = makeTraffic(gen(0, key), key, 0);
-    const lane = traffic.lanes.findIndex((l) => l.junctions.length && l.open.every(Boolean));
+    const lane = traffic.lanes.findIndex(
+      (l) => l.junctions.some((j) => j.start >= 7) && l.open.every(Boolean),
+    );
     expect(lane).toBeGreaterThanOrEqual(0);
-    const j = traffic.lanes[lane].junctions[0];
+    const j = traffic.lanes[lane].junctions.find((j) => j.start >= 7);
     const car = traffic.vehicles.find((v) => v.type === 'car') ?? traffic.vehicles[0];
     traffic.vehicles = [
       Object.assign(car, {
         lane,
-        p: (j.start - 6 + 100 * traffic.lanes[lane].length) % traffic.lanes[lane].length,
+        p: j.start - 6,
         v: 0,
         plan: null,
       }),
@@ -169,5 +185,38 @@ describe('stepTraffic', () => {
     run(traffic, 15, [person]);
     expect(car.p + car.len / 2).toBeLessThanOrEqual(10 + 1e-6);
     expect(car.v).toBeLessThan(0.05);
+  });
+});
+
+describe('vehicle parts', () => {
+  it('give every vehicle type boxes that fit its size, with a body and known colours', () => {
+    for (const [type, { size }] of Object.entries(VEHICLES)) {
+      const parts = VEHICLE_PARTS[type];
+      expect(parts.some((part) => part[5] === 'body')).toBe(true);
+      for (const [forward, up, len, h, width, look] of parts) {
+        expect(look === 'body' || PART_COLOURS[look]).toBeTruthy();
+        expect(Math.abs(forward) + len / 2).toBeLessThanOrEqual(size[0] / 2 + 0.02);
+        expect(width).toBeLessThanOrEqual(size[2] * 1.05);
+        expect(up + h).toBeLessThanOrEqual(Math.max(size[1], 0.65) + 1e-9);
+      }
+    }
+  });
+});
+
+describe('live traffic lights', () => {
+  it('list three bulbs per light in place of bulb boxes, each light tied to its road and junction', () => {
+    const key = KEYS[0];
+    const g = gen(0, key);
+    const still = streetRoads(g, key);
+    const live = streetRoads(g, key, { live: true });
+    expect(still.lights).toEqual([]);
+    expect(live.lights.length).toBeGreaterThan(0);
+    expect(still.boxes.length - live.boxes.length).toBe(live.lights.length * 3);
+    for (const light of live.lights) {
+      expect(['ns', 'ew']).toContain(light.axis);
+      expect(light.offset).toBeGreaterThanOrEqual(0);
+      expect(light.offset).toBeLessThan(CYCLE);
+      expect(light.bulbs).toHaveLength(3);
+    }
   });
 });

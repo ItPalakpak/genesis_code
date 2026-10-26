@@ -191,6 +191,10 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   Neighbour views are built but never stored in `state.views`. Camera max distance 90 keeps the world's edge inside the fog.
   Neighbour blocks pick `{x, y, street: {dx, dy}}`: hover names the street, double-click runs `goToStreet` (actions.js; lands on
   that tile), a single click does nothing and Z ignores them.
+- **Traffic (2026-10-26):** `game/traffic.js` runs vehicles on civilized streets (none when natural/trails): right-hand lanes from
+  `roadKind`, a 30 s signal cycle per junction (`junctionOffset` in roads.js, planet-wide so neighbours agree), gaps, red/amber stops,
+  no box blocking, turns, stops for people. Lanes don't wrap: vehicles leave at the edge (`off`) and come back in where there is room.
+  `ui/traffic.js` keeps one live traffic per street view for both 2D and 3D (real seconds, paused at tempo 0; not saved). Neighbour streets have no traffic.
 - **Suns can't be entered** (`canEnter`). 3D clicks: `userData.solid` swallows, `userData.pick` gives a tile, anything else passes through.
 - Hunters (relation ≤ −2) still run at the controlled character and keep fighting it; see the backlog item about hunters.
 - `Empower` caps at the last tier (High Multiverse) and stats at 99. Relation is clamped to −3…+3. Street (L=0) is the deepest layer.
