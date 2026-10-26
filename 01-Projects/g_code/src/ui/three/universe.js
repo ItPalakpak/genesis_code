@@ -6,6 +6,7 @@ import { NAMES, W, H, hs, rng } from '../../game/world.js';
 import { universeAt, universePoint, universeDepth, filamentLinks, webNodes } from '../../game/space.js';
 import { glow, starfield, distantSky } from './env.js';
 import { quasar, blackHole, dustCloud, galaxySwarm } from './bodies.js';
+import { universeCivGroup } from './spaceCiv.js';
 
 const SPACE = 0x020208;
 const POINTS_PER_STRAND = 5;
@@ -141,7 +142,7 @@ function decorations(view, seed, filaments) {
   return group;
 }
 
-export function buildUniverse(view, seed) {
+export function buildUniverse(view, seed, { civ = 0 } = {}) {
   const world = new THREE.Group();
   const filaments = [];
   for (let y = 0; y < H; y++)
@@ -156,6 +157,7 @@ export function buildUniverse(view, seed) {
     starfield(seed),
     pickFloor(seed),
     decorations(view, seed, filaments),
+    universeCivGroup(seed, civ, webNodes(view.g), (x, y) => at(seed, x, y)), // Type IV star-gates
   );
   return {
     world,
