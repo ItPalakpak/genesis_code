@@ -1,7 +1,7 @@
 // Planet types: each planet's atmosphere decides its colours. A type recolours the planet's tiles (2D and 3D agree,
 // like the street park tint), sets the air glow, cloud colour and the sky its streets see, and can give a tile a
 // name that fits (a volcanic world's ocean is a lava sea). Picked from the planet's realm key, so nothing is saved.
-import { hs, NAMES, P } from './world.js';
+import { hs, rng, NAMES, P, W, H } from './world.js';
 
 const tiles = (ocean, sand, forest, hills, mtn, ice) => ({
   [NAMES.ocean]: ocean,
@@ -13,7 +13,8 @@ const tiles = (ocean, sand, forest, hills, mtn, ice) => ({
 });
 
 // `weight`: earthlike planets are the most common. `labels`: shown in the hint instead of the tile kind.
-// `trees`: whether forests grow block trees in 3D. `flood`: an ocean world drowns its lowlands.
+// `trees`: whether forests grow block trees in 3D; `treeKinds` replaces the usual by-latitude mix.
+// `flood`: an ocean world drowns its lowlands.
 export const PLANET_TYPES = {
   earthlike: {
     weight: 3,
@@ -30,6 +31,7 @@ export const PLANET_TYPES = {
     clouds: ['#f3d9b0', 0.6],
     sky: '#f0c48a',
     trees: true,
+    treeKinds: ['cactus', 'cactus', 'palm'],
     colours: tiles(
       ['#2f7f8f', '#358a96'],
       ['#e3b366'],
@@ -46,6 +48,7 @@ export const PLANET_TYPES = {
     clouds: ['#ffffff', 0.95],
     sky: '#d6eaf2',
     trees: true,
+    treeKinds: ['snowpine'],
     colours: tiles(
       ['#5a8fb0', '#6a9cba'],
       ['#cfe0e8'],
@@ -62,6 +65,7 @@ export const PLANET_TYPES = {
     clouds: ['#e8fff4', 0.9],
     sky: '#9fe0c8',
     trees: true,
+    treeKinds: ['jungle', 'palm'],
     colours: tiles(
       ['#1f6f6a', '#26796f'],
       ['#c9b26a'],
@@ -132,6 +136,7 @@ export const PLANET_TYPES = {
     clouds: ['#f0d8ff', 0.8],
     sky: '#c8a8f0',
     trees: true,
+    treeKinds: ['cherry'],
     colours: tiles(
       ['#3a2a6a', '#46337a'],
       ['#e0b0d8'],
@@ -164,4 +169,39 @@ export function tintPlanet(g, typeName) {
     const label = type.labels[n];
     return label ? { ...cell, n, c, label } : { ...cell, n, c };
   });
+}
+
+// Planet sizes: the globe is drawn this much bigger or smaller. Bigger planets carry more cities on their land.
+export const PLANET_SIZES = {
+  small: { scale: 0.75, cities: 0 },
+  medium: { scale: 1, cities: 2 },
+  large: { scale: 1.35, cities: 5 },
+  giant: { scale: 1.75, cities: 9 },
+};
+const SIZE_NAMES = Object.keys(PLANET_SIZES);
+export const planetSize = (key) => SIZE_NAMES[hs(key + ':size') % SIZE_NAMES.length];
+
+const CITY_GROUND = new Set([NAMES.sand, NAMES.forest, NAMES.hills]);
+const CITY_SPREAD = 0.55; // chance each neighbour of a city tile is built up too
+
+// Tiles covered by cities: a seed tile on dry, flat-enough land, spreading to some neighbours. Each tile appears once.
+export function planetCities(g, key) {
+  const r = rng(hs(key + ':cities'));
+  const land = [];
+  g.forEach((cell, i) => CITY_GROUND.has(cell.n) && land.push(i));
+  const taken = new Set();
+  for (let c = 0; c < PLANET_SIZES[planetSize(key)].cities && land.length; c++) {
+    const centre = land[Math.floor(r() * land.length)];
+    taken.add(centre);
+    const cx = centre % W,
+      cy = Math.floor(centre / W);
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) {
+        const x = (cx + dx + W) % W, // the globe wraps east-west
+          y = cy + dy;
+        if (y < 0 || y >= H || r() >= CITY_SPREAD) continue;
+        if (CITY_GROUND.has(g[y * W + x].n)) taken.add(y * W + x);
+      }
+  }
+  return [...taken].sort((a, b) => a - b).map((i) => ({ x: i % W, y: Math.floor(i / W) }));
 }
