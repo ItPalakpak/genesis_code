@@ -12,16 +12,32 @@ describe('poses', () => {
     });
   });
 
-  it('wades into water gradually and climbs out the same way back', () => {
+  it('walks down into the water upright, sinking to the waist, before leaning into a swim', () => {
     const into = (k) => poseFor({ motion: 'wadeIn', k });
-    expect(into(0).pitch).toBe(0);
-    expect(into(0.5).pitch).toBeGreaterThan(0);
-    expect(into(1).pitch).toBeGreaterThan(into(0.5).pitch);
-    expect(into(1).drop).toBeLessThan(0); // sunk to the shoulders
+    expect(into(0).pitch).toBeCloseTo(0, 10);
+    expect(into(0).drop).toBeCloseTo(0, 10);
+    expect(into(0.3).pitch).toBe(0); // still walking down, upright
+    expect(into(0.3).drop).toBeLessThan(0); // the water rising up the legs
+    expect(into(0.3).drop).toBeGreaterThan(into(0.6).drop);
+    expect(into(0.8).pitch).toBeGreaterThan(0); // now leaning into the swim
+    expect(into(1).pitch).toBeCloseTo(poseFor({ motion: 'swim' }).pitch, 5);
+    expect(into(1).drop).toBeCloseTo(poseFor({ motion: 'swim' }).drop, 5);
+  });
+
+  it('comes out of a swim by standing up first, then walking up out of the water', () => {
     const out = (k) => poseFor({ motion: 'climbOut', k });
-    expect(out(0).pitch).toBeCloseTo(into(1).pitch, 5);
-    expect(out(1).pitch).toBe(0);
+    expect(out(0).pitch).toBeCloseTo(poseFor({ motion: 'swim' }).pitch, 5);
+    expect(out(0.35).pitch).toBeCloseTo(0, 5); // standing in the shallows
+    expect(out(0.6).pitch).toBe(0);
+    expect(out(0.6).drop).toBeGreaterThan(out(0.35).drop); // rising out of the water
     expect(out(1).drop).toBeCloseTo(0, 10);
+  });
+
+  it('looks down at the water before going in, and shakes off after coming out', () => {
+    const edge = poseFor({ act: { kind: 'walk', hold: { why: 'edge' } } });
+    expect(edge.pitch).toBeGreaterThan(0);
+    const shake = (t) => poseFor({ act: { kind: 'walk', hold: { why: 'shake' } }, t }).twist;
+    expect(Math.sign(shake(0.07))).not.toBe(Math.sign(shake(0.21)));
   });
 
   it('swims flat at the surface with the arms taking turns', () => {

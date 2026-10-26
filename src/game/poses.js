@@ -18,11 +18,53 @@ function stride(t, amount, run) {
 
 // `act` is c.act, `motion` the step's motion while a step is under way (else null), `k` how far along the step,
 // `share` how far through the current activity phase (0…1), `t` seconds (for strides and strokes), `walk` 0…1.
-export function poseFor({ act, motion, k = 1, share = 0, t = 0, walk = 0 }) {
-  if (motion === 'wadeIn' || motion === 'climbOut') {
-    const into = motion === 'wadeIn' ? k : 1 - k;
-    return { ...stride(t, 1 - into, false), pitch: SWIM_PITCH * into, drop: SWIM_DROP * into };
+const WAIST = -0.4; // standing in the shallows, water at the waist
+const WADE_STAND = 0.6; // share of a wading-in step spent walking down upright before leaning into a swim
+const CLIMB_STAND = 0.35; // share of a climbing-out step spent rising from a swim to standing
+
+const ease = (v) => {
+  const s = Math.max(0, Math.min(1, v));
+  return s * s * (3 - 2 * s);
+};
+
+// Into the water: walk down upright, sinking to the waist, then lean forward into a swim with the arms reaching out.
+function wadeIn(k, t) {
+  if (k < WADE_STAND) return { ...stride(t, 1, false), drop: WAIST * ease(k / WADE_STAND) };
+  const s = ease((k - WADE_STAND) / (1 - WADE_STAND));
+  return {
+    pitch: SWIM_PITCH * s,
+    drop: WAIST + (SWIM_DROP - WAIST) * s,
+    twist: 0,
+    arms: [-Math.PI * s, -Math.PI * 0.6 * s],
+    legs: [0, 0],
+  };
+}
+
+// Out of the water: rise from the swim until the feet touch, then walk up out of the shallows, the water falling away.
+function climbOut(k, t) {
+  if (k < CLIMB_STAND) {
+    const s = ease(k / CLIMB_STAND);
+    return {
+      pitch: SWIM_PITCH * (1 - s),
+      drop: SWIM_DROP + (WAIST - SWIM_DROP) * s,
+      twist: 0,
+      arms: [-0.6 * (1 - s), -0.6 * (1 - s)],
+      legs: [0, 0],
+    };
   }
+  return { ...stride(t, 1, false), drop: WAIST * (1 - ease((k - CLIMB_STAND) / (1 - CLIMB_STAND))) };
+}
+
+// Waiting on the way: looking down at the water before going in, or shaking the water off after coming out.
+function holding(why, t) {
+  if (why === 'edge') return { ...still(), pitch: 0.15, arms: [-0.2, -0.2] };
+  return { ...still(), twist: 0.25 * Math.sin(t * 22), arms: [-0.5, -0.5] }; // a quick shake
+}
+
+export function poseFor({ act, motion, k = 1, share = 0, t = 0, walk = 0 }) {
+  if (motion === 'wadeIn') return wadeIn(k, t);
+  if (motion === 'climbOut') return climbOut(k, t);
+  if (!motion && act?.hold) return holding(act.hold.why, t);
   if (motion === 'swim') {
     const a = t * 4;
     return {

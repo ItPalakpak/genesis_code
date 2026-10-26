@@ -3,7 +3,18 @@ import { NAMES, W, H, rng } from './world.js';
 import { state, hero, currentView } from './state.js';
 import { tick } from './sim.js';
 import { newChronicle } from './story.js';
-import { nextActivity, stepMotion, flightHeight, canFly, swims, idle, flyTo, LENGTH } from './behaviour.js';
+import {
+  nextActivity,
+  stepMotion,
+  flightHeight,
+  canFly,
+  swims,
+  idle,
+  flyTo,
+  LENGTH,
+  goalScore,
+  remember,
+} from './behaviour.js';
 
 const water = { n: NAMES.water },
   land = { n: NAMES.grass };
@@ -140,5 +151,127 @@ describe('a living street', () => {
     expect(a.x).toBeGreaterThanOrEqual(0);
     expect(a.x).toBeLessThan(W);
     expect(a.y).toBeLessThan(H);
+  });
+});
+
+describe('going on, not back', () => {
+  it('rules out heading straight back and returning to places just left', () => {
+    const c = { x: 10, y: 10, heading: { x: 1, y: 0 }, recent: [{ x: 4, y: 10 }] };
+    expect(goalScore(c, { x: 16, y: 10 })).toBeGreaterThan(goalScore(c, { x: 10, y: 16 })); // on beats sideways
+    expect(goalScore(c, { x: 4, y: 12 })).toBe(-Infinity); // straight back
+    expect(goalScore(c, { x: 4, y: 12 }, false)).toBe(-Infinity); // and it is a place just left
+    expect(goalScore(c, { x: 10, y: 16 }, false)).toBeGreaterThan(-Infinity);
+  });
+
+  it('remembers where each journey left from and which way it went', () => {
+    const c = {};
+    remember(c, { x: 0, y: 0 }, { x: 3, y: 4 });
+    expect(c.heading).toEqual({ x: 0.6, y: 0.8 });
+    expect(c.recent).toEqual([{ x: 0, y: 0 }]);
+    for (let i = 1; i < 9; i++) remember(c, { x: i, y: 0 }, { x: i + 1, y: 0 });
+    expect(c.recent.length).toBeLessThanOrEqual(4);
+  });
+});
+
+describe('at the water', () => {
+  const STREET = [
+    { x: 12, y: 8 },
+    { x: 25, y: 14 },
+    { x: 19, y: 9 },
+    { x: 23, y: 12 },
+    { x: 8, y: 8 },
+  ];
+  // a hand-made shore: land for x < 10, water from x = 10 to 14, land again from x = 15
+  const shore = () => {
+    state.path = STREET;
+    state.views = {};
+    state.view = currentView();
+    state.view.g = Array.from({ length: W * H }, (_, i) => (i % W >= 10 && i % W <= 14 ? water : land));
+    state.controlled = hero;
+    Object.assign(hero, { x: 0, y: 0 });
+    state.frame = 0;
+    state.chronicle = newChronicle();
+    return state.view;
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  it('stops at the edge, wades in, swims across, climbs out, then shakes off', () => {
+    const view = shore();
+    vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    const c = view.npcs.map((n) => n).find((n) => swims(n));
+    Object.assign(c, { x: 8, y: 5, rel: 0, hurt: 0, step: null, ps: 'ki', f: 0 });
+    for (const other of view.npcs)
+      if (other !== c) Object.assign(other, { x: 39, y: 25, rel: 0, act: idle(0, () => 0.99) });
+    c.act = { kind: 'walk', phase: 'go', start: 0, until: 200, x: 18, y: 5 };
+    const events = [];
+    for (let k = 0; k < 80 && c.act.kind === 'walk'; k++) {
+      tick(1);
+      const what =
+        c.act.hold?.why ?? (c.step && state.frame - c.step.at < c.step.ticks ? c.step.motion : null);
+      if (what && events.at(-1) !== what) events.push(what);
+    }
+    const order = ['edge', 'wadeIn', 'swim', 'climbOut', 'shake'].map((e) => events.indexOf(e));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  it('has a rower stop at the edge and step into the boat', () => {
+    const view = shore();
+    vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    const c = view.npcs.find((n) => !swims(n));
+    Object.assign(c, { x: 9, y: 5, rel: 0, hurt: 0, step: null, ps: 'ki', f: 0 });
+    for (const other of view.npcs)
+      if (other !== c) Object.assign(other, { x: 39, y: 25, rel: 0, act: idle(0, () => 0.99) });
+    c.act = { kind: 'walk', phase: 'go', start: 0, until: 200, x: 12, y: 5 };
+    tick(1);
+    expect(c.act.hold?.why).toBe('edge');
+    expect(c.x).toBe(9);
+    tick(1);
+    tick(1);
+    expect(c.step.motion).toBe('row');
+  });
+});
+
+describe('a long walk round a street', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('never sets off back to where the previous journey began', () => {
+    state.path = [
+      { x: 12, y: 8 },
+      { x: 25, y: 14 },
+      { x: 19, y: 9 },
+      { x: 23, y: 12 },
+      { x: 8, y: 8 },
+    ];
+    state.views = {};
+    state.view = currentView();
+    state.controlled = hero;
+    Object.assign(hero, { x: 0, y: 0 });
+    state.frame = 0;
+    state.chronicle = newChronicle();
+    for (const c of state.view.npcs) c.rel = 0; // no hunters for this one
+    const journeys = new Map();
+    const lastAct = new Map();
+    for (let k = 0; k < 400; k++) {
+      tick(1);
+      for (const c of state.view.npcs) {
+        const a = c.act;
+        if (!a || lastAct.get(c) === a) continue;
+        lastAct.set(c, a);
+        if (a.kind !== 'walk' && a.kind !== 'fly') continue;
+        const list = journeys.get(c) ?? [];
+        list.push({ from: c.recent?.at(-1), to: { x: a.x, y: a.y } });
+        journeys.set(c, list);
+      }
+    }
+    let checked = 0;
+    for (const list of journeys.values())
+      for (let i = 1; i < list.length; i++) {
+        const before = list[i - 1].from;
+        if (!before) continue;
+        expect(Math.hypot(list[i].to.x - before.x, list[i].to.y - before.y)).toBeGreaterThanOrEqual(3);
+        checked++;
+      }
+    expect(checked).toBeGreaterThan(5);
   });
 });
