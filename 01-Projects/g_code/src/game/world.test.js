@@ -88,16 +88,29 @@ describe('names (golden values: these match the starting breadcrumb)', () => {
 });
 
 describe('mk', () => {
-  it('makes 3 different factions and 6 NPCs within the layer tier band', () => {
+  it('makes 3 different factions and 6 NPCs (10 on streets) within the layer tier band', () => {
     LAYERS.forEach((_, L) => {
       const v = mk(L, 'key' + L);
       expect(new Set(v.fac.map((f) => f.n)).size).toBe(3);
-      expect(v.npcs).toHaveLength(6);
+      expect(v.npcs).toHaveLength(L === 0 ? 10 : 6);
       for (const n of v.npcs) {
         expect(n.t).toBeGreaterThanOrEqual(BASE[L]);
         expect(n.t).toBeLessThanOrEqual(BASE[L] + 2);
       }
     });
+  });
+
+  it('gives streets ten people, the first six exactly as before streets had ten', () => {
+    const v = mk(0, 'road/planet/3,5');
+    expect(v.npcs).toHaveLength(10);
+    expect(v.npcs.slice(0, 6).map((n) => [n.name, n.x, n.y, n.t, n.f, n.ps, n.st.pow])).toEqual([
+      ['Lunthu', 9, 16, 8, 0, 'aura', 32],
+      ['Exvivi', 9, 19, 8, 1, 'qi', 69],
+      ['Vedra', 37, 24, 8, 2, 'ki', 31],
+      ['Kari', 29, 17, 7, 0, 'aura', 47],
+      ['Viri', 21, 18, 7, 1, 'qi', 71],
+      ['Orexri', 30, 23, 6, -1, 'ki', 77],
+    ]);
   });
 
   it('is deterministic for the same key', () => {

@@ -136,6 +136,34 @@ describe('custom characters (v2)', () => {
     expect(restore(data).views.root.npcs[0]).toMatchObject({ tx: null, ty: null });
   });
 
+  it('saves all ten people of a street and loads them back', () => {
+    const s = playedState();
+    const street = keyP([...s.path, { x: 6, y: 11 }]);
+    s.views[street] = buildView({ realms: {} }, ORIGINAL, [...s.path, { x: 6, y: 11 }]);
+    Object.assign(s.views[street].npcs[8], { x: 2, y: 3, t: 9 });
+    const data = JSON.parse(JSON.stringify(snapshot(worldOf(s), s.hero)));
+    expect(data.views[street]).toHaveLength(10);
+    expect(restore(data).views[street].npcs[8]).toMatchObject({ x: 2, y: 3, t: 9 });
+  });
+
+  it('loads a v9 street with six people: they keep their state, the four new ones start fresh', () => {
+    const s = playedState();
+    const path = [...s.path, { x: 6, y: 11 }];
+    const street = keyP(path);
+    s.views[street] = buildView({ realms: {} }, ORIGINAL, path);
+    Object.assign(s.views[street].npcs[0], { x: 1, y: 2 });
+    const data = JSON.parse(JSON.stringify(snapshot(worldOf(s), s.hero)));
+    data.version = 9;
+    data.views[street] = data.views[street].slice(0, 6);
+    const npcs = restore(data).views[street].npcs;
+    const fresh = buildView({ realms: {} }, ORIGINAL, path).npcs;
+    expect(npcs).toHaveLength(10);
+    expect(npcs[0]).toMatchObject({ x: 1, y: 2 });
+    expect(npcs.slice(6)).toEqual(fresh.slice(6));
+    data.version = 10;
+    expect(() => restore(data)).toThrow(/must list 10 characters/);
+  });
+
   it('still loads a version 1 save (no custom list)', () => {
     const data = validSave();
     delete data.custom;

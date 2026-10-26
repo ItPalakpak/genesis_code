@@ -31,6 +31,7 @@ import { SOIL, BARK, tileVariant, lookOf } from '../../game/pixelPatterns.js';
 import { blockSet, addPlant } from './blocks.js';
 import { daylight } from './env.js';
 import { trafficGroup } from './traffic.js';
+import { crowdGroup } from './crowd.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -345,7 +346,13 @@ export function buildStreet(view, seed, { around = () => [], civ = 0 } = {}) {
   addLandscape(blocks, seed, look, present);
   const world = blocks.build();
   const rows = view.g.length / W;
-  world.add(daylight(), skyIslandGroup(seed, look), moversGroup(movers, rows), trafficGroup(lights, rows));
+  world.add(
+    daylight(),
+    skyIslandGroup(seed, look),
+    moversGroup(movers, rows),
+    trafficGroup(lights, rows),
+    crowdGroup(rows),
+  );
   return {
     world,
     // Where a character on tile (x, y) stands, and which way is up there.

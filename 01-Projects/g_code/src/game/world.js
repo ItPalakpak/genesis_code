@@ -306,6 +306,11 @@ export function placeName(L, key) {
   return cap(s) + ' ' + PS[L][Math.floor(r() * 3)];
 }
 export const cap = (s) => s[0].toUpperCase() + s.slice(1);
+// Generated characters per view. Streets have more people; the extra four are drawn after the first six, so those six
+// (and saves made before streets had ten) stay exactly as they were.
+export const NPCS = 6;
+export const STREET_NPCS = 10;
+export const npcCount = (L) => (L === 0 ? STREET_NPCS : NPCS);
 export function mk(L, key) {
   const r = rng(hs(key + 'n')),
     used = [];
@@ -322,7 +327,7 @@ export function mk(L, key) {
   }
   const fac = factionsFor(L, key);
   const npcs = [];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < npcCount(L); i++) {
     const nm = cap(
       SYL[Math.floor(r() * 14)] + SYL[Math.floor(r() * 14)] + (r() < 0.5 ? SYL[Math.floor(r() * 14)] : ''),
     );
