@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { W } from '../../game/world.js';
 import { VEHICLE_PARTS, PART_COLOURS } from '../../game/traffic.js';
-import { highwayBoxes } from '../../game/highways.js';
+import { highwayBoxes, crossingKey } from '../../game/highways.js';
 import { highwaySpot } from '../../game/highwayTraffic.js';
 import { liveTraffic } from '../traffic.js';
 import { boxMeshes } from './rails.js';
@@ -40,7 +40,7 @@ function signTexture({ text, bg, fg = '#f4f1e8', w, h }) {
   return texture;
 }
 
-function signMesh(sign, rows) {
+export function signMesh(sign, rows) {
   const mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(sign.w, sign.h),
     new THREE.MeshBasicMaterial({ map: signTexture(sign) }),
@@ -51,7 +51,7 @@ function signMesh(sign, rows) {
 }
 
 // One InstancedMesh per vehicle part and type, as in three/traffic.js.
-function vehicleMeshes(group, vehicles) {
+export function vehicleMeshes(group, vehicles) {
   const meshes = [];
   for (const [type, parts] of Object.entries(VEHICLE_PARTS)) {
     const mine = vehicles.filter((v) => v.type === type);
@@ -73,14 +73,15 @@ function vehicleMeshes(group, vehicles) {
   return meshes;
 }
 
-export function highwayGroup(view, rows, ground) {
+export function highwayGroup(view, rows, ground, past) {
   const group = new THREE.Group();
   const live = liveTraffic();
   const hw = live?.highway.hw;
   if (!hw || (!hw.lanes.length && !hw.ramps.length)) return group;
-  const { boxes, signs } = highwayBoxes(hw, view.g, view.seed, ground);
+  const { boxes, signs } = highwayBoxes(hw, view.g, view.seed, ground, { past });
   boxMeshes(group, boxes, rows);
   for (const sign of signs) group.add(signMesh(sign, rows));
+  group.userData.crossings = new Set(hw.crossings.map((c) => crossingKey(view.seed, c))); // drawn here, not by neighbours
   const meshes = vehicleMeshes(group, live.highway.vehicles);
   const place = new THREE.Matrix4(),
     turn = new THREE.Matrix4(),

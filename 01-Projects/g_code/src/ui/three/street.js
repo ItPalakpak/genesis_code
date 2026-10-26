@@ -36,6 +36,7 @@ import { subwayGroup } from './subway.js';
 import { streetSubway } from '../../game/subway.js';
 import { elevatedGroup } from './elevated.js';
 import { highwayGroup } from './highway.js';
+import { horizonGroup } from './horizon.js';
 import { skyGroup } from './sky.js';
 import { elevatedLines } from '../../game/elevated.js';
 
@@ -371,8 +372,11 @@ function seeThrough(world, on) {
 }
 
 // ctx.around(ring) lists the neighbouring streets; ctx.civ is the planet's civilization level (scene.js).
-export function buildStreet(view, seed, { around = () => [], civ = 0 } = {}) {
+export function buildStreet(view, seed, { around: listAround = () => [], civ = 0 } = {}) {
   const look = view.look || streetLook(seed);
+  // the neighbouring streets, listed once: each listing builds their views
+  const rings = { 1: listAround(1), 2: listAround(2) };
+  const around = (ring) => rings[ring];
   const blocks = blockSet();
   const subway = streetSubway(view.g, view.seed, civ); // the map's own seed, as the 2D map and traffic use
   const { tops, movers, lights } = addStreet(blocks, view, seed, civ, true, subway.openings);
@@ -388,9 +392,13 @@ export function buildStreet(view, seed, { around = () => [], civ = 0 } = {}) {
     crowdGroup(rows),
     subwayGroup(subway, rows, GROUND),
     elevatedGroup(elevatedLines(view.g, view.seed, civ), rows, GROUND),
-    highwayGroup(view, rows, GROUND),
     skyGroup(rows, GROUND),
   );
+  // the current street's highways, then the neighbours' transport out to the horizon (each interchange drawn once);
+  // with neighbours drawn, the current street's main decks stop at its edges and the neighbours carry them on
+  const highways = highwayGroup(view, rows, GROUND, rings[1].length ? 0 : undefined);
+  const neighbours = [1, 2].flatMap((ring) => rings[ring].map((n) => ({ ...n, ring })));
+  world.add(highways, horizonGroup(neighbours, civ, GROUND, rows, highways.userData.crossings));
   return {
     world,
     underground: (on) => seeThrough(world, on),

@@ -258,10 +258,24 @@ const halfAt = (dist) => {
   return MAIN_HALF.zone + ((MAIN_HALF.plain - MAIN_HALF.zone) * (dist - REACH)) / TAPER;
 };
 
+// A crossing's planet-wide name, so a view drawing several streets draws each interchange once.
+export const crossingKey = (seed, c) => {
+  const frame = streetFrame(seed);
+  return `${frame.gx0 + c.x},${frame.gy0 + c.y}`;
+};
+
 // Decks, barriers, markings, pylons, noise barriers, gantries and retaining walls as boxes
 // { x, y, z, w, h, d, kind, c, yaw?, pitch? } (as subway.js; a box with a yaw is turned to that map heading, `w`
 // running along it), plus the gantries' signs: { boxes, signs }.
-export function highwayBoxes(hw, g, seed, ground) {
+// Options: `past` = how far main decks run on past the street's edges (0 when the neighbours draw their own),
+// `detail` = markings, noise barriers and gantries (off for far streets), `skip` = crossing keys already drawn.
+export function highwayBoxes(
+  hw,
+  g,
+  seed,
+  ground,
+  { past = DRAWN_PAST, detail = true, skip = new Set() } = {},
+) {
   const rows = g.length / W;
   const frame = streetFrame(seed);
   const boxes = [];
@@ -280,13 +294,13 @@ export function highwayBoxes(hw, g, seed, ground) {
       .map((c) => (ns ? c.y : c.x))
       .filter((v, i) => (ns ? hw.crossings[i].nsRoad : hw.crossings[i].ewRoad) === road);
     const distTo = (a) => Math.min(Infinity, ...crossAt.map((c) => Math.abs(a - c)));
-    for (let k = -DRAWN_PAST; k < len + DRAWN_PAST; k++) {
+    for (let k = -past; k < len + past; k++) {
       const mid = k + 0.5;
       const half = halfAt(distTo(mid));
       along(mid, centre, top - DECK.slab, 1, DECK.slab - DECK.asphalt, 2 * half + 0.1, 'deck');
       along(mid, centre, top - DECK.asphalt, 1, DECK.asphalt, 2 * half - 0.1, 'asphalt');
       along(mid, centre, top, 1, DECK.barrier, 0.12, 'barrier'); // median barrier
-      for (const side of [-1, 1]) {
+      for (const side of detail ? [-1, 1] : []) {
         along(mid, centre + side * 0.1, top, 1, 0.005, 0.03, 'edge');
         along(mid, centre + side * (half - 0.12), top, 1, 0.005, 0.04, 'line'); // edge line
         // dashed lines between the lanes: two dashes a tile
@@ -317,8 +331,8 @@ export function highwayBoxes(hw, g, seed, ground) {
       along(mid, centre, top - DECK.slab - 0.25, 0.35, 0.25, 2 * half, 'pylon');
     }
     // a sign gantry before each exit: posts at the median and the outer edge, a beam, and the signs
-    for (const c of hw.crossings) {
-      if ((ns ? c.nsRoad : c.ewRoad) !== road) continue;
+    for (const c of detail ? hw.crossings : []) {
+      if ((ns ? c.nsRoad : c.ewRoad) !== road || skip.has(crossingKey(seed, c))) continue;
       for (const name of ns ? ['S', 'N'] : ['E', 'W']) {
         const d = DIRS[name];
         const sign = ns ? d[1] : d[0];
@@ -379,7 +393,8 @@ export function highwayBoxes(hw, g, seed, ground) {
         Math.abs((r.axis === 'ns' ? p.x : p.y) - r.centre) < MAIN_HALF.zone + 0.1 &&
         Math.abs(p.h - LEVEL[r.axis]) < 0.05,
     );
-  for (const ramp of hw.ramps) {
+  const ramps = hw.ramps.filter((ramp) => !skip.has(crossingKey(seed, ramp.crossing)));
+  for (const ramp of ramps) {
     const { pts } = ramp;
     for (let i = 1; i < pts.length; i++) {
       const a = pts[i - 1],
@@ -469,7 +484,7 @@ export function highwayBoxes(hw, g, seed, ground) {
     }
   }
   // retaining wall round the foot of each helix
-  for (const ramp of hw.ramps) {
+  for (const ramp of ramps) {
     if (ramp.part !== 'down') continue;
     const low = ramp.pts.filter((p) => p.h < 0.6);
     for (let i = 0; i < low.length; i += 4)
