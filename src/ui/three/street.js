@@ -150,14 +150,15 @@ function addStructures(blocks, structures, rows) {
     }
 }
 
-// A block set seen through an offset: everything added lands (ox, oz) further on, with no tile to pick, so
-// clicking a neighbouring street picks nothing in the street you are in.
-function offsetBlocks(blocks, ox, oz) {
-  const move = new THREE.Matrix4().makeTranslation(ox, 0, oz);
+// A block set for the neighbouring street (dx, dy) streets away: everything added lands that far on, and its tiles
+// say which street they are in ({ x, y, street: { dx, dy } }), so double-clicking one goes there (view3d.js).
+function offsetBlocks(blocks, dx, dy) {
+  const move = new THREE.Matrix4().makeTranslation(dx * W, 0, dy * H);
   const m = new THREE.Matrix4();
+  const street = { dx, dy };
   return {
-    add: (name, colour, variant, matrix) =>
-      blocks.add(name, colour, variant, m.multiplyMatrices(move, matrix), null),
+    add: (name, colour, variant, matrix, tile) =>
+      blocks.add(name, colour, variant, m.multiplyMatrices(move, matrix), tile && { ...tile, street }),
   };
 }
 
@@ -195,7 +196,7 @@ function addFarStreet(blocks, view, seed) {
       y = (i - x) / W;
     const p = tileToWorld(x, y);
     const h = cell.n === NAMES.bld ? GROUND + (tops.get(i) ?? 0) : streetHeight(cell, x, y, seed);
-    blocks.add('plain', cell.c, 0, m.makeScale(1, h, 1).setPosition(p.x, h / 2, p.z), null);
+    blocks.add('plain', cell.c, 0, m.makeScale(1, h, 1).setPosition(p.x, h / 2, p.z), { x, y });
   });
 }
 
@@ -208,7 +209,8 @@ function heightAt(view, seed, tops, x, y) {
 }
 
 // A neighbouring street's characters, standing still where they are, each facing its own way (in a boat on
-// water). Drawn as plain blocks in the shared block set: dozens of figures, no extra draw calls, no clicks.
+// water). Drawn as plain blocks in the shared block set: dozens of figures, no extra draw calls; a double-click
+// walks across to them.
 function addStandingFigures(blocks, view, seed, tops) {
   const m = new THREE.Matrix4();
   const place = new THREE.Matrix4();
@@ -223,7 +225,7 @@ function addStandingFigures(blocks, view, seed, tops) {
     );
     for (const [size, at, colour, up] of parts) {
       m.makeScale(...size).setPosition(at[0], at[1] + up, at[2]);
-      blocks.add('plain', colour, 0, m.premultiply(place), null);
+      blocks.add('plain', colour, 0, m.premultiply(place), { x: c.x, y: c.y });
     }
   }
 }
@@ -232,7 +234,7 @@ function addSurroundings(blocks, around) {
   const present = new Set();
   for (const ring of [1, 2])
     for (const n of around(ring)) {
-      const shifted = offsetBlocks(blocks, n.dx * W, n.dy * H);
+      const shifted = offsetBlocks(blocks, n.dx, n.dy);
       if (ring === 1) addStandingFigures(shifted, n.view, n.key, addStreet(shifted, n.view, n.key));
       else addFarStreet(shifted, n.view, n.key);
       present.add(n.dx + ',' + n.dy);

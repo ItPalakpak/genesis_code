@@ -78,10 +78,10 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - Opens at http://localhost:5173 (Vite default). Claude's preview uses `g-code` in the vault's `.claude/launch.json` (port 5190).
 - Opening `index.html` by double-click does **not** work (module script needs a server). The old prototype still opens that way.
 - Controls: WASD / arrows or the on-screen pad to move · `Z` or double-click a tile to zoom in · `X` to zoom out ·
-  click a character to select · buttons on the right for actions · Tempo slider 0–3 (0 = paused). · `V` 3D view (drag rotate, wheel zooms to the cursor, right-drag pan; click/double-click as in 2D) · `F` or the Territory button shows/hides faction territory (2D only)
+  click a character to select · buttons on the right for actions · Tempo slider 0–3 (0 = paused). · `V` 3D view (drag rotate, wheel zooms to the cursor, right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · `F` or the Territory button shows/hides faction territory (2D only)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM). 304 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM). 307 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -166,8 +166,10 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - **Seamless streets and horizon (2026-10-26):** a street is a 40×26 window onto one planet-wide layout (`streetFrame` in world.js:
   roads every 10 columns / 7 rows, noise wrapping east-west at 1600 tiles); coastlines come from the planet's ocean tiles (`seaField`).
   Keys ending in '@gen' keep their own layout. The 3D street draws `neighbourStreets` round it: ring 1 in full (plain-block standing
-  characters, no clicks), ring 2 as one plain block per tile, all in one block set; the hills ring only fills gaps (poles, erased).
+  characters), ring 2 as one plain block per tile, all in one block set; the hills ring only fills gaps (poles, erased).
   Neighbour views are built but never stored in `state.views`. Camera max distance 90 keeps the world's edge inside the fog.
+  Neighbour blocks pick `{x, y, street: {dx, dy}}`: hover names the street, double-click runs `goToStreet` (actions.js; lands on
+  that tile), a single click does nothing and Z ignores them.
 - **Suns can't be entered** (`canEnter`). 3D clicks: `userData.solid` swallows, `userData.pick` gives a tile, anything else passes through.
 - `Empower` caps at the last tier (High Multiverse) and stats at 99. Relation is clamped to −3…+3. Street (L=0) is the deepest layer.
 - Each layer's NPCs start at its `BASE` tier + 0–2; the hero stays City Block level, so from Planet up the card says "Tiny at this scale".
