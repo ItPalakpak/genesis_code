@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { gen, NAMES, W, H, streetFrame } from './world.js';
+import { gen, NAMES, W, H, streetFrame, roadLane, ROAD_EVERY_X, ROAD_EVERY_Y } from './world.js';
 import { streetLook, dressStreet, streetBoats, seaField } from './streetLook.js';
 import { plainLook, streetLandscape } from './space.js';
 import { PLANET_TYPES } from './planetTypes.js';
@@ -86,7 +86,11 @@ describe('seamless streets', () => {
   const at = (px, py) => `${PLANET}/${px},${py}`;
   const column = (g, x) => Array.from({ length: H }, (_, y) => g[y * W + x].n);
   const row = (g, y) => g.slice(y * W, (y + 1) * W).map((c) => c.n);
-  const agree = (a, b) => a.filter((n, i) => n === b[i]).length / a.length;
+  // Share of matching tiles, leaving out spots where both are road: roads match by rule, not by a smooth layout.
+  const agree = (a, b) => {
+    const kept = a.map((n, i) => [n, b[i]]).filter(([p, q]) => p !== NAMES.road || q !== NAMES.road);
+    return kept.filter(([p, q]) => p === q).length / Math.max(1, kept.length);
+  };
 
   it('places each street as a window onto its planet, and keeps its own layout without a plain tile', () => {
     expect(streetFrame(at(3, 5))).toEqual({ base: PLANET, gx0: 3 * W, gy0: 5 * H, wrap: W * W });
@@ -156,5 +160,34 @@ describe('seamless streets', () => {
     const key = at(deep % W, Math.floor(deep / W));
     const street = dressStreet(gen(0, key), key, streetLook(key, 'earthlike', NAMES.ocean), sea);
     expect(share(street, NAMES.water)).toBeGreaterThan(0.75);
+  });
+});
+
+describe('two-lane roads', () => {
+  // Lengths of the runs of consecutive numbers in a sorted list: [4, 5, 14, 15] → [2, 2].
+  const runLengths = (list) => {
+    const out = [];
+    list.forEach((v, i) => (i && v === list[i - 1] + 1 ? out[out.length - 1]++ : out.push(1)));
+    return out;
+  };
+
+  it('runs every road two tiles wide, across and down, the same in every street', () => {
+    for (const key of ['seam/planet/3,5', 'seam/planet/17,20', 'seam/planet/39,0']) {
+      const g = gen(0, key);
+      const { gx0, gy0 } = streetFrame(key);
+      const isRoad = (x, y) => g[y * W + x].n === NAMES.road;
+      const roadCols = [...Array(W).keys()].filter((x) => [...Array(H).keys()].every((y) => isRoad(x, y)));
+      const roadRows = [...Array(H).keys()].filter((y) => [...Array(W).keys()].every((x) => isRoad(x, y)));
+      expect(roadCols.length).toBeGreaterThan(0);
+      expect(roadRows.length).toBeGreaterThan(0);
+      // a run cut by the street's edge may show only one lane
+      const inside = (list, size) =>
+        runLengths(list).filter(
+          (n, i, all) => (i > 0 || list[0] > 0) && (i < all.length - 1 || list[list.length - 1] < size - 1),
+        );
+      for (const width of inside(roadCols, W).concat(inside(roadRows, H))) expect(width).toBe(2);
+      for (const x of roadCols) expect(roadLane(gx0 + x, ROAD_EVERY_X)).toBeGreaterThanOrEqual(0);
+      for (const y of roadRows) expect(roadLane(gy0 + y, ROAD_EVERY_Y)).toBeGreaterThanOrEqual(0);
+    }
   });
 });

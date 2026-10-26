@@ -158,8 +158,17 @@ export function streetFrame(seed) {
   if (!m) return { base: seed, gx0: 0, gy0: 0, wrap: 0 };
   return { base: m[1], gx0: Number(m[2]) * W, gy0: Number(m[3]) * H, wrap: W * W };
 }
-const ROAD_EVERY_X = 10; // divides the planet's width in street tiles (40 × 40), so roads meet where the globe wraps
-const ROAD_EVERY_Y = 7;
+// Roads are two tiles (two 3 m lanes) wide. Across: every 10 columns, which divides the planet's width in street
+// tiles (40 × 40), so roads meet where the globe wraps. Down: every 8 rows, leaving blocks 6 tiles deep.
+export const ROAD_EVERY_X = 10;
+export const ROAD_EVERY_Y = 8;
+export const ROAD_AT = 4; // where in each stretch the road starts
+export const ROAD_WIDTH = 2;
+// Whether planet-wide street column gx (or row gy) is part of a road, and which lane: 0 or 1, else -1.
+export const roadLane = (v, every) => {
+  const k = (((v - ROAD_AT) % every) + every) % every;
+  return k < ROAD_WIDTH ? k : -1;
+};
 const STREET_NOISE = 5; // also divides it, for the same reason
 
 export function gen(L, seed) {
@@ -186,7 +195,7 @@ export function gen(L, seed) {
           gy = gy0 + y;
         const v = noise(base + ':streets', gx, gy, STREET_NOISE, wrap);
         t =
-          gx % ROAD_EVERY_X === 4 || gy % ROAD_EVERY_Y === 3
+          roadLane(gx, ROAD_EVERY_X) >= 0 || roadLane(gy, ROAD_EVERY_Y) >= 0
             ? 'road'
             : v < 0.3
               ? 'water'
