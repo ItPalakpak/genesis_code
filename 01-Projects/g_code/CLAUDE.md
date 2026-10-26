@@ -174,7 +174,9 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   them part-way along it using `ui/clock.js` (`worldTime` = state.frame + share of the 450 ms tick). Paces: walk 2, run 1, fly 1,
   swim 3 ticks a tile. Activities live in `c.act` (not saved: a reload starts everyone idle; tx/ty keep a destination). Fights take
   a few ticks (`startFight` → `settleFights`); losers run, winners recover. Flyers: Mana/Psionics/Cultivation/Divinity/Void, on
-  streets only. Half the characters swim, the rest row (`swims`).
+  streets only. Half the characters swim, the rest row (`swims`). Destinations keep the heading and avoid the last 4 places left
+  (`goalScore`, `remember`): no pacing to and fro. Shore: a 1-tick stop at the edge (`act.hold` 'edge'), wade in upright to the waist
+  then lean into the swim, stand up before climbing out, then 2 ticks shaking off; rowers sit down into / stand up out of the boat.
 - **3D characters are block figures** (game/figure.js): they face the way they walk, never the camera; clicks hit any part (`cast.bodies()`).
   Galaxy/Universe/Multiverse have no lights, so the figures' group carries its own hemisphere light there.
   Anyone on a water tile (`onWater`: canal, sea, planet ocean) rides a rowboat: in 3D when `stand()` returns `water`, in 2D a pixel boat.

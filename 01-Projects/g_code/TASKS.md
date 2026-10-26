@@ -27,6 +27,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] No back-and-forth: destinations keep the heading and avoid recently left places; realistic shore transitions (stop at the edge, wade in upright to the waist, lean into a swim, stand up and walk out, shake off; rowers sit down into and stand up out of the boat; ripples in 3D, gradual waterline in 2D); 377 tests (2026-10-26)
 - [x] Natural movement: steps take time and are drawn smoothly (no snapping), real routes round buildings, activities with start/middle/end (idle looks and stretches, walks with wading in, swimming and climbing out or rowing, runs and catching breath, fights that square up and settle, flights with take-off and landing), 3D poses and 2D cues; 370 tests; Street 144 fps (2026-10-26)
 - [x] Kardashev civilizations: levels 0–V rolled top-down (many realms natural), shown and explained in the Realm tab; map pins above the street; planets (cities, bases, spaceports, satellites, ring, elevators, hover cities, warships, shield), advanced street kinds with moving pods/cars, Dyson swarm/sphere, ringworld, caged stars, fleets, star-gates, multiverse lattice; natural streets are wilds and trails (save v9); Type IV realms 136–144 fps; 342 tests; ADR [[0009-g-code-kardashev-civilizations]] (2026-10-26)
 - [x] Street speed with road furniture (1920×1080 buffer): land streets 128–129 fps, p95 ~11 ms (was 130–134 / 9–10 ms); sea street 143 fps, zoomed out 143 fps / p95 8.2 ms. Roads add ~1,600 boxes per street (~20%) and ~2 ms build time (2026-10-26)
