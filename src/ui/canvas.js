@@ -7,6 +7,7 @@ import { hasPattern, tileVariant, lookOf, SPRITE_H } from '../game/pixelPatterns
 import { tileCanvas, spriteCanvas } from './pixelArt.js';
 import { territoryOf } from '../game/territory.js';
 import { onWater, BOAT_PARTS } from '../game/figure.js';
+import { streetRoads } from '../game/roads.js';
 
 const MAX_RING = 6;
 const SPRITE_RISE = SPRITE_H - T;
@@ -15,6 +16,7 @@ const WASH_ALPHA = 0.22; // faint, so the pixel art still reads under it
 const EDGE = 2; // px of border drawn inside a tile where the holder changes
 let showTerritory = true;
 let territoryLayer = { g: null, canvas: null };
+let roadLayer = { g: null, canvas: null };
 
 // F key: show or hide faction territory on the 2D map.
 export function toggleTerritory() {
@@ -119,6 +121,32 @@ function paintTerritory(view) {
   return canvas;
 }
 
+// Street roads seen from above, matching the 3D street: pier planks, kerbs, the centre dashes and zebra crossings.
+// Painted once per map into its own canvas, like territory. Lamps and lights are left out: from above they are dots.
+const PLANKS = '#9a7448';
+function paintRoads(view, key) {
+  const canvas = document.createElement('canvas');
+  canvas.width = W * T;
+  canvas.height = H * T;
+  const ctx = canvas.getContext('2d');
+  const { boxes, piers } = streetRoads(view.g, key);
+  ctx.fillStyle = PLANKS;
+  for (const i of piers) ctx.fillRect((i % W) * T, Math.floor(i / W) * T, T, T);
+  for (const b of boxes) {
+    if (b.y < 0 || b.y > 0.1 || b.h > 0.1) continue; // posts, poles, lamp heads: not seen from above
+    ctx.fillStyle = b.c;
+    const w = Math.max(1, Math.round(b.w * T)),
+      d = Math.max(1, Math.round(b.d * T));
+    ctx.fillRect(Math.round(b.x * T - w / 2), Math.round(b.z * T - d / 2), w, d);
+  }
+  return canvas;
+}
+
+function drawRoads(ctx, view) {
+  if (roadLayer.g !== view.g) roadLayer = { g: view.g, canvas: paintRoads(view, view.seed) };
+  ctx.drawImage(roadLayer.canvas, 0, 0);
+}
+
 function drawTerritory(ctx, view) {
   if (territoryLayer.g !== view.g) territoryLayer = { g: view.g, canvas: paintTerritory(view) };
   ctx.drawImage(territoryLayer.canvas, 0, 0);
@@ -137,6 +165,7 @@ function drawFrame(ctx) {
       }
     }
   }
+  if (v.L === 0) drawRoads(ctx, v);
   if (showTerritory) drawTerritory(ctx, v);
   if (state.picked) {
     ctx.setLineDash([3, 2]);

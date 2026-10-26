@@ -13,6 +13,7 @@ import {
   streetLandscape,
 } from '../../game/space.js';
 import { streetStructures, parkFeatures, featureCubes } from '../../game/structures.js';
+import { streetRoads } from '../../game/roads.js';
 import {
   onWater,
   FIGURE_PARTS,
@@ -35,6 +36,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 const PLANT_CUBE = 1 / 3; // plant cubes are a third of a tile, so a tree fits on its tile
 const WATER_TOP = 1; // canal and sea blocks end one block up
 const PLAZA = ['stone', '#8a8a90']; // the paving under every structure
+const DECK = { name: BARK, colour: '#9a7448', thick: 0.2 }; // a pier's plank deck, 60 cm
 // A small boat in plant cubes: [x, y, z, part], hull along x, mast and sail amidships.
 const BOAT = [
   [-1, 0, 0, 'hull'],
@@ -173,14 +175,39 @@ function offsetBlocks(blocks, dx, dy) {
 }
 
 // One street in full: ground columns, structures, parks, boats. Returns the standing height of building tiles.
+// Road furniture (game/roads.js): markings, kerbs, lamps, traffic lights, pier posts and railings.
+function addRoadBoxes(blocks, boxes, rows) {
+  const m = new THREE.Matrix4();
+  for (const b of boxes) {
+    const tx = Math.floor(b.x),
+      ty = Math.floor(b.z);
+    const tile = tx >= 0 && tx < W && ty >= 0 && ty < rows ? { x: tx, y: ty } : null;
+    m.makeScale(b.w, b.h, b.d).setPosition(b.x - W / 2, GROUND + b.y + b.h / 2, b.z - rows / 2);
+    blocks.add(b.mat, b.c, 0, m, tile);
+  }
+}
+
+// A pier tile: water underneath (its own liquid) and a plank deck at street level.
+function addPierTile(blocks, p, tile, water) {
+  const m = new THREE.Matrix4();
+  blocks.add(NAMES.water, water, 0, m.makeTranslation(p.x, 0.5, p.z), tile);
+  m.makeScale(1, DECK.thick, 1).setPosition(p.x, GROUND - DECK.thick / 2, p.z);
+  blocks.add(DECK.name, DECK.colour, 0, m, tile);
+}
+
 function addStreet(blocks, view, seed) {
   const look = view.look || streetLook(seed);
   const { structures, tops } = streetStructures(view.g, seed);
+  const roads = streetRoads(view.g, seed);
   const m = new THREE.Matrix4();
   for (const col of streetColumns(view.g, seed)) {
     const p = tileToWorld(col.x, col.y);
     const variant = tileVariant(col.x, col.y);
     const tile = { x: col.x, y: col.y };
+    if (roads.piers.has(col.y * W + col.x)) {
+      addPierTile(blocks, p, tile, look.water);
+      continue;
+    }
     const built = col.n === NAMES.bld;
     const h = built ? GROUND : col.h; // structures stand on a plaza at ground level
     for (let level = 0; level < h; level++) {
@@ -191,6 +218,7 @@ function addStreet(blocks, view, seed) {
     }
   }
   addStructures(blocks, structures, view.g.length / W);
+  addRoadBoxes(blocks, roads.boxes, view.g.length / W);
   addFeatures(blocks, view, seed, look, addPlants(blocks, view, seed, look));
   addBoats(blocks, view, seed, look);
   return tops;
