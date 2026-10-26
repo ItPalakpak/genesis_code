@@ -14,10 +14,10 @@ const GLASS_LIT = '#ffd98a';
 const SILL = '#c9c2b5';
 const SKINS = ['#f1c9a0', '#e0ac7e', '#c68a5c', '#8d5a3b', '#5e3a24'];
 const HAIRS = ['#2b1d14', '#5a3a22', '#a8642c', '#d9b25f', '#e8e2d0', '#6b2c2c', '#3a3f6b'];
-const PANTS = '#3b3f58';
-const BOOTS = '#4a3426';
-const OUTLINE = '#1b1612';
-const HURT = '#ff3030';
+export const PANTS = '#3b3f58';
+export const BOOTS = '#4a3426';
+export const OUTLINE = '#1b1612';
+export const HURT = '#ff3030';
 
 const clampByte = (v) => Math.max(0, Math.min(255, Math.round(v)));
 const toHex = (r, g, b) =>

@@ -126,7 +126,7 @@ export function tileAt(event) {
   const r = renderer.domElement.getBoundingClientRect();
   pointer.set(((event.clientX - r.left) / r.width) * 2 - 1, -((event.clientY - r.top) / r.height) * 2 + 1);
   raycaster.setFromCamera(pointer, camera);
-  const who = raycaster.intersectObjects(cast.sprites(), false)[0];
+  const who = raycaster.intersectObjects(cast.bodies(), false)[0];
   if (who) {
     const c = who.object.userData.character;
     return { x: c.x, y: c.y };
