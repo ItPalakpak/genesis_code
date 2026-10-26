@@ -19,9 +19,12 @@ import {
   usesPin,
   SEAT,
   seatedDrop,
+  STREET_FIGURE_SIZE,
 } from '../../game/figure.js';
 import { THEME_EVENT } from '../theme.js';
 import { stepPosition } from '../../game/motion.js';
+import { swims, flightHeight } from '../../game/behaviour.js';
+import { poseFor } from '../../game/poses.js';
 import { worldTime } from '../clock.js';
 
 const MAX_RING = 6;
@@ -31,6 +34,7 @@ const TURN_EASE = 0.2; // share of the turn toward the walking direction done ea
 const WALK_BLEND = 0.15; // how fast limbs start and stop swinging
 const STILL = 0.004; // a step shorter than this (per unit of size) counts as standing still
 const HURT_GLOW = 0x5a0c0c;
+const FLY_HEIGHT = 3; // blocks above the ground (or rooftop) at cruising height: 9 m
 const BOX = new THREE.BoxGeometry(1, 1, 1); // shared by every figure part, never disposed
 
 const theme = { ink: '#201b17', paper: '#eee6d8', accent: '#1547c5' };
@@ -203,24 +207,30 @@ export function createCharacters(scene) {
   const basis = new THREE.Matrix4();
   const turn = new THREE.Quaternion();
   // Moves the figure toward its tile and turns it to face where it is going (or its idle way when standing).
-  // Puts the figure part-way along its step (game/motion.js) and turns it to face where the step goes.
-  function place(c, e, layer, size) {
-    const at = stepPosition(c, worldTime());
+  // Puts the figure part-way along its step (game/motion.js), up in the air while flying, and turns it to face where
+  // the step goes (or its opponent in a fight). Returns what the pose needs to know.
+  function place(c, e, layer, size, now) {
+    const at = stepPosition(c, now);
     const target = layer.stand(c.x, c.y);
     const start = at.moving ? layer.stand(at.fromX, at.fromY) : target;
     const fresh = !e.at;
     e.at = start.at.clone().lerp(target.at, at.k);
     const up = (e.up = target.up);
+    e.at.addScaledVector(up, flightHeight(c, now) * FLY_HEIGHT * (size / STREET_FIGURE_SIZE));
     const step = target.at.clone().sub(start.at);
     const along = step.addScaledVector(up, -step.dot(up)); // the step's part along the ground
     const moving = at.moving && along.length() > STILL * size;
-    if (moving) e.face = along.normalize();
+    const foe = c.act?.kind === 'fight' ? c.act.foe : null;
+    if (foe) {
+      const there = layer.stand(foe.x, foe.y).at.clone().sub(e.at);
+      if (there.lengthSq() > 1e-6) e.face = there.addScaledVector(up, -there.dot(up)).normalize();
+    } else if (moving) e.face = along.normalize();
     else if (!e.face) e.face = groundDirection(up, idleTurn(c.name));
     e.face.addScaledVector(up, -e.face.dot(up)).normalize(); // stay level as the ground curves (globes)
     e.walk += ((moving ? 1 : 0) - e.walk) * WALK_BLEND;
-    e.figure.boat.visible = Boolean(target.water);
-    if (target.water) e.figure.body.position.set(0, seatedDrop(), SEAT.z);
-    else e.figure.body.position.set(0, 0, 0);
+    const flying = c.act?.kind === 'fly';
+    const rowing = Boolean(target.water) && !swims(c) && !flying;
+    e.figure.boat.visible = rowing;
 
     const root = e.figure.root;
     basis.makeBasis(new THREE.Vector3().crossVectors(up, e.face), up, e.face);
@@ -229,16 +239,33 @@ export function createCharacters(scene) {
     else root.quaternion.slerp(turn, TURN_EASE);
     root.position.copy(e.at);
     root.scale.setScalar(size);
+    const swimming = Boolean(target.water) && swims(c) && !flying;
+    return { at, rowing, swimming };
   }
 
-  // In a boat the figure sits: legs straight out in front, arms rowing.
-  function pose(e, t) {
-    const afloat = e.figure.boat.visible;
-    for (const { rotation, userData } of e.figure.joints)
-      rotation.x =
-        afloat && userData.pivot === 'leg'
-          ? SEAT.legTurn
-          : limbSwing(t, userData.side, userData.pivot, e.walk);
+  // The body and limbs for what the character is doing (game/poses.js). In a boat the figure sits: legs straight out
+  // in front, arms rowing. A swimmer in the water swims even while waiting.
+  function pose(c, e, { at, rowing, swimming }, now, seconds) {
+    const body = e.figure.body;
+    if (rowing) {
+      body.position.set(0, seatedDrop(), SEAT.z);
+      body.rotation.set(0, 0, 0);
+      for (const { rotation, userData } of e.figure.joints)
+        rotation.x =
+          userData.pivot === 'leg' ? SEAT.legTurn : limbSwing(seconds, userData.side, userData.pivot, e.walk);
+      return;
+    }
+    const a = c.act;
+    const share = a ? Math.max(0, Math.min(1, (now - a.start) / Math.max(1, a.until - a.start))) : 0;
+    const motion = at.moving ? c.step.motion : swimming ? 'swim' : null;
+    const p = poseFor({ act: a, motion, k: at.k, share, t: seconds, walk: e.walk });
+    body.position.set(0, p.drop, 0);
+    body.rotation.set(p.pitch, p.twist, 0);
+    for (const { rotation, userData } of e.figure.joints) {
+      const [left, right] = userData.pivot === 'arm' ? p.arms : p.legs;
+      const isLeft = userData.pivot === 'arm' ? userData.side > 0 : userData.side < 0; // see FIGURE_PARTS
+      rotation.x = isLeft ? left : right;
+    }
   }
 
   function paint(e, look) {
@@ -308,6 +335,7 @@ export function createCharacters(scene) {
       litLayer = layer;
     }
     const t = performance.now() / 1000;
+    const now = worldTime();
     const alive = new Set(characters());
     for (const c of [...entries.keys()]) if (!alive.has(c)) drop(c);
 
@@ -315,9 +343,9 @@ export function createCharacters(scene) {
     for (const c of alive) {
       const e = entryFor(c);
       const size = layer.size;
-      place(c, e, layer, size);
+      const how = place(c, e, layer, size, now);
       showAs(e, usesPin(view.L));
-      pose(e, t + c.x * 0.37); // offset so walkers don't step in time
+      pose(c, e, how, now, t + c.x * 0.37); // offset so walkers don't step in time
 
       const colour = colourOf(c);
       paint(e, lookOf(c.name, colour, c.hurt));

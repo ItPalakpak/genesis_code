@@ -39,6 +39,9 @@ g_code/
 │  │  ├─ spaceCiv.js       # Dyson swarm/sphere, stations, traffic (system); ringworld, caged stars, fleets (galaxy); gates, lattice
 │  │  ├─ roads.js          # road design from lanes: centre dashes, zebra crossings, kerbs, lamps, traffic lights, piers
 │  │  ├─ islands.js        # floating island shapes; where they float over planets and in street skies
+│  │  ├─ motion.js         # steps that take time (from, at, ticks, motion); paths.js = Dijkstra routes round buildings/water
+│  │  ├─ behaviour.js      # activities with phases: idle, walk (wade/swim/climb out, row), run+breath, fight, fly (takeoff/cruise/land)
+│  │  ├─ poses.js          # pitch, drop, twist and limb angles for each activity/step (3D figures)
 │  │  ├─ figure.js         # 3D character figure parts, colours, limb swing, idle facing; rowboats on water
 │  │  ├─ realms.js         # realm records + multiverses: keys, seeds, add/edit/delete, buildView()
 │  │  ├─ search.js         # search index over seen/made realms, multiverses, characters; ranked results
@@ -167,6 +170,11 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - **Civilization (ADR [[0009-g-code-kardashev-civilizations]]):** `civLevel(root, path)` → 0–5 or null (natural). Builders get
   `ctx = { around, civ }` from scene.js. From the Planet layer up characters are map pins (`usesPin`). Natural streets: `wildStreet`
   (lots → wild land, roads → trails, no road furniture). Advanced street kinds come from `structureTypesFor(civ)`.
+- **Movement (2026-10-26):** characters stay on whole tiles (rules, saves), but `startStep` records the step and the views draw
+  them part-way along it using `ui/clock.js` (`worldTime` = state.frame + share of the 450 ms tick). Paces: walk 2, run 1, fly 1,
+  swim 3 ticks a tile. Activities live in `c.act` (not saved: a reload starts everyone idle; tx/ty keep a destination). Fights take
+  a few ticks (`startFight` → `settleFights`); losers run, winners recover. Flyers: Mana/Psionics/Cultivation/Divinity/Void, on
+  streets only. Half the characters swim, the rest row (`swims`).
 - **3D characters are block figures** (game/figure.js): they face the way they walk, never the camera; clicks hit any part (`cast.bodies()`).
   Galaxy/Universe/Multiverse have no lights, so the figures' group carries its own hemisphere light there.
   Anyone on a water tile (`onWater`: canal, sea, planet ocean) rides a rowboat: in 3D when `stand()` returns `water`, in 2D a pixel boat.
@@ -182,6 +190,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   Neighbour blocks pick `{x, y, street: {dx, dy}}`: hover names the street, double-click runs `goToStreet` (actions.js; lands on
   that tile), a single click does nothing and Z ignores them.
 - **Suns can't be entered** (`canEnter`). 3D clicks: `userData.solid` swallows, `userData.pick` gives a tile, anything else passes through.
+- Hunters (relation ≤ −2) still run at the controlled character and keep fighting it; see the backlog item about hunters.
 - `Empower` caps at the last tier (High Multiverse) and stats at 99. Relation is clamped to −3…+3. Street (L=0) is the deepest layer.
 - Each layer's NPCs start at its `BASE` tier + 0–2; the hero stays City Block level, so from Planet up the card says "Tiny at this scale".
 - `innerHTML` is used for the card, tooltip and breadcrumb. Every character text field goes through `esc()` there;
