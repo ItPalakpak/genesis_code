@@ -9,6 +9,7 @@ import { territoryOf } from '../game/territory.js';
 import { onWater, BOAT_PARTS } from '../game/figure.js';
 import { streetRoads } from '../game/roads.js';
 import { stepPosition } from '../game/motion.js';
+import { swims, flightHeight } from '../game/behaviour.js';
 import { worldTime } from './clock.js';
 
 const MAX_RING = 6;
@@ -47,11 +48,30 @@ function drawBoat(ctx, px, py) {
   ctx.fillRect(px, py + 10, 16, 1);
 }
 
+const FLY_PX = 12; // how far up a flyer is drawn at cruising height
+const WATERLINE = 6; // px below the head where a swimmer's sprite disappears into the water
+
+// What the character is doing, as 2D cues: up in the air, in the water (swimming or in a boat), a jab in a fight.
+function cuesFor(c, at, now) {
+  const wet = onWater(state.view.g[c.y * W + c.x]);
+  const flying = c.act?.kind === 'fly';
+  const lift = Math.round(flightHeight(c, now) * FLY_PX);
+  const swimming = wet && swims(c) && !flying;
+  const rowing = wet && !swims(c) && !flying;
+  const fighting = c.act?.kind === 'fight';
+  const jab = fighting ? Math.round(Math.sin(now * Math.PI * 4)) : 0;
+  const running = at.moving && c.step?.motion === 'run';
+  return { lift, swimming, rowing, flying, jab, running };
+}
+
 function drawCharacter(ctx, c, layer) {
-  const at = stepPosition(c, worldTime());
-  const px = Math.round(at.x * T);
-  const afloat = onWater(state.view.g[c.y * W + c.x]);
-  const py = Math.round(at.y * T) - (afloat ? BOAT_RISE : 0);
+  const now = worldTime();
+  const at = stepPosition(c, now);
+  const cue = cuesFor(c, at, now);
+  const px = Math.round(at.x * T) + cue.jab;
+  const afloat = cue.rowing;
+  const ground = Math.round(at.y * T);
+  const py = ground - (afloat ? BOAT_RISE : 0) - cue.lift;
   const ring = clamp(c.t - BASE[layer], 0, MAX_RING); // bigger ring = stronger than this layer's base tier
   const colour = colourOf(c);
 
@@ -59,13 +79,32 @@ function drawCharacter(ctx, c, layer) {
   ctx.strokeStyle = colour;
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.ellipse(px + 8, py + 14, 6 + ring * 1.5, 3 + ring * 0.75, 0, 0, 6.3); // ground ring at the feet
+  ctx.ellipse(px + 8, ground + 14, 6 + ring * 1.5, 3 + ring * 0.75, 0, 0, 6.3); // ground ring at the feet
   ctx.stroke();
+  if (cue.lift) {
+    ctx.fillStyle = theme.ink; // a flyer's shadow on the ground below
+    ctx.beginPath();
+    ctx.ellipse(px + 8, ground + 14, 5, 2, 0, 0, 6.3);
+    ctx.fill();
+  }
   ctx.globalAlpha = 1;
 
   // Sprites are 1.5 tiles tall: the feet sit on the character's tile, the head pokes into the tile above.
-  const frame = afloat || !at.moving ? 0 : Math.floor(at.k * 4) % 2; // two steps per tile while walking
-  ctx.drawImage(spriteCanvas(frame, lookOf(c.name, colour, c.hurt)), px, py - SPRITE_RISE);
+  const strides = cue.running ? 8 : 4; // steps per tile: quicker when running
+  const frame = afloat || cue.flying || !at.moving ? 0 : Math.floor(at.k * strides) % 2;
+  const sprite = spriteCanvas(frame, lookOf(c.name, colour, c.hurt));
+  if (cue.swimming) {
+    // only head and shoulders above the water, with a ripple round them
+    const shown = SPRITE_RISE + WATERLINE;
+    ctx.drawImage(sprite, 0, 0, T, shown, px, py - SPRITE_RISE, T, shown);
+    ctx.strokeStyle = theme.paper;
+    ctx.globalAlpha = 0.6;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(px + 8, py - SPRITE_RISE + shown, 7, 2, 0, 0, 6.3);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  } else ctx.drawImage(sprite, px, py - SPRITE_RISE);
   if (afloat) drawBoat(ctx, px, py + BOAT_RISE);
 
   if (c === state.selected) {
