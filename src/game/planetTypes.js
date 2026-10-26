@@ -190,6 +190,7 @@ const CITY_FACTOR = [0.4, 1, 1.6, 2, 2.2, 2.4];
 
 // Tiles covered by cities: a seed tile on dry, flat-enough land, spreading to some neighbours. Each tile appears once.
 export function planetCities(g, key, civ = 1) {
+  if (civ === null) return []; // a natural world builds nothing
   const r = rng(hs(key + ':cities'));
   const land = [];
   g.forEach((cell, i) => CITY_GROUND.has(cell.n) && land.push(i));

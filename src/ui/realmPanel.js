@@ -36,6 +36,7 @@ function fillMultiverseSelect() {
 function showRealm(prefix, info) {
   $(prefix + '-name').textContent = info.erased ? 'Erased' : info.name;
   $(prefix + '-desc').textContent = info.erased ? '' : info.desc;
+  $(prefix + '-civ').textContent = info.erased ? '' : info.civAbout;
   $(prefix + '-edit').disabled = info.erased;
   $(prefix + '-del').disabled = info.erased;
 }
