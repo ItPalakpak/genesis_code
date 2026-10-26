@@ -7,7 +7,7 @@ Project notes live next to this file: PROJECT.md, PRD.md, TASKS.md (PRD = direct
 - The world has 6 nested layers: Street → Planet → Star System → Galaxy → Universe → Multiverse.
   You zoom into any tile to enter the layer below, or zoom out to the layer above.
 - Each layer view is procedurally generated from a seed (its zoom path), so the same path always gives the same map, names and factions.
-- Each view has 3 factions and 6 NPCs. NPCs wander, fight rival factions, and the game writes a narrative log ("The Story So Far").
+- Each view has 3 factions and 6 NPCs (10 on streets). NPCs wander, fight rival factions, and the game writes a narrative log ("The Story So Far").
 - Factions have random names and train a **power system** (Ki, Prana, Aura, Mana, Psionics, Cultivation, Divinity, Void) on the same tier scale.
   Each system has a **ceiling**: the highest layer its users perceive/explore. A faction may swear to a faction one layer up; about 1 in 6 NPCs has no faction.
 - The player controls **Aren the Wanderer** (City Block level) and can Talk, Provoke, Challenge, Empower, Possess and Release other characters.
@@ -38,6 +38,7 @@ g_code/
 │  │  ├─ planetCiv.js      # what a planet's civilization built: bases, ports, orbiters, ring, hover cities, warships
 │  │  ├─ spaceCiv.js       # Dyson swarm/sphere, stations, traffic (system); ringworld, caged stars, fleets (galaxy); gates, lattice
 │  │  ├─ roads.js          # road design from lanes: centre dashes, zebra crossings, kerbs, lamps, traffic lights, piers
+│  │  ├─ traffic.js        # vehicles, lanes, signal cycle, following, turns; crowd.js = passers-by on sidewalks and crossings
 │  │  ├─ islands.js        # floating island shapes; where they float over planets and in street skies
 │  │  ├─ motion.js         # steps that take time (from, at, ticks, motion); paths.js = Dijkstra routes round buildings/water
 │  │  ├─ behaviour.js      # activities with phases: idle, walk (wade/swim/climb out, row), run+breath, fight, fly (takeoff/cruise/land)
@@ -49,7 +50,7 @@ g_code/
 │  │  ├─ narrator.js       # beats → chapters + prose (trait voices, callbacks, pacing); book.js keeps the pages
 │  │  ├─ sim.js            # fight() and tick(): NPC movement, fights, flavour lines
 │  │  ├─ actions.js        # player actions (zoom, move, talk…, addCustom); each returns a story line
-│  │  ├─ save.js           # save format v9 (+ story): snapshot() / restore() with full validation (v1–v8 load)
+│  │  ├─ save.js           # save format v10 (+ story): snapshot() / restore() with full validation (v1–v9 load)
 │  │  ├─ custom.js         # player-made characters: checkCustom(), decorate(), esc()
 │  │  └─ *.test.js         # Vitest tests next to each module
 │  ├─ ui/                  # DOM only: reads `state`, calls game/ functions
@@ -149,7 +150,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - **Hybrid world:** generated realms need no storage; `state.realms[key]` only exists for a realm the player named, described,
   added on a tile (`kind`, `gen`) or erased (`deleted`). Erasing removes the realm's views and every record below it.
   The original multiverse keeps bare keys (`root`, `12,8`…) so old saves and the starting path stay identical.
-- **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** v9 = v8 fields, made after natural planets' streets became wild land; v8 = v7 fields, made after roads became two lanes wide; v7 = v6 fields, made after streets became one seamless planet-wide layout (every street's ground changed); v6 = v5 fields, made after streets started following their planet (a v5 save's characters on an ocean-tile street may now stand on water); v5 = v4 fields, made after the 2026-10-26 terrain fix; v4 adds `story` (chronicle + pages); v3 adds `root`, `multiverses`, `realms`; v2 stores the path, hero x/y/tier/stats,
+- **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** v10 = v9 fields, made after streets got 10 NPCs (`npcCount`; a v9 street's 6 keep their state, the 4 new ones start fresh); v9 = v8 fields, made after natural planets' streets became wild land; v8 = v7 fields, made after roads became two lanes wide; v7 = v6 fields, made after streets became one seamless planet-wide layout (every street's ground changed); v6 = v5 fields, made after streets started following their planet (a v5 save's characters on an ocean-tile street may now stand on water); v5 = v4 fields, made after the 2026-10-26 terrain fix; v4 adds `story` (chronicle + pages); v3 adds `root`, `multiverses`, `realms`; v2 stores the path, hero x/y/tier/stats,
   per visited view each NPC's x/y/tier/stats/rel/move target (matched by list index), and a separate `custom` list per view
   (name, colour, faction + numbers). v1–v3 load (they begin a new Chapter I). Not saved: possession, `hurt`, notes.
 - **Changing world generation breaks old saves silently** (NPCs matched by index). Bump `SAVE_VERSION` when `mk`/`gen` output changes; the map fingerprint test in world.test.js fails when it does.
@@ -161,7 +162,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   Unaligned generated NPCs have `f = -1` and a grey `col`. Territory (2D map) comes from `view.seed`: seats + reach + noisy borders;
   suns and erased tiles are never held; the canvas paints it once per `view.g` into its own canvas (repainted on theme change). Ceilings don't limit the hero (Rex's choice: Aren stays free to explore). Nothing new is saved.
 - Faction `-1` (hero, Independents) is everyone's rival; NPCs with relation ≤ −2 hunt the currently controlled character.
-- Custom characters sit in `state.view.npcs` after the 6 generated ones (`custom:1`, max 6). Hover/click finds only the first character on a tile.
+- Custom characters sit in `state.view.npcs` after the generated ones (6, or 10 on streets) (`custom:1`, max 6). Hover/click finds only the first character on a tile.
 - Game keys pause while a dialog is open or a text field has focus (`isTyping` in ui/dom.js). Closing a panel must blur
   focus inside it, or keys stay paused. Search covers only seen/made realms (the world is ~infinite); names repeat, so results show the tile.
 - **Real scale on the street:** 1 block = one 3 m storey; a street figure is 1.75 m (`STREET_FIGURE_SIZE` ≈ 0.39 of the planet-layer
@@ -194,7 +195,9 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - **Traffic (2026-10-26):** `game/traffic.js` runs vehicles on civilized streets (none when natural/trails): right-hand lanes from
   `roadKind`, a 30 s signal cycle per junction (`junctionOffset` in roads.js, planet-wide so neighbours agree), gaps, red/amber stops,
   no box blocking, turns, stops for people. Lanes don't wrap: vehicles leave at the edge (`off`) and come back in where there is room.
-  `ui/traffic.js` keeps one live traffic per street view for both 2D and 3D (real seconds, paused at tempo 0; not saved). Neighbour streets have no traffic.
+  `ui/traffic.js` keeps one live traffic + crowd per street view for both 2D and 3D (real seconds, paused at tempo 0; not saved). Neighbour streets have no traffic.
+  Crowd (`game/crowd.js`, 24/32/40 for Type 0/I/II+): walks sidewalk lines 1/6 tile in from each road, picks a way at block corners,
+  waits at the kerb until the crossed road has red with 6 s to spare, never walks on water or off the map across a road. Drivers stop for it.
 - **Suns can't be entered** (`canEnter`). 3D clicks: `userData.solid` swallows, `userData.pick` gives a tile, anything else passes through.
 - Hunters (relation ≤ −2) still run at the controlled character and keep fighting it; see the backlog item about hunters.
 - `Empower` caps at the last tier (High Multiverse) and stats at 99. Relation is clamped to −3…+3. Street (L=0) is the deepest layer.

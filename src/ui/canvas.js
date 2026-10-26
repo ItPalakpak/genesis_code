@@ -10,6 +10,7 @@ import { onWater, BOAT_PARTS } from '../game/figure.js';
 import { streetRoads, SIGNALS } from '../game/roads.js';
 import { VEHICLE_PARTS, PART_COLOURS, signalAt, vehicleSpot } from '../game/traffic.js';
 import { liveTraffic } from './traffic.js';
+import { spotOf } from '../game/crowd.js';
 import { stepPosition } from '../game/motion.js';
 import { swims, flightHeight } from '../game/behaviour.js';
 import { worldTime } from './clock.js';
@@ -201,6 +202,26 @@ function drawRoads(ctx, view) {
 }
 
 const SHOWN = { red: 0, amber: 1, green: 2 };
+
+// Passers-by from above: a tiny figure (head over shirt), much smaller than a story character's sprite; their legs
+// show a step while they walk.
+function drawCrowd(ctx, crowd, t) {
+  for (const p of crowd.people) {
+    if (p.off) continue;
+    const { x, y } = spotOf(crowd, p);
+    const px = Math.round(x * T) - 1,
+      py = Math.round(y * T) - 5;
+    const look = lookOf(String(p.id), p.shirt);
+    ctx.fillStyle = look.skin;
+    ctx.fillRect(px, py, 3, 2);
+    ctx.fillStyle = p.shirt;
+    ctx.fillRect(px - 1, py + 2, 5, 3);
+    ctx.fillStyle = theme.ink;
+    const stride = p.walking && Math.sin(t * 9 + p.id) > 0 ? 1 : 0;
+    ctx.fillRect(px + stride, py + 5, 1, 2);
+    ctx.fillRect(px + 2 - stride, py + 5, 1, 2);
+  }
+}
 const BULB_PX = 3;
 
 // Seen from above: each vehicle's parts as rectangles turned to its heading (roofs over bodies), and each traffic
@@ -222,6 +243,7 @@ function drawTraffic(ctx) {
     }
     ctx.restore();
   }
+  drawCrowd(ctx, live.crowd, t);
   for (const light of roadLayer.lights) {
     const k = SHOWN[signalAt(light.offset, t)[light.axis]];
     ctx.fillStyle = SIGNALS[k];
