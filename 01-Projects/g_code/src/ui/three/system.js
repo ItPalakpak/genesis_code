@@ -16,6 +16,7 @@ import {
 } from '../../game/space.js';
 import { glow, starfield, distantSky } from './env.js';
 import { deadPlanet, comet, rockRing, dustCloud, hotStar } from './bodies.js';
+import { systemCivGroup } from './spaceCiv.js';
 
 const SPACE = 0x05060f;
 const SUN = '#ffd24a';
@@ -154,7 +155,7 @@ function decorations(seed) {
   return group;
 }
 
-export function buildSystem(view, seed) {
+export function buildSystem(view, seed, { civ = 0 } = {}) {
   const world = new THREE.Group();
   const centre = { x: W / 2, y: H / 2 };
   const hasSun = cellAt(view.g, centre.x, centre.y).n === NAMES.sun;
@@ -182,6 +183,14 @@ export function buildSystem(view, seed) {
   const light = new THREE.PointLight(0xfff1c0, 3, 0, 0); // no falloff: outer planets stay visible
   world.add(new THREE.AmbientLight(0xffffff, 0.35), light, starfield(seed), distantSky(seed), pickFloor());
   world.add(decorations(seed));
+  world.add(
+    systemCivGroup(
+      seed,
+      civ,
+      planets.map((p) => p.group),
+      hasSun,
+    ),
+  ); // Type II+ megastructures
 
   // Planets on their orbits now; called once here so the first frame is right.
   const place = () => {
