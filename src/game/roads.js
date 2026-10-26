@@ -5,6 +5,8 @@
 // Lanes come from planet-wide street coordinates (world.js roadLane), so lines run on from one street into the next.
 // Output is boxes { x, y, z, w, h, d, mat, c }: centre in map-grid units (tile (x, y) spans x…x+1 and y…y+1 in z),
 // bottom level y above the street ground, size w × h × d in blocks (1 block = 3 m), plus the set of pier tiles.
+// With `live`, traffic light bulbs are left out of the boxes and listed in `lights` instead, so a view can switch
+// them on and off with the signal cycle (game/traffic.js).
 import { hs, NAMES, W, streetFrame, roadLane, ROAD_EVERY_X, ROAD_EVERY_Y } from './world.js';
 import { BARK } from './pixelPatterns.js';
 
@@ -13,7 +15,7 @@ const KERB = ['stone', '#b9b6ad'];
 const POLE = ['metal', '#3a3f48'];
 const LAMP = ['glass', '#ffe08a'];
 const WOOD = [BARK, '#7a5a38'];
-const SIGNALS = ['#d23a2a', '#e8b030', '#3aa04a'];
+export const SIGNALS = ['#d23a2a', '#e8b030', '#3aa04a']; // red, amber, green: top to bottom
 
 const LINE = 0.04; // a 12 cm painted line
 const DASH = 0.3; // 0.9 m dashes, two to a tile
@@ -26,6 +28,17 @@ const RAIL_H = 0.35; // 1.05 m railing
 const MANHOLE = 23; // about one asphalt tile in this many has a manhole
 
 const box = (out, [mat, c], x, y, z, w, h, d) => out.push({ x, y, z, w, h, d, mat, c });
+
+// Seconds in one full signal cycle (game/traffic.js runs the phases).
+export const SIGNAL_CYCLE = 30;
+
+// Signal offset of the junction holding planet-wide street tile (gx, gy): from where its two roads start, so every
+// tile of a junction, on any street, gets the same lights.
+export function junctionOffset(base, gx, gy) {
+  const x = gx - roadLane(gx, ROAD_EVERY_X),
+    y = gy - roadLane(gy, ROAD_EVERY_Y);
+  return hs(`${base}:signal:${x},${y}`) % SIGNAL_CYCLE;
+}
 
 // A road tile's direction and lane: 'ns' (a road running north-south) or 'ew', lane 0 or 1, or a junction.
 export function roadKind(gx, gy) {
@@ -43,9 +56,9 @@ const outward = ({ dir, lane }) => {
   return dir === 'ns' ? [sign, 0] : [0, sign];
 };
 
-export function streetRoads(g, seed) {
+export function streetRoads(g, seed, { live = false } = {}) {
   if (g.some((cell) => cell.n === NAMES.road && cell.label === 'trail'))
-    return { boxes: [], piers: new Set() }; // trails: no markings
+    return { boxes: [], piers: new Set(), lights: [] }; // trails: no markings
   const frame = streetFrame(seed);
   const h = g.length / W;
   const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= h ? null : g[y * W + x]);
@@ -54,6 +67,7 @@ export function streetRoads(g, seed) {
   const kindAt = (x, y) => (isRoad(x, y) ? roadKind(frame.gx0 + x, frame.gy0 + y) : null);
   const boxes = [];
   const piers = new Set();
+  const lights = [];
 
   g.forEach((cell, i) => {
     const x = i % W,
@@ -93,14 +107,17 @@ export function streetRoads(g, seed) {
       if (road.dir !== 'junction' && ((along % LAMP_EVERY) + LAMP_EVERY) % LAMP_EVERY === 0)
         addLamp(boxes, x, y, dx, dy);
       const ahead = dx ? [x + dx, y + 1, x + dx, y - 1] : [x + 1, y + dy, x - 1, y + dy];
-      if (
-        road.dir !== 'junction' &&
-        (kindAt(ahead[0], ahead[1])?.dir === 'junction' || kindAt(ahead[2], ahead[3])?.dir === 'junction')
-      )
-        addTrafficLight(boxes, x, y, dx, dy);
+      const junction = [0, 2].find((k) => kindAt(ahead[k], ahead[k + 1])?.dir === 'junction');
+      if (road.dir !== 'junction' && junction !== undefined) {
+        const signal = {
+          axis: road.dir, // the light stops the traffic on the road it stands beside
+          offset: junctionOffset(frame.base, frame.gx0 + ahead[junction], frame.gy0 + ahead[junction + 1]),
+        };
+        addTrafficLight(boxes, x, y, dx, dy, live ? { ...signal, list: lights } : null);
+      }
     }
   });
-  return { boxes, piers };
+  return { boxes, piers, lights };
 }
 
 // Two white dashes on the line between the lanes (the east or south edge of lane 0).
@@ -134,23 +151,19 @@ function addLamp(out, x, y, dx, dy) {
 }
 
 // A traffic light on the corner of the sidewalk by a crossing: pole, dark head, red, amber and green.
-function addTrafficLight(out, x, y, dx, dy) {
+// A live light lists its bulbs ({ x, y, z, s } each, top to bottom) in `live.list` instead of adding them as boxes.
+function addTrafficLight(out, x, y, dx, dy, live) {
   const px = dx ? x + (dx > 0 ? 0.85 : 0.15) : x + 0.5;
   const pz = dy ? y + (dy > 0 ? 0.85 : 0.15) : y + 0.5;
   box(out, POLE, px, KERB_H, pz, 0.05, LIGHT_H, 0.05);
   box(out, POLE, px, KERB_H + LIGHT_H, pz, 0.1, 0.3, 0.1);
-  SIGNALS.forEach((c, k) =>
-    box(
-      out,
-      ['plain', c],
-      px + dx * 0.05,
-      KERB_H + LIGHT_H + 0.22 - k * 0.09,
-      pz + dy * 0.05,
-      0.06,
-      0.06,
-      0.06,
-    ),
-  );
+  const bulbs = SIGNALS.map((c, k) => ({
+    x: px + dx * 0.05,
+    y: KERB_H + LIGHT_H + 0.22 - k * 0.09,
+    z: pz + dy * 0.05,
+  }));
+  if (live) live.list.push({ axis: live.axis, offset: live.offset, x: px, z: pz, bulbs, s: 0.06 });
+  else bulbs.forEach((b, k) => box(out, ['plain', SIGNALS[k]], b.x, b.y, b.z, 0.06, 0.06, 0.06));
 }
 
 // A timber pier or bridge lane: posts down into the water and a railing along the open side. The deck itself is

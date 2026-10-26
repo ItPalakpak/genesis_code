@@ -7,7 +7,9 @@ import { hasPattern, tileVariant, lookOf, SPRITE_H } from '../game/pixelPatterns
 import { tileCanvas, spriteCanvas } from './pixelArt.js';
 import { territoryOf } from '../game/territory.js';
 import { onWater, BOAT_PARTS } from '../game/figure.js';
-import { streetRoads } from '../game/roads.js';
+import { streetRoads, SIGNALS } from '../game/roads.js';
+import { VEHICLE_PARTS, PART_COLOURS, signalAt, vehicleSpot } from '../game/traffic.js';
+import { liveTraffic } from './traffic.js';
 import { stepPosition } from '../game/motion.js';
 import { swims, flightHeight } from '../game/behaviour.js';
 import { worldTime } from './clock.js';
@@ -19,7 +21,7 @@ const WASH_ALPHA = 0.22; // faint, so the pixel art still reads under it
 const EDGE = 2; // px of border drawn inside a tile where the holder changes
 let showTerritory = true;
 let territoryLayer = { g: null, canvas: null };
-let roadLayer = { g: null, canvas: null };
+let roadLayer = { g: null, canvas: null, lights: [] };
 
 // F key: show or hide faction territory on the 2D map.
 export function toggleTerritory() {
@@ -189,8 +191,42 @@ function paintRoads(view, key) {
 }
 
 function drawRoads(ctx, view) {
-  if (roadLayer.g !== view.g) roadLayer = { g: view.g, canvas: paintRoads(view, view.seed) };
+  if (roadLayer.g !== view.g)
+    roadLayer = {
+      g: view.g,
+      canvas: paintRoads(view, view.seed),
+      lights: streetRoads(view.g, view.seed, { live: true }).lights,
+    };
   ctx.drawImage(roadLayer.canvas, 0, 0);
+}
+
+const SHOWN = { red: 0, amber: 1, green: 2 };
+const BULB_PX = 3;
+
+// Seen from above: each vehicle's parts as rectangles turned to its heading (roofs over bodies), and each traffic
+// light as one dot in the colour it shows.
+function drawTraffic(ctx) {
+  const live = liveTraffic();
+  if (!live) return;
+  const { traffic, t } = live;
+  for (const v of traffic.vehicles) {
+    if (v.off) continue;
+    const { x, y } = vehicleSpot(traffic, v);
+    ctx.save();
+    ctx.translate(x * T, y * T);
+    ctx.rotate(v.face);
+    for (const [forward, , len, , width, look] of VEHICLE_PARTS[v.type]) {
+      if (look === 'tyre') continue; // under the body
+      ctx.fillStyle = look === 'body' ? v.colour : PART_COLOURS[look];
+      ctx.fillRect((forward - len / 2) * T, (-width / 2) * T, len * T, width * T);
+    }
+    ctx.restore();
+  }
+  for (const light of roadLayer.lights) {
+    const k = SHOWN[signalAt(light.offset, t)[light.axis]];
+    ctx.fillStyle = SIGNALS[k];
+    ctx.fillRect(Math.round(light.x * T) - 1, Math.round(light.z * T) - 1, BULB_PX, BULB_PX);
+  }
 }
 
 function drawTerritory(ctx, view) {
@@ -211,7 +247,10 @@ function drawFrame(ctx) {
       }
     }
   }
-  if (v.L === 0) drawRoads(ctx, v);
+  if (v.L === 0) {
+    drawRoads(ctx, v);
+    drawTraffic(ctx);
+  }
   if (showTerritory) drawTerritory(ctx, v);
   if (state.picked) {
     ctx.setLineDash([3, 2]);

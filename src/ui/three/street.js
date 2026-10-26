@@ -30,6 +30,7 @@ import { islandVoxels, skyIslands } from '../../game/islands.js';
 import { SOIL, BARK, tileVariant, lookOf } from '../../game/pixelPatterns.js';
 import { blockSet, addPlant } from './blocks.js';
 import { daylight } from './env.js';
+import { trafficGroup } from './traffic.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -195,11 +196,12 @@ function addPierTile(blocks, p, tile, water) {
   blocks.add(DECK.name, DECK.colour, 0, m, tile);
 }
 
-// Returns the standing heights of building tiles and the structures' moving parts.
-function addStreet(blocks, view, seed, civ) {
+// Returns the standing heights of building tiles, the structures' moving parts and, on the street itself (`live`),
+// its traffic lights, whose bulbs the traffic group switches with the signals.
+function addStreet(blocks, view, seed, civ, live = false) {
   const look = view.look || streetLook(seed);
   const { structures, tops } = streetStructures(view.g, seed, civ);
-  const roads = streetRoads(view.g, seed);
+  const roads = streetRoads(view.g, seed, { live });
   const m = new THREE.Matrix4();
   for (const col of streetColumns(view.g, seed)) {
     const p = tileToWorld(col.x, col.y);
@@ -222,7 +224,7 @@ function addStreet(blocks, view, seed, civ) {
   addRoadBoxes(blocks, roads.boxes, view.g.length / W);
   addFeatures(blocks, view, seed, look, addPlants(blocks, view, seed, look));
   addBoats(blocks, view, seed, look);
-  return { tops, movers: structures.flatMap((s) => s.movers) };
+  return { tops, movers: structures.flatMap((s) => s.movers), lights: roads.lights };
 }
 
 // A far street in low detail: one stretched plain block per tile, as high as what stands there (structures
@@ -338,11 +340,12 @@ function moversGroup(movers, rows) {
 export function buildStreet(view, seed, { around = () => [], civ = 0 } = {}) {
   const look = view.look || streetLook(seed);
   const blocks = blockSet();
-  const { tops, movers } = addStreet(blocks, view, seed, civ);
+  const { tops, movers, lights } = addStreet(blocks, view, seed, civ, true);
   const present = addSurroundings(blocks, around, civ);
   addLandscape(blocks, seed, look, present);
   const world = blocks.build();
-  world.add(daylight(), skyIslandGroup(seed, look), moversGroup(movers, view.g.length / W));
+  const rows = view.g.length / W;
+  world.add(daylight(), skyIslandGroup(seed, look), moversGroup(movers, rows), trafficGroup(lights, rows));
   return {
     world,
     // Where a character on tile (x, y) stands, and which way is up there.

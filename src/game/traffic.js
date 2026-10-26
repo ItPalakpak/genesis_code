@@ -6,7 +6,9 @@
 // Units: map tiles (1 tile = 3 m) and seconds. Traffic is animation state: built from the street, never saved.
 // A lane's position `p` is the distance travelled along it from the edge it enters at; a vehicle's `p` is its centre.
 import { hs, rng, W, NAMES, streetFrame, roadLane, ROAD_EVERY_X, ROAD_EVERY_Y } from './world.js';
-import { roadKind } from './roads.js';
+import { roadKind, junctionOffset, SIGNAL_CYCLE } from './roads.js';
+
+export { junctionOffset };
 
 // size: [length, height, width] in tiles; speed: top speed in tiles a second (4.6 ≈ 50 km/h).
 export const VEHICLES = {
@@ -24,6 +26,44 @@ export const VEHICLES = {
   bicycle: { size: [0.6, 0.37, 0.2], speed: 1.7, weight: 12, colours: ['#3aa04a', '#e8b030', '#4a4a52'] },
 };
 const TYPES = Object.keys(VEHICLES);
+// What each vehicle is made of, as boxes: [forward, up, length, height, width, look] in tiles, `forward` the box
+// centre ahead of the vehicle's centre, `up` its bottom above the road. `body` takes the vehicle's own colour.
+export const PART_COLOURS = {
+  glass: '#2a3644',
+  tyre: '#1a1a1c',
+  sign: '#ffe08a',
+  cargo: '#e8e4dc',
+  rider: '#3b4a6b',
+};
+const tyres = (len, width) => [0, 0, len * 0.8, 0.12, width * 1.04, 'tyre'];
+const carParts = (len, width) => [
+  tyres(len, width),
+  [0, 0.07, len, 0.22, width, 'body'],
+  [-0.1, 0.29, len * 0.55, 0.2, width * 0.92, 'glass'],
+];
+export const VEHICLE_PARTS = {
+  car: carParts(1.5, 0.6),
+  taxi: [...carParts(1.5, 0.6), [-0.1, 0.49, 0.25, 0.06, 0.15, 'sign']],
+  van: [tyres(1.8, 0.67), [0, 0.07, 1.8, 0.66, 0.67, 'body'], [0.87, 0.35, 0.08, 0.22, 0.62, 'glass']],
+  bus: [tyres(4, 0.83), [0, 0.07, 4, 1, 0.83, 'body'], [0, 0.55, 4.02, 0.28, 0.85, 'glass']],
+  truck: [
+    tyres(3.3, 0.83),
+    [1.25, 0.07, 0.8, 0.8, 0.83, 'body'],
+    [-0.4, 0.15, 2.45, 1.02, 0.83, 'cargo'],
+    [1.63, 0.5, 0.06, 0.22, 0.78, 'glass'],
+  ],
+  motorbike: [
+    [0, 0, 0.7, 0.12, 0.08, 'tyre'],
+    [0, 0.1, 0.6, 0.15, 0.12, 'body'],
+    [-0.05, 0.22, 0.2, 0.4, 0.2, 'rider'],
+  ],
+  bicycle: [
+    [0, 0, 0.6, 0.2, 0.04, 'tyre'],
+    [0, 0.12, 0.45, 0.06, 0.05, 'body'],
+    [0, 0.18, 0.18, 0.42, 0.18, 'rider'],
+  ],
+};
+
 const TOTAL_WEIGHT = TYPES.reduce((sum, type) => sum + VEHICLES[type].weight, 0);
 
 const ACCEL = 1.5; // tiles/s²
@@ -33,28 +73,20 @@ const STOP_LINE = 0.15; // where the front stops before a junction
 const DENSITY = 1 / 7; // about one vehicle per 7 lane tiles (21 m)
 const DECIDE = 4; // tiles before a junction where a driver picks straight, left or right
 const YIELD = 6; // a left turn waits for oncoming traffic closer than this
+const ENTER_RATE = 0.5; // chances a second that a vehicle off the street tries to come back in
 const MAX_DT = 0.1; // longer frames are run in steps, so nothing jumps through anything
 
 // One signal cycle (seconds): north-south green, amber, all red; then the same for east-west.
-export const CYCLE = 30;
+export const CYCLE = SIGNAL_CYCLE;
 export function signalAt(offset, t) {
   const s = (((t + offset) % CYCLE) + CYCLE) % CYCLE;
   const phase = (from) => (s < from ? 'red' : s < from + 10 ? 'green' : s < from + 13 ? 'amber' : 'red');
   return { ns: phase(0), ew: phase(15) };
 }
 
-// Signal offset of the junction holding planet-wide street tile (gx, gy): from where its two roads start, so every
-// tile of a junction, on any street, gets the same lights.
-export function junctionOffset(base, gx, gy) {
-  const x = gx - roadLane(gx, ROAD_EVERY_X),
-    y = gy - roadLane(gy, ROAD_EVERY_Y);
-  return hs(`${base}:signal:${x},${y}`) % CYCLE;
-}
-
 // People may cross a road at a junction while that road's traffic has red.
 export const canWalk = (offset, roadAxis, t) => signalAt(offset, t)[roadAxis] === 'red';
 
-const ahead = (from, to, length) => (((to - from) % length) + length) % length;
 // A lane coordinate (row for 'ns', column for 'ew') ↔ distance travelled along the lane.
 const travel = (lane, coord) => (lane.dir > 0 ? coord : lane.length - coord);
 const coordOf = travel; // the same mapping both ways
@@ -135,42 +167,31 @@ function newVehicle(type, r, id) {
     v: 0,
     lane: 0,
     p: 0,
-    plan: null, // { junction, turn, to, at, entry } once the next junction is decided
+    off: false, // driven off the street; it comes back in at an edge when there is room
+    plan: null, // { j, turn, to, at, entry } once the next junction is decided
     r: rng(id), // this driver's own choices, so a street's traffic replays the same way
   };
 }
 
 const inJunction = (lane, p) => lane.junctions.some((j) => p >= j.start && p < j.end);
 
-// Open road ahead of travel point p before the road ends (water or erased land); Infinity on a lane open all round.
+// Open road ahead of travel point p before the road ends (water or erased land); Infinity if it runs off the street.
 function runAhead(lane, p) {
-  const k = Math.floor(p);
-  for (let step = 1; step <= lane.length; step++) {
-    const tile = (k + step) % lane.length;
-    if (!lane.open[tile]) return ahead(p, tile, lane.length);
-  }
+  for (let tile = Math.max(0, Math.floor(p) + 1); tile < lane.length; tile++)
+    if (!lane.open[tile]) return tile - p;
   return Infinity;
 }
 
 // Whether a vehicle of length len fits at p on lane li without touching anyone (except `self`).
-function fits(traffic, li, p, len, self) {
-  const length = traffic.lanes[li].length;
-  return traffic.vehicles.every((o) => {
-    if (o === self || o.lane !== li) return true;
-    const d = Math.min(ahead(p, o.p, length), ahead(o.p, p, length));
-    return d >= (len + o.len) / 2 + GAP;
-  });
-}
+const fits = (traffic, li, p, len, self) =>
+  traffic.vehicles.every(
+    (o) => o === self || o.off || o.lane !== li || Math.abs(p - o.p) >= (len + o.len) / 2 + GAP,
+  );
 
-// The next junction the front of vehicle v has not entered yet, and the distance to its start.
+// The next junction ahead of `front` that it has not entered yet, and the distance to its start.
 function nextJunction(lane, front) {
-  let best = null;
-  for (const j of lane.junctions) {
-    if (ahead(j.start, front, lane.length) < j.end - j.start) continue; // already in it
-    const d = ahead(front, j.start, lane.length);
-    if (!best || d < best.d) best = { j, d };
-  }
-  return best;
+  const j = lane.junctions.find((j) => j.start >= front);
+  return j ? { j, d: j.start - front } : null;
 }
 
 // The lane that crosses junction j of `lane` going the way a left or right turn leaves, and where the turn happens.
@@ -198,24 +219,24 @@ const oppositeOf = (traffic, lane) =>
 function oncomingNear(traffic, lane, at) {
   const opp = oppositeOf(traffic, lane);
   if (opp < 0) return false;
-  const oppLane = traffic.lanes[opp];
-  const point = travel(oppLane, coordOf(lane, at));
+  const point = travel(traffic.lanes[opp], coordOf(lane, at));
   return traffic.vehicles.some((o) => {
-    if (o.lane !== opp) return false;
-    const d = ahead(o.p, point, oppLane.length);
-    return d < YIELD || d > oppLane.length - (1 + o.len / 2);
+    if (o.off || o.lane !== opp) return false;
+    const d = point - o.p;
+    return d < YIELD && d > -(1 + o.len / 2);
   });
 }
 
-// People standing or walking on the road: [{ x, y }] in tile units (centres at .5).
+// People standing or walking on the road: [{ x, y }] in tile units (centres at .5). Someone already level with the
+// front counts as straight ahead.
 function personAhead(lane, front, people) {
   let best = Infinity;
   for (const { x, y } of people) {
     const across = lane.axis === 'ns' ? x : y,
       along = lane.axis === 'ns' ? y : x;
     if (Math.floor(across) !== lane.tile) continue;
-    const back = travel(lane, along) - 0.5; // the near edge of the person's tile
-    best = Math.min(best, ahead(front, back, lane.length));
+    const d = travel(lane, along) - 0.5 - front; // to the near edge of the person's tile
+    if (d > -1) best = Math.min(best, Math.max(0, d));
   }
   return best;
 }
@@ -227,13 +248,11 @@ function room(traffic, v, t, people) {
   let limit = runAhead(lane, front) - 0.05;
   let leader = null;
   for (const o of traffic.vehicles) {
-    if (o === v || o.lane !== v.lane) continue;
-    const d = ahead(v.p, o.p, lane.length);
-    if (d === 0) continue;
-    const gap = d - (v.len + o.len) / 2 - GAP;
+    if (o === v || o.off || o.lane !== v.lane || o.p <= v.p) continue;
+    const gap = o.p - v.p - (v.len + o.len) / 2 - GAP;
     if (gap < limit) {
       limit = gap;
-      leader = { o, d };
+      leader = o;
     }
   }
   limit = Math.min(limit, personAhead(lane, front, people) - GAP);
@@ -244,11 +263,8 @@ function room(traffic, v, t, people) {
     const canStop = d - STOP_LINE >= (v.v * v.v) / (2 * BRAKE);
     const straight = !v.plan || v.plan.j !== j || v.plan.turn === 'straight';
     // Don't block the box: going straight needs room past the junction for the whole vehicle.
-    const boxBlocked =
-      straight &&
-      leader &&
-      leader.o.v < 0.5 &&
-      leader.d - leader.o.len / 2 - v.len / 2 < d + (j.end - j.start) + v.len + GAP;
+    const beyond = d + (j.end - j.start) + v.len + GAP; // front to where its back would clear the junction
+    const boxBlocked = straight && leader && leader.v < 0.5 && leader.p - leader.len / 2 - front < beyond;
     if (light === 'red' || (light === 'amber' && canStop) || boxBlocked)
       limit = Math.min(limit, d - STOP_LINE);
   }
@@ -266,51 +282,45 @@ function decide(traffic, v) {
 }
 
 // Moves v by `moved` along its lane, taking its planned turn if it passes the turn point and the turn is safe.
+// A vehicle that has driven right off the street is taken off it.
 function advance(traffic, v, moved) {
   const lane = traffic.lanes[v.lane];
   const plan = v.plan;
   if (plan && plan.turn !== 'straight') {
-    const toTurn = ahead(v.p, plan.at, lane.length);
-    if (toTurn <= moved) {
+    const toTurn = plan.at - v.p;
+    if (toTurn >= 0 && toTurn <= moved) {
       const safe =
         fits(traffic, plan.to, plan.entry, v.len + 1, v) &&
         (plan.turn !== 'left' || !oncomingNear(traffic, lane, plan.at));
       v.plan = { j: plan.j, turn: 'straight' };
       if (safe) {
-        v.lane = plan.to;
-        v.p = (plan.entry + (moved - toTurn)) % traffic.lanes[plan.to].length;
-        v.plan = null;
+        Object.assign(v, { lane: plan.to, p: plan.entry + (moved - toTurn), plan: null });
         return;
       }
     }
   }
-  v.p = (v.p + moved) % lane.length;
+  v.p += moved;
+  if (v.p - v.len / 2 >= lane.length) v.off = true;
 }
 
-// At the end of a road: turn round into the other lane, or, with no room there, leave and come back elsewhere.
+// At the end of a road: turn round into the other lane, or, with no room there, leave the street.
 function turnRound(traffic, v) {
   const lane = traffic.lanes[v.lane];
   if (runAhead(lane, v.p + v.len / 2) > 0.1) return;
   const opp = oppositeOf(traffic, lane);
-  const back = opp >= 0 ? lane.length - v.p : 0;
-  if (opp >= 0 && traffic.lanes[opp].open[Math.floor(back)] && fits(traffic, opp, back, v.len, v)) {
+  const back = lane.length - v.p;
+  if (opp >= 0 && traffic.lanes[opp].open[Math.floor(back)] && fits(traffic, opp, back, v.len, v))
     Object.assign(v, { lane: opp, p: back, v: 0, plan: null });
-    return;
-  }
-  for (let tries = 0; tries < 20; tries++) {
-    const li = Math.floor(v.r() * traffic.lanes.length);
-    const p = Math.floor(v.r() * traffic.lanes[li].length) + 0.5;
-    const target = traffic.lanes[li];
-    if (
-      target.open[Math.floor(p)] &&
-      !inJunction(target, p) &&
-      runAhead(target, p) > v.len &&
-      fits(traffic, li, p, v.len, v)
-    ) {
-      Object.assign(v, { lane: li, p, v: 0, plan: null });
-      return;
-    }
-  }
+  else v.off = true;
+}
+
+// A vehicle off the street now and then drives in again at the start of a lane that has room for it.
+function comeBack(traffic, v, step) {
+  if (v.r() >= ENTER_RATE * step) return;
+  const li = Math.floor(v.r() * traffic.lanes.length);
+  const p = -v.len / 2; // just outside the edge, driving in
+  if (!traffic.lanes[li].open[0] || !fits(traffic, li, p, v.len + GAP, v)) return;
+  Object.assign(v, { lane: li, p, v: v.top / 2, off: false, plan: null });
 }
 
 // Runs the traffic from time t for dt seconds. `people` are characters on the map ({ x, y } tile centres).
@@ -318,16 +328,21 @@ export function stepTraffic(traffic, t, dt, people = []) {
   for (let done = 0; done < dt; done += MAX_DT) {
     const step = Math.min(MAX_DT, dt - done);
     for (const v of traffic.vehicles) {
+      if (v.off) {
+        comeBack(traffic, v, step);
+        continue;
+      }
       decide(traffic, v);
       const limit = room(traffic, v, t + done, people);
       v.v = Math.min(v.v + ACCEL * step, v.top, Math.sqrt(2 * BRAKE * limit));
       advance(traffic, v, Math.min(v.v * step, limit));
-      turnRound(traffic, v);
+      if (!v.off) turnRound(traffic, v);
     }
   }
 }
 
 // Where vehicle v is on the map: its centre in tile units and the way it faces ([dx, dy], one of the four axes).
+// Vehicles driving in or out may stand partly past the map's edge; check `v.off` before drawing.
 export function vehicleSpot(traffic, v) {
   const lane = traffic.lanes[v.lane];
   const along = coordOf(lane, v.p),
