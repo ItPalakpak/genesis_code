@@ -13,6 +13,8 @@ import { liveTraffic } from './traffic.js';
 import { spotOf } from '../game/crowd.js';
 import { streetSubway, trainsAt, trackAt, TRAIN, TRAIN_LEN, STATION } from '../game/subway.js';
 import { civLevel } from '../game/civilization.js';
+import { HIGHWAY_COLOURS, DECK } from '../game/highways.js';
+import { highwaySpot } from '../game/highwayTraffic.js';
 import {
   elevatedLines,
   ELEVATED_TRAIN,
@@ -375,6 +377,53 @@ function drawElevated(ctx, view) {
   }
 }
 
+// Highways from above: the lower north-south decks, then the ramps (lowest first), then the east-west decks on
+// top, each with its vehicles, so whatever is higher is drawn over what passes under it.
+function drawHighways(ctx) {
+  const live = liveTraffic();
+  if (!live) return;
+  const { hw, vehicles } = live.highway;
+  const layers = [
+    ...hw.roads.filter((r) => r.axis === 'ns').map((r) => ({ road: r, h: 0 })),
+    ...hw.ramps.map((ramp) => ({ ramp, h: ramp.pts.reduce((sum, p) => sum + p.h, 0) / ramp.pts.length })),
+    ...hw.roads.filter((r) => r.axis === 'ew').map((r) => ({ road: r, h: 99 })),
+  ].sort((a, b) => a.h - b.h);
+  for (const layer of layers) {
+    ctx.fillStyle = ctx.strokeStyle = HIGHWAY_COLOURS.deck;
+    if (layer.road) {
+      const { axis, road } = layer.road;
+      const line = { axis };
+      lineRect(ctx, line, 0, axis === 'ns' ? H : W, road - 0.05, road + 2.05);
+      ctx.fillStyle = HIGHWAY_COLOURS.line;
+      lineRect(ctx, line, 0, axis === 'ns' ? H : W, road + 0.97, road + 1.03);
+    } else {
+      ctx.lineWidth = DECK.lane * T;
+      ctx.beginPath();
+      layer.ramp.pts.forEach((p, i) => (i ? ctx.lineTo(p.x * T, p.y * T) : ctx.moveTo(p.x * T, p.y * T)));
+      ctx.stroke();
+    }
+    for (const v of vehicles) {
+      if (v.off) continue;
+      const onThis = layer.road
+        ? v.path.kind === 'main' &&
+          v.path.road === layer.road.road &&
+          (v.path.dir[0] === 0) === (layer.road.axis === 'ns')
+        : v.path === layer.ramp;
+      if (!onThis) continue;
+      const p = highwaySpot(v);
+      ctx.save();
+      ctx.translate(p.x * T, p.y * T);
+      ctx.rotate(p.yaw);
+      for (const [forward, , len, , width, look] of VEHICLE_PARTS[v.type]) {
+        if (look === 'tyre') continue;
+        ctx.fillStyle = look === 'body' ? v.colour : PART_COLOURS[look];
+        ctx.fillRect((forward - len / 2) * T, (-width / 2) * T, len * T, width * T);
+      }
+      ctx.restore();
+    }
+  }
+}
+
 function drawFrame(ctx) {
   const v = state.view;
   for (let y = 0; y < H; y++) {
@@ -393,6 +442,7 @@ function drawFrame(ctx) {
     drawTraffic(ctx);
     drawSubway(ctx, v);
     drawElevated(ctx, v);
+    drawHighways(ctx);
   }
   if (showTerritory) drawTerritory(ctx, v);
   if (state.picked) {

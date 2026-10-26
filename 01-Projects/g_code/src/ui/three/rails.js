@@ -7,7 +7,7 @@ import { trainsAt, trackAt } from '../../game/subway.js';
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 const MAX_TRAINS = 3; // per track: a track holds one train every two stations, so at most three reach into a street
 
-// Boxes { x, y, z, w, h, d, kind, c, tile? } (y = bottom, from the bottom of the ground). `light` glows, `glass` is
+// Boxes { x, y, z, w, h, d, kind, c, tile?, yaw?, pitch? } (y = bottom, from the bottom of the ground). `light` glows, `glass` is
 // see-through, `roof` meshes are marked so the underground view can lift them, and boxes with a tile pick it.
 export function boxMeshes(group, boxes, rows) {
   const byLook = new Map();
@@ -16,7 +16,9 @@ export function boxMeshes(group, boxes, rows) {
     if (!byLook.has(key)) byLook.set(key, []);
     byLook.get(key).push(b);
   }
-  const m = new THREE.Matrix4();
+  const m = new THREE.Matrix4(),
+    turn = new THREE.Matrix4(),
+    tilt = new THREE.Matrix4();
   for (const list of byLook.values()) {
     const { kind, c } = list[0];
     const material =
@@ -29,7 +31,11 @@ export function boxMeshes(group, boxes, rows) {
           });
     const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), material, list.length);
     list.forEach((b, i) => {
-      m.makeScale(b.w, b.h, b.d).setPosition(b.x - W / 2, b.y + b.h / 2, b.z - rows / 2);
+      m.makeTranslation(b.x - W / 2, b.y + b.h / 2, b.z - rows / 2);
+      // a box with a yaw is turned to that map heading (its w along it) and tipped up by its pitch
+      if (b.yaw !== undefined)
+        m.multiply(turn.makeRotationY(-b.yaw)).multiply(tilt.makeRotationZ(b.pitch ?? 0));
+      m.scale(new THREE.Vector3(b.w, b.h, b.d));
       mesh.setMatrixAt(i, m);
     });
     if (kind === 'roof') mesh.userData.roof = true;

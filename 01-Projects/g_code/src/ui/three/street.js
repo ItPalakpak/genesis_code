@@ -35,6 +35,7 @@ import { crowdGroup } from './crowd.js';
 import { subwayGroup } from './subway.js';
 import { streetSubway } from '../../game/subway.js';
 import { elevatedGroup } from './elevated.js';
+import { highwayGroup } from './highway.js';
 import { elevatedLines } from '../../game/elevated.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -386,6 +387,7 @@ export function buildStreet(view, seed, { around = () => [], civ = 0 } = {}) {
     crowdGroup(rows),
     subwayGroup(subway, rows, GROUND),
     elevatedGroup(elevatedLines(view.g, view.seed, civ), rows, GROUND),
+    highwayGroup(view, rows, GROUND),
   );
   return {
     world,
