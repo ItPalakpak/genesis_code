@@ -4,6 +4,7 @@ import { state, hero, characters, fullName, tell } from './state.js';
 import { advance } from './story.js';
 import { PACE, startStep, stepDone } from './motion.js';
 import { findPath, nearestOpen } from './paths.js';
+import { idle, walkTo, runTo, fightWith, pause, nextActivity, stepMotion, LENGTH } from './behaviour.js';
 
 export const HURT_TICKS = 4;
 
@@ -19,6 +20,8 @@ export function fight(a, b, cause = 'brawl') {
   const loser = winner === a ? b : a;
   loser.hurt = HURT_TICKS;
   if (loser !== state.controlled) runFrom(loser, winner);
+  if (winner !== state.controlled) winner.act = pause(state.frame, 'recover', Math.random);
+  else winner.act = null;
 
   const w = fullName(winner);
   const l = fullName(loser);
@@ -43,68 +46,127 @@ const rivals = (a, b) => a.f !== b.f || a.f < 0 || (a.rel <= -2 && b === hero) |
 const causeOf = (a, b) => ((a.rel <= -2 && b === hero) || (b.rel <= -2 && a === hero) ? 'hunt' : 'brawl');
 const adjacent = (a, b) => Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1;
 
-// The loser of a fight runs: to an open tile a few tiles away from the winner, at a run, then slows down again.
 const FLEE_TILES = 5;
-const WANDER_CHANCE = 0.15; // per idle tick, the chance of setting off somewhere
 const WANDER_TILES = 7;
+const FIGHT_CHANCE = 0.2; // per tick at tempo 1, for two free rivals standing side by side
+const SWIM_MOTIONS = new Set(['swim', 'row', 'wadeIn', 'climbOut']);
+const flying = (c) => c.act?.kind === 'fly';
+const fighting = (c) => c.act?.kind === 'fight';
+
+// Destinations are saved as tx/ty, so a walk, run or flight carries on after a reload.
+function syncTarget(c) {
+  const a = c.act;
+  const going = a && (a.kind === 'walk' || a.kind === 'run' || a.kind === 'fly');
+  c.tx = going ? a.x : null;
+  c.ty = going ? a.y : null;
+}
+
+// An open tile near (x, y), clamped to the map.
+const openNear = (x, y) => nearestOpen(state.view, clamp(x, 0, W - 1), clamp(y, 0, H - 1));
+
+// The loser of a fight runs: to an open tile a few tiles away from the winner, then stops to catch their breath.
 function runFrom(c, from) {
   const away = (a, b) => Math.sign(a - b) || (Math.random() < 0.5 ? -1 : 1);
-  const spot = nearestOpen(
-    state.view,
-    clamp(c.x + away(c.x, from.x) * FLEE_TILES, 0, W - 1),
-    clamp(c.y + away(c.y, from.y) * FLEE_TILES, 0, H - 1),
-  ) || { x: c.x, y: c.y };
-  c.tx = spot.x;
-  c.ty = spot.y;
-  c.fleeing = true;
+  const spot = openNear(c.x + away(c.x, from.x) * FLEE_TILES, c.y + away(c.y, from.y) * FLEE_TILES) || c;
+  c.act = runTo(state.frame, spot.x, spot.y);
+  syncTarget(c);
 }
 
-// One step along the route to (tx, ty) at `pace`; returns false when there is no way there.
-function stepToward(c, tx, ty, pace) {
-  const route = findPath(state.view, c, { x: tx, y: ty });
-  if (!route) return false;
-  if (route.length) startStep(c, route[0].x, route[0].y, state.frame, pace);
-  return true;
-}
-
-const arrive = (c) => {
-  c.tx = null;
-  c.ty = null;
-  c.fleeing = false;
-};
-
-// Somewhere to walk to: a random open tile not far away.
-function pickDestination(c) {
-  const spot = nearestOpen(
-    state.view,
-    clamp(c.x + Math.round((Math.random() * 2 - 1) * WANDER_TILES), 0, W - 1),
-    clamp(c.y + Math.round((Math.random() * 2 - 1) * WANDER_TILES), 0, H - 1),
+// Somewhere to go: a random open tile not far away, or null.
+function pickGoal(c) {
+  const spot = openNear(
+    c.x + Math.round((Math.random() * 2 - 1) * WANDER_TILES),
+    c.y + Math.round((Math.random() * 2 - 1) * WANDER_TILES),
   );
-  if (spot && (spot.x !== c.x || spot.y !== c.y)) [c.tx, c.ty] = [spot.x, spot.y];
+  return spot && (spot.x !== c.x || spot.y !== c.y) ? spot : null;
+}
+
+// One step along the route to the activity's destination: 'moved', 'arrived', or 'stuck' (no way there).
+function stepAlong(c, kind) {
+  const a = c.act;
+  if (c.x === a.x && c.y === a.y) return 'arrived';
+  const route = findPath(state.view, c, { x: a.x, y: a.y }, kind === 'fly' ? 'fly' : 'walk');
+  if (!route?.length) return 'stuck';
+  const next = route[0];
+  const g = state.view.g;
+  const motion = stepMotion(c, g[c.y * W + c.x], g[next.y * W + next.x], kind);
+  const pace =
+    kind === 'fly' ? PACE.fly : SWIM_MOTIONS.has(motion) ? PACE.swim : kind === 'run' ? PACE.run : PACE.walk;
+  startStep(c, next.x, next.y, state.frame, pace, motion);
+  return 'moved';
+}
+
+// Ends what the character was doing and starts the next activity (never the same kind again).
+function moveOn(c) {
+  const f = state.frame;
+  const last = c.act?.kind;
+  const goal = last === 'idle' || Math.random() < 0.5 ? pickGoal(c) : null;
+  c.act = nextActivity(c, f, Math.random, { street: state.view.L === 0, goal });
+  syncTarget(c);
 }
 
 function moveNpc(c) {
-  if (!stepDone(c, state.frame)) return; // still on its way to the tile it set out for
-  if (c.fleeing && c.tx != null) {
-    if (c.hurt > 0) c.hurt--;
-    if (!stepToward(c, c.tx, c.ty, PACE.run) || (c.x === c.tx && c.y === c.ty)) arrive(c);
-    return;
-  }
+  const f = state.frame;
   if (c.hurt > 0) {
     c.hurt--;
+    if (c.act?.kind !== 'run') return; // hurt: rests, unless running from the fight that hurt them
+  }
+  if (!stepDone(c, f) || fighting(c)) return; // mid-step, or in a fight (tick resolves it)
+  if (c.rel <= -2 && !flying(c)) {
+    // a hunter runs at the controlled character, to the nearest spot it can reach
+    const spot = nearestOpen(state.view, state.controlled.x, state.controlled.y) || state.controlled;
+    c.act = runTo(f, spot.x, spot.y);
+    syncTarget(c);
+    if (stepAlong(c, 'run') !== 'moved') {
+      c.act = idle(f, Math.random, 'run');
+      syncTarget(c);
+    }
     return;
   }
-  if (c.rel <= -2) {
-    // a hunter chases the controlled character, to the nearest spot it can reach
-    const spot = nearestOpen(state.view, state.controlled.x, state.controlled.y) || state.controlled;
-    c.tx = spot.x;
-    c.ty = spot.y;
+  if (!c.act) {
+    c.act = c.tx != null ? walkTo(f, c.tx, c.ty) : idle(f, Math.random); // fresh, or loaded from a save
+    syncTarget(c);
   }
-  if (c.tx != null) {
-    const reached = c.x === c.tx && c.y === c.ty;
-    if (reached || !stepToward(c, c.tx, c.ty, c.rel <= -2 ? PACE.run : PACE.walk)) arrive(c);
-    else if (c.x === c.tx && c.y === c.ty) arrive(c);
-  } else if (Math.random() < WANDER_CHANCE) pickDestination(c);
+  const a = c.act;
+  if (a.kind === 'idle') {
+    if (f >= a.until) moveOn(c);
+  } else if (a.kind === 'walk' || a.kind === 'run') {
+    if (f >= a.until || stepAlong(c, a.kind) !== 'moved') {
+      c.act = a.kind === 'run' ? pause(f, 'breath', Math.random) : idle(f, Math.random, 'walk');
+      syncTarget(c);
+    }
+  } else if (a.kind === 'fly') {
+    if (a.phase === 'takeoff' && f >= a.until)
+      Object.assign(a, { phase: 'cruise', start: f, until: f + LENGTH.walkLimit });
+    else if (a.phase === 'cruise' && (f >= a.until || stepAlong(c, 'fly') !== 'moved'))
+      Object.assign(a, { phase: 'land', start: f, until: f + LENGTH.land });
+    else if (a.phase === 'land' && f >= a.until) {
+      c.act = idle(f, Math.random, 'fly');
+      syncTarget(c);
+    }
+  }
+}
+
+// Two rivals side by side square up; the fight is settled when its exchange is over.
+function startFight(a, b) {
+  const f = state.frame;
+  a.act = fightWith(f, b, Math.random, true);
+  b.act = fightWith(f, a, Math.random, false);
+  b.act.until = a.act.until;
+  syncTarget(a);
+  syncTarget(b);
+}
+
+function settleFights(lines) {
+  for (const c of characters()) {
+    const a = c.act;
+    if (!fighting(c) || !a.lead || state.frame < a.until) continue;
+    const foe = a.foe;
+    if (foe.act?.foe === c && adjacent(c, foe)) lines.push(fight(c, foe, causeOf(c, foe)));
+    for (const side of [c, foe])
+      if (fighting(side))
+        side.act = side === state.controlled ? null : idle(state.frame, Math.random, 'fight');
+  }
 }
 
 // One world step at tempo `speed` (0 = paused). Returns the story lines it produced, in order.
@@ -115,14 +177,16 @@ export function tick(speed) {
   const lines = [];
   const all = characters();
   for (const c of state.view.npcs) moveNpc(c);
+  const free = (c) => !fighting(c) && !flying(c) && c.act?.kind !== 'run';
   for (let i = 0; i < all.length; i++) {
     for (let j = i + 1; j < all.length; j++) {
       const a = all[i];
       const b = all[j];
-      if (adjacent(a, b) && rivals(a, b) && Math.random() < 0.2 * speed)
-        lines.push(fight(a, b, causeOf(a, b)));
+      if (free(a) && free(b) && adjacent(a, b) && rivals(a, b) && Math.random() < FIGHT_CHANCE * speed)
+        startFight(a, b);
     }
   }
+  settleFights(lines);
   if (Math.random() < 0.07 * speed) {
     const faction = pickIndex(state.view.fac);
     const flavour = pickIndex(FLAV[state.view.L]);

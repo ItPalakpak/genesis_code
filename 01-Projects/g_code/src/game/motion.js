@@ -4,9 +4,10 @@
 // (one tile is 3 m): a walk, a run, a flight, a swim.
 export const PACE = { walk: 2, run: 1, fly: 1, swim: 3, player: 1 };
 
-// Moves `c` one step to (x, y), starting at world tick `frame` and lasting `ticks`.
-export function startStep(c, x, y, frame, ticks) {
-  c.step = { x: c.x, y: c.y, at: frame, ticks };
+// Moves `c` one step to (x, y), starting at world tick `frame` and lasting `ticks`. `motion` says how the step is
+// taken ('walk', 'run', 'fly', 'swim', 'wadeIn', 'climbOut', 'row'), for the views to pose the character.
+export function startStep(c, x, y, frame, ticks, motion = 'walk') {
+  c.step = { x: c.x, y: c.y, at: frame, ticks, motion };
   c.x = x;
   c.y = y;
 }
