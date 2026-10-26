@@ -6,6 +6,8 @@
 // A v4 save loads unchanged: only the ground under its realms looks different.
 // v6 has the same fields as v5; it marks saves made after streets started following their planet (2026-10-26):
 // a street on an ocean tile became sea, so a v5 save's characters there may now stand on water.
+// v7 has the same fields as v6; streets became windows onto one seamless planet-wide layout (2026-10-26), so
+// every street's ground changed and a v6 save's characters may stand on a building or in a canal until they move.
 import { TIERS, W, H } from './world.js';
 import { checkCustom, decorate, MAX_CUSTOM, STATS } from './custom.js';
 import {
@@ -19,7 +21,7 @@ import {
   isErased,
   checkRealmInput,
 } from './realms.js';
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 const MAX_RECORDS = 5000;
 const MAX_PAGES = 150; // same as game/book.js
 const MAX_STORY_BEATS = 200; // same as game/story.js
@@ -207,7 +209,7 @@ function readStory(story) {
 // Throws before touching anything, so a bad file never half-loads.
 export function restore(data) {
   obj(data, 'save');
-  if (![1, 2, 3, 4, 5, SAVE_VERSION].includes(data.version)) fail('unknown save version ' + data.version);
+  if (![1, 2, 3, 4, 5, 6, SAVE_VERSION].includes(data.version)) fail('unknown save version ' + data.version);
   const v3 = data.version >= 3;
   const multiverses = v3 ? readMultiverses(data.multiverses) : [ORIGINAL];
   const root = v3 ? data.root : ORIGINAL;

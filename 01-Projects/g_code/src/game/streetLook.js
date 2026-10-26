@@ -2,7 +2,7 @@
 // An ocean tile gives a sea street (open water, a few islets, piers), a coast tile a shore town with the sea on one
 // side, ice a snowy street, mountains an alpine one; a typed planet (desert, volcanic, crystal…) sets the biome and
 // lends its colours: lava canals on a volcanic world, a yellow sky on a toxic one.
-import { hs, noise, NAMES, W } from './world.js';
+import { hs, noise, streetFrame, NAMES, W, H } from './world.js';
 import { biomeLook, plainLook, tintParks } from './space.js';
 import { PLANET_TYPES } from './planetTypes.js';
 
@@ -47,43 +47,56 @@ export function streetLook(key, typeName = 'earthlike', tileN = null) {
   return look;
 }
 
-// How far (0 at the sea's edge of the map, 1 at the far side) a tile is from a shore street's sea.
-const FROM_SEA = {
-  w: (x) => x / W,
-  e: (x) => 1 - (x + 1) / W,
-  n: (x, y, h) => y / h,
-  s: (x, y, h) => 1 - (y + 1) / h,
-};
-const ISLET = 0.66; // sea streets: noise above this stays land
-const BEACH = 0.6;
-const PIER = 0.45; // roads above this run out over the water as piers
-const SHORE_SEA = 0.22;
-const SHORE_SAND = 0.3;
+// How much the sea reaches planet-wide street tile (gx, gy): 1 well inside ocean tiles, 0 far inland, blended
+// between neighbouring planet tiles, so a coastline runs on unbroken from one street into the next.
+export function seaField(planetG, wrap = W * W) {
+  const h = planetG.length / W;
+  const ocean = (px, py) =>
+    py < 0 || py >= h ? 0 : planetG[py * W + (((px % W) + W) % W)].n === NAMES.ocean ? 1 : 0;
+  const smooth = (t) => t * t * (3 - 2 * t);
+  return (gx, gy) => {
+    const u = ((((gx % wrap) + wrap) % wrap) + 0.5) / W - 0.5,
+      v = (gy + 0.5) / H - 0.5;
+    const i = Math.floor(u),
+      j = Math.floor(v),
+      a = smooth(u - i),
+      b = smooth(v - j);
+    const top = ocean(i, j) * (1 - a) + ocean(i + 1, j) * a;
+    const bottom = ocean(i, j + 1) * (1 - a) + ocean(i + 1, j + 1) * a;
+    return top * (1 - b) + bottom * b;
+  };
+}
 
-// The tile kind at (x, y) once the sea (if any) has come in.
-function seaKind(cell, x, y, key, look, h) {
-  if (!look.sea && !look.shore) return cell.n;
-  const v = noise(key + ':sea', x, y, 6);
-  if (look.sea) {
-    if (v > ISLET) return cell.n;
-    if (v > BEACH) return NAMES.sand;
-    return cell.n === NAMES.road && v > PIER ? cell.n : NAMES.water;
-  }
-  const d = FROM_SEA[look.shore](x, y, h) + (v - 0.5) * 0.25;
-  if (d < SHORE_SEA) return cell.n === NAMES.road && v > PIER ? cell.n : NAMES.water;
-  if (d < SHORE_SAND && cell.n !== NAMES.road) return NAMES.sand;
+const WATER_AT = 0.55; // sea reach plus wobble above this is water
+const BEACH_AT = 0.45; // …and above this a beach
+const PIERS_UNDER = 0.8; // roads in shallower water than this run on as piers
+const WOBBLE = 0.7; // how far the coast noise moves the shoreline
+const ISLET = 0.72; // islet noise above this keeps the land, even far out at sea
+
+// The tile kind at planet-wide (gx, gy) once the sea has come in.
+function seaKind(cell, reach, gx, gy, frame) {
+  if (reach <= 0) return cell.n;
+  const coast = noise(frame.base + ':coast', gx, gy, 5, frame.wrap);
+  const w = reach + (coast - 0.5) * WOBBLE;
+  if (noise(frame.base + ':islets', gx, gy, 5, frame.wrap) > ISLET) return cell.n;
+  if (w > WATER_AT) return cell.n === NAMES.road && w < PIERS_UNDER ? cell.n : NAMES.water;
+  if (w > BEACH_AT && cell.n !== NAMES.road) return NAMES.sand;
   return cell.n;
 }
 
 // A generated street map dressed for its look: the sea brought in, parks tinted, canals and beaches recoloured.
-// Water that was sea is labelled ('open sea', 'lava sea'…); canals stay canals, in the planet's liquid if it has one.
-export function dressStreet(g, key, look) {
-  const h = g.length / W;
+// `sea` is seaField() of the street's planet; without one (a street with a layout of its own) the street is all
+// sea or all land by its tile. Sea water is labelled ('open sea', 'lava sea'…); canals stay canals, in the planet's
+// liquid if it has one.
+export function dressStreet(g, seed, look, sea = () => (look.sea ? 1 : 0)) {
+  const frame = streetFrame(seed);
   const parked = tintParks(g, look.park);
   return parked.map((cell, i) => {
     const x = i % W,
       y = (i - x) / W;
-    const n = seaKind(cell, x, y, key, look, h);
+    const gx = frame.gx0 + x,
+      gy = frame.gy0 + y;
+    const n = seaKind(cell, sea(gx, gy), gx, gy, frame);
     if (n === NAMES.water && cell.n !== NAMES.water) return { n, c: look.water, label: look.seaLabel };
     if (n === NAMES.water) return look.canals ? { ...cell, c: look.canals } : cell;
     if (n === NAMES.sand) return { n, c: look.sand, label: 'beach' };
@@ -91,9 +104,8 @@ export function dressStreet(g, key, look) {
   });
 }
 
-// Boats out on a sea or shore street's water: scenery, a few per street.
+// Boats out on a street's open sea: scenery, a few per street.
 export function streetBoats(g, key, look) {
-  if (!look.sea && !look.shore) return [];
   const boats = [];
   g.forEach((cell, i) => {
     if (cell.label === look.seaLabel && hs(key + ':boat:' + i) % 45 === 0)

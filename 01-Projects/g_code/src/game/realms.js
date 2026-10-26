@@ -5,7 +5,7 @@
 // ('root', '12,8', '12,8/25,14'…) so existing saves and maps stay identical; added multiverses are prefixed ('mv2:root').
 // Seeds: same as the key, except a realm re-made with "Add realm" carries '@gen', so its whole subtree is regenerated.
 import { keyP, mk, gen, placeName, P, NAMES, W } from './world.js';
-import { streetLook, dressStreet } from './streetLook.js';
+import { streetLook, dressStreet, seaField } from './streetLook.js';
 import { factionsFor, linkParents } from './factions.js';
 import { planetType, tintPlanet } from './planetTypes.js';
 
@@ -104,13 +104,13 @@ function decorate(world, view, root, path) {
   }
 }
 
-// A street's planet type and the kind of planet tile it sits on (after the type's flooding).
+// A street's planet type, the kind of planet tile it sits on (after the type's flooding) and the planet's map.
 function streetSetting(world, root, path) {
   const planet = path.slice(0, -1),
     tile = path[path.length - 1];
   const typeName = planetType(realmKey(root, planet));
   const g = tintPlanet(gen(1, seedKey(world.realms, root, planet)), typeName);
-  return [typeName, g[tile.y * W + tile.x].n];
+  return { typeName, tileN: g[tile.y * W + tile.x].n, planetG: g };
 }
 
 export function buildView(world, root, path) {
@@ -123,8 +123,9 @@ export function buildView(world, root, path) {
   }
   // Same key as the 3D view, so the 2D and 3D maps agree.
   if (view.L === 0) {
-    view.look = streetLook(key, ...streetSetting(world, root, path));
-    view.g = dressStreet(view.g, key, view.look);
+    const { typeName, tileN, planetG } = streetSetting(world, root, path);
+    view.look = streetLook(key, typeName, tileN);
+    view.g = dressStreet(view.g, seed, view.look, seaField(planetG));
   }
   if (view.L === 1) view.g = tintPlanet(view.g, planetType(key));
   view.baseG = view.g;
