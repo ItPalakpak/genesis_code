@@ -47,7 +47,7 @@ export function renderRealmPanel() {
 
   const here = describeRealm(state.path);
   showRealm('here', here);
-  $('here-layer').textContent = here.layer + (here.edited ? ' · edited by you' : '');
+  $('here-layer').textContent = `${here.layer} · ${here.civ}` + (here.edited ? ' · edited by you' : '');
   if (!state.path.length) $('here-del').disabled = onlyOne; // the top of a multiverse is the multiverse
 
   // Street maps have no realms on their tiles, so the tile card is hidden there.
@@ -60,7 +60,7 @@ export function renderRealmPanel() {
   $('tile-xy').textContent = `(${tile.x}, ${tile.y})`;
   const terrain = state.view.g[tile.y * W + tile.x].n;
   $('tile-meta').textContent =
-    `${info.layer} · on ${terrain}` + (info.edited && !info.erased ? ' · edited by you' : '');
+    `${info.layer} · on ${terrain} · ${info.civ}` + (info.edited && !info.erased ? ' · edited by you' : '');
   $('tile-add').textContent = info.erased ? 'Restore as new realm' : 'Add realm here';
 }
 

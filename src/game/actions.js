@@ -4,6 +4,7 @@ import { checkCustom, decorate, MAX_CUSTOM } from './custom.js';
 import { state, hero, currentView, characterAt, factionName, fullName, tell } from './state.js';
 import { fight, pick, clamp } from './sim.js';
 import * as realms from './realms.js';
+import { civLevel, civLabel } from './civilization.js';
 
 const CENTRE = { x: 20, y: 13 };
 const TALK_TOPICS = ['old wars', 'the stars above', 'debts owed', 'a shared enemy', 'the price of power'];
@@ -238,6 +239,7 @@ export function describeRealm(path) {
     name: realmPathName(path),
     desc: rec?.desc || '',
     layer: LAYERS[realms.TOP - path.length],
+    civ: civLabel(civLevel(state.root, path)),
     erased: realms.isErased(state, state.root, path),
     edited: Boolean(rec),
   };
