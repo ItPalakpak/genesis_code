@@ -13,10 +13,10 @@ import {
   streetLandscape,
 } from '../../game/space.js';
 import { streetStructures, parkFeatures, featureCubes } from '../../game/structures.js';
-import { onWater } from '../../game/figure.js';
+import { onWater, FIGURE_PARTS, BOAT_PARTS, BOAT_LIFT, figureColours, idleTurn } from '../../game/figure.js';
 import { streetLook, streetBoats } from '../../game/streetLook.js';
 import { islandVoxels, skyIslands } from '../../game/islands.js';
-import { SOIL, BARK, tileVariant } from '../../game/pixelPatterns.js';
+import { SOIL, BARK, tileVariant, lookOf } from '../../game/pixelPatterns.js';
 import { blockSet, addPlant } from './blocks.js';
 import { daylight } from './env.js';
 
@@ -55,11 +55,12 @@ function addPlants(blocks, view, seed, look) {
   return planted;
 }
 
-// The land round the city: columns outside the map, earth under the top block, rock under mountains.
-// It is scenery, not part of the map, so clicking it picks nothing.
-function addLandscape(blocks, seed, look) {
+// The land round the city: columns outside the map, earth under the top block, rock under mountains. Only where
+// no neighbouring street is drawn (past the poles, erased tiles). Scenery, so clicking it picks nothing.
+function addLandscape(blocks, seed, look, present) {
   const m = new THREE.Matrix4();
   for (const cell of streetLandscape(seed, undefined, look)) {
+    if (present.has(Math.floor(cell.gx / W) + ',' + Math.floor(cell.gy / H))) continue;
     const x = cell.gx - W / 2 + 0.5;
     const z = cell.gy - H / 2 + 0.5;
     const variant = Math.abs(cell.gx * 7 + cell.gy * 13) % 3;
@@ -149,10 +150,21 @@ function addStructures(blocks, structures, rows) {
     }
 }
 
-export function buildStreet(view, seed) {
+// A block set seen through an offset: everything added lands (ox, oz) further on, with no tile to pick, so
+// clicking a neighbouring street picks nothing in the street you are in.
+function offsetBlocks(blocks, ox, oz) {
+  const move = new THREE.Matrix4().makeTranslation(ox, 0, oz);
+  const m = new THREE.Matrix4();
+  return {
+    add: (name, colour, variant, matrix) =>
+      blocks.add(name, colour, variant, m.multiplyMatrices(move, matrix), null),
+  };
+}
+
+// One street in full: ground columns, structures, parks, boats. Returns the standing height of building tiles.
+function addStreet(blocks, view, seed) {
   const look = view.look || streetLook(seed);
   const { structures, tops } = streetStructures(view.g, seed);
-  const blocks = blockSet();
   const m = new THREE.Matrix4();
   for (const col of streetColumns(view.g, seed)) {
     const p = tileToWorld(col.x, col.y);
@@ -170,7 +182,71 @@ export function buildStreet(view, seed) {
   addStructures(blocks, structures, view.g.length / W);
   addFeatures(blocks, view, seed, look, addPlants(blocks, view, seed, look));
   addBoats(blocks, view, seed, look);
-  addLandscape(blocks, seed, look);
+  return tops;
+}
+
+// A far street in low detail: one stretched plain block per tile, as high as what stands there (structures
+// included), in the tile's own colour. Patterns would smear when stretched; at that distance colour is enough.
+function addFarStreet(blocks, view, seed) {
+  const { tops } = streetStructures(view.g, seed);
+  const m = new THREE.Matrix4();
+  view.g.forEach((cell, i) => {
+    const x = i % W,
+      y = (i - x) / W;
+    const p = tileToWorld(x, y);
+    const h = cell.n === NAMES.bld ? GROUND + (tops.get(i) ?? 0) : streetHeight(cell, x, y, seed);
+    blocks.add('plain', cell.c, 0, m.makeScale(1, h, 1).setPosition(p.x, h / 2, p.z), null);
+  });
+}
+
+// The streets round this one (game/realms.js neighbourStreets), placed edge to edge: the 8 nearest in full, the
+// 16 beyond in low detail out to the fog. Returns the offsets that have a street.
+// How high a character on tile (x, y) stands: on top of a structure, else on the ground or water.
+function heightAt(view, seed, tops, x, y) {
+  const i = y * W + x;
+  return view.g[i].n === NAMES.bld ? GROUND + (tops.get(i) ?? 0) : streetHeight(view.g[i], x, y, seed);
+}
+
+// A neighbouring street's characters, standing still where they are, each facing its own way (in a boat on
+// water). Drawn as plain blocks in the shared block set: dozens of figures, no extra draw calls, no clicks.
+function addStandingFigures(blocks, view, seed, tops) {
+  const m = new THREE.Matrix4();
+  const place = new THREE.Matrix4();
+  for (const c of view.npcs) {
+    const p = tileToWorld(c.x, c.y);
+    const afloat = onWater(view.g[c.y * W + c.x]);
+    place.makeRotationY(idleTurn(c.name)).setPosition(p.x, heightAt(view, seed, tops, c.x, c.y), p.z);
+    const colours = figureColours(lookOf(c.name, c.col || view.fac[c.f].c));
+    const lift = afloat ? BOAT_LIFT : 0;
+    const parts = FIGURE_PARTS.map((q) => [q.size, q.at, colours[q.role], lift]).concat(
+      afloat ? BOAT_PARTS.map((q) => [q.size, q.at, q.colour, 0]) : [],
+    );
+    for (const [size, at, colour, up] of parts) {
+      m.makeScale(...size).setPosition(at[0], at[1] + up, at[2]);
+      blocks.add('plain', colour, 0, m.premultiply(place), null);
+    }
+  }
+}
+
+function addSurroundings(blocks, around) {
+  const present = new Set();
+  for (const ring of [1, 2])
+    for (const n of around(ring)) {
+      const shifted = offsetBlocks(blocks, n.dx * W, n.dy * H);
+      if (ring === 1) addStandingFigures(shifted, n.view, n.key, addStreet(shifted, n.view, n.key));
+      else addFarStreet(shifted, n.view, n.key);
+      present.add(n.dx + ',' + n.dy);
+    }
+  return present;
+}
+
+// `around(ring)` lists the neighbouring streets (scene.js passes neighbourStreets for the current street).
+export function buildStreet(view, seed, around = () => []) {
+  const look = view.look || streetLook(seed);
+  const blocks = blockSet();
+  const tops = addStreet(blocks, view, seed);
+  const present = addSurroundings(blocks, around);
+  addLandscape(blocks, seed, look, present);
   const world = blocks.build();
   world.add(daylight(), skyIslandGroup(seed, look));
   return {
@@ -178,18 +254,16 @@ export function buildStreet(view, seed) {
     // Where a character on tile (x, y) stands, and which way is up there.
     stand(x, y) {
       const p = tileToWorld(x, y);
-      const i = y * W + x;
-      const height =
-        view.g[i].n === NAMES.bld ? GROUND + (tops.get(i) ?? 0) : streetHeight(view.g[i], x, y, seed);
-      return { at: new THREE.Vector3(p.x, height, p.z), up: UP, water: onWater(view.g[i]) };
+      const at = new THREE.Vector3(p.x, heightAt(view, seed, tops, x, y), p.z);
+      return { at, up: UP, water: onWater(view.g[y * W + x]) };
     },
     size: 1, // characters are one block wide
     look: {
       background: look.sky,
-      fog: [60, 120], // far enough to see the mountains and sky islands, close enough to fade the world's edge
+      fog: [60, 140], // the neighbouring streets stay clear; the far ring fades into the horizon before its edge
       camera: [0, 26, 30],
       target: [0, 2, 0],
-      distance: [8, 80],
+      distance: [8, 90], // further out, the camera would leave the world and see its edge
       maxPolar: Math.PI * 0.47, // never look from under the ground
       spin: 0,
     },

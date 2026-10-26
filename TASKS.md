@@ -9,6 +9,8 @@ project: "[[g_code]]"
 ## Next
 
 ## Backlog
+- [ ] Double-click a neighbouring street in 3D to go there (today neighbours take no clicks)
+- [ ] At full zoom-out the low-detail ring comes into the foreground; consider full detail for ring 2 or a closer zoom limit
 - [ ] Territory in the 3D views (today 2D only)
 - [ ] Hunters attack the hero every few ticks forever and dominate the story; let a hunter lose interest after a decisive win
 - [ ] Optional AI narrator (N4): Claude via a local proxy, authored prose as fallback — decide later
@@ -24,6 +26,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] Seamless streets (one planet-wide layout, coastlines from the planet's oceans, save v7) and a horizon: the 8 neighbouring streets in full with their characters standing, 16 more in low detail into the fog; Street 144 fps / p95 7.6 ms once built (~0.24 s to build); 304 tests (2026-10-26)
 - [x] Characters on water (sea streets, canals, planet oceans) ride a rowboat in 3D and 2D; legs still, arms row; 296 tests (2026-10-26)
 - [x] Street structures: building lots cut into rectangles, 28 structure types from a shuffled bag (towers, glass skyscrapers, pagodas, domes, castles, stadiums, windmills, lighthouses…), new block looks (glass, metal, roof tiles, stone, plaster, gold), park fountains/lamps/benches; Street ~144 fps, p95 7.7 ms (dev build); 294 tests (2026-10-26)
 - [x] Streets follow their planet type and planet tile: sea streets on ocean tiles (islets, piers, boats), shore towns, snowy/alpine streets, typed-world colours (lava canals…), floating islands in street skies; save v6 (v5 loads) (2026-10-26)
