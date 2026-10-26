@@ -276,12 +276,13 @@ describe('realm panel helpers', () => {
     expect(state.picked).toBeNull();
   });
 
-  it('describes a realm: name, description, layer, and whether it can be edited', () => {
+  it('describes a realm: name, description, layer, civilization, and whether it can be edited', () => {
     addRealmOnTile({ x: 2, y: 3 }, { name: 'Mine', desc: 'Notes here', kind: 'universe' });
     expect(describeRealm([{ x: 2, y: 3 }])).toEqual({
       name: 'Mine',
       desc: 'Notes here',
       layer: 'Universe',
+      civ: expect.stringMatching(/ civilization$/),
       erased: false,
       edited: true,
     });
@@ -402,5 +403,11 @@ describe('going to a neighbouring street', () => {
     state.path = START;
     state.view = currentView();
     expect(streetAt(1, 0)).toBeNull();
+  });
+});
+
+describe('describing a realm', () => {
+  it("names the realm's civilization on the Kardashev scale", () => {
+    expect(describeRealm([{ x: 12, y: 8 }]).civ).toMatch(/^Type (0|I|II|III|IV|V) · [a-z-]+ civilization$/);
   });
 });
