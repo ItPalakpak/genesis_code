@@ -359,11 +359,17 @@ export function scatter(seed, count, { inner = 0, outer, height = 0 }) {
 // --- Landscapes: plants, terrain round a street, trees, snow and clouds on planets ------------------------
 
 // Every street sits in a biome, fixed per street: it decides its trees and the land round the city.
+// The first four are the plain picks (streetBiome); the rest come from the planet and the tile (streetLook.js).
 export const BIOMES = {
   temperate: { trees: ['oak', 'pine', 'cherry'], ground: NAMES.grass, sky: 0x9fc6e8 },
   desert: { trees: ['cactus', 'cactus', 'palm'], ground: NAMES.sand, sky: 0xf0d9a8 },
   snowy: { trees: ['snowpine'], ground: NAMES.ice, sky: 0xcfdbe6 },
   tropical: { trees: ['palm', 'jungle'], ground: NAMES.forest, sky: 0x8fd3e8 },
+  alpine: { trees: ['pine', 'snowpine'], ground: NAMES.hills, sky: 0xb8d0e8 },
+  beach: { trees: ['palm'], ground: NAMES.sand, sky: 0x8fd3e8 },
+  volcanic: { trees: [], ground: NAMES.mtn, sky: 0x7a3a2e },
+  toxic: { trees: ['jungle'], ground: NAMES.forest, sky: 0xb8c860 },
+  crystal: { trees: ['cherry'], ground: NAMES.forest, sky: 0xc8a8f0 },
 };
 export const streetBiome = (seed) => Object.keys(BIOMES)[hs(seed + ':biome') % 4];
 
@@ -373,11 +379,39 @@ const PARKS = {
   desert: ['#d9c27a', '#cfb56c'],
   snowy: P.ice,
   tropical: ['#3f9a3c', '#48a644'],
+  alpine: ['#6f8a4a', '#7a9552'],
+  beach: ['#5aa64a', '#62b052'],
+  volcanic: ['#4a3a30', '#54423a'],
+  toxic: ['#7a3f8a', '#874a96'],
+  crystal: ['#3fb8a8', '#48c4b4'],
 };
 
-// A street map with its park tiles recoloured for the biome; the tiles keep their kind ('park').
-export function tintParks(g, biome) {
-  const palette = PARKS[biome];
+// Everything a street's look needs, for a biome with its usual colours. streetLook() starts from this and swaps in
+// the planet's colours; a street with no planet to ask (a test, a bare mk view) gets this for its plain biome.
+export function biomeLook(biome) {
+  const b = BIOMES[biome];
+  return {
+    biome,
+    trees: b.trees,
+    flowers: biome !== 'volcanic',
+    ground: b.ground,
+    groundColour: LAND_COLOURS[b.ground],
+    rock: biome === 'desert' ? DESERT_ROCK : P.mtn[0],
+    peak: biome === 'desert' || biome === 'volcanic' ? NAMES.mtn : NAMES.ice,
+    peakColour: P.ice[0],
+    lakes: biome !== 'desert' && biome !== 'volcanic',
+    water: P.water[0],
+    sand: P.sand[0],
+    park: PARKS[biome],
+    sky: b.sky,
+    sea: false,
+    shore: null,
+  };
+}
+export const plainLook = (seed) => biomeLook(streetBiome(seed));
+
+// A street map with its park tiles recoloured from `palette`; the tiles keep their kind ('park').
+export function tintParks(g, palette) {
   return g.map((cell) =>
     cell.n === NAMES.grass
       ? { ...cell, c: palette[Math.max(0, P.grass.indexOf(cell.c)) % palette.length] }
@@ -386,8 +420,7 @@ export function tintParks(g, biome) {
 }
 
 // Plants on a street's park tiles: about a third get a tree of the biome's kinds, some a bush or flowers.
-export function streetPlants(g, seed) {
-  const biome = BIOMES[streetBiome(seed)];
+export function streetPlants(g, seed, look = plainLook(seed)) {
   const r = rng(hs(seed + ':plants'));
   const plants = [];
   for (let y = 0; y < H; y++)
@@ -395,8 +428,9 @@ export function streetPlants(g, seed) {
       if (g[y * W + x].n !== NAMES.grass) continue;
       const roll = r();
       const pick = r();
-      if (roll < 0.35) plants.push({ x, y, kind: biome.trees[Math.floor(pick * biome.trees.length)] });
-      else if (roll < 0.5) plants.push({ x, y, kind: pick < 0.5 ? 'bush' : 'flowers' });
+      if (roll < 0.35) {
+        if (look.trees.length) plants.push({ x, y, kind: look.trees[Math.floor(pick * look.trees.length)] });
+      } else if (roll < 0.5 && look.flowers) plants.push({ x, y, kind: pick < 0.5 ? 'bush' : 'flowers' });
     }
   return plants;
 }
@@ -493,25 +527,37 @@ const LAND_COLOURS = {
   [NAMES.ice]: P.ice[0],
   [NAMES.forest]: P.forest[0],
   [NAMES.mtn]: P.mtn[0],
+  [NAMES.hills]: P.hills[0],
 };
-export function streetLandscape(seed, width = RING) {
-  const biome = streetBiome(seed);
-  const rock = biome === 'desert' ? DESERT_ROCK : P.mtn[0]; // the colour of mountain rock here
+// Which land cells a shore street's sea covers: everything past the map's edge on that side.
+const SEA_SIDE = {
+  w: (gx) => gx < 0,
+  e: (gx) => gx >= W,
+  n: (gx, gy) => gy < 0,
+  s: (gx, gy) => gy >= H,
+};
+export function streetLandscape(seed, width = RING, look = plainLook(seed)) {
+  const rock = look.rock; // the colour of mountain rock here
   const cells = [];
   for (let gy = -width; gy < H + width; gy++)
     for (let gx = -width; gx < W + width; gx++) {
       if (gx >= 0 && gx < W && gy >= 0 && gy < H) continue;
       const out = Math.max(-gx, gx - W + 1, -gy, gy - H + 1); // tiles from the map's edge, 1…width
       const v = noise(seed + ':land', gx, gy, 7) * 0.7 + noise(seed + ':land2', gx, gy, 3) * 0.3;
-      if (v < 0.32 && out < 8 && biome !== 'desert') {
-        cells.push({ gx, gy, h: 1, n: NAMES.water, c: P.water[0], rock }); // a lake, sunk a block below the ground
+      const atSea = look.sea || (look.shore && SEA_SIDE[look.shore](gx, gy));
+      if (atSea ? v < 0.78 : v < 0.32 && out < 8 && look.lakes) {
+        cells.push({ gx, gy, h: 1, n: NAMES.water, c: look.water, rock }); // sea or a lake, a block below the ground
+        continue;
+      }
+      if (atSea) {
+        cells.push({ gx, gy, h: 2, n: NAMES.sand, c: look.sand, rock }); // a sandbar out at sea
         continue;
       }
       const h = 2 + Math.floor(v * v * (1 + out * 0.9));
-      let n = BIOMES[biome].ground;
-      if (h >= 11) n = biome === 'desert' ? NAMES.mtn : NAMES.ice;
+      let n = look.ground;
+      if (h >= 11) n = look.peak;
       else if (h >= 6) n = NAMES.mtn;
-      const c = n === NAMES.mtn ? rock : LAND_COLOURS[n];
+      const c = n === NAMES.mtn ? rock : n === look.peak ? look.peakColour : look.groundColour;
       cells.push({ gx, gy, h, n, c, rock });
     }
   return cells;

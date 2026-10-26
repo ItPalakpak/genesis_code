@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { keyP, mk, W, NAMES, P } from './world.js';
-import { streetBiome } from './space.js';
+import { keyP, mk, W, NAMES } from './world.js';
 import {
   ORIGINAL,
   KINDS,
@@ -193,28 +192,25 @@ describe('character ids', () => {
   });
 });
 
-describe('park colours follow the street biome', () => {
-  const streetIn = (biome) => {
-    for (let x = 0; x < 40; x++) {
-      const path = START.concat({ x, y: 5 });
-      if (streetBiome(realmKey(ORIGINAL, path)) === biome) return path;
-    }
-    throw new Error('no ' + biome + ' street on the starting planet');
-  };
+describe('streets are dressed for their planet and tile', () => {
   const parks = (view) => view.g.filter((c) => c.n === NAMES.grass).map((c) => c.c);
 
-  it('makes snowy parks white and desert parks sandy', () => {
-    const snowy = parks(buildView(freshWorld(), ORIGINAL, streetIn('snowy')));
-    expect(snowy.length).toBeGreaterThan(0);
-    expect(snowy.every((c) => P.ice.includes(c))).toBe(true);
-    const desert = parks(buildView(freshWorld(), ORIGINAL, streetIn('desert')));
-    expect(desert.every((c) => !P.grass.includes(c))).toBe(true);
+  it("tints a street's parks from its own look", () => {
+    for (let x = 0; x < 40; x += 3) {
+      const view = buildView(freshWorld(), ORIGINAL, START.concat({ x, y: 5 }));
+      expect(view.look).toBeDefined();
+      expect(parks(view).every((c) => view.look.park.includes(c))).toBe(true);
+    }
   });
 
-  it('leaves temperate parks green and other layers alone', () => {
-    const temperate = parks(buildView(freshWorld(), ORIGINAL, streetIn('temperate')));
-    expect(temperate.every((c) => P.grass.includes(c))).toBe(true);
+  it('gives a street on an ocean tile a sea, and leaves the planet layer alone', () => {
     const planet = buildView(freshWorld(), ORIGINAL, START);
     expect(planet.g).toEqual(planet.baseG);
+    const i = planet.g.findIndex((c) => c.n === NAMES.ocean);
+    expect(i).toBeGreaterThanOrEqual(0);
+    const street = buildView(freshWorld(), ORIGINAL, START.concat({ x: i % 40, y: Math.floor(i / 40) }));
+    expect(street.look.sea).toBe(true);
+    const water = street.g.filter((c) => c.n === NAMES.water).length / street.g.length;
+    expect(water).toBeGreaterThan(0.5);
   });
 });
