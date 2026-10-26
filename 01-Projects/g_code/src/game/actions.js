@@ -4,6 +4,7 @@ import { checkCustom, decorate, MAX_CUSTOM } from './custom.js';
 import { state, hero, currentView, characterAt, factionName, fullName, tell } from './state.js';
 import { fight, pick, clamp } from './sim.js';
 import * as realms from './realms.js';
+import { PACE, startStep } from './motion.js';
 import { civLevel, civLabel, civAbout } from './civilization.js';
 
 const CENTRE = { x: 20, y: 13 };
@@ -13,6 +14,7 @@ export function enter(x, y) {
   const v = (state.view = currentView());
   hero.x = x;
   hero.y = y;
+  hero.step = null; // arriving in a new realm is a jump, not a walk
   state.controlled = hero;
   state.selected = null;
   state.picked = null;
@@ -74,8 +76,9 @@ export function goToStreet(dx, dy, x, y) {
 
 export function move(dx, dy) {
   const c = state.controlled;
-  c.x = clamp(c.x + dx, 0, W - 1);
-  c.y = clamp(c.y + dy, 0, H - 1);
+  const x = clamp(c.x + dx, 0, W - 1),
+    y = clamp(c.y + dy, 0, H - 1);
+  if (x !== c.x || y !== c.y) startStep(c, x, y, state.frame, PACE.player);
 }
 
 // Clicking a tile selects the character on it; clicking empty ground sends a trusting selected NPC there.

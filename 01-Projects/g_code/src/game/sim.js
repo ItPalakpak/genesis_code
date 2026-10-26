@@ -2,6 +2,7 @@
 import { duel, tierLabel, W, H, FLAV } from './world.js';
 import { state, hero, characters, fullName, tell } from './state.js';
 import { advance } from './story.js';
+import { PACE, startStep, stepDone } from './motion.js';
 
 export const HURT_TICKS = 4;
 
@@ -16,8 +17,7 @@ export function fight(a, b, cause = 'brawl') {
   const winner = aWins ? a : b;
   const loser = winner === a ? b : a;
   loser.hurt = HURT_TICKS;
-  loser.x = clamp(loser.x + Math.round(Math.random() * 4 - 2), 0, W - 1);
-  loser.y = clamp(loser.y + Math.round(Math.random() * 4 - 2), 0, H - 1);
+  if (loser !== state.controlled) runFrom(loser, winner);
 
   const w = fullName(winner);
   const l = fullName(loser);
@@ -42,7 +42,34 @@ const rivals = (a, b) => a.f !== b.f || a.f < 0 || (a.rel <= -2 && b === hero) |
 const causeOf = (a, b) => ((a.rel <= -2 && b === hero) || (b.rel <= -2 && a === hero) ? 'hunt' : 'brawl');
 const adjacent = (a, b) => Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1;
 
+// The loser of a fight runs: a few tiles straight away from the winner, at a run, then slows down again.
+const FLEE_TILES = 5;
+function runFrom(c, from) {
+  const away = (a, b) => Math.sign(a - b) || (Math.random() < 0.5 ? -1 : 1);
+  c.tx = clamp(c.x + away(c.x, from.x) * FLEE_TILES, 0, W - 1);
+  c.ty = clamp(c.y + away(c.y, from.y) * FLEE_TILES, 0, H - 1);
+  c.fleeing = true;
+}
+
+// One step toward (dx, dy) at the character's pace; a step in progress must finish first.
+function stepBy(c, dx, dy, pace) {
+  const x = clamp(c.x + dx, 0, W - 1),
+    y = clamp(c.y + dy, 0, H - 1);
+  if (x !== c.x || y !== c.y) startStep(c, x, y, state.frame, pace);
+}
+
 function moveNpc(c) {
+  if (!stepDone(c, state.frame)) return; // still on its way to the tile it set out for
+  if (c.fleeing && c.tx != null) {
+    if (c.hurt > 0) c.hurt--;
+    stepBy(c, Math.sign(c.tx - c.x), Math.sign(c.ty - c.y), PACE.run);
+    if (c.x === c.tx && c.y === c.ty) {
+      c.tx = null;
+      c.ty = null;
+      c.fleeing = false;
+    }
+    return;
+  }
   if (c.hurt > 0) {
     c.hurt--;
     return;
@@ -52,15 +79,13 @@ function moveNpc(c) {
     c.ty = state.controlled.y;
   }
   if (c.tx != null) {
-    c.x += Math.sign(c.tx - c.x);
-    c.y += Math.sign(c.ty - c.y);
+    stepBy(c, Math.sign(c.tx - c.x), Math.sign(c.ty - c.y), c.rel <= -2 ? PACE.run : PACE.walk);
     if (c.x === c.tx && c.y === c.ty) {
       c.tx = null;
       c.ty = null;
     }
   } else if (Math.random() < 0.4) {
-    c.x = clamp(c.x + Math.floor(Math.random() * 3 - 1), 0, W - 1);
-    c.y = clamp(c.y + Math.floor(Math.random() * 3 - 1), 0, H - 1);
+    stepBy(c, Math.floor(Math.random() * 3 - 1), Math.floor(Math.random() * 3 - 1), PACE.walk);
   }
 }
 

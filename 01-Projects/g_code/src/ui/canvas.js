@@ -8,6 +8,8 @@ import { tileCanvas, spriteCanvas } from './pixelArt.js';
 import { territoryOf } from '../game/territory.js';
 import { onWater, BOAT_PARTS } from '../game/figure.js';
 import { streetRoads } from '../game/roads.js';
+import { stepPosition } from '../game/motion.js';
+import { worldTime } from './clock.js';
 
 const MAX_RING = 6;
 const SPRITE_RISE = SPRITE_H - T;
@@ -46,9 +48,10 @@ function drawBoat(ctx, px, py) {
 }
 
 function drawCharacter(ctx, c, layer) {
-  const px = c.x * T;
+  const at = stepPosition(c, worldTime());
+  const px = Math.round(at.x * T);
   const afloat = onWater(state.view.g[c.y * W + c.x]);
-  const py = c.y * T - (afloat ? BOAT_RISE : 0);
+  const py = Math.round(at.y * T) - (afloat ? BOAT_RISE : 0);
   const ring = clamp(c.t - BASE[layer], 0, MAX_RING); // bigger ring = stronger than this layer's base tier
   const colour = colourOf(c);
 
@@ -61,7 +64,7 @@ function drawCharacter(ctx, c, layer) {
   ctx.globalAlpha = 1;
 
   // Sprites are 1.5 tiles tall: the feet sit on the character's tile, the head pokes into the tile above.
-  const frame = afloat ? 0 : (state.frame + c.x) % 2; // two-frame walk cycle; no walking in a boat
+  const frame = afloat || !at.moving ? 0 : Math.floor(at.k * 4) % 2; // two steps per tile while walking
   ctx.drawImage(spriteCanvas(frame, lookOf(c.name, colour, c.hurt)), px, py - SPRITE_RISE);
   if (afloat) drawBoat(ctx, px, py + BOAT_RISE);
 

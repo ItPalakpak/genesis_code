@@ -17,8 +17,8 @@ import { bindHud } from './ui/hud.js';
 import { render, onRender } from './ui/panels.js';
 import { report } from './ui/story.js';
 import { $, isTyping } from './ui/dom.js';
+import { TICK_MS, markTick } from './ui/clock.js';
 
-const TICK_MS = 450; // world step
 const RENDER_MS = 700; // side panel refresh (relations and tiers change between clicks)
 const AUTOSAVE_MS = 5000;
 
@@ -35,6 +35,7 @@ onRender(renderRealmPanel);
 boot();
 setInterval(() => {
   tick(tempo());
+  markTick();
   report(null); // the narrator tells whatever the world step recorded
 }, TICK_MS);
 startDrawing($('c'));
