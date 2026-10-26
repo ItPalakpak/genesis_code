@@ -11,7 +11,8 @@ import { W, NAMES, streetFrame, roadLane, ROAD_EVERY_X, ROAD_EVERY_Y, ROAD_AT, R
 import { roadKind } from './roads.js';
 
 export const HIGHWAY_FROM = 1;
-export const LEVEL = { ns: 5.2, ew: 7.2 }; // deck tops above the street: 15.6 m and 21.6 m
+// Deck tops above the street: 19.8 m and 25.2 m, over the suspended railway's cross-heads (18.9 m, elevated.js BANDS).
+export const LEVEL = { ns: 6.6, ew: 8.4 };
 export const DECK = { slab: 0.2, lane: 1, parapet: 0.15 };
 const EVERY = { ns: 8, ew: 6 }; // in roads
 export const LOOP_R = 2.5; // 7.5 m loops (the photo's are bigger; streets are small)
