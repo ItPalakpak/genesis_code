@@ -1,6 +1,7 @@
 // Characters in 3D: block figures in the 2D sprite's colours (hair, skin, faction clothes), standing where the layer
 // says (on a column, on a globe). They face the way they walk and swing their limbs; they never turn to the camera.
-// On water (a layer's stand() says so) they sit in a small rowboat, legs forward, arms rowing.
+// On water (a layer's stand() says so) they sit in a small rowboat, legs forward, arms rowing. From the Planet
+// layer up a person is too small to see at true scale, so each character shows as a map pin instead.
 // Tier ring at the feet, accent ring when selected, a marker over the one you control, name labels.
 import * as THREE from 'three';
 import { TIERS, BASE } from '../../game/world.js';
@@ -14,6 +15,8 @@ import {
   limbSwing,
   idleTurn,
   BOAT_PARTS,
+  PIN,
+  usesPin,
   SEAT,
   seatedDrop,
 } from '../../game/figure.js';
@@ -55,11 +58,27 @@ function makeBoat(c) {
 
 // One figure: a group at the feet holding the boat and the body (a box per part). Arms and legs hang from
 // joints so they can swing; the body rises onto the boat's floor on water.
+// A map pin: a thin beacon standing on the spot and a head marker on top, in the character's colour.
+function makePin(c) {
+  const pin = new THREE.Group();
+  const material = new THREE.MeshLambertMaterial();
+  const beacon = new THREE.Mesh(BOX, material);
+  beacon.scale.set(...PIN.beacon);
+  beacon.position.y = PIN.beacon[1] / 2;
+  const head = new THREE.Mesh(new THREE.OctahedronGeometry(PIN.head), material);
+  head.position.y = PIN.beacon[1] + PIN.head;
+  for (const mesh of [beacon, head]) mesh.userData.character = c;
+  pin.add(beacon, head);
+  pin.visible = false;
+  return { pin, pinMaterial: material, pinMeshes: [beacon, head] };
+}
+
 function makeFigure(c) {
   const root = new THREE.Group();
   const body = new THREE.Group();
   const { boat, materials: boatMaterials, meshes: boatMeshes } = makeBoat(c);
-  root.add(body, boat);
+  const { pin, pinMaterial, pinMeshes } = makePin(c);
+  root.add(body, boat, pin);
   const materials = {};
   const joints = new Map(); // 'leg-1' → joint group
   for (const part of FIGURE_PARTS) {
@@ -92,6 +111,9 @@ function makeFigure(c) {
     boat,
     boatMaterials,
     boatMeshes,
+    pin,
+    pinMaterial,
+    pinMeshes,
     materials,
     joints: [...joints.values()],
     meshes,
@@ -225,6 +247,15 @@ export function createCharacters(scene) {
       material.color.set(colours[role]);
       material.emissive.set(look.hurt ? HURT_GLOW : 0x000000);
     }
+    e.figure.pinMaterial.color.set(look.cloth);
+    e.figure.pinMaterial.emissive.set(look.hurt ? HURT_GLOW : 0x000000);
+  }
+
+  // Figure on the street, map pin above it.
+  function showAs(e, pinned) {
+    e.figure.pin.visible = pinned;
+    e.figure.body.visible = !pinned;
+    if (pinned) e.figure.boat.visible = false;
   }
 
   function remove(...objects) {
@@ -242,6 +273,8 @@ export function createCharacters(scene) {
     group.remove(e.figure.root);
     Object.values(e.figure.materials).forEach((m) => m.dispose());
     e.figure.boatMaterials.forEach((m) => m.dispose());
+    e.figure.pinMaterial.dispose();
+    e.figure.pinMeshes[1].geometry.dispose();
     remove(e.ring);
     entries.delete(c);
     if (labels.has(c)) dropLabel(c);
@@ -280,6 +313,7 @@ export function createCharacters(scene) {
       const e = entryFor(c);
       const size = layer.size;
       place(c, e, layer.stand(c.x, c.y), size);
+      showAs(e, usesPin(view.L));
       pose(e, t + c.x * 0.37); // offset so walkers don't step in time
 
       const colour = colourOf(c);
@@ -311,7 +345,11 @@ export function createCharacters(scene) {
   // Every part of every figure, so clicking any part of a character picks them.
   const bodies = () =>
     [...entries.values()].flatMap((e) =>
-      e.figure.boat.visible ? [...e.figure.meshes, ...e.figure.boatMeshes] : e.figure.meshes,
+      e.figure.pin.visible
+        ? e.figure.pinMeshes
+        : e.figure.boat.visible
+          ? [...e.figure.meshes, ...e.figure.boatMeshes]
+          : e.figure.meshes,
     );
 
   return { sync, clear, bodies };
