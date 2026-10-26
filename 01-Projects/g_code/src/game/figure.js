@@ -1,0 +1,83 @@
+// 3D characters as block figures: the parts of one figure as data (sizes in figure units, 1 = one block wide),
+// and the walk swing. The UI turns these into meshes; keeping them here lets tests check the shape.
+import { hs } from './world.js';
+import { PANTS, BOOTS, OUTLINE, HURT } from './pixelPatterns.js';
+
+export const FIGURE_HEIGHT = 1.5; // same as the 16×24 sprite: one and a half tiles
+const LEG = 0.55,
+  BODY = 0.55,
+  HEAD = 0.4;
+
+// Each part: a box `size` [w, h, d] centred at `at` [x, y, z] (feet at y = 0, front is +z), coloured by `role`.
+// `pivot` parts (arms, legs) swing round their top: shoulder or hip.
+export const FIGURE_PARTS = [
+  { name: 'legL', role: 'pants', size: [0.2, LEG, 0.24], at: [-0.11, LEG / 2, 0], pivot: 'leg', side: -1 },
+  { name: 'legR', role: 'pants', size: [0.2, LEG, 0.24], at: [0.11, LEG / 2, 0], pivot: 'leg', side: 1 },
+  { name: 'bootL', role: 'boots', size: [0.21, 0.12, 0.28], at: [-0.11, 0.06, 0.02], pivot: 'leg', side: -1 },
+  { name: 'bootR', role: 'boots', size: [0.21, 0.12, 0.28], at: [0.11, 0.06, 0.02], pivot: 'leg', side: 1 },
+  { name: 'body', role: 'cloth', size: [0.46, BODY, 0.26], at: [0, LEG + BODY / 2, 0] },
+  {
+    name: 'armL',
+    role: 'cloth',
+    size: [0.14, 0.5, 0.18],
+    at: [-0.31, LEG + BODY - 0.25, 0],
+    pivot: 'arm',
+    side: 1,
+  },
+  {
+    name: 'armR',
+    role: 'cloth',
+    size: [0.14, 0.5, 0.18],
+    at: [0.31, LEG + BODY - 0.25, 0],
+    pivot: 'arm',
+    side: -1,
+  },
+  {
+    name: 'handL',
+    role: 'skin',
+    size: [0.13, 0.1, 0.16],
+    at: [-0.31, LEG + BODY - 0.52, 0],
+    pivot: 'arm',
+    side: 1,
+  },
+  {
+    name: 'handR',
+    role: 'skin',
+    size: [0.13, 0.1, 0.16],
+    at: [0.31, LEG + BODY - 0.52, 0],
+    pivot: 'arm',
+    side: -1,
+  },
+  { name: 'head', role: 'skin', size: [HEAD, HEAD, HEAD], at: [0, LEG + BODY + HEAD / 2, 0] },
+  {
+    name: 'hair',
+    role: 'hair',
+    size: [HEAD + 0.04, 0.12, HEAD + 0.04],
+    at: [0, FIGURE_HEIGHT - 0.04, -0.01],
+  },
+  { name: 'hairBack', role: 'hair', size: [HEAD + 0.04, 0.26, 0.08], at: [0, FIGURE_HEIGHT - 0.17, -0.19] },
+  { name: 'eyeL', role: 'eyes', size: [0.07, 0.07, 0.02], at: [-0.09, LEG + BODY + 0.22, HEAD / 2 + 0.005] },
+  { name: 'eyeR', role: 'eyes', size: [0.07, 0.07, 0.02], at: [0.09, LEG + BODY + 0.22, HEAD / 2 + 0.005] },
+];
+// Where each swinging limb turns: the hip for legs, the shoulder for arms.
+export const PIVOT_Y = { leg: LEG, arm: LEG + BODY - 0.02 };
+
+// The colour of each role for a look from lookOf(); a hurt character's eyes glow red.
+export const figureColours = (look) => ({
+  cloth: look.cloth,
+  skin: look.skin,
+  hair: look.hair,
+  pants: PANTS,
+  boots: BOOTS,
+  eyes: look.hurt ? HURT : OUTLINE,
+});
+
+const SWING = 0.7; // radians at full stride
+const STRIDE_SPEED = 9; // radians of phase per second
+
+// Swing angle of a limb at time t (seconds): legs and arms on the same side move opposite ways.
+export const limbSwing = (t, side, pivot, walking) =>
+  walking * SWING * Math.sin(t * STRIDE_SPEED) * side * (pivot === 'arm' ? 0.8 : 1);
+
+// The way a character faces before they first move: a fixed angle from their name, so a crowd doesn't all stare one way.
+export const idleTurn = (name) => (hs(name + ':face') / 4294967296) * 2 * Math.PI;

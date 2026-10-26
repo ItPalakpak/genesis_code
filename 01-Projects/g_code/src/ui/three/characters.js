@@ -1,19 +1,24 @@
-// Characters in 3D: the same 16×24 pixel sprites as the 2D map, as billboards that always face the camera,
-// standing where the layer says (on a column, on a globe). Tier ring at the feet, accent ring when selected,
-// a marker over the one you control, name labels.
+// Characters in 3D: block figures in the 2D sprite's colours (hair, skin, faction clothes), standing where the layer
+// says (on a column, on a globe). They face the way they walk and swing their limbs; they never turn to the camera.
+// Tier ring at the feet, accent ring when selected, a marker over the one you control, name labels.
 import * as THREE from 'three';
 import { TIERS, BASE } from '../../game/world.js';
 import { state, characters, colourOf } from '../../game/state.js';
 import { clamp } from '../../game/sim.js';
 import { lookOf } from '../../game/pixelPatterns.js';
-import { spriteCanvas } from '../pixelArt.js';
+import { FIGURE_PARTS, PIVOT_Y, figureColours, limbSwing, idleTurn } from '../../game/figure.js';
 import { THEME_EVENT } from '../theme.js';
 
 const MAX_RING = 6;
-const WALK_EASE = 0.18; // share of the remaining distance a sprite covers each frame, so steps glide
-const SNAP_DISTANCE = 3; // further than this (a jump, a new layer) and the sprite just appears there
+const WALK_EASE = 0.18; // share of the remaining distance a figure covers each frame, so steps glide
+const SNAP_DISTANCE = 3; // further than this (a jump, a new layer) and the figure just appears there
 const LABEL_HEIGHT = 0.045; // share of the view's height: labels keep one size at any zoom
 const RING_FACING = new THREE.Vector3(0, 0, 1); // RingGeometry lies in the XY plane
+const TURN_EASE = 0.2; // share of the turn toward the walking direction done each frame
+const WALK_BLEND = 0.15; // how fast limbs start and stop swinging
+const STILL = 0.004; // a step shorter than this (per unit of size) counts as standing still
+const HURT_GLOW = 0x5a0c0c;
+const BOX = new THREE.BoxGeometry(1, 1, 1); // shared by every figure part, never disposed
 
 const theme = { ink: '#201b17', paper: '#eee6d8', accent: '#1547c5' };
 function refreshTheme() {
@@ -21,17 +26,44 @@ function refreshTheme() {
   for (const k of Object.keys(theme)) theme[k] = css.getPropertyValue('--' + k).trim() || theme[k];
 }
 
-const textures = new WeakMap(); // sprite canvas → texture; the canvases are cached, so are these
-function textureOf(canvas) {
-  if (!textures.has(canvas)) {
-    const t = new THREE.CanvasTexture(canvas);
-    t.magFilter = THREE.NearestFilter;
-    t.minFilter = THREE.NearestFilter;
-    t.generateMipmaps = false;
-    t.colorSpace = THREE.SRGBColorSpace;
-    textures.set(canvas, t);
+// One figure: a group at the feet holding a box per part. Arms and legs hang from joints so they can swing.
+function makeFigure(c) {
+  const root = new THREE.Group();
+  const materials = {};
+  const joints = new Map(); // 'leg-1' → joint group
+  for (const part of FIGURE_PARTS) {
+    const material = (materials[part.role] ||= new THREE.MeshLambertMaterial());
+    const mesh = new THREE.Mesh(BOX, material);
+    mesh.scale.set(...part.size);
+    mesh.userData.character = c;
+    if (!part.pivot) {
+      mesh.position.set(...part.at);
+      root.add(mesh);
+      continue;
+    }
+    const key = part.pivot + part.side;
+    if (!joints.has(key)) {
+      const joint = new THREE.Group();
+      joint.position.set(part.at[0], PIVOT_Y[part.pivot], 0);
+      joint.userData = { pivot: part.pivot, side: part.side };
+      joints.set(key, joint);
+      root.add(joint);
+    }
+    const joint = joints.get(key);
+    mesh.position.set(part.at[0] - joint.position.x, part.at[1] - joint.position.y, part.at[2]);
+    joint.add(mesh);
   }
-  return textures.get(canvas);
+  const meshes = [];
+  root.traverse((o) => o.isMesh && meshes.push(o));
+  return { root, materials, joints: [...joints.values()], meshes, colourKey: '' };
+}
+
+// A unit vector along the ground at a spot with this `up`, turned by `angle`.
+function groundDirection(up, angle) {
+  const ref = Math.abs(up.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+  const a = new THREE.Vector3().crossVectors(up, ref).normalize();
+  const b = new THREE.Vector3().crossVectors(up, a);
+  return a.multiplyScalar(Math.cos(angle)).addScaledVector(b, Math.sin(angle));
 }
 
 function flatRing(inner, outer, colour, opacity) {
@@ -70,8 +102,7 @@ function labelSprite(text) {
 
 function disposeObject(o) {
   o.geometry?.dispose();
-  const map = o.material.map;
-  if (map && !textures.has(map.image)) map.dispose(); // label textures; sprite textures are cached and reused
+  o.material.map?.dispose();
   o.material.dispose();
 }
 
@@ -80,21 +111,21 @@ export function createCharacters(scene) {
   document.addEventListener(THEME_EVENT, refreshTheme);
   const group = new THREE.Group();
   scene.add(group);
-  const entries = new Map(); // character → { sprite, ring, at }
+  const entries = new Map(); // character → { figure, ring, at, up, face, walk }
   const selectedRing = flatRing(0.5, 0.62, theme.accent, 1);
   const marker = new THREE.Mesh(new THREE.OctahedronGeometry(0.12), new THREE.MeshBasicMaterial());
   const labels = new Map(); // character → label sprite
-  group.add(selectedRing, marker);
+  // Galaxy, Universe and Multiverse have no lights of their own; there the figures bring a soft one.
+  const ownLight = new THREE.HemisphereLight(0xffffff, 0x5a5a66, 2.2);
+  let litLayer = null;
+  group.add(selectedRing, marker, ownLight);
 
   function entryFor(c) {
     if (!entries.has(c)) {
-      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ alphaTest: 0.5 }));
-      sprite.scale.set(1, 1.5, 1);
-      sprite.center.set(0.5, 0); // anchored at the feet
-      sprite.userData.character = c;
+      const figure = makeFigure(c);
       const ring = flatRing(0.34, 0.42, 0xffffff, 0.6);
-      group.add(sprite, ring);
-      entries.set(c, { sprite, ring, at: null });
+      group.add(figure.root, ring);
+      entries.set(c, { figure, ring, at: null, face: null, walk: 0 });
     }
     return entries.get(c);
   }
@@ -106,12 +137,45 @@ export function createCharacters(scene) {
     ring.scale.setScalar(scale);
   }
 
-  function place(e, target, size) {
-    if (!e.at || e.at.distanceTo(target.at) > SNAP_DISTANCE * size) e.at = target.at.clone();
+  const basis = new THREE.Matrix4();
+  const turn = new THREE.Quaternion();
+  // Moves the figure toward its tile and turns it to face where it is going (or its idle way when standing).
+  function place(c, e, target, size) {
+    const snap = !e.at || e.at.distanceTo(target.at) > SNAP_DISTANCE * size;
+    const step = snap ? new THREE.Vector3() : target.at.clone().sub(e.at);
+    if (snap) e.at = target.at.clone();
     else e.at.lerp(target.at, WALK_EASE);
-    e.up = target.up;
-    e.sprite.position.copy(e.at);
-    e.sprite.scale.set(size, 1.5 * size, 1);
+    const up = (e.up = target.up);
+    const along = step.addScaledVector(up, -step.dot(up)); // the step's part along the ground
+    const moving = along.length() > STILL * size;
+    if (moving) e.face = along.normalize();
+    else if (!e.face) e.face = groundDirection(up, idleTurn(c.name));
+    e.face.addScaledVector(up, -e.face.dot(up)).normalize(); // stay level as the ground curves (globes)
+    e.walk += ((moving ? 1 : 0) - e.walk) * WALK_BLEND;
+
+    const root = e.figure.root;
+    basis.makeBasis(new THREE.Vector3().crossVectors(up, e.face), up, e.face);
+    turn.setFromRotationMatrix(basis);
+    if (snap) root.quaternion.copy(turn);
+    else root.quaternion.slerp(turn, TURN_EASE);
+    root.position.copy(e.at);
+    root.scale.setScalar(size);
+  }
+
+  function pose(e, t) {
+    for (const joint of e.figure.joints)
+      joint.rotation.x = limbSwing(t, joint.userData.side, joint.userData.pivot, e.walk);
+  }
+
+  function paint(e, look) {
+    const key = look.cloth + look.skin + look.hair + look.hurt;
+    if (e.figure.colourKey === key) return;
+    e.figure.colourKey = key;
+    const colours = figureColours(look);
+    for (const [role, material] of Object.entries(e.figure.materials)) {
+      material.color.set(colours[role]);
+      material.emissive.set(look.hurt ? HURT_GLOW : 0x000000);
+    }
   }
 
   function remove(...objects) {
@@ -126,7 +190,9 @@ export function createCharacters(scene) {
 
   function drop(c) {
     const e = entries.get(c);
-    remove(e.sprite, e.ring);
+    group.remove(e.figure.root);
+    Object.values(e.figure.materials).forEach((m) => m.dispose());
+    remove(e.ring);
     entries.delete(c);
     if (labels.has(c)) dropLabel(c);
   }
@@ -147,8 +213,15 @@ export function createCharacters(scene) {
     label.position.copy(e.at).addScaledVector(e.up, 1.75 * size);
   }
 
-  // Called every frame: adds, moves and removes sprites to match the current view's characters.
+  // Called every frame: adds, moves and removes figures to match the current view's characters.
   function sync(view, layer) {
+    if (layer !== litLayer) {
+      let lit = false;
+      layer.world.traverse((o) => (lit ||= Boolean(o.isLight)));
+      ownLight.visible = !lit;
+      litLayer = layer;
+    }
+    const t = performance.now() / 1000;
     const alive = new Set(characters());
     for (const c of [...entries.keys()]) if (!alive.has(c)) drop(c);
 
@@ -156,11 +229,11 @@ export function createCharacters(scene) {
     for (const c of alive) {
       const e = entryFor(c);
       const size = layer.size;
-      place(e, layer.stand(c.x, c.y), size);
+      place(c, e, layer.stand(c.x, c.y), size);
+      pose(e, t + c.x * 0.37); // offset so walkers don't step in time
 
       const colour = colourOf(c);
-      const frame = (state.frame + c.x) % 2;
-      e.sprite.material.map = textureOf(spriteCanvas(frame, lookOf(c.name, colour, c.hurt)));
+      paint(e, lookOf(c.name, colour, c.hurt));
       const ring = clamp(c.t - BASE[view.L], 0, MAX_RING); // bigger ring = stronger than this layer's base tier
       lay(e.ring, e.at, e.up, 0.02, size * (1 + ring * 0.18));
       e.ring.material.color.set(colour);
@@ -185,7 +258,8 @@ export function createCharacters(scene) {
     for (const c of [...entries.keys()]) drop(c);
   }
 
-  const sprites = () => [...entries.values()].map((e) => e.sprite);
+  // Every part of every figure, so clicking any part of a character picks them.
+  const bodies = () => [...entries.values()].flatMap((e) => e.figure.meshes);
 
-  return { sync, clear, sprites };
+  return { sync, clear, bodies };
 }
