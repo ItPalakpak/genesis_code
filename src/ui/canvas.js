@@ -15,6 +15,7 @@ import { streetSubway, trainsAt, trackAt, TRAIN, TRAIN_LEN, STATION } from '../g
 import { civLevel } from '../game/civilization.js';
 import { HIGHWAY_COLOURS, DECK } from '../game/highways.js';
 import { highwaySpot } from '../game/highwayTraffic.js';
+import { SKY_PARTS, SKY_COLOURS, skySpot } from '../game/skyTraffic.js';
 import {
   elevatedLines,
   ELEVATED_TRAIN,
@@ -424,6 +425,30 @@ function drawHighways(ctx) {
   }
 }
 
+const SKY_SHADOW_ALPHA = 0.25;
+
+// Flying cars from above, over everything else, each with a faint shadow on the street far below.
+function drawSky(ctx) {
+  const sky = liveTraffic()?.sky;
+  if (!sky) return;
+  for (const v of sky.vehicles) {
+    if (v.off) continue;
+    const p = skySpot(sky, v);
+    ctx.save();
+    ctx.translate(p.x * T, p.y * T);
+    ctx.rotate(p.yaw);
+    ctx.globalAlpha = SKY_SHADOW_ALPHA;
+    ctx.fillStyle = theme.ink;
+    ctx.fillRect((-v.len / 2) * T + 3, -0.3 * T + 3, v.len * T, 0.6 * T);
+    ctx.globalAlpha = 1;
+    for (const [forward, , len, , width, look] of SKY_PARTS[v.type]) {
+      ctx.fillStyle = look === 'body' ? v.colour : SKY_COLOURS[look];
+      ctx.fillRect((forward - len / 2) * T, (-width / 2) * T, len * T, width * T);
+    }
+    ctx.restore();
+  }
+}
+
 function drawFrame(ctx) {
   const v = state.view;
   for (let y = 0; y < H; y++) {
@@ -443,6 +468,7 @@ function drawFrame(ctx) {
     drawSubway(ctx, v);
     drawElevated(ctx, v);
     drawHighways(ctx);
+    drawSky(ctx);
   }
   if (showTerritory) drawTerritory(ctx, v);
   if (state.picked) {

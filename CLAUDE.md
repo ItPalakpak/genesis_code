@@ -42,6 +42,7 @@ g_code/
 │  │  ├─ subway.js         # subway lines under main roads, stations + openings, planet-wide train timetable, tunnel boxes
 │  │  ├─ elevated.js       # monorails (north-south) and suspended trains (east-west) on pylons over roads, Type I+
 │  │  ├─ highways.js       # elevated highways + cloverleaf interchanges, interchange land; highwayTraffic.js = cars on lanes and ramps
+│  │  ├─ skyTraffic.js     # flying cars in sky lanes over the roads, Type II+ (second tier from Type III)
 │  │  ├─ islands.js        # floating island shapes; where they float over planets and in street skies
 │  │  ├─ motion.js         # steps that take time (from, at, ticks, motion); paths.js = Dijkstra routes round buildings/water
 │  │  ├─ behaviour.js      # activities with phases: idle, walk (wade/swim/climb out, row), run+breath, fight, fly (takeoff/cruise/land)
@@ -221,6 +222,11 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   save v11) turns lots within 20 tiles of a crossing into park so no building pokes through a ramp. Ramps reach over the neighbouring
   streets. `highwayTraffic.js`: gaps, slow-down before a planned ramp, wait at a ramp's end to merge, off at edges and back. Boxes
   may carry `yaw`/`pitch` (rails.js turns them). Main decks are drawn 20 tiles past each edge.
+- **Flying cars (2026-10-26):** `game/skyTraffic.js`, Type II+: lanes over the roads only (never over lots), north-south at 9.5
+  (28.5 m), east-west at 11.5, a second tier 4 higher from Type III; keep right, gaps, turn at crossings and climb/drop to the new
+  lane (1.5 blocks/s). Tallest structures are ~23 blocks, so lanes stay over roads. ADR [[0010-g-code-city-transport]].
+- **Speed (2026-10-26):** all street simulation (roads, crowd, highway, sky) costs < 0.1 ms a frame. Render fps NOT measured: the
+  browser pane throttles frames (8 fps seen while hidden); measure in a normal browser window.
 - **Suns can't be entered** (`canEnter`). 3D clicks: `userData.solid` swallows, `userData.pick` gives a tile, anything else passes through.
 - Hunters (relation ≤ −2) still run at the controlled character and keep fighting it; see the backlog item about hunters.
 - `Empower` caps at the last tier (High Multiverse) and stats at 99. Relation is clamped to −3…+3. Street (L=0) is the deepest layer.
