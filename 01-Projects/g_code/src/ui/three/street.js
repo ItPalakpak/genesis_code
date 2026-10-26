@@ -195,9 +195,10 @@ function addPierTile(blocks, p, tile, water) {
   blocks.add(DECK.name, DECK.colour, 0, m, tile);
 }
 
-function addStreet(blocks, view, seed) {
+// Returns the standing heights of building tiles and the structures' moving parts.
+function addStreet(blocks, view, seed, civ) {
   const look = view.look || streetLook(seed);
-  const { structures, tops } = streetStructures(view.g, seed);
+  const { structures, tops } = streetStructures(view.g, seed, civ);
   const roads = streetRoads(view.g, seed);
   const m = new THREE.Matrix4();
   for (const col of streetColumns(view.g, seed)) {
@@ -221,13 +222,13 @@ function addStreet(blocks, view, seed) {
   addRoadBoxes(blocks, roads.boxes, view.g.length / W);
   addFeatures(blocks, view, seed, look, addPlants(blocks, view, seed, look));
   addBoats(blocks, view, seed, look);
-  return tops;
+  return { tops, movers: structures.flatMap((s) => s.movers) };
 }
 
 // A far street in low detail: one stretched plain block per tile, as high as what stands there (structures
 // included), in the tile's own colour. Patterns would smear when stretched; at that distance colour is enough.
-function addFarStreet(blocks, view, seed) {
-  const { tops } = streetStructures(view.g, seed);
+function addFarStreet(blocks, view, seed, civ) {
+  const { tops } = streetStructures(view.g, seed, civ);
   const m = new THREE.Matrix4();
   view.g.forEach((cell, i) => {
     const x = i % W,
@@ -285,27 +286,63 @@ function addStandingFigures(blocks, view, seed, tops) {
   }
 }
 
-function addSurroundings(blocks, around) {
+// Neighbours share the street's planet, so they share its civilization too.
+function addSurroundings(blocks, around, civ) {
   const present = new Set();
   for (const ring of [1, 2])
     for (const n of around(ring)) {
       const shifted = offsetBlocks(blocks, n.dx, n.dy);
-      if (ring === 1) addStandingFigures(shifted, n.view, n.key, addStreet(shifted, n.view, n.key));
-      else addFarStreet(shifted, n.view, n.key);
+      if (ring === 1) addStandingFigures(shifted, n.view, n.key, addStreet(shifted, n.view, n.key, civ).tops);
+      else addFarStreet(shifted, n.view, n.key, civ);
       present.add(n.dx + ',' + n.dy);
     }
   return present;
 }
 
-// ctx.around(ring) lists the neighbouring streets (scene.js passes neighbourStreets for the current street).
-export function buildStreet(view, seed, { around = () => [] } = {}) {
+// Moving parts of the street's structures (maglev pods, hover cars): a box each, gliding along its path.
+function moversGroup(movers, rows) {
+  const group = new THREE.Group();
+  const live = movers.map((m) => {
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(...m.size),
+      new THREE.MeshLambertMaterial({ color: m.colour, emissive: m.colour, emissiveIntensity: 0.25 }),
+    );
+    group.add(mesh);
+    return { m, mesh };
+  });
+  const toWorld = ([x, y, z]) => new THREE.Vector3(x - W / 2, GROUND + y, z - rows / 2);
+  let t = 0;
+  const place = () => {
+    for (const { m, mesh } of live) {
+      if (m.path === 'line') {
+        const k = (1 - Math.cos(t * m.speed * 2)) / 2; // there and back, slowing at each end
+        mesh.position.copy(toWorld(m.from)).lerp(toWorld(m.to), k);
+      } else {
+        const a = t * m.speed;
+        mesh.position
+          .copy(toWorld(m.centre))
+          .add(new THREE.Vector3(Math.cos(a) * m.radius, 0, Math.sin(a) * m.radius));
+        mesh.rotation.y = -a;
+      }
+    }
+  };
+  place();
+  group.userData.tick = (dt) => {
+    t += dt;
+    place();
+  };
+  return group;
+}
+
+// ctx.around(ring) lists the neighbouring streets; ctx.civ is the planet's civilization level (scene.js).
+export function buildStreet(view, seed, { around = () => [], civ = 0 } = {}) {
   const look = view.look || streetLook(seed);
   const blocks = blockSet();
-  const tops = addStreet(blocks, view, seed);
-  const present = addSurroundings(blocks, around);
+  const { tops, movers } = addStreet(blocks, view, seed, civ);
+  const present = addSurroundings(blocks, around, civ);
   addLandscape(blocks, seed, look, present);
   const world = blocks.build();
-  world.add(daylight(), skyIslandGroup(seed, look));
+  world.add(daylight(), skyIslandGroup(seed, look), moversGroup(movers, view.g.length / W));
   return {
     world,
     // Where a character on tile (x, y) stands, and which way is up there.

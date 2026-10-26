@@ -17,6 +17,7 @@ const PALETTES = {
   roof: ['#a8452f', '#6b4a8a', '#2f5a7a', '#3f6a3a', '#8a3a3a', '#4a4a52'],
   stone: ['#b8b0a0', '#9c968a', '#d8d0c0', '#a89880'],
   accent: ['#c0392b', '#e0a030', '#2f7a9a', '#3f8a5a'],
+  neon: ['#7fe0ff', '#ff6fd8', '#9cff7f', '#ffd46f'],
 };
 // What each part is drawn with: [material (a texture kind), palette name or fixed colour].
 const PARTS = {
@@ -34,6 +35,7 @@ const PARTS = {
   lamp: ['glass', '#ffe08a'],
   grass: [NAMES.grass, '#5a9644'],
   water: [NAMES.water, P.water[0]],
+  glow: ['glow', 'neon'],
   wood: [BARK, '#8a5a34'],
 };
 export const STRUCTURE_PARTS = Object.keys(PARTS);
@@ -42,12 +44,18 @@ const pick = (r, list) => list[Math.floor(r() * list.length)];
 const between = (r, lo, hi) => lo + Math.floor(r() * (hi - lo + 1));
 
 // Collects one structure's cubes, with its own colours picked once so a building is one colour throughout.
+// `float(true)` marks the cubes added next as hovering (nobody stands on them from the ground); `movers` are moving
+// parts the street animates: { path: 'line' | 'circle', ... } (see the advanced types).
 function builder(r) {
   const colours = Object.fromEntries(Object.entries(PALETTES).map(([k, list]) => [k, pick(r, list)]));
   const cubes = [];
+  const movers = [];
+  const state = { floating: false };
   const add = (x, y, z, s, part) => {
     const [mat, colour] = PARTS[part];
-    cubes.push({ x, y, z, s, mat, c: colours[colour] || colour });
+    const cube = { x, y, z, s, mat, c: colours[colour] || colour };
+    if (state.floating) cube.float = true;
+    cubes.push(cube);
   };
   // Fills [x0,x1)×[y0,y1)×[z0,z1) with cubes of size s; `hollow` keeps only the shell nobody can see into.
   const box = (x0, x1, y0, y1, z0, z1, part, s = 1, hollow = true) => {
@@ -99,7 +107,8 @@ function builder(r) {
       box(x0 + k * s, x1 - k * s, y0 + k * s, y0 + (k + 1) * s, z0 + k * s, z1 - k * s, part, s, !solid);
     return y0 + k * s;
   };
-  return { cubes, add, box, column, ring, dome, pitched, steps };
+  const float = (on) => (state.floating = on);
+  return { cubes, movers, add, box, column, ring, dome, pitched, steps, float, neon: colours.neon };
 }
 
 // Every type: `fits(w, h)` for a rectangle of w × h tiles, and `build(b, rect, r)`. Sizes are in blocks.
@@ -506,6 +515,128 @@ const T = {
 };
 export const STRUCTURE_TYPES = Object.keys(T);
 
+// Type II civilizations and up (game/civilization.js) also build these.
+const ADVANCED = {
+  arcology: {
+    fits: (w, h) => w >= 3 && h >= 3,
+    build(b, { x, y, w, h }) {
+      let level = 0,
+        k = 0;
+      for (; x + k < x + w - k - 0.5 && y + k < y + h - k - 0.5; k += 0.5) {
+        b.box(x + k, x + w - k, level, level + 1.5, y + k, y + h - k, 'glass', 0.5);
+        b.box(x + k, x + w - k, level + 1.5, level + 1.75, y + k, y + h - k, 'grass', 0.25); // a garden terrace
+        level += 1.75;
+      }
+      b.column(x + w / 2, y + h / 2, level, level + 2, 'glow', 0.25);
+    },
+  },
+  skyBridges: {
+    fits: (w, h) => Math.max(w, h) >= 3,
+    build(b, { x, y, w, h }, r) {
+      const top = between(r, 12, 20);
+      const along = w >= h;
+      const len = along ? w : h;
+      const span = (s0, s1, y0, y1, part, s = 1) =>
+        along
+          ? b.box(x + s0, x + s1, y0, y1, y, y + h, part, s)
+          : b.box(x, x + w, y0, y1, y + s0, y + s1, part, s);
+      span(0, 1, 0, top, 'glass');
+      span(len - 1, len, 0, top, 'glass');
+      for (let level = 4; level < top - 1; level += 4) span(1, len - 1, level, level + 0.5, 'metal', 0.5);
+      span(0, 1, top, top + 0.25, 'glow', 0.25);
+      span(len - 1, len, top, top + 0.25, 'glow', 0.25);
+    },
+  },
+  landingPad: {
+    fits: (w, h) => w >= 2 && h >= 2,
+    build(b, { x, y, w, h }, r) {
+      const top = between(r, 8, 12);
+      b.box(x + 0.5, x + w - 0.5, 0, top, y + 0.5, y + h - 0.5, 'metal', 0.5);
+      b.box(x, x + w, top, top + 0.5, y, y + h, 'dark', 0.5); // the pad overhangs the tower
+      b.ring(x + w / 2, y + h / 2, Math.min(w, h) / 2 - 0.25, top + 0.5, top + 0.75, 'glow', 0.25);
+      // a parked craft
+      b.box(
+        x + w / 2 - 0.5,
+        x + w / 2 + 0.5,
+        top + 0.5,
+        top + 1,
+        y + h / 2 - 0.25,
+        y + h / 2 + 0.25,
+        'metal',
+        0.25,
+      );
+      b.movers.push({
+        path: 'circle',
+        centre: [x + w / 2, top + 2.5, y + h / 2],
+        radius: Math.min(w, h) / 2 + 1,
+        size: [0.75, 0.25, 0.5],
+        speed: 0.6 + r() * 0.4,
+        colour: b.neon,
+      });
+    },
+  },
+  holoTower: {
+    fits: () => true,
+    build(b, { x, y, w, h }, r) {
+      const cx = x + w / 2,
+        cz = y + h / 2;
+      const top = between(r, 10, 16);
+      b.box(cx - 0.25, cx + 0.25, 0, top, cz - 0.25, cz + 0.25, 'dark', 0.25, false);
+      for (let level = 3; level < top; level += 3)
+        b.box(cx - 0.5, cx + 0.5, level, level + 0.25, cz - 0.5, cz + 0.5, 'glow', 0.25);
+      b.column(cx, cz, top, top + 2, 'glow', 0.25);
+    },
+  },
+  hoverBlock: {
+    fits: (w, h) => w >= 2 && h >= 2,
+    build(b, { x, y, w, h }, r) {
+      const lift = between(r, 4, 7),
+        tall = between(r, 2, 4);
+      b.box(x + 0.75, x + w - 0.75, 0, 0.5, y + 0.75, y + h - 0.75, 'dark', 0.25); // its landing plinth
+      b.float(true);
+      b.box(x + 0.25, x + w - 0.25, lift, lift + 0.25, y + 0.25, y + h - 0.25, 'glow', 0.25);
+      const body = pick(r, ['glass', 'metal']);
+      b.box(x + 0.25, x + w - 0.25, lift + 0.25, lift + 0.25 + tall, y + 0.25, y + h - 0.25, body, 0.25);
+      b.float(false);
+    },
+  },
+  maglev: {
+    fits: (w, h) => Math.max(w, h) >= 3,
+    build(b, { x, y, w, h }, r) {
+      const along = w >= h;
+      const len = along ? w : h;
+      const deck = 3;
+      const at = (s) => (along ? [x + s, y + h / 2] : [x + w / 2, y + s]);
+      for (let s = 0.5; s < len; s += 2) b.column(...at(s), 0, deck, 'dark', 0.25);
+      for (let s = 0.25; s < len; s += 0.5) {
+        const [px, pz] = at(s);
+        b.add(px, deck, pz, 0.5, 'metal');
+        b.add(px, deck + 0.5, pz, 0.25, 'glow');
+      }
+      const [x0, z0] = at(0.75),
+        [x1, z1] = at(len - 0.75);
+      b.movers.push({
+        path: 'line',
+        from: [x0, deck + 0.75, z0],
+        to: [x1, deck + 0.75, z1],
+        size: along ? [1, 0.5, 0.5] : [0.5, 0.5, 1],
+        speed: 0.25 + r() * 0.2,
+        colour: '#e8eef4',
+      });
+    },
+  },
+};
+export const ADVANCED_TYPES = Object.keys(ADVANCED);
+// Old-fashioned kinds a Type III civilization no longer builds.
+const RETRO = new Set(['house', 'windmill', 'kiosk', 'waterTower', 'lighthouse']);
+const TYPES = { ...T, ...ADVANCED };
+
+// The kinds a civilization of this level builds.
+export function structureTypesFor(civ) {
+  const classic = STRUCTURE_TYPES.filter((k) => civ < 3 || !RETRO.has(k));
+  return civ >= 2 ? classic.concat(ADVANCED_TYPES) : classic;
+}
+
 // Groups of touching building tiles (sharing an edge), each a list of tile indexes.
 export function buildingLots(g) {
   const h = g.length / W;
@@ -582,30 +713,32 @@ function shuffled(list, r) {
 
 // The street's structures: { kind, rect, cubes } for every rectangle, and tops[tile index] = the highest level any
 // cube reaches over that tile (where a character standing there stands).
-export function streetStructures(g, key) {
+export function streetStructures(g, key, civ = 0) {
   const r = rng(hs(key + ':structures'));
+  const kinds = structureTypesFor(civ);
   let bag = [];
   const structures = [];
   const tops = new Map();
   for (const rect of lotRects(g)) {
-    if (!bag.length) bag = shuffled(STRUCTURE_TYPES, r);
-    const at = bag.findIndex((k) => T[k].fits(rect.w, rect.h));
+    if (!bag.length) bag = shuffled(kinds, r);
+    const at = bag.findIndex((k) => TYPES[k].fits(rect.w, rect.h));
     let kind;
     if (at >= 0) kind = bag.splice(at, 1)[0];
     else {
-      const fitting = STRUCTURE_TYPES.filter((k) => T[k].fits(rect.w, rect.h));
+      const fitting = kinds.filter((k) => TYPES[k].fits(rect.w, rect.h));
       kind = pick(r, fitting);
     }
     const b = builder(rng(hs(`${key}:${kind}:${rect.x},${rect.y}`)));
-    T[kind].build(b, rect, rng(hs(`${key}:shape:${rect.x},${rect.y}`)));
+    TYPES[kind].build(b, rect, rng(hs(`${key}:shape:${rect.x},${rect.y}`)));
     for (const c of b.cubes) {
+      if (c.float) continue; // nobody stands on something hovering
       const tx = Math.floor(c.x),
         ty = Math.floor(c.z);
       if (tx < rect.x || tx >= rect.x + rect.w || ty < rect.y || ty >= rect.y + rect.h) continue; // eaves, awnings
       const i = ty * W + tx;
       tops.set(i, Math.max(tops.get(i) ?? 0, c.y + c.s));
     }
-    structures.push({ kind, rect, cubes: b.cubes });
+    structures.push({ kind, rect, cubes: b.cubes, movers: b.movers });
   }
   return { structures, tops };
 }
