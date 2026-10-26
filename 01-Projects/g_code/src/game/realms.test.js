@@ -15,6 +15,7 @@ import {
   deleteRealm,
   isErased,
   checkRealmInput,
+  neighbourStreets,
 } from './realms.js';
 
 const START = [
@@ -212,5 +213,45 @@ describe('streets are dressed for their planet and tile', () => {
     expect(street.look.sea).toBe(true);
     const water = street.g.filter((c) => c.n === NAMES.water).length / street.g.length;
     expect(water).toBeGreaterThan(0.5);
+  });
+});
+
+describe('neighbourStreets', () => {
+  const street = START.concat({ x: 10, y: 5 });
+
+  it('gives the 8 streets round a street and the 16 beyond, each offset once', () => {
+    const w = freshWorld();
+    for (const [ring, count] of [
+      [1, 8],
+      [2, 16],
+    ]) {
+      const list = neighbourStreets(w, ORIGINAL, street, ring);
+      expect(list).toHaveLength(count);
+      expect(new Set(list.map((n) => n.dx + ',' + n.dy)).size).toBe(count);
+      for (const n of list) {
+        expect(Math.max(Math.abs(n.dx), Math.abs(n.dy))).toBe(ring);
+        expect(n.path[n.path.length - 1]).toEqual({ x: 10 + n.dx, y: 5 + n.dy });
+        expect(n.view.L).toBe(0);
+      }
+    }
+  });
+
+  it('wraps east-west round the planet and stops at the poles', () => {
+    const w = freshWorld();
+    const east = neighbourStreets(w, ORIGINAL, START.concat({ x: 39, y: 0 }), 1);
+    expect(east).toHaveLength(5); // no row above the north pole
+    expect(east.find((n) => n.dx === 1 && n.dy === 0).path[4]).toEqual({ x: 0, y: 0 });
+  });
+
+  it('reuses a visited street, builds the rest without storing them, and skips erased tiles', () => {
+    const w = freshWorld();
+    const visited = START.concat({ x: 11, y: 5 });
+    const own = buildView(w, ORIGINAL, visited);
+    w.views[realmKey(ORIGINAL, visited)] = own;
+    deleteRealm(w, ORIGINAL, START.concat({ x: 9, y: 5 }));
+    const list = neighbourStreets(w, ORIGINAL, street, 1);
+    expect(list.find((n) => n.dx === 1 && n.dy === 0).view).toBe(own);
+    expect(list.some((n) => n.dx === -1 && n.dy === 0)).toBe(false);
+    expect(Object.keys(w.views)).toEqual([realmKey(ORIGINAL, visited)]);
   });
 });

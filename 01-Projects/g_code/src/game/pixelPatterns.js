@@ -320,7 +320,18 @@ function goldLeaf(base, r) {
   return t;
 }
 
+// Flat colour with a darker rim: far-away streets, where any pattern would only smear when stretched.
+function plain(base) {
+  const t = canvas16(base);
+  for (let i = 0; i < TILE; i++) {
+    t.set(i, 0, shade(base, 0.8));
+    t.set(0, i, shade(base, 0.8));
+  }
+  return t;
+}
+
 export const MATERIALS = {
+  plain,
   glass: glassPanel,
   metal: metalPanel,
   rooftile: roofTiles,

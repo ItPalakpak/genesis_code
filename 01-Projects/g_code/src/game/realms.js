@@ -4,7 +4,7 @@
 // Keys: a realm is identified by its multiverse and zoom path. The original multiverse keeps the old bare keys
 // ('root', '12,8', '12,8/25,14'…) so existing saves and maps stay identical; added multiverses are prefixed ('mv2:root').
 // Seeds: same as the key, except a realm re-made with "Add realm" carries '@gen', so its whole subtree is regenerated.
-import { keyP, mk, gen, placeName, P, NAMES, W } from './world.js';
+import { keyP, mk, gen, placeName, P, NAMES, W, H } from './world.js';
 import { streetLook, dressStreet, seaField } from './streetLook.js';
 import { factionsFor, linkParents } from './factions.js';
 import { planetType, tintPlanet } from './planetTypes.js';
@@ -235,4 +235,24 @@ export function deleteRealm(world, root, path) {
   dropSubtree(world, root, path);
   world.realms[key] = { deleted: true, ...(gen ? { gen } : {}) };
   redecorateParent(world, root, path);
+}
+
+// The streets round a street, `ring` tiles out on its planet (1 = the 8 neighbours, 2 = the 16 beyond): each with
+// its offset in streets (dx, dy) and its view. A street already visited gives its own view (characters where they
+// were); any other is built fresh and not stored, so looking around adds nothing to the save. The planet wraps
+// east-west; past the poles, and on erased tiles, there is no street.
+export function neighbourStreets(world, root, path, ring = 1) {
+  const planet = path.slice(0, -1),
+    { x, y } = path[path.length - 1];
+  const out = [];
+  for (let dy = -ring; dy <= ring; dy++)
+    for (let dx = -ring; dx <= ring; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring || y + dy < 0 || y + dy >= H) continue;
+      const step = { x: (((x + dx) % W) + W) % W, y: y + dy };
+      const at = planet.concat(step);
+      if (isErased(world, root, at)) continue;
+      const key = realmKey(root, at);
+      out.push({ dx, dy, key, path: at, view: world.views[key] || buildView(world, root, at) });
+    }
+  return out;
 }
