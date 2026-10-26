@@ -1,7 +1,7 @@
-// Mouse on the map, keyboard (WASD/arrows, Z/X) and the on-screen pad.
+// Mouse on the map, keyboard (WASD/arrows, Z/X, F territory) and the on-screen pad.
 import { state, characterAt } from '../game/state.js';
 import { zoomIn, zoomOut, jumpTo, move, clickTile } from '../game/actions.js';
-import { tileFromEvent } from './canvas.js';
+import { tileFromEvent, toggleTerritory } from './canvas.js';
 import { render, showHint, showTip, clearHover } from './panels.js';
 import { report } from './story.js';
 import { $ } from './dom.js';
@@ -24,6 +24,12 @@ export const act =
     report(fn(...args));
     render();
   };
+
+function flipTerritory() {
+  const shown = toggleTerritory();
+  $('terr').setAttribute('aria-pressed', String(shown));
+  report(shown ? 'Faction territory shown (F).' : 'Faction territory hidden (F).');
+}
 
 export function bindInput({ isTyping }) {
   const canvas = $('c');
@@ -55,6 +61,7 @@ export function bindInput({ isTyping }) {
       e.preventDefault();
     } else if (key === 'z') act(zoomIn)();
     else if (key === 'x') act(zoomOut)();
+    else if (key === 'f') flipTerritory();
   });
 
   document.querySelectorAll('.pad button').forEach((b) => {
@@ -66,4 +73,5 @@ export function bindInput({ isTyping }) {
   });
   $('zi').onclick = act(zoomIn);
   $('zo').onclick = act(zoomOut);
+  $('terr').onclick = flipTerritory;
 }
