@@ -9,7 +9,6 @@ project: "[[g_code]]"
 ## Next
 
 ## Backlog
-- [ ] Measure Street speed with the new road furniture (pane was hidden during the check; last measured 130–134 fps before it)
 - [ ] At full zoom-out the low-detail ring comes into the foreground; consider full detail for ring 2 or a closer zoom limit
 - [ ] Territory in the 3D views (today 2D only)
 - [ ] Hunters attack the hero every few ticks forever and dominate the story; let a hunter lose interest after a decisive win
@@ -26,6 +25,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] Street speed with road furniture (1920×1080 buffer): land streets 128–129 fps, p95 ~11 ms (was 130–134 / 9–10 ms); sea street 143 fps, zoomed out 143 fps / p95 8.2 ms. Roads add ~1,600 boxes per street (~20%) and ~2 ms build time (2026-10-26)
 - [x] Real-world scale and roads: street figures are 1.75 m next to 3 m storeys, two-lane roads (save v8) with centre dashes, zebra crossings, kerbed sidewalks, lamps, traffic lights, manholes and timber piers/bridges, in 3D and 2D; characters sit in boats; 315 tests (2026-10-26)
 - [x] 3D speed at full window (1920×1080 buffer): 143–144 fps on Planet–Multiverse, Street 134 fps, zoomed-out street 130 fps / p95 10.2 ms; pixel-ratio cap 1 only reached 137 fps, so no cap (cost is block count, not pixels) (2026-10-26)
 - [x] Full-window realm view: map fills the window, floating top bar, story panel, tabbed side panel (Character / Realm / World) and bottom control bar; phone bottom sheet with a Story tab; opens in 3D; ADR [[0008-g-code-full-window-realm-view]] (2026-10-26)
