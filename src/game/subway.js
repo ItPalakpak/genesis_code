@@ -1,5 +1,5 @@
-// Subways under civilized streets. Lines run under main roads, picked from the planet-wide road grid (every second
-// north-south road, every third east-west one), so a line carries on from one street into the next. North-south
+// Subways under civilized streets. Lines run under roads picked from the planet-wide road grid (every second
+// north-south road, every third east-west one, one past the highways'), so a line carries on from one street into the next. North-south
 // lines run one level down, east-west lines a level below them, so they cross without meeting.
 // A station is a 36 m box under its road with a platform each side; it reaches the street through stairs and glass
 // skylights on the open ground (park or coast) beside the road. Trains keep a timetable from planet-wide places:
@@ -44,7 +44,7 @@ const mod = (v, n) => ((v % n) + n) % n;
 // Whether the road starting at planet-wide column/row `start` carries a subway line.
 const hasLine = (axis, start) => {
   const index = roadIndexOf(start, axis === 'ns' ? ROAD_EVERY_X : ROAD_EVERY_Y);
-  return mod(index, axis === 'ns' ? 2 : 3) === 0;
+  return axis === 'ns' ? mod(index, 2) === 0 : mod(index, 3) === 1; // east-west: not the elevated lines' roads
 };
 
 // The station centres (local along-coordinates) of stations `every` tiles apart from planet-wide `at`, whose

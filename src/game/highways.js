@@ -1,12 +1,13 @@
 // Elevated highways over Type I and higher cities: one over every eighth north-south road (one every second street
-// across) at 15 m, one over every sixth east-west road (about every second street down) at 21 m, so where they
-// cross one passes over the other. Each crossing is a cloverleaf interchange, like the real ones: for each way in,
-// a right turn leaves early on a long outer ramp, and a left turn goes over the crossing and round a 270° loop.
-// The land round an interchange is kept free of buildings (interchangeLand, used by buildView), so the ramps
-// sweep over parks and the ordinary streets below. Everything comes from planet-wide places, so the interchange
-// continues into the neighbouring streets.
-// Paths are polylines { x, y, h } in the street's map tiles (x east, y south) with h the deck's top above the
-// street's ground. Nothing here is saved.
+// across) and one over every sixth east-west road (about every second street down), each over a four-lane main
+// road with two lanes each way. The north-south ones run lower (level 1), the east-west ones higher (level 2), so
+// where they cross one passes over the other; there a stack interchange (game/interchange.js) links them: merging
+// lanes widen the highway to six lanes, ramps leave and join tangentially, left turns fly over the middle, and
+// helix ramps spiral down to the ground roads. The land round an interchange is kept free of buildings, and of every
+// street but the two main roads under the highways (interchangeLand, used by buildView), so ramps sweep over park.
+// Everything comes from planet-wide places, so an interchange continues into the neighbouring streets.
+// Paths are polylines { x, y, h } in the street's map tiles (x east, y south), h the deck's top above the street's
+// ground. Nothing here is saved.
 import {
   W,
   NAMES,
@@ -18,23 +19,24 @@ import {
   MAIN_WIDTH,
   roadIndexOf,
   roadStart,
-  roadWidth,
 } from './world.js';
 import { roadKind } from './roads.js';
+import { stackRamps, FLYOVER, LANE, MAIN_HALF, RAMP_W, REACH } from './interchange.js';
 
+export { FLYOVER, REACH };
 export const HIGHWAY_FROM = 1;
 // Deck tops above the street: 19.8 m and 25.2 m, over the suspended railway's cross-heads (18.9 m, elevated.js BANDS).
 export const LEVEL = { ns: 6.6, ew: 8.4 };
-export const DECK = { slab: 0.2, lane: 1, parapet: 0.15, main: 2 }; // main: the main deck's width (two lanes)
-const EVERY = { ns: 8, ew: 6 }; // in roads
-export const LOOP_R = 2.5; // 7.5 m loops (the photo's are bigger; streets are small)
-const LOOP_AT = LOOP_R + 0.5;
-export const OUTER_AT = 19; // outer ramps leave this far before the crossing, so they pass well outside the loops
-export const ZONE = OUTER_AT + 1; // tiles round a crossing kept clear of buildings
+export const DECK = { slab: 0.2, asphalt: 0.04, parapet: 0.15, barrier: 0.25, lane: RAMP_W };
+export const ROAD_CLEAR = 23; // streets other than the two main roads are taken out this close to a crossing
 export const SPEED = { main: 7, ramp: 3.5 }; // tiles a second: about 75 and 40 km/h
+const EVERY = { ns: 8, ew: 6 }; // in roads
+const TAPER = 3; // tiles over which the deck widens from four lanes to six
 const PYLON = 0.16;
 const PYLON_EVERY = 3;
-const SAMPLES = 32;
+const DRAWN_PAST = 20; // main decks are drawn this far past the street's edges, over its neighbours
+const NOISE = { from: REACH + 2, to: REACH + 18, h: 0.6 }; // noise barriers along the approaches
+const GANTRY_AT = REACH + 4; // the exit's sign gantry stands this far before the crossing
 
 const mod = (v, n) => ((v % n) + n) % n;
 const isTrail = (g) => g.some((cell) => cell.n === NAMES.road && cell.label === 'trail');
@@ -44,7 +46,7 @@ const hasHighway = (axis, start) => mod(roadIndex(axis, start), EVERY[axis]) ===
 const PERIOD = { ns: EVERY.ns * ROAD_EVERY_X, ew: EVERY.ew * ROAD_EVERY_Y }; // planet tiles between highways
 
 // The four ways to drive, in map tiles (y grows south). Right-hand traffic: your right of heading d is right(d).
-const DIRS = { S: [0, 1], N: [0, -1], E: [1, 0], W: [-1, 0] };
+export const DIRS = { S: [0, 1], N: [0, -1], E: [1, 0], W: [-1, 0] };
 const right = ([dx, dy]) => [-dy, dx];
 const axisOf = ([dx]) => (dx === 0 ? 'ns' : 'ew');
 const nameOf = ([dx, dy]) => Object.keys(DIRS).find((k) => DIRS[k][0] === dx && DIRS[k][1] === dy);
@@ -57,25 +59,26 @@ const nearestHighway = (axis, v) => {
 };
 const HALF = MAIN_WIDTH / 2; // from a highway's road start to its centre line
 
-// The interchange centre (planet-wide, the middle of the junction) nearest planet tile (gx, gy).
-const crossingNear = (gx, gy) => ({
-  cx: nearestHighway('ns', gx) + HALF,
-  cy: nearestHighway('ew', gy) + HALF,
-});
-const inZone = (gx, gy) => {
-  const { cx, cy } = crossingNear(gx, gy);
-  return Math.abs(gx + 0.5 - cx) <= ZONE && Math.abs(gy + 0.5 - cy) <= ZONE;
-};
+// The interchange centre (planet-wide, the middle of the junction) nearest planet tile (gx, gy), and how far the
+// tile's centre is from it on each axis.
+function crossingNear(gx, gy) {
+  const cx = nearestHighway('ns', gx) + HALF,
+    cy = nearestHighway('ew', gy) + HALF;
+  return { cx, cy, dx: Math.abs(gx + 0.5 - cx), dy: Math.abs(gy + 0.5 - cy) };
+}
 
-// A street map with every building lot round an interchange turned to park (grass in the street's park colours).
+// A street map with the land round an interchange cleared: building lots become park, and so does every road but
+// the two main roads under the highways, close to the crossing (so the helix ramps come down onto open ground).
 export function interchangeLand(g, seed, look) {
   const frame = streetFrame(seed);
   return g.map((cell, i) => {
-    if (cell.n !== NAMES.bld) return cell;
     const x = i % W,
       y = (i - x) / W;
-    if (!inZone(frame.gx0 + x, frame.gy0 + y)) return cell;
-    return { n: NAMES.grass, c: look.park[i % look.park.length], label: 'interchange green' };
+    const { dx, dy } = crossingNear(frame.gx0 + x, frame.gy0 + y);
+    const park = { n: NAMES.grass, c: look.park[i % look.park.length], label: 'interchange green' };
+    if (cell.n === NAMES.bld && dx <= REACH && dy <= REACH) return park;
+    if (cell.n !== NAMES.road || dx > ROAD_CLEAR || dy > ROAD_CLEAR) return cell;
+    return dx < HALF || dy < HALF ? cell : park; // the highways' own main roads stay
   });
 }
 
@@ -105,161 +108,277 @@ function makePath(id, kind, pts, extra = {}) {
     cum.push(
       cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y, pts[i].h - pts[i - 1].h),
     );
-  return { id, kind, pts, cum, length: cum.at(-1), speed: SPEED[kind], diverges: [], merge: null, ...extra };
+  return {
+    id,
+    kind,
+    pts,
+    cum,
+    length: cum.at(-1),
+    speed: SPEED[kind],
+    diverges: [], // main lanes: [{ at, ramp }]
+    next: [], // ramps that split: the branches a driver picks from at the end
+    merge: null, // ramps that join a lane: { lane, at }
+    ground: null, // ramps down to the ground: { axis, dir, across, along } of the ground lane they join
+    ...extra,
+  };
 }
 
 // Distance along a straight main lane to the point nearest map point p.
 const laneS = (lane, p) =>
   lane.dir[0] === 0 ? (p.y - lane.pts[0].y) * lane.dir[1] : (p.x - lane.pts[0].x) * lane.dir[0];
 
-// A ramp's shape in its crossing's own frame (u along the way in, w to its right), as map points.
-function rampPoints(c, d, kind, h0, h1) {
-  const r = right(d);
-  const at = (u, w) => ({ x: c.x + u * d[0] + w * r[0], y: c.y + u * d[1] + w * r[1] });
-  const pts = [];
-  for (let i = 0; i <= SAMPLES; i++) {
-    const k = i / SAMPLES;
-    const rise = (1 - Math.cos(Math.PI * k)) / 2; // level at both ends, steepest in the middle
-    const h = h0 + (h1 - h0) * rise;
-    if (kind === 'outer') {
-      const R = OUTER_AT - 0.5,
-        th = -Math.PI / 2 + (k * Math.PI) / 2; // a quarter turn right, round a centre out in the corner
-      pts.push({ ...at(-OUTER_AT + R * Math.cos(th), OUTER_AT + R * Math.sin(th)), h });
-    } else {
-      const ph = -Math.PI / 2 + k * 1.5 * Math.PI; // three quarters of a turn right = one left turn
-      pts.push({ ...at(LOOP_AT + LOOP_R * Math.cos(ph), LOOP_AT + LOOP_R * Math.sin(ph)), h });
-    }
-  }
-  return pts;
-}
-
-// A street's highways: main lanes through the street (two per highway, one each way) and the ramps of every
-// interchange that reaches into it, linked where the lanes run on the street. Empty below Type I.
+// A street's highways: main lanes through the street (two each way per highway) and the ramps of every interchange
+// that reaches into it, linked where they meet lanes on the street. Empty below Type I.
 export function streetHighways(g, seed, civ) {
   const none = { lanes: [], ramps: [], crossings: [], roads: [] };
   if (civ === null || civ === undefined || civ < HIGHWAY_FROM || isTrail(g)) return none;
   const rows = g.length / W;
   const frame = streetFrame(seed);
   const lanes = [];
-  const roads = []; // { axis, road, width } of every highway on the street, for decks and pylons
+  const roads = []; // { axis, road, centre } of every highway on the street, for decks and pylons
+  const addLanes = (axis, road) => {
+    const centre = road + HALF;
+    roads.push({ axis, road, centre });
+    const names = axis === 'ns' ? ['S', 'N'] : ['E', 'W'];
+    for (const name of names) {
+      const d = DIRS[name];
+      const r = right(d);
+      for (const which of ['inner', 'outer']) {
+        const off = LANE[which];
+        // a lane's line: the centre line, moved to the right of its heading
+        const across = centre + off * (axis === 'ns' ? r[0] : r[1]);
+        const len = axis === 'ns' ? rows : W;
+        const from = d[0] + d[1] > 0 ? 0 : len;
+        const a = axis === 'ns' ? { x: across, y: from } : { x: from, y: across };
+        const b = axis === 'ns' ? { x: across, y: len - from } : { x: len - from, y: across };
+        lanes.push(
+          makePath(
+            `${axis}:${road}:${name}:${which}`,
+            'main',
+            [
+              { ...a, h: LEVEL[axis] },
+              { ...b, h: LEVEL[axis] },
+            ],
+            { dir: d, road, which },
+          ),
+        );
+      }
+    }
+  };
   for (let c = 1 - MAIN_WIDTH; c < W; c++)
-    if (roadLane(frame.gx0 + c, ROAD_EVERY_X) === 0 && hasHighway('ns', frame.gx0 + c)) {
-      roads.push({ axis: 'ns', road: c, width: roadWidth(roadIndex('ns', frame.gx0 + c)) });
-      for (const name of ['S', 'N']) {
-        const x = c + HALF + (name === 'S' ? -0.5 : 0.5);
-        const [y0, y1] = name === 'S' ? [0, rows] : [rows, 0];
-        lanes.push(
-          makePath(
-            `ns:${c}:${name}`,
-            'main',
-            [
-              { x, y: y0, h: LEVEL.ns },
-              { x, y: y1, h: LEVEL.ns },
-            ],
-            { dir: DIRS[name], road: c },
-          ),
-        );
-      }
-    }
+    if (roadLane(frame.gx0 + c, ROAD_EVERY_X) === 0 && hasHighway('ns', frame.gx0 + c)) addLanes('ns', c);
   for (let r = 1 - MAIN_WIDTH; r < rows; r++)
-    if (roadLane(frame.gy0 + r, ROAD_EVERY_Y) === 0 && hasHighway('ew', frame.gy0 + r)) {
-      roads.push({ axis: 'ew', road: r, width: roadWidth(roadIndex('ew', frame.gy0 + r)) });
-      for (const name of ['E', 'W']) {
-        const y = r + HALF + (name === 'E' ? 0.5 : -0.5);
-        const [x0, x1] = name === 'E' ? [0, W] : [W, 0];
-        lanes.push(
-          makePath(
-            `ew:${r}:${name}`,
-            'main',
-            [
-              { x: x0, y, h: LEVEL.ew },
-              { x: x1, y, h: LEVEL.ew },
-            ],
-            { dir: DIRS[name], road: r },
-          ),
-        );
-      }
-    }
+    if (roadLane(frame.gy0 + r, ROAD_EVERY_Y) === 0 && hasHighway('ew', frame.gy0 + r)) addLanes('ew', r);
 
-  // Every interchange whose land reaches into the street, as local centres.
+  // Every interchange that reaches into the street, as local centres.
   const crossings = [];
-  for (let gx = nearestHighway('ns', frame.gx0 - ZONE); gx <= frame.gx0 + W + ZONE; gx += PERIOD.ns)
-    for (let gy = nearestHighway('ew', frame.gy0 - ZONE); gy <= frame.gy0 + rows + ZONE; gy += PERIOD.ew) {
+  for (let gx = nearestHighway('ns', frame.gx0 - REACH); gx <= frame.gx0 + W + REACH; gx += PERIOD.ns)
+    for (let gy = nearestHighway('ew', frame.gy0 - REACH); gy <= frame.gy0 + rows + REACH; gy += PERIOD.ew) {
       const x = gx + HALF - frame.gx0,
         y = gy + HALF - frame.gy0;
-      if (x + ZONE < 0 || x - ZONE > W || y + ZONE < 0 || y - ZONE > rows) continue;
+      if (x + REACH < 0 || x - REACH > W || y + REACH < 0 || y - REACH > rows) continue;
       crossings.push({ x, y, nsRoad: gx - frame.gx0, ewRoad: gy - frame.gy0 });
     }
 
-  const laneFor = (c, d) =>
-    lanes.find((l) => nameOf(l.dir) === nameOf(d) && l.road === (axisOf(d) === 'ns' ? c.nsRoad : c.ewRoad));
+  const outerLane = (c, d) =>
+    lanes.find(
+      (l) =>
+        l.which === 'outer' &&
+        nameOf(l.dir) === nameOf(d) &&
+        l.road === (axisOf(d) === 'ns' ? c.nsRoad : c.ewRoad),
+    );
   const ramps = [];
   for (const c of crossings)
     for (const d of Object.values(DIRS)) {
       const r = right(d),
         l = [-r[0], -r[1]];
-      for (const [kind, to] of [
-        ['outer', r],
-        ['loop', l],
-      ]) {
-        const pts = rampPoints(c, d, kind, LEVEL[axisOf(d)], LEVEL[axisOf(to)]);
-        const ramp = makePath(`${c.x},${c.y}:${nameOf(d)}:${kind}`, 'ramp', pts, { dir: d, to, crossing: c });
-        const from = laneFor(c, d),
-          into = laneFor(c, to);
-        if (from) {
-          const at = laneS(from, pts[0]);
-          if (at >= 0 && at <= from.length) from.diverges.push({ at, ramp });
-        }
-        if (into) {
-          const at = laneS(into, pts.at(-1));
-          if (at >= 0 && at <= into.length) ramp.merge = { lane: into, at };
-        }
-        ramps.push(ramp);
+      const set = stackRamps({
+        from: LEVEL[axisOf(d)],
+        right: LEVEL[axisOf(r)],
+        left: LEVEL[axisOf(l)],
+        flyover: FLYOVER[axisOf(d)],
+      });
+      const toMap = (pts) =>
+        pts.map((p) => ({ x: c.x + p.u * d[0] + p.w * r[0], y: c.y + p.u * d[1] + p.w * r[1], h: p.h }));
+      const id = `${c.x},${c.y}:${nameOf(d)}`;
+      const path = (kind, extra) =>
+        makePath(`${id}:${kind}`, 'ramp', toMap(set[kind]), { dir: d, crossing: c, part: kind, ...extra });
+      const trunk = path('trunk');
+      const branch = path('branch');
+      const rightTurn = path('right', { to: r });
+      const down = path('down');
+      const leftTurn = path('left', { to: l });
+      trunk.next = [branch, leftTurn];
+      branch.next = [rightTurn, down];
+      const end = down.pts.at(-1);
+      down.ground = {
+        axis: axisOf(d),
+        dir: d[0] + d[1],
+        across: axisOf(d) === 'ns' ? end.x : end.y,
+        along: axisOf(d) === 'ns' ? end.y : end.x,
+      };
+      const from = outerLane(c, d);
+      if (from) {
+        const at = laneS(from, trunk.pts[0]);
+        if (at >= 0 && at <= from.length) from.diverges.push({ at, ramp: trunk });
       }
+      for (const [ramp, to] of [
+        [rightTurn, r],
+        [leftTurn, l],
+      ]) {
+        const into = outerLane(c, to);
+        if (!into) continue;
+        const at = laneS(into, ramp.pts.at(-1));
+        if (at >= 0 && at <= into.length) ramp.merge = { lane: into, at };
+      }
+      ramps.push(trunk, branch, rightTurn, down, leftTurn);
     }
   for (const lane of lanes) lane.diverges.sort((a, b) => a.at - b.at);
   return { lanes, ramps, crossings, roads };
 }
 
-export const HIGHWAY_COLOURS = { deck: '#9d9a93', parapet: '#c9c6be', pylon: '#b3b0a8', line: '#f2f2ee' };
+export const HIGHWAY_COLOURS = {
+  deck: '#a7a49c', // concrete
+  asphalt: '#45474c',
+  parapet: '#c9c6be',
+  barrier: '#d2cfc6', // the median's concrete barrier
+  pylon: '#b3b0a8',
+  line: '#f2f2ee',
+  edge: '#e8b030', // the yellow edge line by the median
+  noise: '#7fb08a', // noise barrier panels
+  gantry: '#5d6670',
+  wall: '#8d8b86', // retaining walls
+};
 
-// Decks, parapets and pylons as boxes { x, y, z, w, h, d, kind, c, yaw?, pitch? } (as subway.js; a box with a yaw
-// is turned to that map heading, `w` running along it). Main decks run on past the street's edges over its
-// neighbours, so a highway doesn't stop dead at the edge of the map.
+// How wide the main deck is at a distance `along` from a crossing (planet-wide places don't matter here): six lanes
+// inside the interchange, widening over TAPER tiles from four outside it.
+const halfAt = (dist) => {
+  if (dist <= REACH) return MAIN_HALF.zone;
+  if (dist >= REACH + TAPER) return MAIN_HALF.plain;
+  return MAIN_HALF.zone + ((MAIN_HALF.plain - MAIN_HALF.zone) * (dist - REACH)) / TAPER;
+};
+
+// Decks, barriers, markings, pylons, noise barriers, gantries and retaining walls as boxes
+// { x, y, z, w, h, d, kind, c, yaw?, pitch? } (as subway.js; a box with a yaw is turned to that map heading, `w`
+// running along it), plus the gantries' signs: { boxes, signs }.
 export function highwayBoxes(hw, g, seed, ground) {
   const rows = g.length / W;
   const frame = streetFrame(seed);
   const boxes = [];
+  const signs = [];
   const push = (b) => boxes.push({ c: HIGHWAY_COLOURS[b.kind], ...b });
-  const reach = 20; // tiles past each edge
-  for (const { axis, road, width } of hw.roads) {
+  for (const { axis, road, centre } of hw.roads) {
     const ns = axis === 'ns';
     const top = ground + LEVEL[axis];
-    const length = (ns ? rows : W) + 2 * reach;
-    const mid = (ns ? rows : W) / 2;
-    const centre = road + width / 2;
-    const along = (a, across, y, len, h, wide, kind) =>
+    const len = ns ? rows : W;
+    const along = (a, across, y, l, h, wide, kind) =>
       push(
-        ns
-          ? { x: across, z: a, y, w: wide, h, d: len, kind }
-          : { x: a, z: across, y, w: len, h, d: wide, kind },
+        ns ? { x: across, z: a, y, w: wide, h, d: l, kind } : { x: a, z: across, y, w: l, h, d: wide, kind },
       );
-    along(mid, centre, top - DECK.slab, length, DECK.slab, DECK.main + 0.1, 'deck');
-    for (const side of [-1, 1])
-      along(mid, centre + side * (DECK.main / 2 + 0.02), top, length, DECK.parapet, 0.06, 'parapet');
-    along(mid, centre, top, length, 0.01, 0.05, 'line');
-    for (let k = -reach; k < length - reach; k++) {
+    // the nearest crossing on this highway, for the deck's width and the gaps the ramps leave
+    const crossAt = hw.crossings
+      .map((c) => (ns ? c.y : c.x))
+      .filter((v, i) => (ns ? hw.crossings[i].nsRoad : hw.crossings[i].ewRoad) === road);
+    const distTo = (a) => Math.min(Infinity, ...crossAt.map((c) => Math.abs(a - c)));
+    for (let k = -DRAWN_PAST; k < len + DRAWN_PAST; k++) {
+      const mid = k + 0.5;
+      const half = halfAt(distTo(mid));
+      along(mid, centre, top - DECK.slab, 1, DECK.slab - DECK.asphalt, 2 * half + 0.1, 'deck');
+      along(mid, centre, top - DECK.asphalt, 1, DECK.asphalt, 2 * half - 0.1, 'asphalt');
+      along(mid, centre, top, 1, DECK.barrier, 0.12, 'barrier'); // median barrier
+      for (const side of [-1, 1]) {
+        along(mid, centre + side * 0.1, top, 1, 0.005, 0.03, 'edge');
+        along(mid, centre + side * (half - 0.12), top, 1, 0.005, 0.04, 'line'); // edge line
+        // dashed lines between the lanes: two dashes a tile
+        for (const off of half > MAIN_HALF.plain + 0.05 ? [1, 2] : [1])
+          along(k + (mod(k, 2) ? 0.25 : 0.75), centre + side * off, top, 0.4, 0.005, 0.04, 'line');
+        // parapets, with a gap where a ramp leaves or joins this side
+        const outer = centre + side * (half + 0.03);
+        const gap = hw.ramps.some((ramp) =>
+          ramp.pts.some(
+            (p) =>
+              Math.abs((ns ? p.y : p.x) - mid) < 0.75 &&
+              Math.abs((ns ? p.x : p.y) - outer) < RAMP_W &&
+              Math.abs(p.h - LEVEL[axis]) < 0.3,
+          ),
+        );
+        if (!gap) along(mid, outer, top, 1, DECK.parapet, 0.06, 'parapet');
+        const dist = distTo(mid);
+        if (!gap && dist >= NOISE.from && dist <= NOISE.to)
+          along(mid, outer, top + DECK.parapet, 1, NOISE.h, 0.04, 'noise');
+      }
+      // hammerhead piers on the centre line, never in a junction or on a crossing below
       const gAlong = (ns ? frame.gy0 : frame.gx0) + k;
       if (mod(gAlong, PYLON_EVERY) !== 1) continue;
       const kindAt = (j) =>
         ns ? roadKind(frame.gx0 + road, frame.gy0 + j)?.dir : roadKind(frame.gx0 + j, frame.gy0 + road)?.dir;
       if ([k - 1, k, k + 1].some((j) => kindAt(j) === 'junction')) continue;
-      along(k + 0.5, centre, 0, PYLON, top - DECK.slab, PYLON, 'pylon');
-      along(k + 0.5, centre, top - DECK.slab - 0.2, 0.3, 0.2, DECK.main, 'pylon');
+      along(mid, centre, 0, PYLON, top - DECK.slab, PYLON, 'pylon');
+      along(mid, centre, top - DECK.slab - 0.25, 0.35, 0.25, 2 * half, 'pylon');
+    }
+    // a sign gantry before each exit: posts at the median and the outer edge, a beam, and the signs
+    for (const c of hw.crossings) {
+      if ((ns ? c.nsRoad : c.ewRoad) !== road) continue;
+      for (const name of ns ? ['S', 'N'] : ['E', 'W']) {
+        const d = DIRS[name];
+        const sign = ns ? d[1] : d[0];
+        const a = (ns ? c.y : c.x) - sign * GANTRY_AT;
+        const side = ns ? right(d)[0] : right(d)[1];
+        const half = halfAt(GANTRY_AT);
+        for (const off of [0.25, half - 0.1]) along(a, centre + side * off, top, 0.08, 1.7, 0.08, 'gantry');
+        along(a, centre + side * (half / 2 + 0.07), top + 1.6, 0.1, 0.12, half - 0.1, 'gantry');
+        const facing = Math.atan2(-d[1], -d[0]); // signs face the traffic coming towards them
+        const at = (off) =>
+          ns
+            ? { x: centre + side * off, z: a + sign * -0.06 }
+            : { x: a + sign * -0.06, z: centre + side * off };
+        signs.push({
+          ...at(LANE.inner),
+          y: top + 1.15,
+          w: 0.9,
+          h: 0.45,
+          yaw: facing,
+          text: ['CITY', '↑'],
+          bg: '#1f6b3a',
+        });
+        signs.push({
+          ...at(LANE.outer),
+          y: top + 1.15,
+          w: 0.9,
+          h: 0.45,
+          yaw: facing,
+          text: ['EXIT', '↗ RAMPS'],
+          bg: '#1f6b3a',
+        });
+        // a variable message sign on the next gantry span, nearer the crossing
+        const vms = (ns ? c.y : c.x) - sign * (GANTRY_AT - 6);
+        for (const off of [0.25, half - 0.1]) along(vms, centre + side * off, top, 0.08, 1.7, 0.08, 'gantry');
+        along(vms, centre + side * (half / 2 + 0.07), top + 1.6, 0.1, 0.12, half - 0.1, 'gantry');
+        const vAt = ns
+          ? { x: centre + side * (half / 2), z: vms - sign * 0.06 }
+          : { x: vms - sign * 0.06, z: centre + side * (half / 2) };
+        signs.push({
+          ...vAt,
+          y: top + 1.15,
+          w: 1.6,
+          h: 0.4,
+          yaw: facing,
+          text: ['DRIVE', 'SAFELY'],
+          bg: '#111214',
+          fg: '#ffb020',
+        });
+      }
     }
   }
+
   const cellAt = (x, y) =>
     x < 0 || y < 0 || x >= W || y >= rows ? null : g[Math.floor(y) * W + Math.floor(x)];
+  const onMainDeck = (p) =>
+    hw.roads.some(
+      (r) =>
+        Math.abs((r.axis === 'ns' ? p.x : p.y) - r.centre) < MAIN_HALF.zone + 0.1 &&
+        Math.abs(p.h - LEVEL[r.axis]) < 0.05,
+    );
   for (const ramp of hw.ramps) {
     const { pts } = ramp;
     for (let i = 1; i < pts.length; i++) {
@@ -271,49 +390,90 @@ export function highwayBoxes(hw, g, seed, ground) {
       const mx = (a.x + b.x) / 2,
         my = (a.y + b.y) / 2,
         mh = ground + (a.h + b.h) / 2;
-      push({
-        x: mx,
-        z: my,
-        y: mh - DECK.slab,
-        w: len + 0.06,
-        h: DECK.slab,
-        d: DECK.lane,
-        kind: 'deck',
-        yaw,
-        pitch,
-      });
-      const [nx, ny] = [-Math.sin(yaw), Math.cos(yaw)]; // across the ramp
-      for (const side of [-1, 1])
+      const attached = onMainDeck({ x: mx, y: my, h: (a.h + b.h) / 2 }); // still part of the main deck
+      const atGround = (a.h + b.h) / 2 < 0.02;
+      if (atGround) {
+        // the slip road at ground level: asphalt on the park, with retaining walls along both sides
+        push({ x: mx, z: my, y: ground, w: len + 0.06, h: 0.03, d: RAMP_W, kind: 'asphalt', yaw, pitch: 0 });
+      } else {
         push({
-          x: mx + nx * side * 0.5,
-          z: my + ny * side * 0.5,
-          y: mh,
+          x: mx,
+          z: my,
+          y: mh - DECK.slab,
           w: len + 0.06,
-          h: DECK.parapet,
+          h: DECK.slab - DECK.asphalt,
+          d: RAMP_W + 0.1,
+          kind: 'deck',
+          yaw,
+          pitch,
+        });
+        push({
+          x: mx,
+          z: my,
+          y: mh - DECK.asphalt,
+          w: len + 0.06,
+          h: DECK.asphalt,
+          d: RAMP_W - 0.1,
+          kind: 'asphalt',
+          yaw,
+          pitch,
+        });
+      }
+      const [nx, ny] = [-Math.sin(yaw), Math.cos(yaw)]; // across the ramp
+      if (attached) continue; // over the main deck: no parapets in the way of the lanes
+      for (const s of [-1, 1])
+        push({
+          x: mx + nx * s * (RAMP_W / 2),
+          z: my + ny * s * (RAMP_W / 2),
+          y: atGround ? ground : mh,
+          w: len + 0.06,
+          h: atGround ? 0.2 : DECK.parapet,
           d: 0.06,
-          kind: 'parapet',
+          kind: atGround ? 'wall' : 'parapet',
           yaw,
           pitch,
         });
     }
-    // pylons every few tiles, clear of the main decks and of the roads and water below
-    const c = ramp.crossing;
+    // piers every few tiles: clear of the main decks, of the roads and water below, and of any lower deck
     for (let s = PYLON_EVERY; s < ramp.length - 1; s += PYLON_EVERY) {
       const p = pathPoint(ramp, s);
-      if (Math.abs(p.x - c.x) < 1.4 || Math.abs(p.y - c.y) < 1.4) continue;
+      if (p.h < 0.5) continue;
+      if (hw.roads.some((r) => Math.abs((r.axis === 'ns' ? p.x : p.y) - r.centre) < MAIN_HALF.zone + 0.7))
+        continue;
       const cell = cellAt(p.x, p.y);
       if (cell && (cell.n === NAMES.road || cell.n === NAMES.water)) continue;
-      if (!cell && inZone(frame.gx0 + Math.floor(p.x), frame.gy0 + Math.floor(p.y)) === false) continue;
+      const below = hw.ramps.some(
+        (o) => o !== ramp && o.pts.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 0.9 && q.h < p.h - 0.3),
+      );
+      if (below) continue;
       push({
         x: p.x,
         z: p.y,
         y: 0,
-        w: PYLON * 1.5,
+        w: PYLON * 1.6,
         h: ground + p.h - DECK.slab,
-        d: PYLON * 1.5,
+        d: PYLON * 1.6,
         kind: 'pylon',
+      });
+      push({
+        x: p.x,
+        z: p.y,
+        y: ground + p.h - DECK.slab - 0.15,
+        w: 0.3,
+        h: 0.15,
+        d: RAMP_W,
+        kind: 'pylon',
+        yaw: p.yaw,
+        pitch: 0,
       });
     }
   }
-  return boxes;
+  // retaining wall round the foot of each helix
+  for (const ramp of hw.ramps) {
+    if (ramp.part !== 'down') continue;
+    const low = ramp.pts.filter((p) => p.h < 0.6);
+    for (let i = 0; i < low.length; i += 4)
+      push({ x: low[i].x, z: low[i].y, y: ground, w: 0.4, h: 0.15, d: 0.4, kind: 'wall' });
+  }
+  return { boxes, signs };
 }

@@ -73,7 +73,7 @@ export function liveTraffic() {
   if (dt > 0 && tempo() > 0) {
     stepCrowd(live.crowd, live.t, dt);
     stepTraffic(live.traffic, live.t, dt, people(live.crowd));
-    stepHighway(live.highway, dt);
+    stepHighway(live.highway, dt, live.traffic); // helix ramps hand vehicles to the roads below
     stepSky(live.sky, dt);
     live.t += dt;
     ease(dt);

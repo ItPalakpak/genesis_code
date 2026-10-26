@@ -1,6 +1,6 @@
-// Elevated railways over the main roads of Type I and higher streets: a monorail riding on twin beams above every
-// second north-south road (the ones without a subway) and a suspended train hanging under twin beams above every
-// third east-west road (again, not the subway's). Slim pylons stand on the road's centre line, between the lanes,
+// Elevated railways over side streets of Type I and higher cities, kept out of the highway interchanges: a monorail
+// riding on twin beams above two north-south roads in every eight, and a suspended train hanging under twin beams
+// above one east-west road in every six (none of them a subway's road). Slim pylons stand on the road's centre line, between the lanes,
 // never in a junction or on a zebra crossing; everything else is high enough to clear trucks, lamps and lights.
 // Stations are covered platforms over the road on both sides, carried by wide cross-heads on their pylons.
 // Trains keep the same kind of planet-wide timetable as the subway (game/subway.js trainsAt), so neighbouring
@@ -51,12 +51,13 @@ const TRACK_OFF = 0.5; // each beam runs over a lane's centre
 const mod = (v, n) => ((v % n) + n) % n;
 const isTrail = (g) => g.some((cell) => cell.n === NAMES.road && cell.label === 'trail');
 
-// Which roads carry an elevated line: the north-south roads the subway leaves out, and every third east-west
-// road one past the subway's.
+// Which roads carry an elevated line: side streets the subway leaves out, far enough from the highways that the
+// lines never run through an interchange (its land reaches about 3 roads from the crossing): north-south roads
+// 3 and 5 past a highway's (every 8th), and east-west roads halfway between two highways (every 6th).
 const kindFor = (axis, start) => {
   const index = roadIndexOf(start, axis === 'ns' ? ROAD_EVERY_X : ROAD_EVERY_Y);
-  if (axis === 'ns') return mod(index, 2) === 1 ? 'monorail' : null;
-  return mod(index, 3) === 1 ? 'hanging' : null;
+  if (axis === 'ns') return [3, 5].includes(mod(index, 8)) ? 'monorail' : null;
+  return mod(index, 6) === 3 ? 'hanging' : null;
 };
 
 // Where a pylon may stand along a line: every few tiles, never in a junction or on the crossing next to one.

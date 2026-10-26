@@ -1,10 +1,11 @@
 // Traffic on the elevated highways (game/highways.js): vehicles keep a safe gap on each lane and ramp, slow down
-// before taking a ramp, and wait at a ramp's end until there is room to merge. On a main lane a driver may plan to
-// leave at one of the interchange's ramps; the outer ramps turn right, the loops left. Vehicles drive off the
-// street's edges and come back in where there is room, as on the roads below (game/traffic.js).
+// before taking a ramp, and wait at a ramp's end until there is room to merge. On the outer lane a driver may plan
+// to leave at an interchange's exit; at each split they pick a branch (right, left over the flyover, or down the
+// helix to the street, where they join its traffic). Vehicles drive off the street's edges and come back in where
+// there is room, as on the roads below (game/traffic.js).
 // No bicycles on a highway. Animation state: never saved.
 import { hs, rng } from './world.js';
-import { VEHICLES } from './traffic.js';
+import { VEHICLES, handOver } from './traffic.js';
 import { pathPoint } from './highways.js';
 
 const TYPES = Object.keys(VEHICLES).filter((type) => type !== 'bicycle');
@@ -58,8 +59,9 @@ function plan(v) {
 
 function put(v, path, s) {
   Object.assign(v, { path, s, off: false });
+  v.plan = null;
+  v.branch = path.next.length ? path.next[Math.floor(v.r() * path.next.length)] : null; // where a split takes them
   if (path.kind === 'main') plan(v);
-  else v.plan = null;
 }
 
 export function makeHighwayTraffic(hw, seed) {
@@ -78,15 +80,16 @@ export function makeHighwayTraffic(hw, seed) {
   return tr;
 }
 
-// How far v may move before it must have stopped: the vehicle ahead, or a ramp's end with no room to merge.
+// How far v may move before it must have stopped: the vehicle ahead, or a ramp's end with no room further on.
 function room(tr, v) {
   let limit = Infinity;
   for (const o of tr.vehicles)
     if (o !== v && !o.off && o.path === v.path && o.s > v.s)
       limit = Math.min(limit, o.s - v.s - (v.len + o.len) / 2 - GAP);
   const { merge } = v.path;
-  if (v.path.kind === 'ramp' && merge && !fits(tr, merge.lane, merge.at, v.len, v))
-    limit = Math.min(limit, v.path.length - v.s);
+  const blocked =
+    (v.branch && !fits(tr, v.branch, 0, v.len, v)) || (merge && !fits(tr, merge.lane, merge.at, v.len, v));
+  if (v.path.kind === 'ramp' && blocked) limit = Math.min(limit, v.path.length - v.s);
   return Math.max(0, limit);
 }
 
@@ -100,19 +103,23 @@ function speedLimit(v) {
   return limit;
 }
 
-function advance(tr, v, moved) {
+// At a path's end: on into the branch picked at the split, into the lane a ramp joins, down onto the street's
+// traffic (`ground`, game/traffic.js) at a helix's foot, or off the street's edge.
+function advance(tr, v, moved, ground) {
   v.s += moved;
   if (v.plan && v.s >= v.plan.at) {
     put(v, v.plan.ramp, v.s - v.plan.at);
     return;
   }
   if (v.s < v.path.length) return;
-  const { merge } = v.path;
-  if (v.path.kind === 'ramp' && merge && fits(tr, merge.lane, merge.at, v.len, v))
-    put(v, merge.lane, merge.at + (v.s - v.path.length));
-  else if (v.path.kind === 'main' || !merge)
-    v.off = true; // off the street's edge (or a ramp joining off it)
-  else v.s = v.path.length; // wait at the ramp's end
+  const over = v.s - v.path.length;
+  const { merge, kind } = v.path;
+  if (v.branch && fits(tr, v.branch, 0, v.len, v)) put(v, v.branch, over);
+  else if (merge && fits(tr, merge.lane, merge.at, v.len, v)) put(v, merge.lane, merge.at + over);
+  else if (kind === 'main' || v.path.ground || (!merge && !v.branch)) {
+    if (v.path.ground && ground) handOver(ground, v.path.ground, v.type); // carries on along the road below
+    v.off = true;
+  } else v.s = v.path.length; // wait at the ramp's end
 }
 
 function comeBack(tr, v, step) {
@@ -124,7 +131,9 @@ function comeBack(tr, v, step) {
   v.v = lane.speed * 0.8;
 }
 
-export function stepHighway(tr, dt) {
+// Runs the highway traffic for dt seconds; `ground` is the street's own traffic, which vehicles coming down the
+// helix ramps join.
+export function stepHighway(tr, dt, ground = null) {
   for (let done = 0; done < dt; done += MAX_DT) {
     const step = Math.min(MAX_DT, dt - done);
     for (const v of tr.vehicles) {
@@ -134,7 +143,7 @@ export function stepHighway(tr, dt) {
       }
       const limit = room(tr, v);
       v.v = Math.min(v.v + ACCEL * step, speedLimit(v), Math.sqrt(2 * BRAKE * limit));
-      advance(tr, v, Math.min(v.v * step, limit));
+      advance(tr, v, Math.min(v.v * step, limit), ground);
     }
   }
 }

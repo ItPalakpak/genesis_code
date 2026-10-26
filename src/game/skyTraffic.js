@@ -7,7 +7,7 @@
 import { hs, rng, W, NAMES, streetFrame, roadAt, ROAD_EVERY_X, ROAD_EVERY_Y, MAIN_WIDTH } from './world.js';
 
 export const SKY_FROM = 2; // Type II
-export const SKY_LEVEL = { ns: 10.5, ew: 12.5 }; // 31.5 m and 37.5 m: over the highways' traffic (25.2 m + 3.5 m)
+export const SKY_LEVEL = { ns: 13.5, ew: 15.5 }; // 40.5 m and 46.5 m: over the interchanges' top flyovers (34.5 m)
 export const TIER_STEP = 4; // a second tier 12 m higher, from Type III
 const TIERS_BY_CIV = (civ) => (civ >= 3 ? 2 : 1);
 export const SKY_VEHICLES = {
