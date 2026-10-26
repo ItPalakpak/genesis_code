@@ -36,7 +36,10 @@ realm view. Until then the page was a framed sheet (ADR [[0006-g-code-draftline-
 ## Consequences
 - Easier: the realm is the page; nothing needs scrolling to reach a control.
 - Harder: panels cover part of the view; folding them, and their 90% paper backgrounds, keep the realm visible.
-- Harder: a full-window 3D view draws far more pixels than the old 640×416 box. Not measured yet at full-window
-  size (the browser pane was hidden during the check); measure on Rex's laptop and cap the pixel ratio if it drops.
+- Harder: a full-window 3D view draws far more pixels than the old 640×416 box. Measured 2026-10-26 (dev server,
+  1920×1080 drawing buffer = 1536×864 at 125%): Planet to Multiverse 143–144 fps (the screen's limit), p95 7.4–7.8 ms;
+  Street 134 fps, p95 9.0 ms; worst case, a street fully zoomed out with its horizon, 130 fps, p95 10.2 ms, worst frame
+  24 ms. A pixel-ratio cap of 1 (36% fewer pixels) only gave 137 fps / p95 8.9 ms there, so the street's cost is its
+  block count, not pixels. No cap: it would soften the picture on high-DPI screens for almost no gain.
 - The Three.js chunk now loads on page open (3D first), not only after the first `V`.
 - Revisit: touch use of the bottom sheet on a real phone (UNVERIFIED).
