@@ -202,7 +202,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - **Traffic (2026-10-26):** `game/traffic.js` runs vehicles on civilized streets (none when natural/trails): right-hand lanes from
   `roadKind`, a 30 s signal cycle per junction (`junctionOffset` in roads.js, planet-wide so neighbours agree), gaps, red/amber stops,
   no box blocking, turns, stops for people. Lanes don't wrap: vehicles leave at the edge (`off`) and come back in where there is room.
-  `ui/traffic.js` keeps one live traffic + crowd per street view for both 2D and 3D (real seconds, paused at tempo 0; not saved). Neighbour streets have no traffic.
+  `ui/traffic.js` keeps one live traffic + crowd per street view for both 2D and 3D (real seconds, paused at tempo 0; not saved). Neighbour streets have no ground traffic (their highways do).
   Crowd (`game/crowd.js`, 24/32/40 for Type 0/I/II+): walks sidewalk lines 1/6 tile in from each road, picks a way at block corners,
   waits at the kerb until the crossed road has red with 6 s to spare, never walks on water or off the map across a road. Drivers stop for it.
 - **Subway (2026-10-26):** `game/subway.js`, civilized streets only. Lines under every 2nd north-south road and every 3rd east-west road
@@ -234,6 +234,11 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - **Flying cars (2026-10-26):** `game/skyTraffic.js`, Type II+: lanes over the roads only (never over lots), north-south at 13.5
   (40.5 m, over the top flyovers), east-west at 15.5, a second tier 4 higher from Type III; keep right, gaps, turn at crossings and climb/drop to the new
   lane (1.5 blocks/s). Tallest structures are ~23 blocks, so lanes stay over roads. ADR [[0010-g-code-city-transport]].
+- **Horizon (2026-10-26):** `ui/three/horizon.js` draws the neighbours' elevated railways (trains on the shared timetable,
+  `line.offset`) and highways + interchanges (cars on their main lanes only; ramp traffic runs on the current street) over ring 1
+  (full detail) and ring 2 (structure only), as one instanced set moved out by each street's offset. Each interchange is drawn
+  once (`crossingKey`, `skip`); with neighbours drawn the current street's main decks stop at its edges (`past: 0`). `buildStreet`
+  lists `around(1)` / `around(2)` once. A street now builds in ~0.26 s (horizon ~0.13 s): 292 meshes, 140k instances.
 - **Block textures (2026-10-26):** `TILE` is 32 (was 16): bevelled bricks, four-pane windows with frames, lintels and sills, gravel
   roofs with vents and skylights, asphalt aggregate and tar patches, pavement layers on road sides, grass blades, pebbles, wood
   furrows, reflecting glass, brushed metal, bevelled stone. Patterns lay out on the old 16-grid (`S` = 2) plus fine detail.

@@ -47,7 +47,8 @@ export function boxMeshes(group, boxes, rows) {
 
 // Trains for `lines` that share one car design: `spec` { cars, carLen, gap, width }, `parts` as
 // [up from the car's bottom, height, length share, width share, look] (`stripe` = the line's colour) and
-// `base(line)`, the height of a car's bottom. Returns update(t), which places every train for street time t.
+// `base(line)`, the height of a car's bottom. A line may carry `offset` [x, z] in tiles: it belongs to a neighbouring
+// street drawn that far away. Returns update(t), which places every train for street time t.
 export function railTrains(group, lines, { spec, parts, base }, rows) {
   const slots = lines.flatMap((line) =>
     [1, -1].flatMap((dir) => Array.from({ length: MAX_TRAINS }, () => ({ line, dir }))),
@@ -74,6 +75,7 @@ export function railTrains(group, lines, { spec, parts, base }, rows) {
     for (const line of lines) {
       const ns = line.axis === 'ns';
       const bottom = base(line);
+      const [ox, oz] = line.offset ?? [0, 0];
       for (const dir of [1, -1]) {
         const running = trainsAt(line, t).filter((tr) => tr.dir === dir);
         const across = trackAt(line, dir);
@@ -89,7 +91,7 @@ export function railTrains(group, lines, { spec, parts, base }, rows) {
               const along = train.centre + (car - (spec.cars - 1) / 2) * (spec.carLen + spec.gap);
               const [x, z] = ns ? [across, along] : [along, across];
               const [w, d] = ns ? [p.width, p.len] : [p.len, p.width];
-              m.makeScale(w, p.h, d).setPosition(x - W / 2, bottom + p.up + p.h / 2, z - rows / 2);
+              m.makeScale(w, p.h, d).setPosition(x + ox - W / 2, bottom + p.up + p.h / 2, z + oz - rows / 2);
               p.mesh.setMatrixAt(i, m);
             }
           }

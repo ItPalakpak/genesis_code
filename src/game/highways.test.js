@@ -12,6 +12,7 @@ import {
   REACH,
   ROAD_CLEAR,
   HIGHWAY_FROM,
+  crossingKey,
 } from './highways.js';
 import { LANE, MAIN_HALF, RAMP_W } from './interchange.js';
 import { makeHighwayTraffic, stepHighway, highwaySpot } from './highwayTraffic.js';
@@ -248,5 +249,33 @@ describe('ground links', () => {
       if (handOver(ground, down.ground, waiting.type)) joined++;
     }
     expect(joined).toBeGreaterThan(0);
+  });
+});
+
+describe('drawing interchanges over several streets', () => {
+  it('names a crossing the same from every street it reaches, so it is drawn once', () => {
+    const here = hwOf(AT_CROSSING);
+    const west = 'road/planet/5,11'; // the next street west shares the interchange
+    const there = hwOf(west);
+    const keys = (hw, key) => hw.crossings.map((c) => crossingKey(key, c));
+    expect(keys(there, west)).toEqual(expect.arrayContaining(keys(here, AT_CROSSING)));
+  });
+
+  it('skips interchanges already drawn and keeps decks inside the street with past 0', () => {
+    const g = landOf(AT_CROSSING);
+    const hw = streetHighways(g, AT_CROSSING, 1);
+    const all = highwayBoxes(hw, g, AT_CROSSING, 2);
+    const skip = new Set(hw.crossings.map((c) => crossingKey(AT_CROSSING, c)));
+    const none = highwayBoxes(hw, g, AT_CROSSING, 2, { skip, past: 0, detail: false });
+    expect(none.boxes.length).toBeLessThan(all.boxes.length);
+    expect(none.signs).toEqual([]);
+    expect(none.boxes.some((b) => b.yaw !== undefined && b.kind === 'deck')).toBe(false); // no ramp decks left
+    const rows = g.length / W;
+    for (const b of none.boxes.filter((b) => b.kind === 'deck'))
+      expect(hw.roads.some((r) => (r.axis === 'ns' ? b.z : b.x) <= (r.axis === 'ns' ? rows : W))).toBe(true);
+    for (const b of none.boxes.filter((b) => b.kind === 'asphalt')) {
+      const along = Math.abs(b.d - 1) < 1e-9 ? b.z : b.x;
+      expect(along).toBeGreaterThanOrEqual(0);
+    }
   });
 });
