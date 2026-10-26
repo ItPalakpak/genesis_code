@@ -97,7 +97,7 @@ export function showHint(tile) {
   const t = v.g[tile.y * W + tile.x];
   const holder = holderAt(v, tile.x, tile.y);
   $('hint').textContent =
-    t.n +
+    (t.label || t.n) +
     (holder < 0 ? ' · unclaimed' : ' · held by ' + v.fac[holder].n) +
     (t.erased
       ? ' – nothing left to enter'
