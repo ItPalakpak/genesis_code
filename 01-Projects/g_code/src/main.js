@@ -13,6 +13,7 @@ import { bindRealmPanel, renderRealmPanel } from './ui/realmPanel.js';
 import { bindThemePanel } from './ui/theme.js';
 import { bindSearch } from './ui/search.js';
 import { bindView3D } from './ui/view3d.js';
+import { bindHud } from './ui/hud.js';
 import { render, onRender } from './ui/panels.js';
 import { report } from './ui/story.js';
 import { $, isTyping } from './ui/dom.js';
@@ -21,6 +22,7 @@ const TICK_MS = 450; // world step
 const RENDER_MS = 700; // side panel refresh (relations and tiers change between clicks)
 const AUTOSAVE_MS = 5000;
 
+bindHud();
 bindInput({ isTyping }); // game keys pause while a dialog is open or a text field has focus
 bindThemePanel();
 bindSearch();

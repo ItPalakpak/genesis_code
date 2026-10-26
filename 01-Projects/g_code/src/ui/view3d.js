@@ -1,5 +1,6 @@
 // 2D/3D switch (the "3D view (V)" button and V key) and the mouse on the 3D map.
-// Three.js loads on the first switch to 3D, so the 2D game starts without it.
+// The page opens in 3D unless this browser last chose 2D. Three.js loads on the first switch to 3D, so the 2D map
+// shows (and the game runs) while it loads.
 import { state, characterAt } from '../game/state.js';
 import { zoomIn, clickTile, streetAt, goToStreet } from '../game/actions.js';
 import { act } from './input.js';
@@ -9,6 +10,23 @@ import { $ } from './dom.js';
 const ON_LABEL = '3D view (V)';
 const FAILED_LABEL = '3D could not load – retry (V)';
 const DRAG_PX = 5; // a press that moves further than this rotated the view; it is not a click
+const VIEW_KEY = 'g_code-view'; // '2d' when the player last chose the 2D map; 3D otherwise
+
+function rememberView(on3D) {
+  try {
+    if (on3D) localStorage.removeItem(VIEW_KEY);
+    else localStorage.setItem(VIEW_KEY, '2d');
+  } catch {
+    // storage blocked: the page opens in 3D next time
+  }
+}
+function wants2D() {
+  try {
+    return localStorage.getItem(VIEW_KEY) === '2d';
+  } catch {
+    return false;
+  }
+}
 
 let scene = null; // the ./three/scene.js module once loaded
 let pressedAt = null;
@@ -40,6 +58,7 @@ async function toggle3D() {
   $('v3').textContent = ON_LABEL; // clears a failed-load label after a successful retry
   s.set3D(!s.is3D());
   $('v3').setAttribute('aria-pressed', String(s.is3D()));
+  rememberView(s.is3D());
 }
 
 const wasDrag = (e) => !pressedAt || Math.hypot(e.clientX - pressedAt.x, e.clientY - pressedAt.y) > DRAG_PX;
@@ -86,4 +105,5 @@ export function bindView3D({ isTyping }) {
   addEventListener('keydown', (e) => {
     if (!isTyping() && e.key.toLowerCase() === 'v') toggle3D();
   });
+  if (!wants2D()) toggle3D();
 }

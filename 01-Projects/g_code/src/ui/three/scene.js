@@ -17,8 +17,8 @@ import { createCharacters } from './characters.js';
 const BUILDERS = [buildStreet, buildPlanet, buildSystem, buildGalaxy, buildUniverse, buildMultiverse];
 const POINT_PICK = 0.35; // how near (world units) a click must be to a glowing point to count as hitting it
 
-// Same shape as the 2D map. Drawn at the screen's real resolution: the pixel look comes from the
-// 16×16 textures with sharp (nearest) filtering, so blurring the whole image would only lose detail.
+// Fallback size before the canvas is laid out. Otherwise it is drawn at the screen's real resolution: the pixel look
+// comes from the 16×16 textures with sharp (nearest) filtering, so blurring the whole image would only lose detail.
 const WIDTH = 640;
 const HEIGHT = 416;
 
@@ -32,10 +32,10 @@ let onShow = () => {};
 
 function setup(canvas) {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
-  fitToScreen();
   scene = new THREE.Scene(); // each layer brings its own lights
 
   camera = new THREE.PerspectiveCamera(50, WIDTH / HEIGHT, 0.5, 400); // far enough for the distant sky
+  fitToScreen();
   controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
   controls.zoomToCursor = true; // the wheel zooms toward what you point at, not the map centre
@@ -43,12 +43,16 @@ function setup(canvas) {
   cast = createCharacters(scene);
 }
 
-// Match the drawing buffer to the canvas's size on screen (it changes with the window and the 960px layout switch).
+// Match the drawing buffer and the camera to the canvas's size on screen: it fills the window, so both change
+// whenever the window does.
 function fitToScreen() {
   const canvas = renderer.domElement;
   const w = Math.round(canvas.clientWidth * devicePixelRatio) || WIDTH;
-  const h = Math.round((w * HEIGHT) / WIDTH);
-  if (canvas.width !== w || canvas.height !== h) renderer.setSize(w, h, false);
+  const h = Math.round(canvas.clientHeight * devicePixelRatio) || HEIGHT;
+  if (canvas.width === w && canvas.height === h) return;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
 }
 
 // Sky, camera and controls for the layer just built.

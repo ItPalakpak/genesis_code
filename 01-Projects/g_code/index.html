@@ -22,178 +22,246 @@
       href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500;600&display=swap"
     />
   </head>
-  <body>
+  <body class="hud-page">
     <a class="skip" href="#main">Skip to content</a>
-    <div class="cap"></div>
-    <div class="frame">
-      <header class="topbar">
-        <div class="strip">
-          <div>
-            <span class="k">Story sim</span>
-            <h1 class="v">G_<em class="brand__em">Code</em></h1>
+    <main id="main" class="stage" aria-label="Realm view">
+      <canvas id="c" width="640" height="416"></canvas>
+      <canvas id="c3" class="map3d" width="640" height="416" hidden></canvas>
+    </main>
+
+    <header class="hud hud--top topbar" id="topbar">
+      <div class="strip">
+        <div>
+          <span class="k">Story sim</span>
+          <h1 class="v">G_<em class="brand__em">Code</em></h1>
+        </div>
+        <div class="scell">
+          <span class="k">Layer</span>
+          <span class="v" id="layer"></span>
+        </div>
+        <div>
+          <span class="k">Realm</span>
+          <span class="v" id="realm"></span>
+        </div>
+        <div class="tcell">
+          <button class="toggle" id="sq" type="button" aria-expanded="false" aria-controls="spanel">
+            Search
+          </button>
+          <div class="tpanel spanel" id="spanel" role="dialog" aria-label="Search" hidden>
+            <label class="spanel__field">
+              <span class="k">Search</span>
+              <input
+                class="sel"
+                id="q"
+                type="search"
+                placeholder="Characters, realms, multiverses"
+                autocomplete="off"
+                aria-controls="q-results"
+              />
+            </label>
+            <p class="small spanel__note" id="q-note" aria-live="polite"></p>
+            <ul class="sres" id="q-results"></ul>
           </div>
-          <div class="scell">
-            <span class="k">Layer</span>
-            <span class="v" id="layer"></span>
-          </div>
-          <div>
-            <span class="k">Realm</span>
-            <span class="v" id="realm"></span>
-          </div>
-          <div class="tcell">
-            <button class="toggle" id="sq" type="button" aria-expanded="false" aria-controls="spanel">
-              Search
-            </button>
-            <div class="tpanel spanel" id="spanel" role="dialog" aria-label="Search" hidden>
-              <label class="spanel__field">
-                <span class="k">Search</span>
-                <input
-                  class="sel"
-                  id="q"
-                  type="search"
-                  placeholder="Characters, realms, multiverses"
-                  autocomplete="off"
-                  aria-controls="q-results"
-                />
-              </label>
-              <p class="small spanel__note" id="q-note" aria-live="polite"></p>
-              <ul class="sres" id="q-results"></ul>
+          <button class="toggle" id="th" type="button" aria-expanded="false" aria-controls="tpanel">
+            Theme
+          </button>
+          <div class="tpanel" id="tpanel" role="dialog" aria-label="Theme and mode" hidden>
+            <p class="k">Mode</p>
+            <div class="tmode" role="radiogroup" aria-label="Mode">
+              <button type="button" role="radio" data-mode="auto">Auto</button>
+              <button type="button" role="radio" data-mode="light">Light</button>
+              <button type="button" role="radio" data-mode="dark">Dark</button>
             </div>
-            <button class="toggle" id="th" type="button" aria-expanded="false" aria-controls="tpanel">
-              Theme
-            </button>
-            <div class="tpanel" id="tpanel" role="dialog" aria-label="Theme and mode" hidden>
-              <p class="k">Mode</p>
-              <div class="tmode" role="radiogroup" aria-label="Mode">
-                <button type="button" role="radio" data-mode="auto">Auto</button>
-                <button type="button" role="radio" data-mode="light">Light</button>
-                <button type="button" role="radio" data-mode="dark">Dark</button>
-              </div>
-              <p class="k">Theme</p>
-              <div class="tpal" role="radiogroup" aria-label="Color theme">
-                <button class="tp" type="button" role="radio" data-palette="paper">
-                  <span class="pv"><i></i><i></i></span><b>Paper</b>
-                </button>
-                <button class="tp" type="button" role="radio" data-palette="blueprint">
-                  <span class="pv"><i></i><i></i></span><b>Blueprint</b>
-                </button>
-                <button class="tp" type="button" role="radio" data-palette="moss">
-                  <span class="pv"><i></i><i></i></span><b>Moss</b>
-                </button>
-                <button class="tp" type="button" role="radio" data-palette="rosewood">
-                  <span class="pv"><i></i><i></i></span><b>Rosewood</b>
-                </button>
-                <button class="tp" type="button" role="radio" data-palette="graphite">
-                  <span class="pv"><i></i><i></i></span><b>Graphite</b>
-                </button>
-                <button class="tp" type="button" role="radio" data-palette="iris">
-                  <span class="pv"><i></i><i></i></span><b>Iris</b>
-                </button>
-                <button class="tp" type="button" role="radio" data-palette="ocean">
-                  <span class="pv"><i></i><i></i></span><b>Ocean</b>
-                </button>
-                <button class="tp" type="button" role="radio" data-palette="citrus">
-                  <span class="pv"><i></i><i></i></span><b>Citrus</b>
-                </button>
-              </div>
-              <p class="small tnote">Saved in this browser only.</p>
+            <p class="k">Theme</p>
+            <div class="tpal" role="radiogroup" aria-label="Color theme">
+              <button class="tp" type="button" role="radio" data-palette="paper">
+                <span class="pv"><i></i><i></i></span><b>Paper</b>
+              </button>
+              <button class="tp" type="button" role="radio" data-palette="blueprint">
+                <span class="pv"><i></i><i></i></span><b>Blueprint</b>
+              </button>
+              <button class="tp" type="button" role="radio" data-palette="moss">
+                <span class="pv"><i></i><i></i></span><b>Moss</b>
+              </button>
+              <button class="tp" type="button" role="radio" data-palette="rosewood">
+                <span class="pv"><i></i><i></i></span><b>Rosewood</b>
+              </button>
+              <button class="tp" type="button" role="radio" data-palette="graphite">
+                <span class="pv"><i></i><i></i></span><b>Graphite</b>
+              </button>
+              <button class="tp" type="button" role="radio" data-palette="iris">
+                <span class="pv"><i></i><i></i></span><b>Iris</b>
+              </button>
+              <button class="tp" type="button" role="radio" data-palette="ocean">
+                <span class="pv"><i></i><i></i></span><b>Ocean</b>
+              </button>
+              <button class="tp" type="button" role="radio" data-palette="citrus">
+                <span class="pv"><i></i><i></i></span><b>Citrus</b>
+              </button>
             </div>
+            <p class="small tnote">Saved in this browser only.</p>
           </div>
         </div>
-        <nav class="crumbs" aria-label="Zoom path"><span class="k">Path</span><span id="crumb"></span></nav>
-      </header>
+      </div>
+      <nav class="crumbs" aria-label="Zoom path"><span class="k">Path</span><span id="crumb"></span></nav>
+    </header>
 
-      <main id="main" class="play">
-        <section class="play__map" aria-label="Map">
-          <canvas id="c" width="640" height="416"></canvas>
-          <canvas id="c3" class="map3d" width="640" height="416" hidden></canvas>
-          <p id="hint" class="small play__hint"></p>
-          <div class="play__nav">
-            <div class="pad" aria-label="Move">
-              <span></span><button class="btn" data-d="0,-1" aria-label="Up">▲</button><span></span
-              ><button class="btn" data-d="-1,0" aria-label="Left">◀</button
-              ><button class="btn" data-d="0,1" aria-label="Down">▼</button
-              ><button class="btn" data-d="1,0" aria-label="Right">▶</button>
-            </div>
-            <div class="btnrow">
-              <button class="btn" id="zi" type="button">Zoom in (Z)</button>
-              <button class="btn" id="zo" type="button">Zoom out (X)</button>
-              <button class="btn" id="v3" type="button" aria-pressed="false">3D view (V)</button>
-              <button class="btn" id="terr" type="button" aria-pressed="true">Territory (F)</button>
-            </div>
-            <label class="tempo">
-              <span class="k">Tempo</span>
-              <input type="range" id="sp" min="0" max="3" value="1" />
-              <b id="spv">1</b>
-            </label>
+    <section class="hud panel hud--story" id="story-panel" aria-labelledby="log-h" data-fold-key="story">
+      <div class="panel__head">
+        <h2 class="k" id="log-h">The story so far</h2>
+        <button
+          class="panel__fold"
+          type="button"
+          aria-expanded="true"
+          aria-controls="log"
+          aria-label="Hide the story"
+        >
+          –
+        </button>
+      </div>
+      <div class="panel__body box log" id="log" aria-live="polite"></div>
+    </section>
+
+    <aside
+      class="hud panel hud--side"
+      id="side-panel"
+      aria-label="Character, actions, realm and world"
+      data-fold-key="side"
+    >
+      <div class="panel__head">
+        <div class="tabs" role="tablist" aria-label="Panels">
+          <button
+            class="tab tab--sheet"
+            type="button"
+            role="tab"
+            id="tab-story"
+            aria-controls="story-panel"
+            aria-selected="false"
+            data-tab="story"
+          >
+            Story
+          </button>
+          <button
+            class="tab"
+            type="button"
+            role="tab"
+            id="tab-card"
+            aria-controls="pane-card"
+            aria-selected="false"
+            data-tab="card"
+          >
+            Character
+          </button>
+          <button
+            class="tab"
+            type="button"
+            role="tab"
+            id="tab-realm"
+            aria-controls="pane-realm"
+            aria-selected="false"
+            data-tab="realm"
+          >
+            Realm
+          </button>
+          <button
+            class="tab"
+            type="button"
+            role="tab"
+            id="tab-world"
+            aria-controls="pane-world"
+            aria-selected="false"
+            data-tab="world"
+          >
+            World
+          </button>
+        </div>
+        <button
+          class="panel__fold"
+          type="button"
+          aria-expanded="true"
+          aria-controls="side-body"
+          aria-label="Hide the panel"
+        >
+          –
+        </button>
+      </div>
+      <div class="panel__body" id="side-body">
+        <section class="tabpane" id="pane-card" role="tabpanel" aria-labelledby="tab-card">
+          <div class="box" id="card"></div>
+          <h3 class="k pane__k">Actions</h3>
+          <div class="btnrow">
+            <button class="btn" id="talk" type="button">Talk</button>
+            <button class="btn" id="prov" type="button">Provoke</button>
+            <button class="btn" id="chal" type="button">Challenge</button>
+            <button class="btn" id="emp" type="button">Empower +1 tier</button>
+            <button class="btn" id="pos" type="button">Possess</button>
+            <button class="btn" id="rel" type="button">Release</button>
           </div>
-
-          <section class="play__log" aria-labelledby="log-h">
-            <h2 class="k" id="log-h">The story so far</h2>
-            <div class="box log" id="log" aria-live="polite"></div>
-          </section>
         </section>
+        <section class="tabpane" id="pane-realm" role="tabpanel" aria-labelledby="tab-realm">
+          <label class="realm__mv">
+            <span class="k">Multiverse</span>
+            <select class="sel" id="mv-select"></select>
+          </label>
+          <div class="btnrow realm__row">
+            <button class="btn" id="mv-add" type="button">New multiverse</button>
+            <button class="btn" id="mv-del" type="button">Delete multiverse</button>
+          </div>
+          <div class="box realm__card">
+            <span class="k">You are in</span>
+            <b class="dossier__name" id="here-name"></b>
+            <span class="dossier__meta" id="here-layer"></span>
+            <p class="realm__desc" id="here-desc"></p>
+            <div class="btnrow">
+              <button class="btn" id="here-edit" type="button">Edit</button>
+              <button class="btn" id="here-del" type="button">Delete</button>
+            </div>
+          </div>
+          <div class="box realm__card" id="tile-card">
+            <span class="k">Picked tile <span id="tile-xy"></span> · click the map to pick</span>
+            <b class="dossier__name" id="tile-name"></b>
+            <span class="dossier__meta" id="tile-meta"></span>
+            <p class="realm__desc" id="tile-desc"></p>
+            <div class="btnrow">
+              <button class="btn" id="tile-add" type="button">Add realm here</button>
+              <button class="btn" id="tile-edit" type="button">Edit</button>
+              <button class="btn" id="tile-del" type="button">Delete</button>
+            </div>
+          </div>
+        </section>
+        <section class="tabpane" id="pane-world" role="tabpanel" aria-labelledby="tab-world">
+          <div class="btnrow">
+            <button class="btn" id="add" type="button">Add character</button>
+            <button class="btn" id="exp" type="button">Export</button>
+            <button class="btn" id="imp" type="button">Import</button>
+            <button class="btn" id="new" type="button">New world</button>
+            <input type="file" id="imp-file" accept=".json,application/json" hidden />
+          </div>
+        </section>
+      </div>
+    </aside>
 
-        <aside class="play__side">
-          <section class="side__block" aria-labelledby="card-h">
-            <h2 class="k" id="card-h">Dossier</h2>
-            <div class="box" id="card"></div>
-          </section>
-          <section class="side__block" aria-labelledby="act-h">
-            <h2 class="k" id="act-h">Actions</h2>
-            <div class="btnrow">
-              <button class="btn" id="talk" type="button">Talk</button>
-              <button class="btn" id="prov" type="button">Provoke</button>
-              <button class="btn" id="chal" type="button">Challenge</button>
-              <button class="btn" id="emp" type="button">Empower +1 tier</button>
-              <button class="btn" id="pos" type="button">Possess</button>
-              <button class="btn" id="rel" type="button">Release</button>
-            </div>
-          </section>
-          <section class="side__block" aria-labelledby="realm-h">
-            <h2 class="k" id="realm-h">Realm</h2>
-            <label class="realm__mv">
-              <span class="k">Multiverse</span>
-              <select class="sel" id="mv-select"></select>
-            </label>
-            <div class="btnrow realm__row">
-              <button class="btn" id="mv-add" type="button">New multiverse</button>
-              <button class="btn" id="mv-del" type="button">Delete multiverse</button>
-            </div>
-            <div class="box realm__card">
-              <span class="k">You are in</span>
-              <b class="dossier__name" id="here-name"></b>
-              <span class="dossier__meta" id="here-layer"></span>
-              <p class="realm__desc" id="here-desc"></p>
-              <div class="btnrow">
-                <button class="btn" id="here-edit" type="button">Edit</button>
-                <button class="btn" id="here-del" type="button">Delete</button>
-              </div>
-            </div>
-            <div class="box realm__card" id="tile-card">
-              <span class="k">Picked tile <span id="tile-xy"></span> · click the map to pick</span>
-              <b class="dossier__name" id="tile-name"></b>
-              <span class="dossier__meta" id="tile-meta"></span>
-              <p class="realm__desc" id="tile-desc"></p>
-              <div class="btnrow">
-                <button class="btn" id="tile-add" type="button">Add realm here</button>
-                <button class="btn" id="tile-edit" type="button">Edit</button>
-                <button class="btn" id="tile-del" type="button">Delete</button>
-              </div>
-            </div>
-          </section>
-          <section class="side__block" aria-labelledby="world-h">
-            <h2 class="k" id="world-h">World</h2>
-            <div class="btnrow">
-              <button class="btn" id="add" type="button">Add character</button>
-              <button class="btn" id="exp" type="button">Export</button>
-              <button class="btn" id="imp" type="button">Import</button>
-              <button class="btn" id="new" type="button">New world</button>
-              <input type="file" id="imp-file" accept=".json,application/json" hidden />
-            </div>
-          </section>
-        </aside>
-      </main>
+    <div class="hud hud--controls" id="controls" role="group" aria-label="Controls">
+      <p id="hint" class="small play__hint"></p>
+      <div class="play__nav">
+        <div class="pad" aria-label="Move">
+          <span></span><button class="btn" data-d="0,-1" aria-label="Up">▲</button><span></span
+          ><button class="btn" data-d="-1,0" aria-label="Left">◀</button
+          ><button class="btn" data-d="0,1" aria-label="Down">▼</button
+          ><button class="btn" data-d="1,0" aria-label="Right">▶</button>
+        </div>
+        <div class="btnrow">
+          <button class="btn" id="zi" type="button">Zoom in (Z)</button>
+          <button class="btn" id="zo" type="button">Zoom out (X)</button>
+          <button class="btn" id="v3" type="button" aria-pressed="false">3D view (V)</button>
+          <button class="btn" id="terr" type="button" aria-pressed="true">Territory (F)</button>
+        </div>
+        <label class="tempo">
+          <span class="k">Tempo</span>
+          <input type="range" id="sp" min="0" max="3" value="1" />
+          <b id="spv">1</b>
+        </label>
+      </div>
     </div>
     <div id="tip"></div>
 
