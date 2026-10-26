@@ -1,7 +1,8 @@
 // Breadcrumb, side card, dossier and tooltip. These use innerHTML, so every character text field goes through esc().
 import { tierLabel, LAYERS, W } from '../game/world.js';
 import { esc } from '../game/custom.js';
-import { state, placeNameAt, tileRealmName, colourOf, factionName } from '../game/state.js';
+import { state, placeNameAt, tileRealmName, colourOf, factionName, powerOf } from '../game/state.js';
+import { powerSystem } from '../game/factions.js';
 import { scaleNote, canEnter } from '../game/actions.js';
 import { $ } from './dom.js';
 
@@ -22,15 +23,38 @@ export function dossier(c) {
     ([k, label]) =>
       `<div class="row"><span>${label}</span><div class="track"><div class="fill" style="width:${c.st[k]}%"></div></div><span>${c.st[k]}</span></div>`,
   ).join('');
-  const motto = c.f < 0 ? '' : `<em class="dossier__note">“${state.view.fac[c.f].m}”</em>`;
+  const fac = c.f < 0 ? null : state.view.fac[c.f];
+  const motto = fac ? `<em class="dossier__note">“${fac.m}”</em>` : '';
+  const sworn = fac?.parent ? `<br>Sworn to: ${esc(fac.parent.n)} (${LAYERS[fac.parent.L]})` : '';
   return (
     `<span class="dossier__swatch" style="background:${colourOf(c)}"></span>` +
     `<b class="dossier__name">${esc(c.name)}</b><br>` +
-    `<span class="dossier__meta">${factionName(c)} · ${tierLabel(c.t)} · ${c.hero ? 'protagonist' : 'relation ' + c.rel}</span><br>` +
+    `<span class="dossier__meta">${esc(factionName(c))} · ${tierLabel(c.t)} · ${c.hero ? 'protagonist' : 'relation ' + c.rel}</span><br>` +
+    `<span class="dossier__power">${powerLine(c)}${sworn}</span><br>` +
     `<span class="muted">Trait: ${esc(c.trait)}<br>Goal: ${esc(c.goal)}<br>Home: ${esc(c.home)}</span>` +
     `<div class="bars bars--mini">${bars}</div>` +
     motto
   );
+}
+
+// The ceiling is the highest layer a system's users can perceive or explore. The hero is bound by none.
+function powerLine(c) {
+  if (c.hero) return 'Power: Unbound · perceives every layer';
+  const ps = powerOf(c);
+  return ps ? `Power: ${ps.name} · perceives up to ${LAYERS[ps.ceiling]}` : 'Power: Untrained';
+}
+
+// The realm's factions: name, system and the faction a layer up they answer to.
+function factionList() {
+  const rows = state.view.fac.map((f) => {
+    const ps = powerSystem(f.ps);
+    const sworn = f.parent ? ` · sworn to ${esc(f.parent.n)}` : '';
+    return (
+      `<li class="factions__item"><span class="dossier__swatch" style="background:${f.c}"></span>` +
+      `<b>${esc(f.n)}</b><br><span class="muted">${ps.name}, up to ${LAYERS[ps.ceiling]}${sworn}</span></li>`
+    );
+  });
+  return `<hr class="card__rule"><span class="k">Factions here</span><ul class="factions">${rows.join('')}</ul>`;
 }
 
 // Other panels (e.g. the Realm panel) refresh with this one; registering avoids a circular import.
@@ -59,7 +83,8 @@ export function render() {
   $('card').innerHTML =
     `<span class="k">Controlling</span><b class="dossier__name">${esc(c.name)}</b><br>` +
     `<span class="dossier__meta">${tierLabel(c.t)} · ${scaleNote()}</span><hr class="card__rule">` +
-    (state.selected ? dossier(state.selected) : 'Click or hover a character to read their dossier.');
+    (state.selected ? dossier(state.selected) : 'Click or hover a character to read their dossier.') +
+    factionList();
   for (const hook of renderHooks) hook();
 }
 

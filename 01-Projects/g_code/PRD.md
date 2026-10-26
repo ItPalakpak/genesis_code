@@ -27,6 +27,10 @@ Rex, for fun and exploration. No outside users, no deadline.
 3. **Add your own characters (new):** place a custom character in a chosen area, planet, universe or any other layer, with name, tier, stats, faction.
 4. **Plain-language tiers (new):** show names like "Athlete" or "Superhuman" instead of codes like `10-A`.
 5. **Characters, factions, story log, actions (have):** Talk, Provoke, Challenge, Empower, Possess, Release.
+6. **Factions and power systems (built 2026-10-26):** every realm level has 3 random-named factions. Each trains a power
+   system (Ki, Prana, Aura, Mana, Psionics, Cultivation, Divinity, Void) on the same tier scale; each system has a realm
+   ceiling, the highest layer its users can perceive or explore. Factions can swear to a faction one layer up; characters
+   can belong to no faction. The hero has no ceiling.
 
 ## Non-goals (not in v1)
 - Accounts, backend, multiplayer, publishing online.

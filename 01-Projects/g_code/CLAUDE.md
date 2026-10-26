@@ -8,6 +8,8 @@ Project notes live next to this file: PROJECT.md, PRD.md, TASKS.md (PRD = direct
   You zoom into any tile to enter the layer below, or zoom out to the layer above.
 - Each layer view is procedurally generated from a seed (its zoom path), so the same path always gives the same map, names and factions.
 - Each view has 3 factions and 6 NPCs. NPCs wander, fight rival factions, and the game writes a narrative log ("The Story So Far").
+- Factions have random names and train a **power system** (Ki, Prana, Aura, Mana, Psionics, Cultivation, Divinity, Void) on the same tier scale.
+  Each system has a **ceiling**: the highest layer its users perceive/explore. A faction may swear to a faction one layer up; about 1 in 6 NPCs has no faction.
 - The player controls **Aren the Wanderer** (City Block level) and can Talk, Provoke, Challenge, Empower, Possess and Release other characters.
 - Power uses a 30-step tier scale, Microscopic (weakest) to High Multiverse. Codes (`11-C` … `2-A`, VS Battles style) stay in data; the UI shows names only.
 - Purpose: a just-for-fun simulator. Every layer has a 2D pixel-art map and a 3D view (`V`); see PRD.md for direction.
@@ -27,6 +29,7 @@ g_code/
 │  ├─ game/                # rules and data. No DOM; everything here is unit-tested
 │  │  ├─ world.js          # hashing, noise, map gen, names, mk(), tiers, duel(); space.js = 3D layout (street columns, biomes, plants, landscape, planet globe, discs, orbits, galaxy/universe shapes, bubbles, sky); pixelPatterns.js = tile/sprite pixel art as data
 │  │  ├─ state.js          # the one shared `state` object + hero + lookups (currentView, characterAt, fullName…)
+│  │  ├─ factions.js       # power systems + ceilings, factionsFor(), linkParents(), joinFactions()
 │  │  ├─ realms.js         # realm records + multiverses: keys, seeds, add/edit/delete, buildView()
 │  │  ├─ search.js         # search index over seen/made realms, multiverses, characters; ranked results
 │  │  ├─ story.js          # story chronicle: beats, memory per character, arcs (rivalry/alliance/ascent/journey), tension
@@ -72,7 +75,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider 0–3 (0 = paused). · `V` 3D view (drag rotate, wheel zooms to the cursor, right-drag pan; click/double-click as in 2D)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM). 239 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM). 251 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -88,6 +91,8 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 | `W`, `H`, `T` | world.js | grid width 40, height 26, tile size 16px |
 | `hs()`, `rng()`, `noise()` | world.js | FNV-1a hash, seeded PRNG (mulberry32-style), 2D value noise |
 | `gen(L, seed)`, `mk(L, key)`, `keyP()` | world.js | tile grid for layer `L`; a view (grid + 3 factions + 6 NPCs + name); seed key of a zoom path |
+| `POWER_SYSTEMS`, `factionsFor`, `linkParents`, `joinFactions` | factions.js | systems with `ceiling` (layer index); a realm's 3 factions (`n c m ps parent`); swear to the layer above (`buildView`); NPC membership + `ps` |
+| `powerOf(c)` | state.js | a character's system: own `ps`, else their faction's; null for the hero (Unbound) and unaligned custom characters |
 | `duel(ta, tb, roll)` | world.js | winner rule `d + roll*3 - 1.5 > 0`; gap of 3+ is `big` |
 | `state`, `hero`, `currentView()` | state.js | root (multiverse), multiverses, realms, path, views cache, view, controlled, selected, hover |
 | `realmKey`, `seedKey`, `buildView` | realms.js | realm identity (`mv2:12,8/…`; original keeps bare keys), generation seed (`@gen` after re-add), view + edits |
@@ -131,6 +136,10 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - **Changing world generation breaks old saves silently** (NPCs matched by index). Bump `SAVE_VERSION` when `mk`/`gen` output changes; the map fingerprint test in world.test.js fails when it does.
 - An unreadable save is kept as `…save.broken`. "New world" sets `saveOff` first, or `pagehide` would re-save the old world.
 - The hero is one object shared by all views (tier and stats carry between layers).
+- **Factions (2026-10-26):** names, systems, parents and membership come from their own seeded streams (`fx`, `fl`, `fm`). `mk()` still makes
+  the old faction draws and throws them away, so NPC names, places and stats (and old saves) are unchanged; don't remove that loop.
+  A faction only trains a system whose ceiling reaches its layer, and only swears to a patron of its own system or one whose ceiling is at least as high.
+  Unaligned generated NPCs have `f = -1` and a grey `col`. Ceilings don't limit the hero (Rex's choice: Aren stays free to explore). Nothing new is saved.
 - Faction `-1` (hero, Independents) is everyone's rival; NPCs with relation ≤ −2 hunt the currently controlled character.
 - Custom characters sit in `state.view.npcs` after the 6 generated ones (`custom:1`, max 6). Hover/click finds only the first character on a tile.
 - Game keys pause while a dialog is open or a text field has focus (`isTyping` in ui/dom.js). Closing a panel must blur
