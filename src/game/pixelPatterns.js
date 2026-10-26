@@ -258,14 +258,86 @@ function bark(base, r) {
   return t;
 }
 
+// Building materials for street structures (3D only; they are never map tiles). Each takes its base colour.
+function glassPanel(base, r) {
+  const t = speckled(base, r, 0.12, 0.94, 1.06);
+  const frame = shade(base, 0.55);
+  for (let i = 0; i < TILE; i++) {
+    t.set(i, 0, frame);
+    t.set(0, i, frame);
+    t.set(i, 8, frame);
+    t.set(8, i, frame);
+  }
+  for (let i = 0; i < 5; i++) t.set(2 + i, 6 - i, shade(base, 1.45)); // a glint across one pane
+  return t;
+}
+
+function metalPanel(base, r) {
+  const t = speckled(base, r, 0.15, 0.92, 1.08);
+  for (let x = 0; x < TILE; x++) {
+    t.set(x, 7, shade(base, 0.7)); // seam
+    t.set(x, 8, shade(base, 1.18));
+  }
+  for (const [x, y] of [
+    [2, 2],
+    [13, 2],
+    [2, 12],
+    [13, 12],
+  ])
+    t.set(x, y, shade(base, 1.35)); // rivets
+  return t;
+}
+
+function roofTiles(base, r) {
+  const t = canvas16(base);
+  for (let y = 0; y < TILE; y++) {
+    const offset = Math.floor(y / 4) % 2 ? 2 : 0;
+    for (let x = 0; x < TILE; x++) {
+      const edge = y % 4 === 3 || (x + offset) % 4 === 3;
+      t.set(x, y, shade(base, edge ? 0.68 : 0.92 + (y % 4) * 0.06 + r() * 0.04));
+    }
+  }
+  return t;
+}
+
+function stoneBlocks(base, r) {
+  const t = speckled(base, r, 0.25, 0.92, 1.06);
+  const mortar = shade(base, 0.72);
+  for (let y = 0; y < TILE; y++) {
+    const offset = Math.floor(y / 8) % 2 ? 4 : 0;
+    for (let x = 0; x < TILE; x++) if (y % 8 === 7 || (x + offset) % 8 === 7) t.set(x, y, mortar);
+  }
+  return t;
+}
+
+function plaster(base, r) {
+  return speckled(base, r, 0.18, 0.95, 1.04);
+}
+
+function goldLeaf(base, r) {
+  const t = speckled(base, r, 0.35, 0.85, 1.2);
+  for (let i = 0; i < 4; i++) t.set(3 + i * 3, 3 + ((i * 5) % 9), '#fff6c8');
+  return t;
+}
+
+export const MATERIALS = {
+  glass: glassPanel,
+  metal: metalPanel,
+  rooftile: roofTiles,
+  stone: stoneBlocks,
+  plaster,
+  gold: goldLeaf,
+};
+
 // Street and Planet tiles have pixel art; space tiles (stars, nebulae…) keep their flat colour.
-export const hasPattern = (name) => name in TOPS || name === SOIL || name === BARK;
+export const hasPattern = (name) => name in TOPS || name in MATERIALS || name === SOIL || name === BARK;
 
 // 16×16 colours for one face ('top' or 'side') of a tile kind. Sides without art of their own use the top, darker.
 export function tilePixels(name, face, base, variant) {
   const r = rng(hs(name + ':' + face + ':' + variant));
   if (name === SOIL) return soil(r).px;
   if (name === BARK) return bark(base, r).px;
+  if (MATERIALS[name]) return MATERIALS[name](base, r).px;
   if (face === 'side' && SIDES[name]) return SIDES[name](base, r, variant).px;
   const top = TOPS[name](base, r, variant).px;
   return face === 'side' ? top.map((c) => shade(c, 0.85)) : top;
