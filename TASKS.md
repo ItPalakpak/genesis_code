@@ -9,6 +9,7 @@ project: "[[g_code]]"
 ## Next
 
 ## Backlog
+- [ ] Characters on a sea street stand on the water; give them boats or keep them on islets and piers
 - [ ] Territory in the 3D views (today 2D only)
 - [ ] Hunters attack the hero every few ticks forever and dominate the story; let a hunter lose interest after a decisive win
 - [ ] Optional AI narrator (N4): Claude via a local proxy, authored prose as fallback — decide later
@@ -24,6 +25,11 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] Street structures: building lots cut into rectangles, 28 structure types from a shuffled bag (towers, glass skyscrapers, pagodas, domes, castles, stadiums, windmills, lighthouses…), new block looks (glass, metal, roof tiles, stone, plaster, gold), park fountains/lamps/benches; Street ~144 fps, p95 7.7 ms (dev build); 294 tests (2026-10-26)
+- [x] Streets follow their planet type and planet tile: sea streets on ocean tiles (islets, piers, boats), shore towns, snowy/alpine streets, typed-world colours (lava canals…), floating islands in street skies; save v6 (v5 loads) (2026-10-26)
+- [x] Planet sizes (small–giant) with block cities on bigger planets, floating islands (some with waterfalls), trees that fit the planet type (2026-10-26)
+- [x] Planet types by atmosphere: earthlike, desert, ice, jungle, volcanic, toxic, ocean (flooded), crystal; colours in 2D and 3D, tile labels in the hint (2026-10-26)
+- [x] 3D characters are block figures that face where they walk and swing their limbs (no more camera-facing sprites) (2026-10-26)
 - [x] Faction territory on the 2D map: each faction's area washed in its colour with borders and a seat banner, unclaimed land between, suns/erased never held; hint names the holder, side card shows each faction's share; `F` / Territory button toggles; 255 tests (2026-10-26)
 - [x] Factions: random names on every layer, power systems (Ki, Prana, Aura, Mana, Psionics, Cultivation, Divinity, Void) with realm ceilings, factions sworn to a faction one layer up, ~1 in 6 NPCs unaligned; dossier shows power + ceiling + sworn-to, side card lists the realm's factions; hero Unbound; no save change; 251 tests (2026-10-26)
 - [x] Park tiles take the street's biome colour (snow, sand, deep green) in 2D and 3D, set in `buildView` so the map fingerprint and saves are unchanged; 239 tests (2026-10-26)

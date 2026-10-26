@@ -31,13 +31,18 @@ g_code/
 │  │  ├─ state.js          # the one shared `state` object + hero + lookups (currentView, characterAt, fullName…)
 │  │  ├─ factions.js       # power systems + ceilings, factionsFor(), linkParents(), joinFactions()
 │  │  ├─ territory.js      # which faction holds each tile: seats, reach, wobbly borders; territoryOf() caches per map
+│  │  ├─ planetTypes.js    # planet atmospheres (8 types: colours, air, clouds, labels, flooding), sizes, city tiles
+│  │  ├─ streetLook.js     # a street's look from its planet type + planet tile: biome, colours, sea/shore, boats
+│  │  ├─ structures.js     # building lots → rectangles → 28 structure types as cubes; park fountains/lamps/benches
+│  │  ├─ islands.js        # floating island shapes; where they float over planets and in street skies
+│  │  ├─ figure.js         # 3D character figure parts, colours, limb swing, idle facing
 │  │  ├─ realms.js         # realm records + multiverses: keys, seeds, add/edit/delete, buildView()
 │  │  ├─ search.js         # search index over seen/made realms, multiverses, characters; ranked results
 │  │  ├─ story.js          # story chronicle: beats, memory per character, arcs (rivalry/alliance/ascent/journey), tension
 │  │  ├─ narrator.js       # beats → chapters + prose (trait voices, callbacks, pacing); book.js keeps the pages
 │  │  ├─ sim.js            # fight() and tick(): NPC movement, fights, flavour lines
 │  │  ├─ actions.js        # player actions (zoom, move, talk…, addCustom); each returns a story line
-│  │  ├─ save.js           # save format v5 (+ story): snapshot() / restore() with full validation (v1–v4 load)
+│  │  ├─ save.js           # save format v6 (+ story): snapshot() / restore() with full validation (v1–v5 load)
 │  │  ├─ custom.js         # player-made characters: checkCustom(), decorate(), esc()
 │  │  └─ *.test.js         # Vitest tests next to each module
 │  ├─ ui/                  # DOM only: reads `state`, calls game/ functions
@@ -76,7 +81,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider 0–3 (0 = paused). · `V` 3D view (drag rotate, wheel zooms to the cursor, right-drag pan; click/double-click as in 2D) · `F` or the Territory button shows/hides faction territory (2D only)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM). 255 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM). 294 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -94,6 +99,9 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 | `gen(L, seed)`, `mk(L, key)`, `keyP()` | world.js | tile grid for layer `L`; a view (grid + 3 factions + 6 NPCs + name); seed key of a zoom path |
 | `POWER_SYSTEMS`, `factionsFor`, `linkParents`, `joinFactions` | factions.js | systems with `ceiling` (layer index); a realm's 3 factions (`n c m ps parent`); swear to the layer above (`buildView`); NPC membership + `ps` |
 | `territory(view)`, `territoryOf`, `holderAt` | territory.js | `{owner, seats, share}`: owner per tile (-1 unclaimed), seat per faction, share of the map; cached on `view.g` |
+| `planetType`, `tintPlanet`, `planetSize`, `planetCities` | planetTypes.js | type from the planet's realm key; tiles recoloured/relabelled (flooded on ocean worlds) in `buildView`; size scales the 3D globe; city tiles on bigger planets |
+| `streetLook`, `dressStreet` | streetLook.js | look from (street key, planet type, planet tile kind), set as `view.look` in `buildView`; the map with sea/shore/park/canal changes |
+| `streetStructures`, `parkFeatures` | structures.js | `{structures, tops}`: cubes `{x,y,z,s,mat,c}` per lot rectangle; `tops` = standing height per building tile |
 | `powerOf(c)` | state.js | a character's system: own `ps`, else their faction's; null for the hero (Unbound) and unaligned custom characters |
 | `duel(ta, tb, roll)` | world.js | winner rule `d + roll*3 - 1.5 > 0`; gap of 3+ is `big` |
 | `state`, `hero`, `currentView()` | state.js | root (multiverse), multiverses, realms, path, views cache, view, controlled, selected, hover |
@@ -132,7 +140,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - **Hybrid world:** generated realms need no storage; `state.realms[key]` only exists for a realm the player named, described,
   added on a tile (`kind`, `gen`) or erased (`deleted`). Erasing removes the realm's views and every record below it.
   The original multiverse keeps bare keys (`root`, `12,8`…) so old saves and the starting path stay identical.
-- **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** v5 = v4 fields, made after the 2026-10-26 terrain fix; v4 adds `story` (chronicle + pages); v3 adds `root`, `multiverses`, `realms`; v2 stores the path, hero x/y/tier/stats,
+- **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** v6 = v5 fields, made after streets started following their planet (a v5 save's characters on an ocean-tile street may now stand on water); v5 = v4 fields, made after the 2026-10-26 terrain fix; v4 adds `story` (chronicle + pages); v3 adds `root`, `multiverses`, `realms`; v2 stores the path, hero x/y/tier/stats,
   per visited view each NPC's x/y/tier/stats/rel/move target (matched by list index), and a separate `custom` list per view
   (name, colour, faction + numbers). v1–v3 load (they begin a new Chapter I). Not saved: possession, `hurt`, notes.
 - **Changing world generation breaks old saves silently** (NPCs matched by index). Bump `SAVE_VERSION` when `mk`/`gen` output changes; the map fingerprint test in world.test.js fails when it does.
@@ -147,6 +155,12 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - Custom characters sit in `state.view.npcs` after the 6 generated ones (`custom:1`, max 6). Hover/click finds only the first character on a tile.
 - Game keys pause while a dialog is open or a text field has focus (`isTyping` in ui/dom.js). Closing a panel must blur
   focus inside it, or keys stay paused. Search covers only seen/made realms (the world is ~infinite); names repeat, so results show the tile.
+- **3D characters are block figures** (game/figure.js): they face the way they walk, never the camera; clicks hit any part (`cast.bodies()`).
+  Galaxy/Universe/Multiverse have no lights, so the figures' group carries its own hemisphere light there.
+- **Planets and streets (2026-10-26):** a planet's type and size come from its realm key; a street's look from its planet's type and the
+  planet tile it sits on (`streetSetting` in realms.js regenerates the parent planet map to read that tile). Ocean tiles → sea streets.
+  Tile labels (`cell.label`, e.g. 'lava sea') show in the hint; `cell.n` stays the kind. Floating islands, clouds and sky islands carry
+  no `pick`, so clicks pass through them. Building tiles are a stone plaza at `GROUND` with structure cubes on top; `stand()` uses `tops`.
 - **Suns can't be entered** (`canEnter`). 3D clicks: `userData.solid` swallows, `userData.pick` gives a tile, anything else passes through.
 - `Empower` caps at the last tier (High Multiverse) and stats at 99. Relation is clamped to −3…+3. Street (L=0) is the deepest layer.
 - Each layer's NPCs start at its `BASE` tier + 0–2; the hero stays City Block level, so from Planet up the card says "Tiny at this scale".
