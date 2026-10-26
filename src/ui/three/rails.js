@@ -1,0 +1,93 @@
+// Pieces shared by the subway and the elevated railways in 3D: their fixed boxes as one InstancedMesh per look, and
+// their trains as one InstancedMesh per car part, placed each frame from the timetable (game/subway.js trainsAt).
+import * as THREE from 'three';
+import { W } from '../../game/world.js';
+import { trainsAt, trackAt } from '../../game/subway.js';
+
+const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
+const MAX_TRAINS = 3; // per track: a track holds one train every two stations, so at most three reach into a street
+
+// Boxes { x, y, z, w, h, d, kind, c, tile? } (y = bottom, from the bottom of the ground). `light` glows, `glass` is
+// see-through, `roof` meshes are marked so the underground view can lift them, and boxes with a tile pick it.
+export function boxMeshes(group, boxes, rows) {
+  const byLook = new Map();
+  for (const b of boxes) {
+    const key = `${b.kind}|${b.c}`;
+    if (!byLook.has(key)) byLook.set(key, []);
+    byLook.get(key).push(b);
+  }
+  const m = new THREE.Matrix4();
+  for (const list of byLook.values()) {
+    const { kind, c } = list[0];
+    const material =
+      kind === 'light'
+        ? new THREE.MeshBasicMaterial({ color: c })
+        : new THREE.MeshLambertMaterial({
+            color: c,
+            transparent: kind === 'glass',
+            opacity: kind === 'glass' ? 0.35 : 1,
+          });
+    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), material, list.length);
+    list.forEach((b, i) => {
+      m.makeScale(b.w, b.h, b.d).setPosition(b.x - W / 2, b.y + b.h / 2, b.z - rows / 2);
+      mesh.setMatrixAt(i, m);
+    });
+    if (kind === 'roof') mesh.userData.roof = true;
+    if (list.some((b) => b.tile)) mesh.userData.pick = (hit) => list[hit.instanceId].tile ?? null; // see tileAt()
+    group.add(mesh);
+  }
+}
+
+// Trains for `lines` that share one car design: `spec` { cars, carLen, gap, width }, `parts` as
+// [up from the car's bottom, height, length share, width share, look] (`stripe` = the line's colour) and
+// `base(line)`, the height of a car's bottom. Returns update(t), which places every train for street time t.
+export function railTrains(group, lines, { spec, parts, base }, rows) {
+  const slots = lines.flatMap((line) =>
+    [1, -1].flatMap((dir) => Array.from({ length: MAX_TRAINS }, () => ({ line, dir }))),
+  );
+  const count = slots.length * spec.cars;
+  if (!count) return () => {};
+  const meshes = parts.map(([up, h, len, width, look]) => {
+    const mesh = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshLambertMaterial(),
+      count,
+    );
+    mesh.frustumCulled = false; // the instances move; the mesh's first bounds would soon be wrong
+    slots.forEach(({ line }, s) => {
+      for (let car = 0; car < spec.cars; car++)
+        mesh.setColorAt(s * spec.cars + car, new THREE.Color(look === 'stripe' ? line.colour : look));
+    });
+    group.add(mesh);
+    return { mesh, up, h, len: len * spec.carLen, width: width * spec.width };
+  });
+  const m = new THREE.Matrix4();
+  return (t) => {
+    let slot = 0;
+    for (const line of lines) {
+      const ns = line.axis === 'ns';
+      const bottom = base(line);
+      for (const dir of [1, -1]) {
+        const running = trainsAt(line, t).filter((tr) => tr.dir === dir);
+        const across = trackAt(line, dir);
+        for (let k = 0; k < MAX_TRAINS; k++, slot++)
+          for (let car = 0; car < spec.cars; car++) {
+            const i = slot * spec.cars + car;
+            const train = running[k];
+            for (const p of meshes) {
+              if (!train) {
+                p.mesh.setMatrixAt(i, HIDDEN);
+                continue;
+              }
+              const along = train.centre + (car - (spec.cars - 1) / 2) * (spec.carLen + spec.gap);
+              const [x, z] = ns ? [across, along] : [along, across];
+              const [w, d] = ns ? [p.width, p.len] : [p.len, p.width];
+              m.makeScale(w, p.h, d).setPosition(x - W / 2, bottom + p.up + p.h / 2, z - rows / 2);
+              p.mesh.setMatrixAt(i, m);
+            }
+          }
+      }
+    }
+    for (const p of meshes) p.mesh.instanceMatrix.needsUpdate = true;
+  };
+}

@@ -23,7 +23,7 @@ export const FLOORS = { ns: -1.6, ew: -3.3 }; // where each kind of line's floor
 export const STATION = { half: 6, platform: 1, platformUp: 0.35 }; // 36 m long, 3 m platforms, 1 m above the track
 export const TRAIN = { cars: 4, carLen: 2.9, gap: 0.1, height: 1.05, width: 0.8 };
 export const TRAIN_LEN = TRAIN.cars * TRAIN.carLen + (TRAIN.cars - 1) * TRAIN.gap;
-const LINE_COLOURS = ['#d23a2a', '#2e6fb5', '#2f8a4c', '#e8b030', '#7a4a9a', '#d9822b', '#4aa3a2'];
+export const LINE_COLOURS = ['#d23a2a', '#2e6fb5', '#2f8a4c', '#e8b030', '#7a4a9a', '#d9822b', '#4aa3a2'];
 const OPEN_GROUND = new Set([NAMES.grass, NAMES.sand]); // where a hole down to a station can be dug
 const SKYLIGHTS = 2; // per platform side, after the stairs
 
@@ -46,14 +46,14 @@ const hasLine = (axis, start) => {
   return mod(index, axis === 'ns' ? 2 : 3) === 0;
 };
 
-// The station centres (local along-coordinates) whose box reaches into a line of `length` starting at planet `first`.
-function stationCentres(axis, first, length) {
+// The station centres (local along-coordinates) of stations `every` tiles apart from planet-wide `at`, whose
+// `half`-length box reaches into a line of `length` starting at planet `first`. Elevated lines use it too.
+export function stationCentres(first, length, every, at, half) {
   const centres = [];
-  const every = SPACING[axis];
-  for (let g = first - STATION.half - every; g <= first + length + STATION.half + every; g++)
-    if (mod(g - STATION_AT[axis], every) === 0) {
+  for (let g = first - half - every; g <= first + length + half + every; g++)
+    if (mod(g - at, every) === 0) {
       const centre = g - first;
-      if (centre + STATION.half > 0 && centre - STATION.half < length) centres.push(centre);
+      if (centre + half > 0 && centre - half < length) centres.push(centre);
     }
   return centres;
 }
@@ -84,10 +84,12 @@ export function streetSubway(g, seed, civ) {
   const add = (axis, road, first, across, length) => {
     const start = across + road;
     const index = Math.round((start - ROAD_AT) / (axis === 'ns' ? ROAD_EVERY_X : ROAD_EVERY_Y));
-    const stations = stationCentres(axis, first, length).map((centre) => ({
-      centre,
-      openings: openingsFor(g, rows, axis, road, centre),
-    }));
+    const stations = stationCentres(first, length, SPACING[axis], STATION_AT[axis], STATION.half).map(
+      (centre) => ({
+        centre,
+        openings: openingsFor(g, rows, axis, road, centre),
+      }),
+    );
     lines.push({
       axis,
       road,
@@ -97,6 +99,9 @@ export function streetSubway(g, seed, civ) {
       colour: LINE_COLOURS[hs(`${frame.base}:line:${axis}:${index}`) % LINE_COLOURS.length],
       name: `${axis === 'ns' ? 'North–South' : 'East–West'} Line ${mod(index, 100)}`,
       phase: hs(`${frame.base}:timetable:${axis}:${index}`) % PERIOD,
+      spacing: SPACING[axis], // timetable: stations this far apart, the first at `stationAt`
+      stationAt: STATION_AT[axis],
+      trainLen: TRAIN_LEN,
       stations,
     });
   };
@@ -257,17 +262,18 @@ export const trackAt = (line, dir) =>
 
 // The trains on a line at time t that reach into the street: [{ dir, centre, moving }], `centre` a local
 // along-coordinate. One train every second station on each track; the two tracks are a station apart.
+// Any line with `spacing`, `stationAt`, `trainLen`, `phase`, `first` and `length` runs this way (subway, elevated).
 export function trainsAt(line, t) {
-  const every = SPACING[line.axis];
+  const every = line.spacing;
   const time = t + line.phase;
   const gone = travelled(every, time);
   const moving = time - Math.floor(time / PERIOD) * PERIOD >= DWELL;
   const out = [];
   for (const dir of [1, -1]) {
-    const start = STATION_AT[line.axis] + (dir > 0 ? 0 : every); // where train 0 of this track began
+    const start = line.stationAt + (dir > 0 ? 0 : every); // where train 0 of this track began
     const head = start + dir * gone;
-    const lo = line.first - TRAIN_LEN,
-      hi = line.first + line.length + TRAIN_LEN;
+    const lo = line.first - line.trainLen,
+      hi = line.first + line.length + line.trainLen;
     for (let k = Math.ceil((lo - head) / (2 * every)); head + k * 2 * every <= hi; k++) {
       const g = head + k * 2 * every;
       out.push({ dir, centre: g - line.first, moving, planet: g });
