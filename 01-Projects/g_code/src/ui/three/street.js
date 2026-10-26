@@ -1,9 +1,18 @@
 // Street layer in 3D: every tile is a column of unit blocks with pixel-art faces. The street's look (its planet and
 // tile, game/streetLook.js) decides its trees, the land or sea round the city, the colour of the sky, boats on the
-// water and the floating islands hanging far off in the sky.
+// water and the floating islands hanging far off in the sky. Building tiles carry structures (game/structures.js)
+// on a paved plaza instead of plain towers.
 import * as THREE from 'three';
 import { NAMES, W, H } from '../../game/world.js';
-import { streetColumns, streetHeight, tileToWorld, streetPlants, streetLandscape } from '../../game/space.js';
+import {
+  GROUND,
+  streetColumns,
+  streetHeight,
+  tileToWorld,
+  streetPlants,
+  streetLandscape,
+} from '../../game/space.js';
+import { streetStructures } from '../../game/structures.js';
 import { streetLook, streetBoats } from '../../game/streetLook.js';
 import { islandVoxels, skyIslands } from '../../game/islands.js';
 import { SOIL, BARK, tileVariant } from '../../game/pixelPatterns.js';
@@ -14,6 +23,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 
 const PLANT_CUBE = 1 / 3; // plant cubes are a third of a tile, so a tree fits on its tile
 const WATER_TOP = 1; // canal and sea blocks end one block up
+const PLAZA = ['stone', '#8a8a90']; // the paving under every structure
 // A small boat in plant cubes: [x, y, z, part], hull along x, mast and sail amidships.
 const BOAT = [
   [-1, 0, 0, 'hull'],
@@ -111,20 +121,38 @@ function skyIslandGroup(seed, look) {
   return group;
 }
 
+// The street's structures, cube by cube. Clicking a cube picks the map tile it stands over.
+function addStructures(blocks, structures, rows) {
+  const m = new THREE.Matrix4();
+  for (const { cubes } of structures)
+    for (const c of cubes) {
+      const tx = Math.floor(c.x),
+        ty = Math.floor(c.z);
+      const tile = tx >= 0 && tx < W && ty >= 0 && ty < rows ? { x: tx, y: ty } : null;
+      m.makeScale(c.s, c.s, c.s).setPosition(c.x - W / 2, GROUND + c.y + c.s / 2, c.z - rows / 2);
+      blocks.add(c.mat, c.c, 0, m, tile);
+    }
+}
+
 export function buildStreet(view, seed) {
   const look = view.look || streetLook(seed);
+  const { structures, tops } = streetStructures(view.g, seed);
   const blocks = blockSet();
   const m = new THREE.Matrix4();
   for (const col of streetColumns(view.g, seed)) {
     const p = tileToWorld(col.x, col.y);
     const variant = tileVariant(col.x, col.y);
     const tile = { x: col.x, y: col.y };
-    for (let level = 0; level < col.h; level++) {
-      const isTile = level === col.h - 1 || col.n === NAMES.bld; // every floor of a building has windows
+    const built = col.n === NAMES.bld;
+    const h = built ? GROUND : col.h; // structures stand on a plaza at ground level
+    for (let level = 0; level < h; level++) {
+      const top = level === h - 1;
+      const [name, colour] = !top ? [SOIL, ''] : built ? PLAZA : [col.n, col.c];
       m.makeTranslation(p.x, level + 0.5, p.z);
-      blocks.add(isTile ? col.n : SOIL, isTile ? col.c : '', variant, m, tile);
+      blocks.add(name, colour, variant, m, tile);
     }
   }
+  addStructures(blocks, structures, view.g.length / W);
   addPlants(blocks, view, seed, look);
   addBoats(blocks, view, seed, look);
   addLandscape(blocks, seed, look);
@@ -135,7 +163,10 @@ export function buildStreet(view, seed) {
     // Where a character on tile (x, y) stands, and which way is up there.
     stand(x, y) {
       const p = tileToWorld(x, y);
-      return { at: new THREE.Vector3(p.x, streetHeight(view.g[y * W + x], x, y, seed), p.z), up: UP };
+      const i = y * W + x;
+      const height =
+        view.g[i].n === NAMES.bld ? GROUND + (tops.get(i) ?? 0) : streetHeight(view.g[i], x, y, seed);
+      return { at: new THREE.Vector3(p.x, height, p.z), up: UP };
     },
     size: 1, // characters are one block wide
     look: {

@@ -2,7 +2,7 @@
 import { W, H, NAMES, P, hs, rng, noise, spiralDensity, multiverseSeeds } from './world.js';
 
 // Street column heights in blocks. Ground is 2 high so canals (1) sit visibly lower.
-const GROUND = 2;
+export const GROUND = 2;
 const CANAL = 1;
 const FLOORS_MIN = 3;
 const FLOORS_RANGE = 6; // buildings get 3–8 floors on top of the ground
