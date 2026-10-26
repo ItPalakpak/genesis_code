@@ -69,8 +69,10 @@ const mix = (h) => {
   h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
   return (h ^ (h >>> 16)) >>> 0;
 };
-export function noise(s, x, y, f) {
-  const g = (i, j) => mix(hs(s + ':' + i + ',' + j)) / 4294967296,
+// `wrap` (optional) makes the noise repeat every `wrap` units along x; it must be a multiple of f.
+export function noise(s, x, y, f, wrap = 0) {
+  const cells = wrap / f;
+  const g = (i, j) => mix(hs(s + ':' + (cells ? ((i % cells) + cells) % cells : i) + ',' + j)) / 4294967296,
     X = x / f,
     Y = y / f,
     i = Math.floor(X),
@@ -147,6 +149,19 @@ export function multiverseSeeds(seed) {
   return Array.from({ length: 14 }, () => ({ x: r() * W, y: r() * H, hue: r() * 360 }));
 }
 
+// Streets are windows onto one planet-wide street layout, so neighbouring streets join without seams. A street's
+// seed key ends in its planet tile ('…/x,y'): `base` is the planet's key, (gx0, gy0) the street's corner in
+// planet-wide street tiles, and `wrap` the planet's width in them (the globe wraps east-west). A key without a plain
+// tile at the end (a realm erased and added again, '@gen') keeps a layout of its own.
+export function streetFrame(seed) {
+  const m = /^(.*)\/(\d+),(\d+)$/.exec(seed);
+  if (!m) return { base: seed, gx0: 0, gy0: 0, wrap: 0 };
+  return { base: m[1], gx0: Number(m[2]) * W, gy0: Number(m[3]) * H, wrap: W * W };
+}
+const ROAD_EVERY_X = 10; // divides the planet's width in street tiles (40 × 40), so roads meet where the globe wraps
+const ROAD_EVERY_Y = 7;
+const STREET_NOISE = 5; // also divides it, for the same reason
+
 export function gen(L, seed) {
   const g = [],
     R = (x, y, k) => hs(seed + k + x + '_' + y),
@@ -164,10 +179,21 @@ export function gen(L, seed) {
   if (L === 5) for (const p of multiverseSeeds(seed)) pts.push([p.x, p.y, p.hue]);
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
-      let t, c, n;
+      let t, c, n, pv;
       if (L === 0) {
-        const v = noise(seed, x, y, 6);
-        t = x % 9 === 4 || y % 7 === 3 ? 'road' : v < 0.3 ? 'water' : v > 0.58 ? 'bld' : 'grass';
+        const { base, gx0, gy0, wrap } = streetFrame(seed);
+        const gx = gx0 + x,
+          gy = gy0 + y;
+        const v = noise(base + ':streets', gx, gy, STREET_NOISE, wrap);
+        t =
+          gx % ROAD_EVERY_X === 4 || gy % ROAD_EVERY_Y === 3
+            ? 'road'
+            : v < 0.3
+              ? 'water'
+              : v > 0.58
+                ? 'bld'
+                : 'grass';
+        pv = hs(base + 'p' + gx + '_' + gy); // colour variant from the planet-wide position too
       } else if (L === 1) {
         const lat = Math.abs(y - H / 2) / (H / 2),
           v = noise(seed, x, y, 8) * 0.7 + noise(seed + 'b', x, y, 3) * 0.3;
@@ -222,7 +248,7 @@ export function gen(L, seed) {
         }
       }
       if (t) {
-        c = P[t][R(x, y, 'p') % P[t].length];
+        c = P[t][(pv ?? R(x, y, 'p')) % P[t].length];
         n = NAMES[t];
       }
       g.push({ c, n });

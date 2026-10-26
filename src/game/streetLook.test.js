@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { gen, NAMES, W, H } from './world.js';
-import { streetLook, dressStreet, streetBoats } from './streetLook.js';
+import { gen, NAMES, W, H, streetFrame } from './world.js';
+import { streetLook, dressStreet, streetBoats, seaField } from './streetLook.js';
 import { plainLook, streetLandscape } from './space.js';
 import { PLANET_TYPES } from './planetTypes.js';
 
@@ -48,15 +48,6 @@ describe('dressStreet', () => {
     expect(sea.some((c) => c.label === 'lava sea')).toBe(true);
   });
 
-  it('brings the sea in on one side only for a shore street', () => {
-    const look = { ...streetLook(KEY, 'earthlike', NAMES.sand), shore: 'w' };
-    const shore = dressStreet(g, KEY, look);
-    const seaAt = (x0, x1) =>
-      shore.filter((c, i) => i % W >= x0 && i % W < x1 && c.label === look.seaLabel).length;
-    expect(seaAt(0, 5)).toBeGreaterThan(0);
-    expect(seaAt(W - 10, W)).toBe(0);
-  });
-
   it('leaves an inland earthlike street the same apart from its parks', () => {
     const look = streetLook(KEY, 'earthlike', NAMES.hills);
     dressStreet(g, KEY, look).forEach((c, i) => {
@@ -87,5 +78,83 @@ describe('sea surroundings', () => {
     const land = streetLandscape(KEY, undefined, streetLook(KEY, 'earthlike', NAMES.hills));
     expect(share(sea, NAMES.water)).toBeGreaterThan(0.6);
     expect(share(land, NAMES.water)).toBeLessThan(share(sea, NAMES.water));
+  });
+});
+
+describe('seamless streets', () => {
+  const PLANET = 'seam/planet';
+  const at = (px, py) => `${PLANET}/${px},${py}`;
+  const column = (g, x) => Array.from({ length: H }, (_, y) => g[y * W + x].n);
+  const row = (g, y) => g.slice(y * W, (y + 1) * W).map((c) => c.n);
+  const agree = (a, b) => a.filter((n, i) => n === b[i]).length / a.length;
+
+  it('places each street as a window onto its planet, and keeps its own layout without a plain tile', () => {
+    expect(streetFrame(at(3, 5))).toEqual({ base: PLANET, gx0: 3 * W, gy0: 5 * H, wrap: W * W });
+    expect(streetFrame('seam/planet/3,5@x').wrap).toBe(0);
+  });
+
+  it('joins neighbouring streets edge to edge: east-west, north-south and across the date line', () => {
+    const m = { col: 0, row: 0, ew: 0, ns: 0, wrap: 0, otherCol: 0, otherRow: 0 };
+    const runs = 10;
+    for (let py = 2; py < 2 + runs * 2; py += 2) {
+      const g = gen(0, at(7, py)),
+        other = gen(0, at(20, py + 7));
+      m.col += agree(column(g, 18), column(g, 19)) / runs; // two neighbouring columns inside one street
+      m.row += agree(row(g, 11), row(g, 12)) / runs;
+      m.ew += agree(column(g, W - 1), column(gen(0, at(8, py)), 0)) / runs;
+      m.ns += agree(row(g, H - 1), row(gen(0, at(7, py + 1)), 0)) / runs;
+      m.wrap += agree(column(gen(0, at(W - 1, py)), W - 1), column(gen(0, at(0, py)), 0)) / runs;
+      m.otherCol += agree(column(g, W - 1), column(other, 0)) / runs; // unrelated streets side by side
+      m.otherRow += agree(row(g, H - 1), row(other, 0)) / runs;
+    }
+    // a seam looks like any two neighbouring columns (or rows) of one street, and unlike unrelated streets
+    for (const seam of [m.ew, m.wrap]) {
+      expect(seam).toBeGreaterThan(m.col - 0.1);
+      expect(seam).toBeGreaterThan(m.otherCol + 0.2);
+    }
+    expect(m.ns).toBeGreaterThan(m.row - 0.1);
+    expect(m.ns).toBeGreaterThan(m.otherRow + 0.2);
+  });
+
+  it('runs roads straight on from one street into the next', () => {
+    const a = gen(0, at(7, 4)),
+      b = gen(0, at(8, 4));
+    for (let y = 0; y < H; y++)
+      if (a[y * W + W - 1].n === NAMES.road && a[y * W + W - 2].n === NAMES.road)
+        expect(b[y * W].n).toBe(NAMES.road); // an east-west road carries on
+  });
+
+  it('carries a coastline across the edge between a sea street and its land neighbour', () => {
+    const planet = gen(1, PLANET);
+    const sea = seaField(planet);
+    let checked = 0;
+    for (let py = 1; py < H - 1 && checked < 6; py++)
+      for (let px = 0; px < W - 1 && checked < 6; px++) {
+        if (planet[py * W + px].n !== NAMES.ocean || planet[py * W + px + 1].n === NAMES.ocean) continue;
+        const look = (tile) => streetLook(at(px, py), 'earthlike', tile);
+        const left = dressStreet(gen(0, at(px, py)), at(px, py), look(NAMES.ocean), sea);
+        const right = dressStreet(gen(0, at(px + 1, py)), at(px + 1, py), look(NAMES.sand), sea);
+        expect(agree(column(left, W - 1), column(right, 0))).toBeGreaterThan(0.6);
+        expect(share(left, NAMES.water)).toBeGreaterThan(share(right, NAMES.water));
+        checked++;
+      }
+    expect(checked).toBeGreaterThan(0);
+  });
+
+  it('fills a street deep inside an ocean with sea, keeping a few islets', () => {
+    const planet = gen(1, PLANET);
+    const sea = seaField(planet);
+    const deep = planet.findIndex((c, i) => {
+      const x = i % W,
+        y = (i - x) / W;
+      if (y < 1 || y > H - 2 || x < 1 || x > W - 2) return false;
+      return [-1, 0, 1].every((dy) =>
+        [-1, 0, 1].every((dx) => planet[(y + dy) * W + x + dx].n === NAMES.ocean),
+      );
+    });
+    expect(deep).toBeGreaterThanOrEqual(0);
+    const key = at(deep % W, Math.floor(deep / W));
+    const street = dressStreet(gen(0, key), key, streetLook(key, 'earthlike', NAMES.ocean), sea);
+    expect(share(street, NAMES.water)).toBeGreaterThan(0.75);
   });
 });

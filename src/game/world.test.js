@@ -65,7 +65,7 @@ describe('gen', () => {
   it('keeps the maps of every layer exactly as they are (if this fails on purpose, bump SAVE_VERSION)', () => {
     const prints = LAYERS.map((_, L) => ['root', '12,8', 'a/b'].map((k) => hs(JSON.stringify(gen(L, k)))));
     expect(prints).toEqual([
-      [3919527120, 1445822987, 3158374430],
+      [1336985076, 1178671508, 1594630031], // streets: planet-wide seamless layout (save v7)
       [2430361419, 1011884198, 3503533619],
       [947744050, 1251058558, 814167260],
       [600398284, 1785118434, 895788014],
