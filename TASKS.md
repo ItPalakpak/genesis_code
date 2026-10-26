@@ -7,7 +7,6 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
-- [ ] S6 Interchanges: elevated highways every few streets, stack/cloverleaf where two cross (Type I+)
 - [ ] S7 Flying cars in sky lanes (Type II+); speed check; docs + ADR 0010
 
 ## Backlog
@@ -29,6 +28,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] S6 Highways (Type I+): elevated highways over every 8th north-south road (15 m) and every 6th east-west road (21 m), cloverleaf interchanges (outer ramps + 270° loops) where they cross, land round them cleared to park (save v11), cars that keep gaps, take ramps and merge; 3D (turned/tilted decks and cars) and 2D; 422 tests. Stack interchange for higher levels not built: cloverleaf on every level (2026-10-26)
 - [x] S5 Elevated railways (Type I+): monorails over odd north-south roads, suspended skytrains over every third east-west road, slim centre-line pylons clear of junctions and crossings, covered stations, 3-car trains on the shared planet-wide timetable; 3D and 2D; subway/elevated 3D drawing shared (`rails.js`); 412 tests (2026-10-26)
 - [x] S4 Subway: lines under every 2nd north-south / 3rd east-west road at two depths, stations with platforms, stairs and glass skylights on open ground, 4-car trains on a planet-wide timetable (same trains on neighbouring streets), `U` / Underground button: see-through street in 3D, tunnels + trains on the 2D map; 407 tests (2026-10-26)
 - [x] S3 Crowd and more NPCs: 24/32/40 passers-by (Type 0/I/II+) walk the sidewalks, turn at corners and cross at zebras only on the crossed road's red; block figures in 3D (instanced, swinging limbs), tiny figures in 2D; drivers stop for them. Streets have 10 real NPCs (first 6 unchanged, golden test); save v10, v9 streets with 6 load (checked with a real v9 browser save); 398 tests (2026-10-26)

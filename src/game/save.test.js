@@ -164,6 +164,12 @@ describe('custom characters (v2)', () => {
     expect(() => restore(data)).toThrow(/must list 10 characters/);
   });
 
+  it('still loads a v10 save (made before interchange land became park)', () => {
+    const data = validSave();
+    data.version = 10;
+    expect(restore(data).views.root.npcs).toHaveLength(6);
+  });
+
   it('still loads a version 1 save (no custom list)', () => {
     const data = validSave();
     delete data.custom;

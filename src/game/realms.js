@@ -5,6 +5,7 @@
 // ('root', '12,8', '12,8/25,14'…) so existing saves and maps stay identical; added multiverses are prefixed ('mv2:root').
 // Seeds: same as the key, except a realm re-made with "Add realm" carries '@gen', so its whole subtree is regenerated.
 import { keyP, mk, gen, placeName, P, NAMES, W, H } from './world.js';
+import { interchangeLand, HIGHWAY_FROM } from './highways.js';
 import { streetLook, dressStreet, seaField, wildStreet } from './streetLook.js';
 import { civLevel } from './civilization.js';
 import { factionsFor, linkParents } from './factions.js';
@@ -127,7 +128,9 @@ export function buildView(world, root, path) {
     const { typeName, tileN, planetG } = streetSetting(world, root, path);
     view.look = streetLook(key, typeName, tileN);
     view.g = dressStreet(view.g, seed, view.look, seaField(planetG));
-    if (civLevel(root, path) === null) view.g = wildStreet(view.g, view.look);
+    const civ = civLevel(root, path);
+    if (civ === null) view.g = wildStreet(view.g, view.look);
+    else if (civ >= HIGHWAY_FROM) view.g = interchangeLand(view.g, seed, view.look); // no buildings under the ramps
   }
   if (view.L === 1) view.g = tintPlanet(view.g, planetType(key));
   view.baseG = view.g;
