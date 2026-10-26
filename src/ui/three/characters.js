@@ -21,10 +21,10 @@ import {
   seatedDrop,
 } from '../../game/figure.js';
 import { THEME_EVENT } from '../theme.js';
+import { stepPosition } from '../../game/motion.js';
+import { worldTime } from '../clock.js';
 
 const MAX_RING = 6;
-const WALK_EASE = 0.18; // share of the remaining distance a figure covers each frame, so steps glide
-const SNAP_DISTANCE = 3; // further than this (a jump, a new layer) and the figure just appears there
 const LABEL_HEIGHT = 0.045; // share of the view's height: labels keep one size at any zoom
 const RING_FACING = new THREE.Vector3(0, 0, 1); // RingGeometry lies in the XY plane
 const TURN_EASE = 0.2; // share of the turn toward the walking direction done each frame
@@ -203,14 +203,17 @@ export function createCharacters(scene) {
   const basis = new THREE.Matrix4();
   const turn = new THREE.Quaternion();
   // Moves the figure toward its tile and turns it to face where it is going (or its idle way when standing).
-  function place(c, e, target, size) {
-    const snap = !e.at || e.at.distanceTo(target.at) > SNAP_DISTANCE * size;
-    const step = snap ? new THREE.Vector3() : target.at.clone().sub(e.at);
-    if (snap) e.at = target.at.clone();
-    else e.at.lerp(target.at, WALK_EASE);
+  // Puts the figure part-way along its step (game/motion.js) and turns it to face where the step goes.
+  function place(c, e, layer, size) {
+    const at = stepPosition(c, worldTime());
+    const target = layer.stand(c.x, c.y);
+    const start = at.moving ? layer.stand(at.fromX, at.fromY) : target;
+    const fresh = !e.at;
+    e.at = start.at.clone().lerp(target.at, at.k);
     const up = (e.up = target.up);
+    const step = target.at.clone().sub(start.at);
     const along = step.addScaledVector(up, -step.dot(up)); // the step's part along the ground
-    const moving = along.length() > STILL * size;
+    const moving = at.moving && along.length() > STILL * size;
     if (moving) e.face = along.normalize();
     else if (!e.face) e.face = groundDirection(up, idleTurn(c.name));
     e.face.addScaledVector(up, -e.face.dot(up)).normalize(); // stay level as the ground curves (globes)
@@ -222,7 +225,7 @@ export function createCharacters(scene) {
     const root = e.figure.root;
     basis.makeBasis(new THREE.Vector3().crossVectors(up, e.face), up, e.face);
     turn.setFromRotationMatrix(basis);
-    if (snap) root.quaternion.copy(turn);
+    if (fresh) root.quaternion.copy(turn);
     else root.quaternion.slerp(turn, TURN_EASE);
     root.position.copy(e.at);
     root.scale.setScalar(size);
@@ -312,7 +315,7 @@ export function createCharacters(scene) {
     for (const c of alive) {
       const e = entryFor(c);
       const size = layer.size;
-      place(c, e, layer.stand(c.x, c.y), size);
+      place(c, e, layer, size);
       showAs(e, usesPin(view.L));
       pose(e, t + c.x * 0.37); // offset so walkers don't step in time
 

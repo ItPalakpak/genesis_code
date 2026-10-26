@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { W, H } from './world.js';
 import { state, hero, currentView } from './state.js';
 import { fight, tick, HURT_TICKS } from './sim.js';
+import { PACE } from './motion.js';
 import { newChronicle } from './story.js';
 
 beforeEach(() => {
@@ -19,6 +20,20 @@ afterEach(() => {
 });
 
 describe('fight', () => {
+  it('sends the loser running away from the winner instead of moving them at once', () => {
+    const [a, b] = state.view.npcs;
+    Object.assign(a, { x: 10, y: 10, t: 10, tx: null, ty: null });
+    Object.assign(b, { x: 11, y: 10, t: 15 });
+    fight(a, b);
+    expect([a.x, a.y]).toEqual([10, 10]);
+    expect(a.fleeing).toBe(true);
+    expect(a.tx).toBeLessThan(10); // away from b, who stands to the east
+    vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    tick(1);
+    expect(a.x).toBe(9);
+    expect(a.step.ticks).toBe(PACE.run);
+  });
+
   it('hurts the loser, keeps them on the map and names both sides', () => {
     const [a, b] = state.view.npcs;
     a.t = 10;
@@ -42,11 +57,23 @@ describe('tick', () => {
     expect(JSON.stringify(state.view.npcs)).toBe(before);
   });
 
-  it('a hunting character steps toward the controlled character', () => {
+  it('a hunting character steps toward the controlled character, at a run', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.99); // no wandering, fights or flavour lines
     const npc = Object.assign(state.view.npcs[0], { x: 10, y: 20, rel: -2, hurt: 0 });
     tick(1);
     expect([npc.x, npc.y]).toEqual([11, 19]);
+    expect(npc.step.ticks).toBe(PACE.run);
+  });
+
+  it('finishes a walking step before taking the next one', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    const npc = Object.assign(state.view.npcs[0], { x: 10, y: 20, rel: 2, hurt: 0, tx: 14, ty: 20 });
+    tick(1);
+    expect(npc.x).toBe(11);
+    tick(1); // half-way through a two-tick walking step
+    expect(npc.x).toBe(11);
+    tick(1);
+    expect(npc.x).toBe(12);
   });
 
   it('clears the whole move target on arrival, so the next save still loads', () => {
