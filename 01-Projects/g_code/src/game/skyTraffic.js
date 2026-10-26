@@ -4,7 +4,7 @@
 // each road) and keep a safe gap. Over a crossing a car may turn into the crossing lane, climbing or dropping to its
 // height on the way. They fly off the street's edges and come back in where there is room. Never saved.
 // Units: map tiles along, blocks (3 m) above the street's ground for heights.
-import { hs, rng, W, NAMES, streetFrame, roadLane, ROAD_EVERY_X, ROAD_EVERY_Y } from './world.js';
+import { hs, rng, W, NAMES, streetFrame, roadAt, ROAD_EVERY_X, ROAD_EVERY_Y, MAIN_WIDTH } from './world.js';
 
 export const SKY_FROM = 2; // Type II
 export const SKY_LEVEL = { ns: 10.5, ew: 12.5 }; // 31.5 m and 37.5 m: over the highways' traffic (25.2 m + 3.5 m)
@@ -51,28 +51,32 @@ const travel = (lane, coord) => (lane.dir > 0 ? coord : lane.length - coord);
 function buildLanes(rows, frame, tiers) {
   const lanes = [];
   for (let tier = 0; tier < tiers; tier++) {
-    for (let c = -1; c < W; c++)
-      if (roadLane(frame.gx0 + c, ROAD_EVERY_X) === 0)
-        for (const dir of [1, -1])
-          lanes.push({
-            axis: 'ns',
-            dir,
-            across: c + (dir > 0 ? 0.5 : 1.5),
-            length: rows,
-            tier,
-            h: SKY_LEVEL.ns + tier * TIER_STEP,
-          });
-    for (let r = -1; r < rows; r++)
-      if (roadLane(frame.gy0 + r, ROAD_EVERY_Y) === 0)
-        for (const dir of [1, -1])
-          lanes.push({
-            axis: 'ew',
-            dir,
-            across: r + (dir > 0 ? 1.5 : 0.5),
-            length: W,
-            tier,
-            h: SKY_LEVEL.ew + tier * TIER_STEP,
-          });
+    for (let c = 1 - MAIN_WIDTH; c < W; c++) {
+      const road = roadAt(frame.gx0 + c, ROAD_EVERY_X);
+      if (road?.lane !== 0) continue;
+      for (const dir of [1, -1])
+        lanes.push({
+          axis: 'ns',
+          dir,
+          across: c + road.width / 2 + (dir > 0 ? -0.5 : 0.5),
+          length: rows,
+          tier,
+          h: SKY_LEVEL.ns + tier * TIER_STEP,
+        });
+    }
+    for (let r = 1 - MAIN_WIDTH; r < rows; r++) {
+      const road = roadAt(frame.gy0 + r, ROAD_EVERY_Y);
+      if (road?.lane !== 0) continue;
+      for (const dir of [1, -1])
+        lanes.push({
+          axis: 'ew',
+          dir,
+          across: r + road.width / 2 + (dir > 0 ? 0.5 : -0.5),
+          length: W,
+          tier,
+          h: SKY_LEVEL.ew + tier * TIER_STEP,
+        });
+    }
   }
   return lanes.filter((l) => l.across > 0 && l.across < (l.axis === 'ns' ? W : rows));
 }

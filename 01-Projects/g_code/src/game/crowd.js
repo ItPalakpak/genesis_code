@@ -3,7 +3,7 @@
 // Sidewalks are lines a sixth of a tile in from each road's edge (the middle of the 1 m kerbed strip); every place
 // where two of them meet is a block corner. Walking straight on from a corner across a road is a crossing.
 // Units: map tiles and seconds. Like traffic, the crowd is animation state: built from the street, never saved.
-import { hs, rng, W, NAMES, streetFrame, roadLane, ROAD_EVERY_X, ROAD_EVERY_Y, ROAD_WIDTH } from './world.js';
+import { hs, rng, W, NAMES, streetFrame, roadAt, ROAD_EVERY_X, ROAD_EVERY_Y, MAIN_WIDTH } from './world.js';
 import { junctionOffset } from './roads.js';
 import { signalAt } from './traffic.js';
 
@@ -29,9 +29,11 @@ const MAX_DT = 0.1;
 // The sidewalk lines across one axis: [{ at, road }] with `road` the first row/column of the road it runs beside.
 function sidewalkLines(first, count, every) {
   const lines = [];
-  for (let k = -ROAD_WIDTH; k <= count; k++)
-    if (roadLane(first + k, every) === 0)
-      for (const at of [k - IN, k + ROAD_WIDTH + IN]) if (at > 0 && at < count) lines.push({ at, road: k });
+  for (let k = -MAIN_WIDTH; k <= count; k++) {
+    const road = roadAt(first + k, every);
+    if (road?.lane !== 0) continue;
+    for (const at of [k - IN, k + road.width + IN]) if (at > 0 && at < count) lines.push({ at, road: k });
+  }
   return lines.sort((a, b) => a.at - b.at);
 }
 

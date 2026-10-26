@@ -158,17 +158,30 @@ export function streetFrame(seed) {
   if (!m) return { base: seed, gx0: 0, gy0: 0, wrap: 0 };
   return { base: m[1], gx0: Number(m[2]) * W, gy0: Number(m[3]) * H, wrap: W * W };
 }
-// Roads are two tiles (two 3 m lanes) wide. Across: every 10 columns, which divides the planet's width in street
-// tiles (40 × 40), so roads meet where the globe wraps. Down: every 8 rows, leaving blocks 6 tiles deep.
+// Roads run every 10 columns across (which divides the planet's width in street tiles, 40 × 40, so roads meet where
+// the globe wraps) and every 8 rows down. Every second road is a main road, four 3 m lanes wide (two each way); the
+// side streets between them have two. A main road takes one tile more on each side of where a side street would
+// be, so blocks are 7 tiles across and 5 down. Stretch k's road: main when k is even.
 export const ROAD_EVERY_X = 10;
 export const ROAD_EVERY_Y = 8;
-export const ROAD_AT = 4; // where in each stretch the road starts
-export const ROAD_WIDTH = 2;
-// Whether planet-wide street column gx (or row gy) is part of a road, and which lane: 0 or 1, else -1.
-export const roadLane = (v, every) => {
-  const k = (((v - ROAD_AT) % every) + every) % every;
-  return k < ROAD_WIDTH ? k : -1;
-};
+export const ROAD_AT = 4; // where in each stretch a side street starts
+export const MAIN_WIDTH = 4;
+export const SIDE_WIDTH = 2;
+const modOf = (v, n) => ((v % n) + n) % n;
+export const roadWidth = (index) => (modOf(index, 2) === 0 ? MAIN_WIDTH : SIDE_WIDTH);
+// The first planet-wide column (or row) of stretch `index`'s road, and the stretch of a road that starts at `start`.
+export const roadStart = (index, every) => index * every + ROAD_AT - (roadWidth(index) - SIDE_WIDTH) / 2;
+export const roadIndexOf = (start, every) => Math.round((start - ROAD_AT) / every);
+// The road planet-wide column gx (or row gy) is part of: { index, start, width, lane } (lane 0 = west/north), or null.
+export function roadAt(v, every) {
+  const index = Math.floor((v - ROAD_AT + 1) / every); // a main road starts one tile before ROAD_AT
+  const start = roadStart(index, every);
+  const width = roadWidth(index);
+  const lane = v - start;
+  return lane >= 0 && lane < width ? { index, start, width, lane } : null;
+}
+// Which lane of a road planet-wide column gx (or row gy) is: 0 … width − 1, else -1.
+export const roadLane = (v, every) => roadAt(v, every)?.lane ?? -1;
 const STREET_NOISE = 5; // also divides it, for the same reason
 
 export function gen(L, seed) {

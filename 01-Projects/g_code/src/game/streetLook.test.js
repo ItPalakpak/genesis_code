@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { gen, NAMES, W, H, streetFrame, roadLane, ROAD_EVERY_X, ROAD_EVERY_Y } from './world.js';
+import { gen, NAMES, W, H, streetFrame, roadLane, roadAt, ROAD_EVERY_X, ROAD_EVERY_Y } from './world.js';
 import { streetLook, dressStreet, streetBoats, seaField, wildStreet } from './streetLook.js';
 import { streetRoads } from './roads.js';
 import { plainLook, streetLandscape } from './space.js';
@@ -164,7 +164,7 @@ describe('seamless streets', () => {
   });
 });
 
-describe('two-lane roads', () => {
+describe('road widths', () => {
   // Lengths of the runs of consecutive numbers in a sorted list: [4, 5, 14, 15] → [2, 2].
   const runLengths = (list) => {
     const out = [];
@@ -172,7 +172,7 @@ describe('two-lane roads', () => {
     return out;
   };
 
-  it('runs every road two tiles wide, across and down, the same in every street', () => {
+  it('runs main roads four tiles wide and side streets two, across and down, the same in every street', () => {
     for (const key of ['seam/planet/3,5', 'seam/planet/17,20', 'seam/planet/39,0']) {
       const g = gen(0, key);
       const { gx0, gy0 } = streetFrame(key);
@@ -186,7 +186,11 @@ describe('two-lane roads', () => {
         runLengths(list).filter(
           (n, i, all) => (i > 0 || list[0] > 0) && (i < all.length - 1 || list[list.length - 1] < size - 1),
         );
-      for (const width of inside(roadCols, W).concat(inside(roadRows, H))) expect(width).toBe(2);
+      for (const width of inside(roadCols, W).concat(inside(roadRows, H))) expect([2, 4]).toContain(width);
+      for (const x of roadCols) {
+        const road = roadAt(gx0 + x, ROAD_EVERY_X);
+        expect(road.width).toBe(road.index % 2 === 0 ? 4 : 2); // every second road is a main road
+      }
       for (const x of roadCols) expect(roadLane(gx0 + x, ROAD_EVERY_X)).toBeGreaterThanOrEqual(0);
       for (const y of roadRows) expect(roadLane(gy0 + y, ROAD_EVERY_Y)).toBeGreaterThanOrEqual(0);
     }

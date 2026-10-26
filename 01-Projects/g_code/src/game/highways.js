@@ -7,13 +7,25 @@
 // continues into the neighbouring streets.
 // Paths are polylines { x, y, h } in the street's map tiles (x east, y south) with h the deck's top above the
 // street's ground. Nothing here is saved.
-import { W, NAMES, streetFrame, roadLane, ROAD_EVERY_X, ROAD_EVERY_Y, ROAD_AT, ROAD_WIDTH } from './world.js';
+import {
+  W,
+  NAMES,
+  streetFrame,
+  roadLane,
+  ROAD_EVERY_X,
+  ROAD_EVERY_Y,
+  ROAD_AT,
+  MAIN_WIDTH,
+  roadIndexOf,
+  roadStart,
+  roadWidth,
+} from './world.js';
 import { roadKind } from './roads.js';
 
 export const HIGHWAY_FROM = 1;
 // Deck tops above the street: 19.8 m and 25.2 m, over the suspended railway's cross-heads (18.9 m, elevated.js BANDS).
 export const LEVEL = { ns: 6.6, ew: 8.4 };
-export const DECK = { slab: 0.2, lane: 1, parapet: 0.15 };
+export const DECK = { slab: 0.2, lane: 1, parapet: 0.15, main: 2 }; // main: the main deck's width (two lanes)
 const EVERY = { ns: 8, ew: 6 }; // in roads
 export const LOOP_R = 2.5; // 7.5 m loops (the photo's are bigger; streets are small)
 const LOOP_AT = LOOP_R + 0.5;
@@ -26,7 +38,8 @@ const SAMPLES = 32;
 
 const mod = (v, n) => ((v % n) + n) % n;
 const isTrail = (g) => g.some((cell) => cell.n === NAMES.road && cell.label === 'trail');
-const roadIndex = (axis, start) => (start - ROAD_AT) / (axis === 'ns' ? ROAD_EVERY_X : ROAD_EVERY_Y);
+const EVERY_TILES = { ns: ROAD_EVERY_X, ew: ROAD_EVERY_Y };
+const roadIndex = (axis, start) => roadIndexOf(start, EVERY_TILES[axis]);
 const hasHighway = (axis, start) => mod(roadIndex(axis, start), EVERY[axis]) === 0;
 const PERIOD = { ns: EVERY.ns * ROAD_EVERY_X, ew: EVERY.ew * ROAD_EVERY_Y }; // planet tiles between highways
 
@@ -36,14 +49,19 @@ const right = ([dx, dy]) => [-dy, dx];
 const axisOf = ([dx]) => (dx === 0 ? 'ns' : 'ew');
 const nameOf = ([dx, dy]) => Object.keys(DIRS).find((k) => DIRS[k][0] === dx && DIRS[k][1] === dy);
 
-// The planet-wide road start (first lane) of the highway nearest planet coordinate v on `axis`.
+// The planet-wide road start (first lane) of the highway nearest planet coordinate v on `axis`. Highways run over
+// main roads (an even road index), so their roads are MAIN_WIDTH lanes wide.
 const nearestHighway = (axis, v) => {
-  const every = PERIOD[axis];
-  return ROAD_AT + Math.round((v - ROAD_AT - 1) / every) * every;
+  const index = EVERY[axis] * Math.round((v - ROAD_AT) / PERIOD[axis]);
+  return roadStart(index, EVERY_TILES[axis]);
 };
+const HALF = MAIN_WIDTH / 2; // from a highway's road start to its centre line
 
-// The interchange centre (planet-wide, the middle of the 2×2 junction) nearest planet tile (gx, gy).
-const crossingNear = (gx, gy) => ({ cx: nearestHighway('ns', gx) + 1, cy: nearestHighway('ew', gy) + 1 });
+// The interchange centre (planet-wide, the middle of the junction) nearest planet tile (gx, gy).
+const crossingNear = (gx, gy) => ({
+  cx: nearestHighway('ns', gx) + HALF,
+  cy: nearestHighway('ew', gy) + HALF,
+});
 const inZone = (gx, gy) => {
   const { cx, cy } = crossingNear(gx, gy);
   return Math.abs(gx + 0.5 - cx) <= ZONE && Math.abs(gy + 0.5 - cy) <= ZONE;
@@ -123,12 +141,12 @@ export function streetHighways(g, seed, civ) {
   const rows = g.length / W;
   const frame = streetFrame(seed);
   const lanes = [];
-  const roads = []; // { axis, road } of every highway on the street, for decks and pylons
-  for (let c = -1; c < W; c++)
+  const roads = []; // { axis, road, width } of every highway on the street, for decks and pylons
+  for (let c = 1 - MAIN_WIDTH; c < W; c++)
     if (roadLane(frame.gx0 + c, ROAD_EVERY_X) === 0 && hasHighway('ns', frame.gx0 + c)) {
-      roads.push({ axis: 'ns', road: c });
+      roads.push({ axis: 'ns', road: c, width: roadWidth(roadIndex('ns', frame.gx0 + c)) });
       for (const name of ['S', 'N']) {
-        const x = c + (name === 'S' ? 0.5 : 1.5);
+        const x = c + HALF + (name === 'S' ? -0.5 : 0.5);
         const [y0, y1] = name === 'S' ? [0, rows] : [rows, 0];
         lanes.push(
           makePath(
@@ -143,11 +161,11 @@ export function streetHighways(g, seed, civ) {
         );
       }
     }
-  for (let r = -1; r < rows; r++)
+  for (let r = 1 - MAIN_WIDTH; r < rows; r++)
     if (roadLane(frame.gy0 + r, ROAD_EVERY_Y) === 0 && hasHighway('ew', frame.gy0 + r)) {
-      roads.push({ axis: 'ew', road: r });
+      roads.push({ axis: 'ew', road: r, width: roadWidth(roadIndex('ew', frame.gy0 + r)) });
       for (const name of ['E', 'W']) {
-        const y = r + (name === 'E' ? 1.5 : 0.5);
+        const y = r + HALF + (name === 'E' ? 0.5 : -0.5);
         const [x0, x1] = name === 'E' ? [0, W] : [W, 0];
         lanes.push(
           makePath(
@@ -167,8 +185,8 @@ export function streetHighways(g, seed, civ) {
   const crossings = [];
   for (let gx = nearestHighway('ns', frame.gx0 - ZONE); gx <= frame.gx0 + W + ZONE; gx += PERIOD.ns)
     for (let gy = nearestHighway('ew', frame.gy0 - ZONE); gy <= frame.gy0 + rows + ZONE; gy += PERIOD.ew) {
-      const x = gx + 1 - frame.gx0,
-        y = gy + 1 - frame.gy0;
+      const x = gx + HALF - frame.gx0,
+        y = gy + HALF - frame.gy0;
       if (x + ZONE < 0 || x - ZONE > W || y + ZONE < 0 || y - ZONE > rows) continue;
       crossings.push({ x, y, nsRoad: gx - frame.gx0, ewRoad: gy - frame.gy0 });
     }
@@ -214,20 +232,21 @@ export function highwayBoxes(hw, g, seed, ground) {
   const boxes = [];
   const push = (b) => boxes.push({ c: HIGHWAY_COLOURS[b.kind], ...b });
   const reach = 20; // tiles past each edge
-  for (const { axis, road } of hw.roads) {
+  for (const { axis, road, width } of hw.roads) {
     const ns = axis === 'ns';
     const top = ground + LEVEL[axis];
     const length = (ns ? rows : W) + 2 * reach;
     const mid = (ns ? rows : W) / 2;
-    const centre = road + ROAD_WIDTH / 2;
+    const centre = road + width / 2;
     const along = (a, across, y, len, h, wide, kind) =>
       push(
         ns
           ? { x: across, z: a, y, w: wide, h, d: len, kind }
           : { x: a, z: across, y, w: len, h, d: wide, kind },
       );
-    along(mid, centre, top - DECK.slab, length, DECK.slab, ROAD_WIDTH + 0.1, 'deck');
-    for (const side of [-1, 1]) along(mid, centre + side * 1.02, top, length, DECK.parapet, 0.06, 'parapet');
+    along(mid, centre, top - DECK.slab, length, DECK.slab, DECK.main + 0.1, 'deck');
+    for (const side of [-1, 1])
+      along(mid, centre + side * (DECK.main / 2 + 0.02), top, length, DECK.parapet, 0.06, 'parapet');
     along(mid, centre, top, length, 0.01, 0.05, 'line');
     for (let k = -reach; k < length - reach; k++) {
       const gAlong = (ns ? frame.gy0 : frame.gx0) + k;
@@ -236,7 +255,7 @@ export function highwayBoxes(hw, g, seed, ground) {
         ns ? roadKind(frame.gx0 + road, frame.gy0 + j)?.dir : roadKind(frame.gx0 + j, frame.gy0 + road)?.dir;
       if ([k - 1, k, k + 1].some((j) => kindAt(j) === 'junction')) continue;
       along(k + 0.5, centre, 0, PYLON, top - DECK.slab, PYLON, 'pylon');
-      along(k + 0.5, centre, top - DECK.slab - 0.2, 0.3, 0.2, ROAD_WIDTH, 'pylon');
+      along(k + 0.5, centre, top - DECK.slab - 0.2, 0.3, 0.2, DECK.main, 'pylon');
     }
   }
   const cellAt = (x, y) =>

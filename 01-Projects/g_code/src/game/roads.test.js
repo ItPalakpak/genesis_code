@@ -1,19 +1,23 @@
 import { describe, it, expect } from 'vitest';
 import { gen, NAMES, W, streetFrame } from './world.js';
-import { streetRoads, roadKind } from './roads.js';
-import { hasPattern } from './pixelPatterns.js';
+import { streetRoads, roadKind, BRIDGE_DECK } from './roads.js';
+import { hasPattern, BARK } from './pixelPatterns.js';
 
 const KEYS = ['road/planet/3,5', 'road/planet/12,9', 'road/planet/30,14'];
 const tileOf = (b) => ({ x: Math.floor(b.x), y: Math.floor(b.z) });
 const isPaint = (b) => b.c === '#f2f2ee';
 
 describe('roadKind', () => {
-  it('finds lanes and junctions from planet-wide coordinates', () => {
-    expect(roadKind(4, 0)).toEqual({ dir: 'ns', lane: 0 });
-    expect(roadKind(5, 0)).toEqual({ dir: 'ns', lane: 1 });
-    expect(roadKind(0, 4)).toEqual({ dir: 'ew', lane: 0 });
-    expect(roadKind(4, 4)).toEqual({ dir: 'junction', lane: -1 });
+  it('finds lanes, road widths and junctions from planet-wide coordinates', () => {
+    // a main road (four lanes) in columns 3–6, a side street (two) in 14–15; rows: main 3–6, side 12–13
+    expect(roadKind(3, 0)).toEqual({ dir: 'ns', lane: 0, width: 4 });
+    expect(roadKind(6, 0)).toEqual({ dir: 'ns', lane: 3, width: 4 });
+    expect(roadKind(15, 0)).toEqual({ dir: 'ns', lane: 1, width: 2 });
+    expect(roadKind(0, 3)).toEqual({ dir: 'ew', lane: 0, width: 4 });
+    expect(roadKind(0, 12)).toEqual({ dir: 'ew', lane: 0, width: 2 });
+    expect(roadKind(4, 4)).toEqual({ dir: 'junction', lane: -1, width: 0 });
     expect(roadKind(0, 0)).toBeNull();
+    expect(roadKind(10, 0)).toBeNull();
   });
 });
 
@@ -77,5 +81,40 @@ describe('streetRoads', () => {
       if (found) expect(boxes.some((b) => b.y < 0)).toBe(true);
     }
     expect(found).toBeGreaterThan(0);
+  });
+});
+
+describe('main roads and bridges', () => {
+  it('paints a double yellow line down the middle of main roads and white dashes between their lanes', () => {
+    let yellow = 0,
+      white = 0;
+    for (const key of KEYS) {
+      const g = gen(0, key);
+      const { gx0, gy0 } = streetFrame(key);
+      for (const b of streetRoads(g, key).boxes) {
+        if (b.h > 0.02 || b.y !== 0) continue;
+        const tile = tileOf(b);
+        const kind = roadKind(gx0 + tile.x, gy0 + tile.y);
+        if (b.c === '#e8b030') {
+          yellow++;
+          expect(kind?.width).toBe(4); // only on main roads
+        } else if (isPaint(b) && kind && kind.width === 4 && kind.dir !== 'junction') white++;
+      }
+    }
+    expect(yellow).toBeGreaterThan(0);
+    expect(white).toBeGreaterThan(0);
+  });
+
+  it('builds bridge lanes in concrete and steel, never wood', () => {
+    let piers = 0;
+    for (let i = 0; i < 30; i++) {
+      const key = `road/planet/${i},${(i * 7) % 26}`;
+      const g = gen(0, key).map((c, j) => (j % 7 === 0 && c.n !== 'road' ? { ...c, n: NAMES.water } : c));
+      const roads = streetRoads(g, key);
+      piers += roads.piers.size;
+      for (const b of roads.boxes) expect(b.mat).not.toBe(BARK);
+    }
+    expect(piers).toBeGreaterThan(0);
+    expect(BRIDGE_DECK.name).not.toBe(BARK);
   });
 });
