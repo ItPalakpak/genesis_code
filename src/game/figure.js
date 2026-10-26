@@ -82,16 +82,24 @@ export const limbSwing = (t, side, pivot, walking) =>
 // The way a character faces before they first move: a fixed angle from their name, so a crowd doesn't all stare one way.
 export const idleTurn = (name) => (hs(name + ':face') / 4294967296) * 2 * Math.PI;
 
-// Characters on water ride a small rowboat: canals, sea streets and planet oceans alike.
+// Real-world scale on the street: one block is one storey, 3 m, so a person of 1.75 m stands 0.58 blocks tall.
+export const METRES_PER_BLOCK = 3;
+export const PERSON_METRES = 1.75;
+export const STREET_FIGURE_SIZE = PERSON_METRES / METRES_PER_BLOCK / FIGURE_HEIGHT;
+
+// Characters on water sit in a small rowboat: canals, sea streets and planet oceans alike. Seated, the hips rest on
+// the bench (the body drops so the hip joint is at SEAT.y), sitting a little aft (SEAT.z), legs straight forward.
 export const onWater = (cell) => cell?.n === NAMES.water || cell?.n === NAMES.ocean;
-export const BOAT_LIFT = 0.2; // the figure stands this high, on the boat's floor
+export const SEAT = { y: 0.3, z: -0.22, legTurn: -Math.PI / 2 };
+export const seatedDrop = () => SEAT.y - PIVOT_Y.leg; // how far the body moves (down) to sit
 
 // The rowboat under a figure on water, in figure units like FIGURE_PARTS: long along the facing (z).
 export const BOAT_PARTS = [
   { name: 'hull', colour: '#6b4a2b', size: [0.62, 0.2, 1.1], at: [0, 0.1, 0] },
   { name: 'bow', colour: '#6b4a2b', size: [0.4, 0.2, 0.2], at: [0, 0.15, 0.62] },
-  { name: 'gunwaleL', colour: '#8a6238', size: [0.08, 0.12, 1.1], at: [-0.31, 0.26, 0] },
-  { name: 'gunwaleR', colour: '#8a6238', size: [0.08, 0.12, 1.1], at: [0.31, 0.26, 0] },
-  { name: 'oarL', colour: '#c8a878', size: [0.5, 0.05, 0.08], at: [-0.55, 0.3, 0.05] },
-  { name: 'oarR', colour: '#c8a878', size: [0.5, 0.05, 0.08], at: [0.55, 0.3, 0.05] },
+  { name: 'gunwaleL', colour: '#8a6238', size: [0.08, 0.14, 1.1], at: [-0.31, 0.27, 0] },
+  { name: 'gunwaleR', colour: '#8a6238', size: [0.08, 0.14, 1.1], at: [0.31, 0.27, 0] },
+  { name: 'bench', colour: '#8a6238', size: [0.54, 0.08, 0.2], at: [0, 0.26, SEAT.z] },
+  { name: 'oarL', colour: '#c8a878', size: [0.5, 0.05, 0.08], at: [-0.55, 0.32, 0.05] },
+  { name: 'oarR', colour: '#c8a878', size: [0.5, 0.05, 0.08], at: [0.55, 0.32, 0.05] },
 ];

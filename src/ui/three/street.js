@@ -13,7 +13,17 @@ import {
   streetLandscape,
 } from '../../game/space.js';
 import { streetStructures, parkFeatures, featureCubes } from '../../game/structures.js';
-import { onWater, FIGURE_PARTS, BOAT_PARTS, BOAT_LIFT, figureColours, idleTurn } from '../../game/figure.js';
+import {
+  onWater,
+  FIGURE_PARTS,
+  PIVOT_Y,
+  BOAT_PARTS,
+  SEAT,
+  seatedDrop,
+  STREET_FIGURE_SIZE,
+  figureColours,
+  idleTurn,
+} from '../../game/figure.js';
 import { streetLook, streetBoats } from '../../game/streetLook.js';
 import { islandVoxels, skyIslands } from '../../game/islands.js';
 import { SOIL, BARK, tileVariant, lookOf } from '../../game/pixelPatterns.js';
@@ -211,22 +221,39 @@ function heightAt(view, seed, tops, x, y) {
 // A neighbouring street's characters, standing still where they are, each facing its own way (in a boat on
 // water). Drawn as plain blocks in the shared block set: dozens of figures, no extra draw calls; a double-click
 // walks across to them.
+// Seated in a boat: legs turn about the hip, then the whole body drops onto the bench (see SEAT in figure.js).
+const hip = new THREE.Vector3(0, PIVOT_Y.leg, 0);
+const seatedLeg = new THREE.Matrix4()
+  .makeTranslation(hip.x, hip.y, hip.z)
+  .multiply(new THREE.Matrix4().makeRotationX(SEAT.legTurn))
+  .multiply(new THREE.Matrix4().makeTranslation(-hip.x, -hip.y, -hip.z));
+const seated = new THREE.Matrix4().makeTranslation(0, seatedDrop(), SEAT.z);
+
 function addStandingFigures(blocks, view, seed, tops) {
   const m = new THREE.Matrix4();
   const place = new THREE.Matrix4();
   for (const c of view.npcs) {
     const p = tileToWorld(c.x, c.y);
     const afloat = onWater(view.g[c.y * W + c.x]);
-    place.makeRotationY(idleTurn(c.name)).setPosition(p.x, heightAt(view, seed, tops, c.x, c.y), p.z);
+    place
+      .makeRotationY(idleTurn(c.name))
+      .scale(new THREE.Vector3(STREET_FIGURE_SIZE, STREET_FIGURE_SIZE, STREET_FIGURE_SIZE))
+      .setPosition(p.x, heightAt(view, seed, tops, c.x, c.y), p.z);
     const colours = figureColours(lookOf(c.name, c.col || view.fac[c.f].c));
-    const lift = afloat ? BOAT_LIFT : 0;
-    const parts = FIGURE_PARTS.map((q) => [q.size, q.at, colours[q.role], lift]).concat(
-      afloat ? BOAT_PARTS.map((q) => [q.size, q.at, q.colour, 0]) : [],
-    );
-    for (const [size, at, colour, up] of parts) {
-      m.makeScale(...size).setPosition(at[0], at[1] + up, at[2]);
-      blocks.add('plain', colour, 0, m.premultiply(place), { x: c.x, y: c.y });
+    const tile = { x: c.x, y: c.y };
+    for (const q of FIGURE_PARTS) {
+      m.makeScale(...q.size).setPosition(...q.at);
+      if (afloat) {
+        if (q.pivot === 'leg') m.premultiply(seatedLeg); // turned forward about the hip
+        m.premultiply(seated);
+      }
+      blocks.add('plain', colours[q.role], 0, m.premultiply(place), tile);
     }
+    if (afloat)
+      for (const q of BOAT_PARTS) {
+        m.makeScale(...q.size).setPosition(...q.at);
+        blocks.add('plain', q.colour, 0, m.premultiply(place), tile);
+      }
   }
 }
 
@@ -259,7 +286,7 @@ export function buildStreet(view, seed, around = () => []) {
       const at = new THREE.Vector3(p.x, heightAt(view, seed, tops, x, y), p.z);
       return { at, up: UP, water: onWater(view.g[y * W + x]) };
     },
-    size: 1, // characters are one block wide
+    size: STREET_FIGURE_SIZE, // true scale: a 1.75 m person next to 3 m storeys
     look: {
       background: look.sky,
       fog: [60, 140], // the neighbouring streets stay clear; the far ring fades into the horizon before its edge
