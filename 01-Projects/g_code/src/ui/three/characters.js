@@ -1,6 +1,6 @@
 // Characters in 3D: block figures in the 2D sprite's colours (hair, skin, faction clothes), standing where the layer
 // says (on a column, on a globe). They face the way they walk and swing their limbs; they never turn to the camera.
-// On water (a layer's stand() says so) they ride a small rowboat.
+// On water (a layer's stand() says so) they sit in a small rowboat, legs forward, arms rowing.
 // Tier ring at the feet, accent ring when selected, a marker over the one you control, name labels.
 import * as THREE from 'three';
 import { TIERS, BASE } from '../../game/world.js';
@@ -14,7 +14,8 @@ import {
   limbSwing,
   idleTurn,
   BOAT_PARTS,
-  BOAT_LIFT,
+  SEAT,
+  seatedDrop,
 } from '../../game/figure.js';
 import { THEME_EVENT } from '../theme.js';
 
@@ -193,7 +194,8 @@ export function createCharacters(scene) {
     e.face.addScaledVector(up, -e.face.dot(up)).normalize(); // stay level as the ground curves (globes)
     e.walk += ((moving ? 1 : 0) - e.walk) * WALK_BLEND;
     e.figure.boat.visible = Boolean(target.water);
-    e.figure.body.position.y = target.water ? BOAT_LIFT : 0;
+    if (target.water) e.figure.body.position.set(0, seatedDrop(), SEAT.z);
+    else e.figure.body.position.set(0, 0, 0);
 
     const root = e.figure.root;
     basis.makeBasis(new THREE.Vector3().crossVectors(up, e.face), up, e.face);
@@ -204,12 +206,14 @@ export function createCharacters(scene) {
     root.scale.setScalar(size);
   }
 
-  // In a boat the legs stay still and the arms row.
+  // In a boat the figure sits: legs straight out in front, arms rowing.
   function pose(e, t) {
     const afloat = e.figure.boat.visible;
     for (const { rotation, userData } of e.figure.joints)
       rotation.x =
-        afloat && userData.pivot === 'leg' ? 0 : limbSwing(t, userData.side, userData.pivot, e.walk);
+        afloat && userData.pivot === 'leg'
+          ? SEAT.legTurn
+          : limbSwing(t, userData.side, userData.pivot, e.walk);
   }
 
   function paint(e, look) {

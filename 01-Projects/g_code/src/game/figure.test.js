@@ -8,7 +8,10 @@ import {
   idleTurn,
   onWater,
   BOAT_PARTS,
-  BOAT_LIFT,
+  SEAT,
+  seatedDrop,
+  STREET_FIGURE_SIZE,
+  METRES_PER_BLOCK,
 } from './figure.js';
 import { NAMES } from './world.js';
 import { lookOf, PANTS, HURT } from './pixelPatterns.js';
@@ -70,13 +73,22 @@ describe('boats', () => {
     expect(onWater(undefined)).toBe(false);
   });
 
-  it('builds a boat under the feet that the figure stands in', () => {
-    const tops = BOAT_PARTS.map((p) => p.at[1] + p.size[1] / 2);
-    const bottoms = BOAT_PARTS.map((p) => p.at[1] - p.size[1] / 2);
-    expect(Math.min(...bottoms)).toBeCloseTo(0, 5);
+  it('seats the figure on the bench: hips on the seat, legs forward inside the hull, head above the sides', () => {
     const hull = BOAT_PARTS.find((p) => p.name === 'hull');
-    expect(hull.at[1] + hull.size[1] / 2).toBeLessThanOrEqual(BOAT_LIFT + 1e-9);
-    expect(Math.max(...tops)).toBeGreaterThan(BOAT_LIFT); // the sides rise above the floor
+    const bench = BOAT_PARTS.find((p) => p.name === 'bench');
+    expect(SEAT.y).toBeCloseTo(bench.at[1] + bench.size[1] / 2, 5); // the hips rest on top of the bench
+    const leg = FIGURE_PARTS.find((p) => p.name === 'legL');
+    const footReach = SEAT.z + leg.size[1]; // a leg turned forward reaches this far along z
+    expect(footReach).toBeLessThanOrEqual(hull.at[2] + hull.size[2] / 2);
+    expect(Math.abs(SEAT.legTurn)).toBeCloseTo(Math.PI / 2, 5);
+    expect(FIGURE_HEIGHT + seatedDrop()).toBeGreaterThan(
+      Math.max(...BOAT_PARTS.map((p) => p.at[1] + p.size[1] / 2)),
+    );
+    expect(Math.min(...BOAT_PARTS.map((p) => p.at[1] - p.size[1] / 2))).toBeCloseTo(0, 5);
     for (const p of BOAT_PARTS) expect(p.colour).toMatch(/^#[0-9a-f]{6}$/i);
+  });
+
+  it('makes a street figure a person of 1.75 m where one block is a 3 m storey', () => {
+    expect(FIGURE_HEIGHT * STREET_FIGURE_SIZE * METRES_PER_BLOCK).toBeCloseTo(1.75, 5);
   });
 });
