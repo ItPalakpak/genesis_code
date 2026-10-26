@@ -9,6 +9,7 @@
 // v7 has the same fields as v6; streets became windows onto one seamless planet-wide layout (2026-10-26), so
 // every street's ground changed and a v6 save's characters may stand on a building or in a canal until they move.
 // v8 has the same fields as v7; roads became two lanes wide (2026-10-26), so every street's ground changed again.
+// v9 has the same fields as v8; streets on planets with no civilization became wild land and trails (2026-10-26).
 import { TIERS, W, H } from './world.js';
 import { checkCustom, decorate, MAX_CUSTOM, STATS } from './custom.js';
 import {
@@ -22,7 +23,7 @@ import {
   isErased,
   checkRealmInput,
 } from './realms.js';
-export const SAVE_VERSION = 8;
+export const SAVE_VERSION = 9;
 const MAX_RECORDS = 5000;
 const MAX_PAGES = 150; // same as game/book.js
 const MAX_STORY_BEATS = 200; // same as game/story.js
@@ -210,7 +211,7 @@ function readStory(story) {
 // Throws before touching anything, so a bad file never half-loads.
 export function restore(data) {
   obj(data, 'save');
-  if (![1, 2, 3, 4, 5, 6, 7, SAVE_VERSION].includes(data.version))
+  if (![1, 2, 3, 4, 5, 6, 7, 8, SAVE_VERSION].includes(data.version))
     fail('unknown save version ' + data.version);
   const v3 = data.version >= 3;
   const multiverses = v3 ? readMultiverses(data.multiverses) : [ORIGINAL];

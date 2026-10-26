@@ -44,6 +44,8 @@ const outward = ({ dir, lane }) => {
 };
 
 export function streetRoads(g, seed) {
+  if (g.some((cell) => cell.n === NAMES.road && cell.label === 'trail'))
+    return { boxes: [], piers: new Set() }; // trails: no markings
   const frame = streetFrame(seed);
   const h = g.length / W;
   const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= h ? null : g[y * W + x]);

@@ -564,6 +564,14 @@
 .realm__desc:empty {
   display: none;
 }
+.realm__civ {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.realm__civ:empty {
+  display: none;
+}
 .dlg__textarea {
   resize: vertical;
   font: inherit;

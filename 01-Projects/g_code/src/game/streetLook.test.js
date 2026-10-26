@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { gen, NAMES, W, H, streetFrame, roadLane, ROAD_EVERY_X, ROAD_EVERY_Y } from './world.js';
-import { streetLook, dressStreet, streetBoats, seaField } from './streetLook.js';
+import { streetLook, dressStreet, streetBoats, seaField, wildStreet } from './streetLook.js';
+import { streetRoads } from './roads.js';
 import { plainLook, streetLandscape } from './space.js';
-import { PLANET_TYPES } from './planetTypes.js';
+import { PLANET_TYPES, planetCities } from './planetTypes.js';
 
 const KEY = 'st/look';
 const g = gen(0, KEY);
@@ -189,5 +190,22 @@ describe('two-lane roads', () => {
       for (const x of roadCols) expect(roadLane(gx0 + x, ROAD_EVERY_X)).toBeGreaterThanOrEqual(0);
       for (const y of roadRows) expect(roadLane(gy0 + y, ROAD_EVERY_Y)).toBeGreaterThanOrEqual(0);
     }
+  });
+});
+
+describe('streets on natural planets', () => {
+  it('grow building lots back into wild land and turn roads into unmarked trails', () => {
+    const key = 'wild/planet/4,6';
+    const look = streetLook(key, 'earthlike', NAMES.hills);
+    const wild = wildStreet(dressStreet(gen(0, key), key, look), look);
+    expect(wild.some((c) => c.n === NAMES.bld)).toBe(false);
+    const roads = wild.filter((c) => c.n === NAMES.road);
+    expect(roads.length).toBeGreaterThan(0);
+    expect(roads.every((c) => c.label === 'trail')).toBe(true);
+    expect(streetRoads(wild, key).boxes).toEqual([]);
+  });
+
+  it('builds no cities on a planet with no civilization', () => {
+    expect(planetCities(gen(1, 'wild/planet'), 'wild/planet', null)).toEqual([]);
   });
 });

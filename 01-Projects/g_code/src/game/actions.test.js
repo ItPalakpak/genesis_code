@@ -282,7 +282,8 @@ describe('realm panel helpers', () => {
       name: 'Mine',
       desc: 'Notes here',
       layer: 'Universe',
-      civ: expect.stringMatching(/ civilization$/),
+      civ: expect.stringMatching(/civilization/),
+      civAbout: expect.any(String),
       erased: false,
       edited: true,
     });
@@ -407,7 +408,9 @@ describe('going to a neighbouring street', () => {
 });
 
 describe('describing a realm', () => {
-  it("names the realm's civilization on the Kardashev scale", () => {
-    expect(describeRealm([{ x: 12, y: 8 }]).civ).toMatch(/^Type (0|I|II|III|IV|V) · [a-z-]+ civilization$/);
+  it("names the realm's civilization on the Kardashev scale, or says it has none, and explains it", () => {
+    const { civ, civAbout } = describeRealm([{ x: 12, y: 8 }]);
+    expect(civ).toMatch(/^(Type (0|I|II|III|IV|V) · [a-z-]+ civilization|No civilization · natural)$/);
+    expect(civAbout.length).toBeGreaterThan(20);
   });
 });

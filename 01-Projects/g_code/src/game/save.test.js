@@ -349,6 +349,13 @@ describe('save v4: the story', () => {
     expect(restore(data).story.book).toEqual(s.book);
   });
 
+  it('loads a v8 save (from before natural streets) with its story', () => {
+    const s = told();
+    const data = dataOf(s);
+    data.version = 8;
+    expect(restore(data).story.book).toEqual(s.book);
+  });
+
   it('loads a v7 save (from before two-lane roads) with its story', () => {
     const s = told();
     const data = dataOf(s);

@@ -104,6 +104,17 @@ export function dressStreet(g, seed, look, sea = () => (look.sea ? 1 : 0)) {
   });
 }
 
+// A street on a planet with no civilization: no city. Building lots grow back to wild land in the street's own park
+// colours, and roads are dirt trails (still on the same lines, so they meet the next street's trails).
+export const TRAIL = { c: '#8a7350', label: 'trail' };
+export function wildStreet(g, look) {
+  return g.map((cell, i) => {
+    if (cell.n === NAMES.bld) return { n: NAMES.grass, c: look.park[i % look.park.length], label: 'wilds' };
+    if (cell.n === NAMES.road) return { n: NAMES.road, ...TRAIL };
+    return cell;
+  });
+}
+
 // Boats out on a street's open sea: scenery, a few per street.
 export function streetBoats(g, key, look) {
   const boats = [];
