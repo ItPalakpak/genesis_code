@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { W, H } from './world.js';
+import { W, H, NAMES } from './world.js';
 import { state, hero, currentView } from './state.js';
 import { fight, tick, HURT_TICKS } from './sim.js';
 import { PACE } from './motion.js';
@@ -14,6 +14,19 @@ beforeEach(() => {
   state.frame = 0;
   state.chronicle = newChronicle();
 });
+
+// The street at the end of the starting path, with the view switched to it.
+const START_STREET = () => {
+  state.path = [
+    { x: 12, y: 8 },
+    { x: 25, y: 14 },
+    { x: 19, y: 9 },
+    { x: 23, y: 12 },
+    { x: 8, y: 8 },
+  ];
+  state.view = currentView();
+  return state.view;
+};
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -60,8 +73,9 @@ describe('tick', () => {
   it('a hunting character steps toward the controlled character, at a run', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.99); // no wandering, fights or flavour lines
     const npc = Object.assign(state.view.npcs[0], { x: 10, y: 20, rel: -2, hurt: 0 });
+    const before = Math.max(Math.abs(hero.x - 10), Math.abs(hero.y - 20));
     tick(1);
-    expect([npc.x, npc.y]).toEqual([11, 19]);
+    expect(Math.max(Math.abs(hero.x - npc.x), Math.abs(hero.y - npc.y))).toBe(before - 1); // one step closer
     expect(npc.step.ticks).toBe(PACE.run);
   });
 
@@ -124,5 +138,25 @@ describe('story beats from the simulation', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.99);
     tick(1);
     expect(state.chronicle.tick).toBe(1);
+  });
+});
+
+describe('routes on a street', () => {
+  it('walks round a building wall through its gap instead of through it', () => {
+    const view = START_STREET();
+    expect(view.L).toBe(0);
+    // a hand-made street: open ground, a wall of buildings at x = 10 with a gap at y = 20
+    view.g = Array.from({ length: W * H }, () => ({ n: NAMES.grass, c: '#4f8a3c' }));
+    for (let y = 0; y < H; y++) if (y !== 20) view.g[y * W + 10] = { n: NAMES.bld, c: '#8a5a44' };
+    vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    const npc = view.npcs[0];
+    Object.assign(npc, { x: 8, y: 5, tx: 12, ty: 5, rel: 0, hurt: 0, step: null, fleeing: false });
+    const visited = [];
+    for (let k = 0; k < 80 && npc.tx != null; k++) {
+      tick(1);
+      visited.push(view.g[npc.y * W + npc.x].n);
+    }
+    expect([npc.x, npc.y]).toEqual([12, 5]);
+    expect(visited).not.toContain(NAMES.bld);
   });
 });
