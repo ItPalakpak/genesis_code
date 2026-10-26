@@ -14,6 +14,7 @@ import {
 } from '../../game/space.js';
 import { glow, starfield, distantSky } from './env.js';
 import { blackHole, neutronStar, hotStar, redGiant, dustCloud } from './bodies.js';
+import { galaxyCivGroup } from './spaceCiv.js';
 
 const SPACE = 0x03030a;
 const CLOUD_STARS = 9000;
@@ -141,7 +142,7 @@ function decorations(seed) {
   return group;
 }
 
-export function buildGalaxy(view, seed) {
+export function buildGalaxy(view, seed, { civ = 0 } = {}) {
   const world = new THREE.Group();
   world.add(
     cloud(seed),
@@ -159,6 +160,9 @@ export function buildGalaxy(view, seed) {
       if (cell.n === NAMES.star) world.add(star(cell, x, y, seed));
       else if (cell.n === NAMES.dust) world.add(haze(x, y, seed));
     }
+  const stars = [];
+  view.g.forEach((cell, i) => cell.n === NAMES.star && stars.push({ x: i % W, y: Math.floor(i / W) }));
+  world.add(galaxyCivGroup(seed, civ, stars, (x, y) => onDisc(seed, x, y))); // Type III+ megastructures
   return {
     world,
     // Characters hover just above the warped disc.
