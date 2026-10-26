@@ -6,7 +6,7 @@ describe('steps', () => {
     const c = { x: 3, y: 4 };
     startStep(c, 4, 5, 10, PACE.walk);
     expect([c.x, c.y]).toEqual([4, 5]);
-    expect(c.step).toEqual({ x: 3, y: 4, at: 10, ticks: PACE.walk });
+    expect(c.step).toEqual({ x: 3, y: 4, at: 10, ticks: PACE.walk, motion: 'walk' });
   });
 
   it('is drawn part-way between the two tiles until the step is done', () => {

@@ -39,7 +39,7 @@ describe('fight', () => {
     Object.assign(b, { x: 11, y: 10, t: 15 });
     fight(a, b);
     expect([a.x, a.y]).toEqual([10, 10]);
-    expect(a.fleeing).toBe(true);
+    expect(a.act.kind).toBe('run');
     expect(a.tx).toBeLessThan(10); // away from b, who stands to the east
     vi.spyOn(Math, 'random').mockReturnValue(0.99);
     tick(1);
@@ -93,7 +93,10 @@ describe('tick', () => {
   it('clears the whole move target on arrival, so the next save still loads', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.99);
     const npc = Object.assign(state.view.npcs[0], { x: 10, y: 20, rel: 2, hurt: 0, tx: 11, ty: 21 });
-    tick(1);
+    for (let k = 0; k < 4; k++) {
+      tick(1);
+      expect(npc.tx === null).toBe(npc.ty === null); // a save needs both or neither
+    }
     expect([npc.x, npc.y, npc.tx, npc.ty]).toEqual([11, 21, null, null]);
   });
 
@@ -124,7 +127,7 @@ describe('story beats from the simulation', () => {
   it('marks a hunter attacking the hero as a hunt', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.01); // every adjacent rival pair fights
     const npc = Object.assign(state.view.npcs[0], { x: hero.x + 1, y: hero.y, rel: -2, hurt: 5 });
-    tick(1);
+    for (let k = 0; k < 6; k++) tick(1); // they square up, trade blows, then the fight is settled
     expect(
       state.chronicle.beats.some(
         (b) => b.kind === 'fight' && b.cause === 'hunt' && [b.a, b.b].includes(npc.id),
