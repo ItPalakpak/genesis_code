@@ -27,7 +27,7 @@ g_code/
 ├─ src/
 │  ├─ main.js              # entry point only: binds the UI, boots, starts the loops
 │  ├─ game/                # rules and data. No DOM; everything here is unit-tested
-│  │  ├─ world.js          # hashing, noise, map gen, names, mk(), tiers, duel(); space.js = 3D layout (street columns, biomes, plants, landscape, planet globe, discs, orbits, galaxy/universe shapes, bubbles, sky); pixelPatterns.js = tile/sprite pixel art as data
+│  │  ├─ world.js          # hashing, noise, map gen, names, mk(), tiers, duel(); space.js = 3D layout (street columns, biomes, plants, landscape, planet globe, discs, orbits, galaxy/universe shapes, bubbles, sky); pixelPatterns.js = tile (32×32) / sprite (16×24) pixel art as data
 │  │  ├─ state.js          # the one shared `state` object + hero + lookups (currentView, characterAt, fullName…)
 │  │  ├─ factions.js       # power systems + ceilings, factionsFor(), linkParents(), joinFactions()
 │  │  ├─ territory.js      # which faction holds each tile: seats, reach, wobbly borders; territoryOf() caches per map
@@ -234,6 +234,10 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - **Flying cars (2026-10-26):** `game/skyTraffic.js`, Type II+: lanes over the roads only (never over lots), north-south at 13.5
   (40.5 m, over the top flyovers), east-west at 15.5, a second tier 4 higher from Type III; keep right, gaps, turn at crossings and climb/drop to the new
   lane (1.5 blocks/s). Tallest structures are ~23 blocks, so lanes stay over roads. ADR [[0010-g-code-city-transport]].
+- **Block textures (2026-10-26):** `TILE` is 32 (was 16): bevelled bricks, four-pane windows with frames, lintels and sills, gravel
+  roofs with vents and skylights, asphalt aggregate and tar patches, pavement layers on road sides, grass blades, pebbles, wood
+  furrows, reflecting glass, brushed metal, bevelled stone. Patterns lay out on the old 16-grid (`S` = 2) plus fine detail.
+  The 2D map draws tiles at its own 16 px (`drawImage(..., T, T)`); sprites stay 16×24.
 - **Height bands (2026-10-26):** things that cross over junctions keep their own bands, bottom to top: monorail (elevated.js `BANDS`),
   suspended railway, north-south highway, east-west highway, flyovers (east-west then north-south), north-south sky lane,
   east-west sky lane. A test in elevated.test.js
