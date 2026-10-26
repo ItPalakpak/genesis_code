@@ -97,7 +97,7 @@ describe('a living street', () => {
 
   it('keeps everyone changing what they do: no activity runs on past its end', () => {
     const changes = new Map();
-    let last = new Map();
+    const last = new Map();
     for (let k = 0; k < 300; k++) {
       tick(1);
       for (const c of state.view.npcs) {
