@@ -1,20 +1,24 @@
-// Road design for a street, after real streets: a road is two 3 m lanes (two tiles) with a dashed white centre line,
-// zebra crossings on the tiles next to each junction, a plain box junction, kerbed sidewalks 1 m wide and 15 cm high
-// on the tiles beside the road, street lamps every few tiles, traffic lights at the crossings and the odd manhole.
-// Where water runs beside a lane, the lane is a timber pier or bridge instead: plank deck, posts and a railing.
+// Road design for a street, after real streets: a side street is two 3 m lanes (two tiles) with a dashed white centre
+// line; a main road four, with dashed white lines between the lanes that run the same way and a double yellow line
+// down the middle. Zebra crossings on the tiles next to each junction, a plain box junction, kerbed sidewalks 1 m
+// wide and 15 cm high on the tiles beside the road, street lamps every few tiles, traffic lights at the crossings and
+// the odd manhole. Where water runs beside a road's outer lane, that lane is a concrete bridge deck instead, on
+// concrete piers with a steel railing.
 // Lanes come from planet-wide street coordinates (world.js roadLane), so lines run on from one street into the next.
 // Output is boxes { x, y, z, w, h, d, mat, c }: centre in map-grid units (tile (x, y) spans x…x+1 and y…y+1 in z),
 // bottom level y above the street ground, size w × h × d in blocks (1 block = 3 m), plus the set of pier tiles.
 // With `live`, traffic light bulbs are left out of the boxes and listed in `lights` instead, so a view can switch
 // them on and off with the signal cycle (game/traffic.js).
-import { hs, NAMES, W, streetFrame, roadLane, ROAD_EVERY_X, ROAD_EVERY_Y } from './world.js';
-import { BARK } from './pixelPatterns.js';
+import { hs, NAMES, W, streetFrame, roadAt, roadLane, ROAD_EVERY_X, ROAD_EVERY_Y } from './world.js';
 
 const PAINT = ['plain', '#f2f2ee'];
 const KERB = ['stone', '#b9b6ad'];
 const POLE = ['metal', '#3a3f48'];
 const LAMP = ['glass', '#ffe08a'];
-const WOOD = [BARK, '#7a5a38'];
+const PAINT_YELLOW = ['plain', '#e8b030'];
+const CONCRETE = ['stone', '#a7a49c'];
+const STEEL = ['metal', '#8a9099'];
+export const BRIDGE_DECK = { name: 'stone', colour: '#a7a49c' }; // the street builder lays it in place of asphalt
 export const SIGNALS = ['#d23a2a', '#e8b030', '#3aa04a']; // red, amber, green: top to bottom
 
 const LINE = 0.04; // a 12 cm painted line
@@ -25,6 +29,7 @@ const LAMP_EVERY = 4; // tiles between street lamps (12 m)
 const LAMP_H = 2.5; // 7.5 m lamp post
 const LIGHT_H = 1.1; // traffic light pole, 3.3 m
 const RAIL_H = 0.35; // 1.05 m railing
+const DECK_THICK = 0.2; // the bridge deck, 60 cm (street.js lays it at the street's ground)
 const MANHOLE = 23; // about one asphalt tile in this many has a manhole
 
 const box = (out, [mat, c], x, y, z, w, h, d) => out.push({ x, y, z, w, h, d, mat, c });
@@ -40,18 +45,20 @@ export function junctionOffset(base, gx, gy) {
   return hs(`${base}:signal:${x},${y}`) % SIGNAL_CYCLE;
 }
 
-// A road tile's direction and lane: 'ns' (a road running north-south) or 'ew', lane 0 or 1, or a junction.
+// A road tile's direction, lane and road width: 'ns' (a road running north-south) or 'ew', lane 0 (west/north) to
+// width − 1, or a junction.
 export function roadKind(gx, gy) {
-  const across = roadLane(gx, ROAD_EVERY_X),
-    down = roadLane(gy, ROAD_EVERY_Y);
-  if (across >= 0 && down >= 0) return { dir: 'junction', lane: -1 };
-  if (across >= 0) return { dir: 'ns', lane: across };
-  if (down >= 0) return { dir: 'ew', lane: down };
+  const across = roadAt(gx, ROAD_EVERY_X),
+    down = roadAt(gy, ROAD_EVERY_Y);
+  if (across && down) return { dir: 'junction', lane: -1, width: 0 };
+  if (across) return { dir: 'ns', lane: across.lane, width: across.width };
+  if (down) return { dir: 'ew', lane: down.lane, width: down.width };
   return null;
 }
 
-// The step from a lane tile to the tile beside the road on its outer side (lane 0 is west/north, lane 1 east/south).
-const outward = ({ dir, lane }) => {
+// The step from an outer lane tile to the tile beside the road on its side, or null for an inner lane.
+const outward = ({ dir, lane, width }) => {
+  if (lane !== 0 && lane !== width - 1) return null;
   const sign = lane === 0 ? -1 : 1;
   return dir === 'ns' ? [sign, 0] : [0, sign];
 };
@@ -77,17 +84,17 @@ export function streetRoads(g, seed, { live = false } = {}) {
     if (cell.n === NAMES.road) {
       const kind = roadKind(gx, gy);
       if (!kind || kind.dir === 'junction') return;
-      const [ox, oy] = outward(kind);
-      if (isWater(x + ox, y + oy)) {
+      const out = outward(kind);
+      if (out && isWater(x + out[0], y + out[1])) {
         piers.add(i);
-        addPier(boxes, x, y, kind, [ox, oy]);
+        addPier(boxes, x, y, kind, out);
         return;
       }
       const ns = kind.dir === 'ns';
       const [ax, ay] = ns ? [0, 1] : [1, 0]; // along the road
       const nearJunction = [1, -1].some((s) => kindAt(x + ax * s, y + ay * s)?.dir === 'junction');
       if (nearJunction) addCrossing(boxes, x, y, ns);
-      else if (kind.lane === 0) addCentreDashes(boxes, x, y, ns);
+      else if (kind.lane < kind.width - 1) addLaneLine(boxes, x, y, ns, kind);
       if (!nearJunction && hs(seed + ':manhole:' + i) % MANHOLE === 0)
         box(boxes, POLE, x + 0.5, 0, y + 0.5, 0.3, 0.01, 0.3);
       return;
@@ -120,8 +127,15 @@ export function streetRoads(g, seed, { live = false } = {}) {
   return { boxes, piers, lights };
 }
 
-// Two white dashes on the line between the lanes (the east or south edge of lane 0).
-function addCentreDashes(out, x, y, ns) {
+// The line on a lane's east or south edge: two white dashes between lanes, or between the two lanes of a side
+// street; on a main road's middle, a double yellow line traffic may not cross.
+function addLaneLine(out, x, y, ns, { lane, width }) {
+  if (width > 2 && lane === width / 2 - 1) {
+    for (const off of [-LINE, LINE])
+      if (ns) box(out, PAINT_YELLOW, x + 1 + off, 0, y + 0.5, LINE, 0.01, 1);
+      else box(out, PAINT_YELLOW, x + 0.5, 0, y + 1 + off, 1, 0.01, LINE);
+    return;
+  }
   for (const start of [0.1, 0.6])
     if (ns) box(out, PAINT, x + 1, 0, y + start + DASH / 2, LINE, 0.01, DASH);
     else box(out, PAINT, x + start + DASH / 2, 0, y + 1, DASH, 0.01, LINE);
@@ -166,17 +180,24 @@ function addTrafficLight(out, x, y, dx, dy, live) {
   else bulbs.forEach((b, k) => box(out, ['plain', SIGNALS[k]], b.x, b.y, b.z, 0.06, 0.06, 0.06));
 }
 
-// A timber pier or bridge lane: posts down into the water and a railing along the open side. The deck itself is
-// drawn by the street builder in place of asphalt.
+// A bridge lane: concrete piers down into the water and a steel railing on a low concrete parapet along the open
+// side. The deck itself (BRIDGE_DECK) is drawn by the street builder in place of asphalt.
 function addPier(out, x, y, { dir }, [ox, oy]) {
   const ns = dir === 'ns';
   const edgeX = ox ? x + (ox > 0 ? 0.95 : 0.05) : null,
     edgeZ = oy ? y + (oy > 0 ? 0.95 : 0.05) : null;
-  for (const s of [0.05, 0.5, 0.95]) {
+  // a pier in the middle of the tile, from the bottom of the water up to the deck
+  box(out, CONCRETE, x + 0.5, -1, y + 0.5, 0.3, 1 - DECK_THICK, 0.3);
+  if (ns) {
+    box(out, CONCRETE, edgeX, 0, y + 0.5, 0.06, 0.1, 1); // parapet
+    box(out, STEEL, edgeX, RAIL_H - 0.03, y + 0.5, 0.04, 0.03, 1);
+  } else {
+    box(out, CONCRETE, x + 0.5, 0, edgeZ, 1, 0.1, 0.06);
+    box(out, STEEL, x + 0.5, RAIL_H - 0.03, edgeZ, 1, 0.03, 0.04);
+  }
+  for (const s of [0.1, 0.5, 0.9]) {
     const px = edgeX ?? x + s,
       pz = edgeZ ?? y + s;
-    box(out, WOOD, px, -1, pz, 0.08, 1 + RAIL_H, 0.08); // a post from the water up through the railing
+    box(out, STEEL, px, 0.1, pz, 0.03, RAIL_H - 0.1, 0.03); // railing posts
   }
-  if (ns) box(out, WOOD, edgeX, RAIL_H - 0.05, y + 0.5, 0.05, 0.05, 1);
-  else box(out, WOOD, x + 0.5, RAIL_H - 0.05, edgeZ, 1, 0.05, 0.05);
 }

@@ -71,16 +71,16 @@ describe('makeTraffic', () => {
     }
   });
 
-  it('drives on the right: northbound and eastbound traffic uses lane 1', () => {
+  it('drives on the right: northbound and eastbound traffic uses the east or south half of the road', () => {
     const key = KEYS[0];
     const { gx0, gy0 } = streetFrame(key);
     const traffic = makeTraffic(gen(0, key), key, 0);
     for (const v of traffic.vehicles) {
       const { x, y, dir } = vehicleSpot(traffic, v);
-      const lane =
-        dir[0] === 0 ? roadKind(gx0 + Math.floor(x), 0).lane : roadKind(0, gy0 + Math.floor(y)).lane;
-      if (dir[1] === -1 || dir[0] === 1) expect(lane).toBe(1);
-      else expect(lane).toBe(0);
+      const { lane, width } =
+        dir[0] === 0 ? roadKind(gx0 + Math.floor(x), 0) : roadKind(0, gy0 + Math.floor(y));
+      const secondHalf = lane >= width / 2;
+      expect(secondHalf).toBe(dir[1] === -1 || dir[0] === 1);
     }
   });
 
@@ -217,6 +217,28 @@ describe('live traffic lights', () => {
       expect(light.offset).toBeGreaterThanOrEqual(0);
       expect(light.offset).toBeLessThan(CYCLE);
       expect(light.bulbs).toHaveLength(3);
+    }
+  });
+});
+
+describe('main roads', () => {
+  it('carry two lanes each way, side by side, and both get traffic', () => {
+    for (const key of KEYS) {
+      const traffic = makeTraffic(gen(0, key), key, 0);
+      const pairs = [];
+      traffic.lanes.forEach((a, i) =>
+        traffic.lanes.forEach((b, j) => {
+          if (j > i && a.axis === b.axis && a.dir === b.dir && Math.abs(a.tile - b.tile) === 1)
+            pairs.push([i, j]);
+        }),
+      );
+      expect(pairs.length).toBeGreaterThan(0);
+      const used = new Set();
+      for (let t = 0; t < 30; t += 0.1) {
+        stepTraffic(traffic, t, 0.1);
+        for (const v of traffic.vehicles) if (!v.off) used.add(v.lane);
+      }
+      expect(pairs.some(([i, j]) => used.has(i) && used.has(j))).toBe(true);
     }
   });
 });

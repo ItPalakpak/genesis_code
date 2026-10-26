@@ -14,8 +14,9 @@ import {
   roadLane,
   ROAD_EVERY_X,
   ROAD_EVERY_Y,
-  ROAD_AT,
-  ROAD_WIDTH,
+  MAIN_WIDTH,
+  roadIndexOf,
+  roadWidth,
 } from './world.js';
 
 export const TUNNEL = { interior: 1.4, slab: 0.1 }; // 4.2 m high inside, 30 cm floor and roof
@@ -42,7 +43,7 @@ const mod = (v, n) => ((v % n) + n) % n;
 
 // Whether the road starting at planet-wide column/row `start` carries a subway line.
 const hasLine = (axis, start) => {
-  const index = (start - ROAD_AT) / (axis === 'ns' ? ROAD_EVERY_X : ROAD_EVERY_Y);
+  const index = roadIndexOf(start, axis === 'ns' ? ROAD_EVERY_X : ROAD_EVERY_Y);
   return mod(index, axis === 'ns' ? 2 : 3) === 0;
 };
 
@@ -59,10 +60,10 @@ export function stationCentres(first, length, every, at, half) {
 }
 
 // Stairs then skylights on open ground beside the platforms, in the middle five tiles of the station.
-function openingsFor(g, rows, axis, road, centre) {
+function openingsFor(g, rows, axis, road, width, centre) {
   const openings = [];
   const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= rows ? null : g[y * W + x]);
-  for (const side of [road - 1, road + ROAD_WIDTH]) {
+  for (const side of [road - 1, road + width]) {
     let count = 0;
     for (let k = centre - 2; k <= centre + 2 && count <= SKYLIGHTS; k++) {
       const [x, y] = axis === 'ns' ? [side, k] : [k, side];
@@ -83,16 +84,18 @@ export function streetSubway(g, seed, civ) {
   const lines = [];
   const add = (axis, road, first, across, length) => {
     const start = across + road;
-    const index = Math.round((start - ROAD_AT) / (axis === 'ns' ? ROAD_EVERY_X : ROAD_EVERY_Y));
+    const index = roadIndexOf(start, axis === 'ns' ? ROAD_EVERY_X : ROAD_EVERY_Y);
+    const width = roadWidth(index);
     const stations = stationCentres(first, length, SPACING[axis], STATION_AT[axis], STATION.half).map(
       (centre) => ({
         centre,
-        openings: openingsFor(g, rows, axis, road, centre),
+        openings: openingsFor(g, rows, axis, road, width, centre),
       }),
     );
     lines.push({
       axis,
       road,
+      width, // the road's lanes: the box runs under all of them
       first, // planet-wide along-coordinate of the street's edge (row 0 or column 0)
       length,
       floor: FLOORS[axis],
@@ -105,10 +108,10 @@ export function streetSubway(g, seed, civ) {
       stations,
     });
   };
-  for (let c = -1; c < W; c++)
+  for (let c = 1 - MAIN_WIDTH; c < W; c++)
     if (roadLane(frame.gx0 + c, ROAD_EVERY_X) === 0 && hasLine('ns', frame.gx0 + c))
       add('ns', c, frame.gy0, frame.gx0, rows);
-  for (let r = -1; r < rows; r++)
+  for (let r = 1 - MAIN_WIDTH; r < rows; r++)
     if (roadLane(frame.gy0 + r, ROAD_EVERY_Y) === 0 && hasLine('ew', frame.gy0 + r))
       add('ew', r, frame.gx0, frame.gy0, W);
   // An east-west station's shaft passes the north-south level on its way down: never through a north-south box.
@@ -126,7 +129,7 @@ export function streetSubway(g, seed, civ) {
 const stationAt = (line, along) => line.stations.find((s) => Math.abs(along - s.centre) < STATION.half);
 // The across-tiles a line's box takes at `along`: its two lanes, plus a platform each side at a station.
 const sectionAt = (line, along) =>
-  stationAt(line, along) ? [line.road - 1, line.road + ROAD_WIDTH + 1] : [line.road, line.road + ROAD_WIDTH];
+  stationAt(line, along) ? [line.road - 1, line.road + line.width + 1] : [line.road, line.road + line.width];
 // Whether tile (along, across) of a line's own axes lies inside its tunnel or station box.
 export function inSection(line, along, across) {
   const [from, to] = sectionAt(line, along + 0.5);
@@ -187,10 +190,10 @@ export function subwayBoxes(subway, ground) {
         put(mid, track, floorTop, 0.12, 0.02, 0.7, 'sleeper');
       }
       if (!station) continue;
-      put(mid, line.road + 1, roofAt - 0.03, 0.6, 0.03, 0.15, 'light');
+      put(mid, line.road + line.width / 2, roofAt - 0.03, 0.6, 0.03, 0.15, 'light');
       for (const [a, edge] of [
         [line.road - 1, line.road - 0.06],
-        [line.road + ROAD_WIDTH, line.road + ROAD_WIDTH + 0.06],
+        [line.road + line.width, line.road + line.width + 0.06],
       ]) {
         put(mid, a + 0.5, floorTop, 1, STATION.platformUp, 1, 'platform');
         put(mid, edge, floorTop + STATION.platformUp, 1, 0.01, 0.12, 'edge');
@@ -257,8 +260,10 @@ function travelled(every, t) {
 
 // The track a train runs on: like the roads above, trains keep right (north-south: southbound in the west lane;
 // east-west: eastbound in the south lane). Returns the track's centre across the line.
-export const trackAt = (line, dir) =>
-  line.axis === 'ns' ? line.road + (dir > 0 ? 0.5 : 1.5) : line.road + (dir > 0 ? 1.5 : 0.5);
+export const trackAt = (line, dir) => {
+  const centre = line.road + line.width / 2; // under (or over) the road's two middle lanes
+  return line.axis === 'ns' ? centre + (dir > 0 ? -0.5 : 0.5) : centre + (dir > 0 ? 0.5 : -0.5);
+};
 
 // The trains on a line at time t that reach into the street: [{ dir, centre, moving }], `centre` a local
 // along-coordinate. One train every second station on each track; the two tracks are a station apart.

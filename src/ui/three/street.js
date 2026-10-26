@@ -13,7 +13,7 @@ import {
   streetLandscape,
 } from '../../game/space.js';
 import { streetStructures, parkFeatures, featureCubes } from '../../game/structures.js';
-import { streetRoads } from '../../game/roads.js';
+import { streetRoads, BRIDGE_DECK } from '../../game/roads.js';
 import {
   onWater,
   FIGURE_PARTS,
@@ -44,7 +44,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 const PLANT_CUBE = 1 / 3; // plant cubes are a third of a tile, so a tree fits on its tile
 const WATER_TOP = 1; // canal and sea blocks end one block up
 const PLAZA = ['stone', '#8a8a90']; // the paving under every structure
-const DECK = { name: BARK, colour: '#9a7448', thick: 0.2 }; // a pier's plank deck, 60 cm
+const DECK = { ...BRIDGE_DECK, thick: 0.2 }; // a bridge lane's concrete deck, 60 cm
 // A small boat in plant cubes: [x, y, z, part], hull along x, mast and sail amidships.
 const BOAT = [
   [-1, 0, 0, 'hull'],

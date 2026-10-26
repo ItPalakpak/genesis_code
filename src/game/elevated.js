@@ -14,8 +14,9 @@ import {
   roadLane,
   ROAD_EVERY_X,
   ROAD_EVERY_Y,
-  ROAD_AT,
-  ROAD_WIDTH,
+  MAIN_WIDTH,
+  roadIndexOf,
+  roadWidth,
 } from './world.js';
 import { roadKind } from './roads.js';
 import { stationCentres, LINE_COLOURS, SUBWAY_PERIOD } from './subway.js';
@@ -53,7 +54,7 @@ const isTrail = (g) => g.some((cell) => cell.n === NAMES.road && cell.label === 
 // Which roads carry an elevated line: the north-south roads the subway leaves out, and every third east-west
 // road one past the subway's.
 const kindFor = (axis, start) => {
-  const index = (start - ROAD_AT) / (axis === 'ns' ? ROAD_EVERY_X : ROAD_EVERY_Y);
+  const index = roadIndexOf(start, axis === 'ns' ? ROAD_EVERY_X : ROAD_EVERY_Y);
   if (axis === 'ns') return mod(index, 2) === 1 ? 'monorail' : null;
   return mod(index, 3) === 1 ? 'hanging' : null;
 };
@@ -82,11 +83,12 @@ export function elevatedLines(g, seed, civ) {
     const start = across + road;
     const kind = kindFor(axis, start);
     if (!kind) return;
-    const index = Math.round((start - ROAD_AT) / (axis === 'ns' ? ROAD_EVERY_X : ROAD_EVERY_Y));
+    const index = roadIndexOf(start, axis === 'ns' ? ROAD_EVERY_X : ROAD_EVERY_Y);
     const line = {
       axis,
       kind,
       road,
+      width: roadWidth(index),
       first,
       length,
       colour: LINE_COLOURS[hs(`${frame.base}:sky:${axis}:${index}`) % LINE_COLOURS.length],
@@ -104,9 +106,9 @@ export function elevatedLines(g, seed, civ) {
     line.pylons = pylonSpots(line, frame);
     lines.push(line);
   };
-  for (let c = -1; c < W; c++)
+  for (let c = 1 - MAIN_WIDTH; c < W; c++)
     if (roadLane(frame.gx0 + c, ROAD_EVERY_X) === 0) add('ns', c, frame.gy0, frame.gx0, rows);
-  for (let r = -1; r < rows; r++)
+  for (let r = 1 - MAIN_WIDTH; r < rows; r++)
     if (roadLane(frame.gy0 + r, ROAD_EVERY_Y) === 0) add('ew', r, frame.gx0, frame.gy0, W);
   return lines;
 }
@@ -138,12 +140,12 @@ export function elevatedBoxes(lines, ground) {
         c: ELEVATED_COLOURS[kind] ?? line.colour,
       });
     const lv = LEVELS[line.kind];
-    const centre = line.road + ROAD_WIDTH / 2;
+    const centre = line.road + line.width / 2;
     for (const dir of [-1, 1])
       put(line.length / 2, centre + dir * TRACK_OFF, ground + lv.beam, line.length, lv.beamH, BEAM_W, 'beam');
     const decks = [
       [line.road - PLATFORM.out, line.road + PLATFORM.in],
-      [line.road + ROAD_WIDTH - PLATFORM.in, line.road + ROAD_WIDTH + PLATFORM.out],
+      [line.road + line.width - PLATFORM.in, line.road + line.width + PLATFORM.out],
     ];
     for (const k of line.pylons) {
       const at = k + 0.5;
@@ -152,7 +154,7 @@ export function elevatedBoxes(lines, ground) {
       if (stationOf(line, at)) {
         // a second, wider cross-head under the platforms
         const top = lv.floor - PLATFORM.deck;
-        put(at, centre, ground + top - 0.15, 0.3, 0.15, ROAD_WIDTH + 2 * PLATFORM.out, 'concrete');
+        put(at, centre, ground + top - 0.15, 0.3, 0.15, line.width + 2 * PLATFORM.out, 'concrete');
       }
     }
     for (const s of line.stations) {

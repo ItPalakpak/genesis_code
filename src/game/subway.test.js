@@ -58,7 +58,7 @@ describe('streetSubway', () => {
             expect([NAMES.grass, NAMES.sand]).toContain(g[o.y * W + o.x].n);
             const across = line.axis === 'ns' ? o.x : o.y,
               along = line.axis === 'ns' ? o.y : o.x;
-            expect([line.road - 1, line.road + 2]).toContain(across);
+            expect([line.road - 1, line.road + line.width]).toContain(across);
             expect(Math.abs(along - s.centre)).toBeLessThanOrEqual(STATION.half);
             if (!sides.has(o.side)) {
               sides.set(o.side, true);
@@ -90,8 +90,9 @@ describe('trainsAt', () => {
           expect(Math.abs(mine[i] - mine[i - 1])).toBeGreaterThan(TRAIN_LEN);
       }
     }
-    expect(trackAt(line, 1)).toBe(line.road + 0.5); // southbound in the west lane
-    expect(trackAt(line, -1)).toBe(line.road + 1.5);
+    const centre = line.road + line.width / 2;
+    expect(trackAt(line, 1)).toBe(centre - 0.5); // southbound on the west side of the middle
+    expect(trackAt(line, -1)).toBe(centre + 0.5);
   });
 
   it('waits at a station, then moves smoothly to the next without jumping', () => {

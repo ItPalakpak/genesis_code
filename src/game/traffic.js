@@ -5,7 +5,7 @@
 // junction's planet-wide place, so neighbouring streets agree on every light.
 // Units: map tiles (1 tile = 3 m) and seconds. Traffic is animation state: built from the street, never saved.
 // A lane's position `p` is the distance travelled along it from the edge it enters at; a vehicle's `p` is its centre.
-import { hs, rng, W, NAMES, streetFrame, roadLane, ROAD_EVERY_X, ROAD_EVERY_Y } from './world.js';
+import { hs, rng, W, NAMES, streetFrame, roadAt, ROAD_EVERY_X, ROAD_EVERY_Y } from './world.js';
 import { roadKind, junctionOffset, SIGNAL_CYCLE } from './roads.js';
 
 export { junctionOffset };
@@ -91,8 +91,8 @@ export const canWalk = (offset, roadAxis, t) => signalAt(offset, t)[roadAxis] ==
 const travel = (lane, coord) => (lane.dir > 0 ? coord : lane.length - coord);
 const coordOf = travel; // the same mapping both ways
 
-// Right-hand traffic: on a north-south road lane 0 (west) runs south and lane 1 (east) runs north; on an east-west
-// road lane 0 (north) runs west and lane 1 (south) runs east.
+// Right-hand traffic: on a north-south road the west half's lanes run south and the east half's north; on an
+// east-west road the north half runs west and the south half east. Main roads have two lanes each way.
 function buildLanes(g, frame) {
   const rows = g.length / W;
   const isRoad = (x, y) => g[y * W + x].n === NAMES.road;
@@ -115,13 +115,15 @@ function buildLanes(g, frame) {
     }
     lanes.push(lane);
   };
+  // the west/north half of a road (its first width / 2 lanes) runs south/west, the other half north/east
+  const firstHalf = (road) => road.lane < road.width / 2;
   for (let x = 0; x < W; x++) {
-    const lane = roadLane(frame.gx0 + x, ROAD_EVERY_X);
-    if (lane >= 0) add('ns', x, lane === 0 ? 1 : -1, rows, (y) => [x, y]);
+    const road = roadAt(frame.gx0 + x, ROAD_EVERY_X);
+    if (road) add('ns', x, firstHalf(road) ? 1 : -1, rows, (y) => [x, y]);
   }
   for (let y = 0; y < rows; y++) {
-    const lane = roadLane(frame.gy0 + y, ROAD_EVERY_Y);
-    if (lane >= 0) add('ew', y, lane === 0 ? -1 : 1, W, (x) => [x, y]);
+    const road = roadAt(frame.gy0 + y, ROAD_EVERY_Y);
+    if (road) add('ew', y, firstHalf(road) ? -1 : 1, W, (x) => [x, y]);
   }
   return lanes;
 }

@@ -14,6 +14,8 @@
 // loads: its six keep their saved state and the four new ones start where the street makes them.
 // v11 has the same fields as v10; building lots round highway interchanges on Type I+ streets became park
 // (2026-10-26), so a v10 save's characters there may stand on grass where a building was.
+// v12 has the same fields as v11; every second road became a four-lane main road (2026-10-26), so every street's
+// ground changed and a v11 save's characters may stand on a road or a lot until they move.
 import { TIERS, W, H, NPCS } from './world.js';
 import { checkCustom, decorate, MAX_CUSTOM, STATS } from './custom.js';
 import {
@@ -27,7 +29,7 @@ import {
   isErased,
   checkRealmInput,
 } from './realms.js';
-export const SAVE_VERSION = 11;
+export const SAVE_VERSION = 12;
 const MAX_RECORDS = 5000;
 const MAX_PAGES = 150; // same as game/book.js
 const MAX_STORY_BEATS = 200; // same as game/story.js
@@ -215,7 +217,7 @@ function readStory(story) {
 // Throws before touching anything, so a bad file never half-loads.
 export function restore(data) {
   obj(data, 'save');
-  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, SAVE_VERSION].includes(data.version))
+  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, SAVE_VERSION].includes(data.version))
     fail('unknown save version ' + data.version);
   const v3 = data.version >= 3;
   const multiverses = v3 ? readMultiverses(data.multiverses) : [ORIGINAL];

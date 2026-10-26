@@ -7,7 +7,7 @@ import { hasPattern, tileVariant, lookOf, SPRITE_H } from '../game/pixelPatterns
 import { tileCanvas, spriteCanvas } from './pixelArt.js';
 import { territoryOf } from '../game/territory.js';
 import { onWater, BOAT_PARTS } from '../game/figure.js';
-import { streetRoads, SIGNALS } from '../game/roads.js';
+import { streetRoads, SIGNALS, BRIDGE_DECK } from '../game/roads.js';
 import { VEHICLE_PARTS, PART_COLOURS, signalAt, vehicleSpot } from '../game/traffic.js';
 import { liveTraffic } from './traffic.js';
 import { spotOf } from '../game/crowd.js';
@@ -186,16 +186,16 @@ function paintTerritory(view) {
   return canvas;
 }
 
-// Street roads seen from above, matching the 3D street: pier planks, kerbs, the centre dashes and zebra crossings.
+// Street roads seen from above, matching the 3D street: bridge decks, kerbs, the lane lines and zebra crossings.
 // Painted once per map into its own canvas, like territory. Lamps and lights are left out: from above they are dots.
-const PLANKS = '#9a7448';
+const BRIDGE = BRIDGE_DECK.colour;
 function paintRoads(view, key) {
   const canvas = document.createElement('canvas');
   canvas.width = W * T;
   canvas.height = H * T;
   const ctx = canvas.getContext('2d');
   const { boxes, piers } = streetRoads(view.g, key);
-  ctx.fillStyle = PLANKS;
+  ctx.fillStyle = BRIDGE;
   for (const i of piers) ctx.fillRect((i % W) * T, Math.floor(i / W) * T, T, T);
   for (const b of boxes) {
     if (b.y < 0 || b.y > 0.1 || b.h > 0.1) continue; // posts, poles, lamp heads: not seen from above
@@ -292,9 +292,16 @@ function drawSubway(ctx, view) {
     ctx.globalAlpha = UNDERGROUND_ALPHA;
     for (const line of lines) {
       ctx.fillStyle = line.colour;
-      lineRect(ctx, line, 0, line.length, line.road, line.road + 2);
+      lineRect(ctx, line, 0, line.length, line.road, line.road + line.width);
       for (const s of line.stations)
-        lineRect(ctx, line, s.centre - STATION.half, s.centre + STATION.half, line.road - 1, line.road + 3);
+        lineRect(
+          ctx,
+          line,
+          s.centre - STATION.half,
+          s.centre + STATION.half,
+          line.road - 1,
+          line.road + line.width + 1,
+        );
     }
     ctx.globalAlpha = 1;
     for (const line of lines)
@@ -345,7 +352,14 @@ function drawElevated(ctx, view) {
       const from = s.centre - STATION_HALF,
         to = s.centre + STATION_HALF;
       lineRect(ctx, line, from, to, line.road - PLATFORM.out, line.road + PLATFORM.in);
-      lineRect(ctx, line, from, to, line.road + 2 - PLATFORM.in, line.road + 2 + PLATFORM.out);
+      lineRect(
+        ctx,
+        line,
+        from,
+        to,
+        line.road + line.width - PLATFORM.in,
+        line.road + line.width + PLATFORM.out,
+      );
     }
     ctx.fillStyle = line.colour;
     for (const dir of [1, -1]) {
@@ -354,7 +368,14 @@ function drawElevated(ctx, view) {
     }
     ctx.fillStyle = theme.ink;
     for (const k of line.pylons)
-      lineRect(ctx, line, k + 0.5 - PYLON, k + 0.5 + PYLON, line.road + 1 - PYLON, line.road + 1 + PYLON);
+      lineRect(
+        ctx,
+        line,
+        k + 0.5 - PYLON,
+        k + 0.5 + PYLON,
+        line.road + line.width / 2 - PYLON,
+        line.road + line.width / 2 + PYLON,
+      );
     for (const train of trainsAt(line, t)) {
       const across = trackAt(line, train.dir);
       ctx.fillStyle = theme.ink;
@@ -392,11 +413,19 @@ function drawHighways(ctx) {
   for (const layer of layers) {
     ctx.fillStyle = ctx.strokeStyle = HIGHWAY_COLOURS.deck;
     if (layer.road) {
-      const { axis, road } = layer.road;
+      const { axis, road, width } = layer.road;
+      const centre = road + width / 2;
       const line = { axis };
-      lineRect(ctx, line, 0, axis === 'ns' ? H : W, road - 0.05, road + 2.05);
+      lineRect(
+        ctx,
+        line,
+        0,
+        axis === 'ns' ? H : W,
+        centre - DECK.main / 2 - 0.05,
+        centre + DECK.main / 2 + 0.05,
+      );
       ctx.fillStyle = HIGHWAY_COLOURS.line;
-      lineRect(ctx, line, 0, axis === 'ns' ? H : W, road + 0.97, road + 1.03);
+      lineRect(ctx, line, 0, axis === 'ns' ? H : W, centre - 0.03, centre + 0.03);
     } else {
       ctx.lineWidth = DECK.lane * T;
       ctx.beginPath();

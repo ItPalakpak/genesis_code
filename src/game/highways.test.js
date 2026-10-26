@@ -27,12 +27,12 @@ describe('streetHighways', () => {
     expect(streetHighways(trails, AT_CROSSING, 2).lanes).toEqual([]);
   });
 
-  it('runs north-south highways at 15 m and east-west ones above them at 21 m, one lane each way', () => {
+  it('runs north-south highways and east-west ones above them over main roads, one lane each way', () => {
     const hw = hwOf(AT_CROSSING);
     expect(hw.roads).toEqual(
       expect.arrayContaining([
-        { axis: 'ns', road: 4 },
-        { axis: 'ew', road: 6 },
+        { axis: 'ns', road: 3, width: 4 },
+        { axis: 'ew', road: 5, width: 4 },
       ]),
     );
     for (const lane of hw.lanes) {
@@ -41,7 +41,7 @@ describe('streetHighways', () => {
       // right-hand traffic: southbound and westbound in the first lane, northbound and eastbound in the second
       const across = ns ? lane.pts[0].x - lane.road : lane.pts[0].y - lane.road;
       const second = ns ? lane.dir[1] < 0 : lane.dir[0] > 0;
-      expect(across).toBe(second ? 1.5 : 0.5);
+      expect(across).toBe(second ? 2.5 : 1.5); // either side of the main road's centre line
     }
     expect(LEVEL.ew - LEVEL.ns).toBeGreaterThanOrEqual(1.8); // room for a truck between the two decks
   });
@@ -112,7 +112,7 @@ describe('highwayBoxes', () => {
     const hw = streetHighways(g, AT_CROSSING, 1);
     const boxes = highwayBoxes(hw, g, AT_CROSSING, 2);
     expect(boxes.length).toBeGreaterThan(100);
-    const mainCentres = hw.roads.map((r) => ({ ...r, at: r.road + 1 }));
+    const mainCentres = hw.roads.map((r) => ({ ...r, at: r.road + r.width / 2 }));
     for (const b of boxes) {
       for (const v of [b.w, b.h, b.d]) expect(v).toBeGreaterThan(0);
       expect(b.c).toMatch(/^#[0-9a-f]{6}$/i);

@@ -54,7 +54,7 @@ g_code/
 │  │  ├─ narrator.js       # beats → chapters + prose (trait voices, callbacks, pacing); book.js keeps the pages
 │  │  ├─ sim.js            # fight() and tick(): NPC movement, fights, flavour lines
 │  │  ├─ actions.js        # player actions (zoom, move, talk…, addCustom); each returns a story line
-│  │  ├─ save.js           # save format v11 (+ story): snapshot() / restore() with full validation (v1–v10 load)
+│  │  ├─ save.js           # save format v12 (+ story): snapshot() / restore() with full validation (v1–v11 load)
 │  │  ├─ custom.js         # player-made characters: checkCustom(), decorate(), esc()
 │  │  └─ *.test.js         # Vitest tests next to each module
 │  ├─ ui/                  # DOM only: reads `state`, calls game/ functions
@@ -154,7 +154,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - **Hybrid world:** generated realms need no storage; `state.realms[key]` only exists for a realm the player named, described,
   added on a tile (`kind`, `gen`) or erased (`deleted`). Erasing removes the realm's views and every record below it.
   The original multiverse keeps bare keys (`root`, `12,8`…) so old saves and the starting path stay identical.
-- **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** v11 = v10 fields, made after lots round highway interchanges (Type I+) became park; v10 = v9 fields, made after streets got 10 NPCs (`npcCount`; a v9 street's 6 keep their state, the 4 new ones start fresh); v9 = v8 fields, made after natural planets' streets became wild land; v8 = v7 fields, made after roads became two lanes wide; v7 = v6 fields, made after streets became one seamless planet-wide layout (every street's ground changed); v6 = v5 fields, made after streets started following their planet (a v5 save's characters on an ocean-tile street may now stand on water); v5 = v4 fields, made after the 2026-10-26 terrain fix; v4 adds `story` (chronicle + pages); v3 adds `root`, `multiverses`, `realms`; v2 stores the path, hero x/y/tier/stats,
+- **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** v12 = v11 fields, made after every second road became a 4-lane main road; v11 = v10 fields, made after lots round highway interchanges (Type I+) became park; v10 = v9 fields, made after streets got 10 NPCs (`npcCount`; a v9 street's 6 keep their state, the 4 new ones start fresh); v9 = v8 fields, made after natural planets' streets became wild land; v8 = v7 fields, made after roads became two lanes wide; v7 = v6 fields, made after streets became one seamless planet-wide layout (every street's ground changed); v6 = v5 fields, made after streets started following their planet (a v5 save's characters on an ocean-tile street may now stand on water); v5 = v4 fields, made after the 2026-10-26 terrain fix; v4 adds `story` (chronicle + pages); v3 adds `root`, `multiverses`, `realms`; v2 stores the path, hero x/y/tier/stats,
   per visited view each NPC's x/y/tier/stats/rel/move target (matched by list index), and a separate `custom` list per view
   (name, colour, faction + numbers). v1–v3 load (they begin a new Chapter I). Not saved: possession, `hurt`, notes.
 - **Changing world generation breaks old saves silently** (NPCs matched by index). Bump `SAVE_VERSION` when `mk`/`gen` output changes; the map fingerprint test in world.test.js fails when it does.
@@ -170,8 +170,10 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - Game keys pause while a dialog is open or a text field has focus (`isTyping` in ui/dom.js). Closing a panel must blur
   focus inside it, or keys stay paused. Search covers only seen/made realms (the world is ~infinite); names repeat, so results show the tile.
 - **Real scale on the street:** 1 block = one 3 m storey; a street figure is 1.75 m (`STREET_FIGURE_SIZE` ≈ 0.39 of the planet-layer
-  figure). Roads are 6 m (two lanes), sidewalks 1 m × 15 cm, lamps 7.5 m. In a boat a figure sits (`SEAT`: hips on the bench,
-  legs turned forward), in 3D and on neighbours' figures. Pier lanes (water beside them) are plank decks over water.
+  figure). Side streets are 6 m (two lanes), main roads 12 m (four, double yellow line in the middle), sidewalks 1 m × 15 cm,
+  lamps 7.5 m. In a boat a figure sits (`SEAT`: hips on the bench, legs turned forward), in 3D and on neighbours' figures.
+  An outer lane with water beside it is a concrete bridge deck (`BRIDGE_DECK`) on concrete piers with a steel railing (no wood).
+  Everything that follows roads takes the road's own width (`line.width`, `roadAt(...).width`), never a fixed 2.
 - **Civilization (ADR [[0009-g-code-kardashev-civilizations]]):** `civLevel(root, path)` → 0–5 or null (natural). Builders get
   `ctx = { around, civ }` from scene.js. From the Planet layer up characters are map pins (`usesPin`). Natural streets: `wildStreet`
   (lots → wild land, roads → trails, no road furniture). Advanced street kinds come from `structureTypesFor(civ)`.
@@ -190,7 +192,8 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   Tile labels (`cell.label`, e.g. 'lava sea') show in the hint; `cell.n` stays the kind. Floating islands, clouds and sky islands carry
   no `pick`, so clicks pass through them. Building tiles are a stone plaza at `GROUND` with structure cubes on top; `stand()` uses `tops`.
 - **Seamless streets and horizon (2026-10-26):** a street is a 40×26 window onto one planet-wide layout (`streetFrame` in world.js:
-  two-tile (two-lane) roads every 10 columns / 8 rows via `roadLane`, noise wrapping east-west at 1600 tiles); coastlines come from the planet's ocean tiles (`seaField`).
+  roads every 10 columns / 8 rows via `roadAt`/`roadLane`: even stretches are 4-lane main roads (one tile wider each side), odd ones
+  2-lane side streets, so blocks are 7×5; noise wrapping east-west at 1600 tiles); coastlines come from the planet's ocean tiles (`seaField`).
   Keys ending in '@gen' keep their own layout. The 3D street draws `neighbourStreets` round it: ring 1 in full (plain-block standing
   characters), ring 2 as one plain block per tile, all in one block set; the hills ring only fills gaps (poles, erased).
   Neighbour views are built but never stored in `state.views`. Camera max distance 90 keeps the world's edge inside the fog.
