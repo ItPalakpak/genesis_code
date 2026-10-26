@@ -1,4 +1,5 @@
 // Pure world generation: seeded hashing, noise, maps, names and view contents. No DOM, no shared state.
+import { factionsFor, joinFactions } from './factions.js';
 // Tier index t is what the game compares; codes follow the VS Battles style, names are what players see.
 export const TIERS = [
   ['11-C', 'Microscopic'],
@@ -229,8 +230,6 @@ export function gen(L, seed) {
   return g;
 }
 export const SYL = ['ka', 'ri', 'to', 've', 'lun', 'mar', 'zel', 'dra', 'si', 'or', 'ex', 'an', 'thu', 'vi'],
-  ADJ = ['Crimson', 'Azure', 'Obsidian', 'Golden', 'Silent', 'Eternal'],
-  NOUN = ['Order', 'Dominion', 'Clan', 'Concord', 'Empire', 'Syndicate'],
   FC = ['#e0533d', '#3d8be0', '#e0c13d', '#8e5be0', '#3dc98e', '#e07fb0'];
 export const FLAV = [
   ['spill into the market in a brawl', 'shutter their stalls early, wary of what is coming'],
@@ -274,16 +273,19 @@ export function placeName(L, key) {
 export const cap = (s) => s[0].toUpperCase() + s.slice(1);
 export function mk(L, key) {
   const r = rng(hs(key + 'n')),
-    fac = [],
     used = [];
+  // Factions now come from factions.js. These are the draws the old 6×6 faction names took; keeping them keeps
+  // every NPC's name, place and stats (and so old saves) exactly as before.
   for (let i = 0; i < 3; i++) {
     let k;
     do {
       k = Math.floor(r() * 6);
     } while (used.includes(k));
     used.push(k);
-    fac.push({ n: ADJ[k] + ' ' + NOUN[Math.floor(r() * 6)], c: FC[k], m: CR[Math.floor(r() * 6)] });
+    r();
+    r();
   }
+  const fac = factionsFor(L, key);
   const npcs = [];
   for (let i = 0; i < 6; i++) {
     const nm = cap(
@@ -307,5 +309,6 @@ export function mk(L, key) {
       home: placeName(L, key),
     });
   }
+  joinFactions(npcs, fac, L, key);
   return { L, g: gen(L, key), npcs, fac, name: placeName(L, key) };
 }

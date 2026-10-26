@@ -6,6 +6,7 @@
 // Seeds: same as the key, except a realm re-made with "Add realm" carries '@gen', so its whole subtree is regenerated.
 import { keyP, mk, gen, placeName, P, NAMES, W } from './world.js';
 import { streetBiome, tintParks } from './space.js';
+import { factionsFor, linkParents } from './factions.js';
 
 export const ORIGINAL = 'root';
 export const TOP = 5; // layer index of a multiverse
@@ -103,8 +104,13 @@ function decorate(world, view, root, path) {
 }
 
 export function buildView(world, root, path) {
-  const view = mk(layerOf(path), seedKey(world.realms, root, path));
+  const seed = seedKey(world.realms, root, path);
+  const view = mk(layerOf(path), seed);
   const key = realmKey(root, path);
+  if (path.length) {
+    const upperL = view.L + 1;
+    linkParents(view.fac, factionsFor(upperL, seedKey(world.realms, root, path.slice(0, -1))), upperL, seed);
+  }
   if (view.L === 0) view.g = tintParks(view.g, streetBiome(key)); // same key as the 3D view, so both agree
   view.baseG = view.g;
   decorate(world, view, root, path);

@@ -2,6 +2,7 @@
 import { ORIGINAL, realmKey, realmName, buildView } from './realms.js';
 import { newChronicle, record } from './story.js';
 import { newBook } from './book.js';
+import { powerSystem } from './factions.js';
 
 export const hero = {
   id: 'hero',
@@ -55,6 +56,9 @@ export const characters = () => [...state.view.npcs, hero];
 export const characterAt = (x, y) => characters().find((c) => c.x === x && c.y === y);
 export const colourOf = (c) => c.col || state.view.fac[c.f].c;
 export const factionName = (c) => (c.hero ? 'Wanderer' : c.f < 0 ? 'Independent' : state.view.fac[c.f].n);
+// The power system a character trains: their own, else their faction's. The hero and unaligned custom characters have none.
+export const powerOf = (c, view = state.view) =>
+  powerSystem(c.ps || (c.f >= 0 && !c.hero ? view.fac[c.f].ps : null));
 export const fullName = (c) => (c.f < 0 ? c.name : `${c.name} of the ${factionName(c)}`);
 
 // Records a story beat for an event in the current realm. `a`/`b` are characters; names are kept for the narrator,

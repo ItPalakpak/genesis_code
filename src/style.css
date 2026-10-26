@@ -179,6 +179,18 @@ canvas[hidden] {
   margin-top: 10px;
   color: var(--muted);
 }
+.dossier__power {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+}
+.factions {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.factions__item + .factions__item {
+  margin-top: 8px;
+}
 .card__rule {
   border: 0;
   border-top: 2px solid var(--ink);

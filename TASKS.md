@@ -23,6 +23,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] Factions: random names on every layer, power systems (Ki, Prana, Aura, Mana, Psionics, Cultivation, Divinity, Void) with realm ceilings, factions sworn to a faction one layer up, ~1 in 6 NPCs unaligned; dossier shows power + ceiling + sworn-to, side card lists the realm's factions; hero Unbound; no save change; 251 tests (2026-10-26)
 - [x] Park tiles take the street's biome colour (snow, sand, deep green) in 2D and 3D, set in `buildView` so the map fingerprint and saves are unchanged; 239 tests (2026-10-26)
 - [x] Landscapes: streets get a biome (temperate/desert/snowy/tropical) with block trees, bushes and flowers on park tiles and a 14-tile ring of hills, lakes and mountains round the city; planets get trees by latitude, snow caps, drifting block clouds and an atmosphere glow (2026-10-26)
 - [x] Suns can't be entered (`canEnter` in actions.js); in 3D the cores of suns, black holes, pulsars, hot stars, red giants and quasars swallow clicks (`userData.solid`); 237 tests (2026-10-26)
