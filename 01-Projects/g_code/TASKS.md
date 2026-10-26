@@ -7,7 +7,6 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
-- [ ] S7 Flying cars in sky lanes (Type II+); speed check; docs + ADR 0010
 
 ## Backlog
 - [ ] Tie civilization level to factions, tiers and the story (today it is scenery and a label)
@@ -28,6 +27,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] S7 Flying cars (Type II+, second tier from III) in sky lanes over the roads, 3D + 2D; simulation < 0.1 ms/frame (render fps unmeasured: pane throttled); ADR [[0010-g-code-city-transport]]; 428 tests (2026-10-26)
 - [x] S6 Highways (Type I+): elevated highways over every 8th north-south road (15 m) and every 6th east-west road (21 m), cloverleaf interchanges (outer ramps + 270° loops) where they cross, land round them cleared to park (save v11), cars that keep gaps, take ramps and merge; 3D (turned/tilted decks and cars) and 2D; 422 tests. Stack interchange for higher levels not built: cloverleaf on every level (2026-10-26)
 - [x] S5 Elevated railways (Type I+): monorails over odd north-south roads, suspended skytrains over every third east-west road, slim centre-line pylons clear of junctions and crossings, covered stations, 3-car trains on the shared planet-wide timetable; 3D and 2D; subway/elevated 3D drawing shared (`rails.js`); 412 tests (2026-10-26)
 - [x] S4 Subway: lines under every 2nd north-south / 3rd east-west road at two depths, stations with platforms, stairs and glass skylights on open ground, 4-car trains on a planet-wide timetable (same trains on neighbouring streets), `U` / Underground button: see-through street in 3D, tunnels + trains on the 2D map; 407 tests (2026-10-26)
