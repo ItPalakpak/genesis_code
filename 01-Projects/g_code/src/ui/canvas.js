@@ -13,6 +13,14 @@ import { liveTraffic } from './traffic.js';
 import { spotOf } from '../game/crowd.js';
 import { streetSubway, trainsAt, trackAt, TRAIN, TRAIN_LEN, STATION } from '../game/subway.js';
 import { civLevel } from '../game/civilization.js';
+import {
+  elevatedLines,
+  ELEVATED_TRAIN,
+  ELEVATED_TRAIN_LEN,
+  PYLON,
+  PLATFORM,
+  STATION_HALF,
+} from '../game/elevated.js';
 import { undergroundShown } from './underground.js';
 import { stepPosition } from '../game/motion.js';
 import { swims, flightHeight } from '../game/behaviour.js';
@@ -27,6 +35,7 @@ let showTerritory = true;
 let territoryLayer = { g: null, canvas: null };
 let roadLayer = { g: null, canvas: null, lights: [] };
 let subwayLayer = { g: null, subway: null };
+let elevatedLayer = { g: null, lines: [] };
 
 // F key: show or hide faction territory on the 2D map.
 export function toggleTerritory() {
@@ -319,6 +328,53 @@ function drawSubway(ctx, view) {
       }
 }
 
+const STATION_DECK = '#b3b0a8';
+
+// Elevated railways from above: covered platforms each side at stations, the twin beams in the line's colour, pylon
+// tops between them and the trains on (or under) the beams. Drawn over the traffic: they are above it.
+function drawElevated(ctx, view) {
+  if (elevatedLayer.g !== view.g)
+    elevatedLayer = { g: view.g, lines: elevatedLines(view.g, view.seed, civLevel(state.root, state.path)) };
+  const t = liveTraffic()?.t ?? 0;
+  for (const line of elevatedLayer.lines) {
+    ctx.fillStyle = STATION_DECK;
+    for (const s of line.stations) {
+      const from = s.centre - STATION_HALF,
+        to = s.centre + STATION_HALF;
+      lineRect(ctx, line, from, to, line.road - PLATFORM.out, line.road + PLATFORM.in);
+      lineRect(ctx, line, from, to, line.road + 2 - PLATFORM.in, line.road + 2 + PLATFORM.out);
+    }
+    ctx.fillStyle = line.colour;
+    for (const dir of [1, -1]) {
+      const across = trackAt(line, dir);
+      lineRect(ctx, line, 0, line.length, across - 0.09, across + 0.09);
+    }
+    ctx.fillStyle = theme.ink;
+    for (const k of line.pylons)
+      lineRect(ctx, line, k + 0.5 - PYLON, k + 0.5 + PYLON, line.road + 1 - PYLON, line.road + 1 + PYLON);
+    for (const train of trainsAt(line, t)) {
+      const across = trackAt(line, train.dir);
+      ctx.fillStyle = theme.ink;
+      lineRect(
+        ctx,
+        line,
+        train.centre - ELEVATED_TRAIN_LEN / 2,
+        train.centre + ELEVATED_TRAIN_LEN / 2,
+        across - 0.42,
+        across + 0.42,
+      );
+      for (let car = 0; car < ELEVATED_TRAIN.cars; car++) {
+        const start =
+          train.centre - ELEVATED_TRAIN_LEN / 2 + car * (ELEVATED_TRAIN.carLen + ELEVATED_TRAIN.gap);
+        ctx.fillStyle = '#e9e6df';
+        lineRect(ctx, line, start + 0.05, start + ELEVATED_TRAIN.carLen - 0.05, across - 0.36, across + 0.36);
+        ctx.fillStyle = line.colour;
+        lineRect(ctx, line, start + 0.05, start + ELEVATED_TRAIN.carLen - 0.05, across - 0.08, across + 0.08);
+      }
+    }
+  }
+}
+
 function drawFrame(ctx) {
   const v = state.view;
   for (let y = 0; y < H; y++) {
@@ -336,6 +392,7 @@ function drawFrame(ctx) {
     drawRoads(ctx, v);
     drawTraffic(ctx);
     drawSubway(ctx, v);
+    drawElevated(ctx, v);
   }
   if (showTerritory) drawTerritory(ctx, v);
   if (state.picked) {

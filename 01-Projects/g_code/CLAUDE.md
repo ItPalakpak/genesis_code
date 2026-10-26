@@ -40,6 +40,7 @@ g_code/
 │  │  ├─ roads.js          # road design from lanes: centre dashes, zebra crossings, kerbs, lamps, traffic lights, piers
 │  │  ├─ traffic.js        # vehicles, lanes, signal cycle, following, turns; crowd.js = passers-by on sidewalks and crossings
 │  │  ├─ subway.js         # subway lines under main roads, stations + openings, planet-wide train timetable, tunnel boxes
+│  │  ├─ elevated.js       # monorails (north-south) and suspended trains (east-west) on pylons over roads, Type I+
 │  │  ├─ islands.js        # floating island shapes; where they float over planets and in street skies
 │  │  ├─ motion.js         # steps that take time (from, at, ticks, motion); paths.js = Dijkstra routes round buildings/water
 │  │  ├─ behaviour.js      # activities with phases: idle, walk (wade/swim/climb out, row), run+breath, fight, fly (takeoff/cruise/land)
@@ -206,6 +207,12 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   park features are left out (`open` in street.js). East-west shafts never pass through a north-south box. Trains follow one
   timetable from planet-wide places (7 s run, 5 s dwell, cosine start/stop) on the street's live clock. Underground view (`ui/underground.js`):
   `layer.underground(on)` makes every material not under a `keepSolid` group faint (opacity 0.07, no depth write) and lifts the tunnel roofs.
+- **Elevated railways (2026-10-26):** `game/elevated.js`, Type I+ only, on the roads the subway leaves out (odd north-south roads:
+  monorail riding twin beams at 7.8–9.2 m; every third east-west road one past the subway's: suspended cars hanging 8.6–11.4 m
+  under beams at 11.9 m). Pylons (48 cm) stand on the centre line every 4 tiles, never in a junction or on a crossing (a bus each side
+  still fits); stations are 24 m covered decks over the road edges (kept inside the kerb strip, so off the buildings), halfway
+  between subway stations. Trains use subway.js `trainsAt` (any line with `spacing`, `stationAt`, `trainLen`, `phase`). 3D drawing
+  for both railways is shared in `ui/three/rails.js` (`boxMeshes`, `railTrains`). No stairs up to the elevated stations yet.
 - **Suns can't be entered** (`canEnter`). 3D clicks: `userData.solid` swallows, `userData.pick` gives a tile, anything else passes through.
 - Hunters (relation ≤ −2) still run at the controlled character and keep fighting it; see the backlog item about hunters.
 - `Empower` caps at the last tier (High Multiverse) and stats at 99. Relation is clamped to −3…+3. Street (L=0) is the deepest layer.
