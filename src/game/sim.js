@@ -3,6 +3,7 @@ import { duel, tierLabel, W, H, FLAV } from './world.js';
 import { state, hero, characters, fullName, tell } from './state.js';
 import { advance } from './story.js';
 import { PACE, startStep, stepDone } from './motion.js';
+import { findPath, nearestOpen } from './paths.js';
 
 export const HURT_TICKS = 4;
 
@@ -42,32 +43,51 @@ const rivals = (a, b) => a.f !== b.f || a.f < 0 || (a.rel <= -2 && b === hero) |
 const causeOf = (a, b) => ((a.rel <= -2 && b === hero) || (b.rel <= -2 && a === hero) ? 'hunt' : 'brawl');
 const adjacent = (a, b) => Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1;
 
-// The loser of a fight runs: a few tiles straight away from the winner, at a run, then slows down again.
+// The loser of a fight runs: to an open tile a few tiles away from the winner, at a run, then slows down again.
 const FLEE_TILES = 5;
+const WANDER_CHANCE = 0.15; // per idle tick, the chance of setting off somewhere
+const WANDER_TILES = 7;
 function runFrom(c, from) {
   const away = (a, b) => Math.sign(a - b) || (Math.random() < 0.5 ? -1 : 1);
-  c.tx = clamp(c.x + away(c.x, from.x) * FLEE_TILES, 0, W - 1);
-  c.ty = clamp(c.y + away(c.y, from.y) * FLEE_TILES, 0, H - 1);
+  const spot = nearestOpen(
+    state.view,
+    clamp(c.x + away(c.x, from.x) * FLEE_TILES, 0, W - 1),
+    clamp(c.y + away(c.y, from.y) * FLEE_TILES, 0, H - 1),
+  ) || { x: c.x, y: c.y };
+  c.tx = spot.x;
+  c.ty = spot.y;
   c.fleeing = true;
 }
 
-// One step toward (dx, dy) at the character's pace; a step in progress must finish first.
-function stepBy(c, dx, dy, pace) {
-  const x = clamp(c.x + dx, 0, W - 1),
-    y = clamp(c.y + dy, 0, H - 1);
-  if (x !== c.x || y !== c.y) startStep(c, x, y, state.frame, pace);
+// One step along the route to (tx, ty) at `pace`; returns false when there is no way there.
+function stepToward(c, tx, ty, pace) {
+  const route = findPath(state.view, c, { x: tx, y: ty });
+  if (!route) return false;
+  if (route.length) startStep(c, route[0].x, route[0].y, state.frame, pace);
+  return true;
+}
+
+const arrive = (c) => {
+  c.tx = null;
+  c.ty = null;
+  c.fleeing = false;
+};
+
+// Somewhere to walk to: a random open tile not far away.
+function pickDestination(c) {
+  const spot = nearestOpen(
+    state.view,
+    clamp(c.x + Math.round((Math.random() * 2 - 1) * WANDER_TILES), 0, W - 1),
+    clamp(c.y + Math.round((Math.random() * 2 - 1) * WANDER_TILES), 0, H - 1),
+  );
+  if (spot && (spot.x !== c.x || spot.y !== c.y)) [c.tx, c.ty] = [spot.x, spot.y];
 }
 
 function moveNpc(c) {
   if (!stepDone(c, state.frame)) return; // still on its way to the tile it set out for
   if (c.fleeing && c.tx != null) {
     if (c.hurt > 0) c.hurt--;
-    stepBy(c, Math.sign(c.tx - c.x), Math.sign(c.ty - c.y), PACE.run);
-    if (c.x === c.tx && c.y === c.ty) {
-      c.tx = null;
-      c.ty = null;
-      c.fleeing = false;
-    }
+    if (!stepToward(c, c.tx, c.ty, PACE.run) || (c.x === c.tx && c.y === c.ty)) arrive(c);
     return;
   }
   if (c.hurt > 0) {
@@ -75,18 +95,16 @@ function moveNpc(c) {
     return;
   }
   if (c.rel <= -2) {
-    c.tx = state.controlled.x;
-    c.ty = state.controlled.y;
+    // a hunter chases the controlled character, to the nearest spot it can reach
+    const spot = nearestOpen(state.view, state.controlled.x, state.controlled.y) || state.controlled;
+    c.tx = spot.x;
+    c.ty = spot.y;
   }
   if (c.tx != null) {
-    stepBy(c, Math.sign(c.tx - c.x), Math.sign(c.ty - c.y), c.rel <= -2 ? PACE.run : PACE.walk);
-    if (c.x === c.tx && c.y === c.ty) {
-      c.tx = null;
-      c.ty = null;
-    }
-  } else if (Math.random() < 0.4) {
-    stepBy(c, Math.floor(Math.random() * 3 - 1), Math.floor(Math.random() * 3 - 1), PACE.walk);
-  }
+    const reached = c.x === c.tx && c.y === c.ty;
+    if (reached || !stepToward(c, c.tx, c.ty, c.rel <= -2 ? PACE.run : PACE.walk)) arrive(c);
+    else if (c.x === c.tx && c.y === c.ty) arrive(c);
+  } else if (Math.random() < WANDER_CHANCE) pickDestination(c);
 }
 
 // One world step at tempo `speed` (0 = paused). Returns the story lines it produced, in order.
