@@ -108,6 +108,11 @@ export function showHint(tile) {
           : ' – finest layer');
 }
 
+// Hint for a neighbouring street under the mouse in 3D (from streetAt; null when there is none).
+export function showStreetHint(street) {
+  $('hint').textContent = street ? `${street.name} – double-click to walk across` : '';
+}
+
 export function showTip(c, event) {
   const tip = $('tip');
   if (!c) {

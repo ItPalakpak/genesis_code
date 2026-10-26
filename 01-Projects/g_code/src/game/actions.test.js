@@ -27,6 +27,8 @@ import {
   describeRealm,
   targetTile,
   goTo,
+  streetAt,
+  goToStreet,
 } from './actions.js';
 
 const someone = () => ({
@@ -357,5 +359,48 @@ describe('story beats from actions', () => {
         (b) => b.kind === 'world' && b.action === 'new-multiverse' && b.name === 'Story Sky',
       ),
     ).toBe(true);
+  });
+});
+
+describe('going to a neighbouring street', () => {
+  const START = [
+    { x: 12, y: 8 },
+    { x: 25, y: 14 },
+    { x: 19, y: 9 },
+    { x: 23, y: 12 },
+  ];
+  const onStreet = (x, y) => {
+    state.path = START.concat({ x, y });
+    state.view = currentView();
+  };
+
+  it('walks into the street next door and lands on the tile that was double-clicked', () => {
+    onStreet(10, 5);
+    const name = streetAt(1, -1).name;
+    const line = goToStreet(1, -1, 3, 7);
+    expect(state.path[4]).toMatchObject({ x: 11, y: 4 });
+    expect(state.path.slice(0, 4)).toEqual(START);
+    expect(state.view.name).toBe(name);
+    expect([hero.x, hero.y]).toEqual([3, 7]);
+    expect(line).toContain(name);
+  });
+
+  it('wraps round the planet east-west', () => {
+    onStreet(39, 5);
+    goToStreet(1, 0, 0, 0);
+    expect(state.path[4]).toMatchObject({ x: 0, y: 5 });
+  });
+
+  it('refuses past the poles, onto erased streets and away from the street layer', () => {
+    onStreet(10, 0);
+    expect(streetAt(0, -1)).toBeNull();
+    expect(goToStreet(0, -1, 0, 0)).toBe('There is no street over there to go to.');
+    expect(state.path[4]).toMatchObject({ x: 10, y: 0 });
+    deleteRealmAt(START.concat({ x: 11, y: 0 }));
+    onStreet(10, 0);
+    expect(streetAt(1, 0)).toBeNull();
+    state.path = START;
+    state.view = currentView();
+    expect(streetAt(1, 0)).toBeNull();
   });
 });

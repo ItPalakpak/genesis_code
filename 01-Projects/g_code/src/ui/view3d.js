@@ -1,9 +1,9 @@
 // 2D/3D switch (the "3D view (V)" button and V key) and the mouse on the 3D map.
 // Three.js loads on the first switch to 3D, so the 2D game starts without it.
 import { state, characterAt } from '../game/state.js';
-import { zoomIn, clickTile } from '../game/actions.js';
+import { zoomIn, clickTile, streetAt, goToStreet } from '../game/actions.js';
 import { act } from './input.js';
-import { showHint, showTip, clearHover } from './panels.js';
+import { showHint, showStreetHint, showTip, clearHover } from './panels.js';
 import { $ } from './dom.js';
 
 const ON_LABEL = '3D view (V)';
@@ -44,14 +44,20 @@ async function toggle3D() {
 
 const wasDrag = (e) => !pressedAt || Math.hypot(e.clientX - pressedAt.x, e.clientY - pressedAt.y) > DRAG_PX;
 
-// Same behaviour as the 2D map: hover shows the hint and tooltip, click selects, double-click enters.
+// Same behaviour as the 2D map: hover shows the hint and tooltip, click selects, double-click enters. On a
+// street, the streets round it (tiles with `street`) only take a double-click, which walks across into them.
 function bindMouse(map) {
   map.addEventListener('pointerdown', (e) => {
     pressedAt = { x: e.clientX, y: e.clientY };
   });
   map.addEventListener('mousemove', (e) => {
-    const tile = (state.hover = scene.tileAt(e));
+    const tile = scene.tileAt(e);
+    state.hover = tile?.street ? null : tile; // Z dives into the street you are in, never a neighbour's tile
     if (!tile) return clearHover();
+    if (tile.street) {
+      $('tip').style.display = 'none';
+      return showStreetHint(streetAt(tile.street.dx, tile.street.dy));
+    }
     showHint(tile);
     showTip(characterAt(tile.x, tile.y), e);
   });
@@ -61,13 +67,14 @@ function bindMouse(map) {
   });
   map.addEventListener('click', (e) => {
     const tile = scene.tileAt(e);
-    if (wasDrag(e) || !tile) return;
+    if (wasDrag(e) || !tile || tile.street) return;
     state.picked = tile; // the Realm panel acts on the last clicked tile
     act(clickTile)(tile.x, tile.y);
   });
   map.addEventListener('dblclick', (e) => {
     const tile = scene.tileAt(e);
     if (wasDrag(e) || !tile) return;
+    if (tile.street) return act(goToStreet)(tile.street.dx, tile.street.dy, tile.x, tile.y);
     state.hover = tile;
     act(zoomIn)();
   });

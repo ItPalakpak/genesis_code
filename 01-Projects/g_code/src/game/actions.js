@@ -51,6 +51,26 @@ export function jumpTo(depth) {
   return enter(p.x, p.y);
 }
 
+// The street `dx`, `dy` planet tiles away from the current one (the planet wraps east-west), or null when there is
+// none: not on a street, past a pole, or erased.
+export function streetAt(dx, dy) {
+  if (state.view.L !== 0) return null;
+  const { x, y } = state.path[state.path.length - 1];
+  const step = { x: (((x + dx) % W) + W) % W, y: y + dy };
+  if (step.y < 0 || step.y >= H) return null;
+  const path = state.path.slice(0, -1).concat(step);
+  if (realms.isErased(state, state.root, path)) return null;
+  return { path, name: realmPathName(path) };
+}
+
+// Walks across into a neighbouring street (double-click it in 3D), arriving on its tile (x, y).
+export function goToStreet(dx, dy, x, y) {
+  const street = streetAt(dx, dy);
+  if (!street) return 'There is no street over there to go to.';
+  state.path = street.path;
+  return enter(x, y);
+}
+
 export function move(dx, dy) {
   const c = state.controlled;
   c.x = clamp(c.x + dx, 0, W - 1);
