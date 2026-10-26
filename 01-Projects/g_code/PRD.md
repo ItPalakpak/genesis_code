@@ -24,6 +24,10 @@ Rex, for fun and exploration. No outside users, no deadline.
    Space layers also carry decorations you can see but not enter (dead planets, comets, black holes, pulsars, quasars,
    folds, pocket dimensions, wormholes…), and every universe has its own 3D shape (amoeba, strip, warped box, ring, saddle).
    Streets sit in a biome with trees and land round the city; planets have trees, snow caps and clouds. Suns can't be entered.
+   Since 2026-10-26: planets have an atmosphere type (8 kinds, colouring them in 2D and 3D) and a size; bigger ones carry
+   block cities, and floating islands hang over them. A street follows its planet and the tile it sits on (an ocean tile is
+   a sea street), and its building tiles hold varied structures (28 types). 3D characters are block figures that face
+   where they walk.
 3. **Add your own characters (new):** place a custom character in a chosen area, planet, universe or any other layer, with name, tier, stats, faction.
 4. **Plain-language tiers (new):** show names like "Athlete" or "Superhuman" instead of codes like `10-A`.
 5. **Characters, factions, story log, actions (have):** Talk, Provoke, Challenge, Empower, Possess, Release.
