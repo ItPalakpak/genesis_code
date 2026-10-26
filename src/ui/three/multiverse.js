@@ -14,6 +14,7 @@ import {
 } from '../../game/space.js';
 import { glow, starfield } from './env.js';
 import { fold, wormhole, pocketDimension, farBubbles, dustCloud } from './bodies.js';
+import { multiverseCivGroup } from './spaceCiv.js';
 
 const SPACE = 0x05030c;
 const MEMBRANE = '#cfd0ff';
@@ -140,11 +141,12 @@ function decorations(list, seed) {
   return group;
 }
 
-export function buildMultiverse(view, seed) {
+export function buildMultiverse(view, seed, { civ = 0 } = {}) {
   const world = new THREE.Group();
   const list = bubbles(seed);
   for (const b of list) world.add(bubble(b, seed));
   world.add(membranes(view), starfield(seed), pickFloor(), decorations(list, seed));
+  world.add(multiverseCivGroup(civ, list)); // Type V lattice between the bubbles
   return {
     world,
     stand(x, y) {

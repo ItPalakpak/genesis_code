@@ -2,7 +2,7 @@
 // so clicks still reach the map. Star System: a Dyson swarm circling the sun, a partial Dyson sphere, stations and
 // ships flying between the planets. Galaxy: a ringworld, stars caged in Dyson spheres and fleets crossing between stars.
 import * as THREE from 'three';
-import { systemCiv, galaxyCiv } from '../../game/spaceCiv.js';
+import { systemCiv, galaxyCiv, universeCiv, multiverseCiv } from '../../game/spaceCiv.js';
 import { hs, rng } from '../../game/world.js';
 
 const PANEL = 0x3a5a9a;
@@ -175,5 +175,81 @@ export function galaxyCivGroup(seed, civ, stars, onDisc) {
       s.ship.rotateY(-Math.PI / 2);
     }
   };
+  return g;
+}
+
+// A star-gate: a glowing ring standing on its point, turning slowly.
+function gate(size) {
+  const g = new THREE.Group();
+  g.add(
+    new THREE.Mesh(
+      new THREE.TorusGeometry(size, size * 0.12, 8, 32),
+      new THREE.MeshLambertMaterial({ color: METAL }),
+    ),
+  );
+  g.add(
+    new THREE.Mesh(
+      new THREE.TorusGeometry(size * 0.85, size * 0.05, 6, 32),
+      new THREE.MeshBasicMaterial({ color: ENGINE }),
+    ),
+  );
+  return g;
+}
+
+// `nodes` = web junction tiles; `pointAt(x, y)` = where a tile sits in the universe's 3D shape.
+export function universeCivGroup(seed, civ, nodes, pointAt) {
+  const g = new THREE.Group();
+  const info = universeCiv(seed, civ, nodes);
+  if (!info) return g;
+  const spots = info.gates.map((n) => pointAt(n.x, n.y));
+  const rings = spots.map((spot) => {
+    const ring = gate(0.6);
+    ring.position.copy(spot);
+    g.add(ring);
+    return ring;
+  });
+  const ships = info.routes.map((route) => {
+    const ship = craft(0.3);
+    g.add(ship);
+    return { ship, from: spots[route.from], to: spots[route.to], t: 0, speed: route.speed };
+  });
+  g.userData.tick = (dt) => {
+    for (const ring of rings) ring.rotation.y += dt * 0.3;
+    for (const s of ships) {
+      s.t = (s.t + s.speed * dt) % 1;
+      s.ship.position.lerpVectors(s.from, s.to, s.t);
+      s.ship.lookAt(s.to);
+      s.ship.rotateY(-Math.PI / 2);
+    }
+  };
+  return g;
+}
+
+// `list` = the bubble universes ({ x, y, z, r }): glowing links between neighbours, a gate where each meets a bubble.
+export function multiverseCivGroup(civ, list) {
+  const g = new THREE.Group();
+  const info = multiverseCiv(civ, list);
+  if (!info) return g;
+  const beam = new THREE.MeshBasicMaterial({ color: ENGINE, transparent: true, opacity: 0.55 });
+  const up = new THREE.Vector3(0, 1, 0);
+  for (const [i, j] of info.links) {
+    const a = new THREE.Vector3(list[i].x, list[i].y, list[i].z),
+      b = new THREE.Vector3(list[j].x, list[j].y, list[j].z);
+    const dir = b.clone().sub(a);
+    const length = dir.length() - list[i].r - list[j].r;
+    if (length <= 0) continue;
+    dir.normalize();
+    const start = a.clone().addScaledVector(dir, list[i].r);
+    const link = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, length, 6), beam);
+    link.quaternion.setFromUnitVectors(up, dir);
+    link.position.copy(start).addScaledVector(dir, length / 2);
+    g.add(link);
+    for (const end of [start, start.clone().addScaledVector(dir, length)]) {
+      const ring = gate(0.5);
+      ring.position.copy(end);
+      ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+      g.add(ring);
+    }
+  }
   return g;
 }

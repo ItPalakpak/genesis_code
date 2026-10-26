@@ -2,7 +2,9 @@
 // Star System, Type II and up: a Dyson swarm (thousands of collectors circling the sun; we draw a few hundred), stations
 // on their own orbits and ships flying between the planets; Type III and up add a partial Dyson sphere, a lattice shell
 // round the sun. Galaxy, Type III and up: a ringworld round one star, stars caged in Dyson spheres (dimmed) and fleets
-// crossing between stars. Pure data from the realm's key; nothing is saved.
+// crossing between stars. Universe, Type IV: star-gates on the cosmic web's junctions, ships passing between them.
+// Multiverse, Type V: a lattice of links joining the bubble universes, a gate at each end. Pure data from the realm's
+// key; nothing is saved.
 import { hs, rng } from './world.js';
 
 export function systemCiv(key, civ) {
@@ -36,4 +38,38 @@ export function galaxyCiv(key, civ, stars) {
       speed: 0.05 + r() * 0.08,
     })),
   };
+}
+
+// `nodes` are the cosmic web's junction tiles (space.js webNodes); gates sit on some of them.
+export function universeCiv(key, civ, nodes) {
+  if (civ < 4 || nodes.length < 2) return null;
+  const r = rng(hs(key + ':universeciv'));
+  const pool = nodes.slice();
+  const gates = [];
+  for (let k = 0; k < Math.min(8, pool.length); k++)
+    gates.push(pool.splice(Math.floor(r() * pool.length), 1)[0]);
+  const routes = Array.from({ length: civ * 2 }, () => {
+    const a = Math.floor(r() * gates.length);
+    return {
+      from: a,
+      to: (a + 1 + Math.floor(r() * (gates.length - 1))) % gates.length,
+      speed: 0.04 + r() * 0.05,
+    };
+  });
+  return { gates, routes };
+}
+
+// `count` bubble universes: Type V joins each to its nearest neighbours (pairs of indexes, each pair once).
+export function multiverseCiv(civ, centres) {
+  if (civ < 5 || centres.length < 2) return null;
+  const pairs = new Set();
+  centres.forEach((c, i) => {
+    const near = centres
+      .map((o, j) => [j, Math.hypot(o.x - c.x, o.y - c.y, o.z - c.z)])
+      .filter(([j]) => j !== i)
+      .sort((a, b) => a[1] - b[1])
+      .slice(0, 2);
+    for (const [j] of near) pairs.add(i < j ? i + ',' + j : j + ',' + i);
+  });
+  return { links: [...pairs].map((p) => p.split(',').map(Number)) };
 }
