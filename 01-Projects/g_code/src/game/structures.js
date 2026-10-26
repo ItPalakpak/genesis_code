@@ -4,6 +4,7 @@
 // units (tile (x, y) spans x…x+1, y…y+1), bottom level y above the street's ground, size s (1 = a block; 0.5 and
 // 0.25 for detail), and the material and colour it is drawn in. Pure data from the street's seed: street.js draws it.
 import { hs, rng, NAMES, P, W } from './world.js';
+import { BARK } from './pixelPatterns.js';
 
 const MAX_SIDE = 5; // no rectangle wider than this, so big lots hold several structures
 const EPS = 1e-6;
@@ -33,6 +34,7 @@ const PARTS = {
   lamp: ['glass', '#ffe08a'],
   grass: [NAMES.grass, '#5a9644'],
   water: [NAMES.water, P.water[0]],
+  wood: [BARK, '#8a5a34'],
 };
 export const STRUCTURE_PARTS = Object.keys(PARTS);
 
@@ -606,4 +608,51 @@ export function streetStructures(g, key) {
     structures.push({ kind, rect, cubes: b.cubes });
   }
   return { structures, tops };
+}
+
+// Park features on park tiles that have no plant: fountains, lamp posts and benches. { x, y, kind } per tile.
+const FEATURES = [
+  ['fountain', 0.05],
+  ['lamp', 0.12],
+  ['bench', 0.18],
+];
+export function parkFeatures(g, key, planted) {
+  const out = [];
+  g.forEach((cell, i) => {
+    if (cell.n !== NAMES.grass || planted.has(i)) return;
+    const roll = (hs(key + ':feature:' + i) % 1000) / 1000;
+    const hit = FEATURES.find(([, upTo]) => roll < upTo);
+    if (hit) out.push({ x: i % W, y: Math.floor(i / W), kind: hit[0] });
+  });
+  return out;
+}
+
+// The cubes of one park feature on tile (x, y), like a structure's; `water` colours a fountain.
+export function featureCubes({ x, y, kind }, water = P.water[0]) {
+  const b = builder(rng(hs(kind + x + ',' + y)));
+  const cx = x + 0.5,
+    cz = y + 0.5;
+  if (kind === 'fountain') {
+    // A 4 × 4 rim of quarter blocks, two high, round a sunken pool, and a spout in the middle.
+    for (let i = 0; i < 4; i++)
+      for (let k = 0; k < 4; k++) {
+        const px = x + (i + 0.5) * 0.25,
+          pz = y + (k + 0.5) * 0.25;
+        const rim = i === 0 || i === 3 || k === 0 || k === 3;
+        b.add(px, 0, pz, 0.25, rim ? 'stone' : 'water');
+        if (rim) b.add(px, 0.25, pz, 0.25, 'stone');
+      }
+    b.column(cx, cz, 0.25, 0.75, 'stone', 0.25);
+    b.add(cx, 0.75, cz, 0.25, 'water');
+  } else if (kind === 'lamp') {
+    b.column(cx, cz, 0, 1.5, 'dark', 0.25);
+    b.add(cx, 1.5, cz, 0.25, 'lamp');
+  } else {
+    b.box(x + 0.25, x + 0.75, 0.25, 0.5, y + 0.375, y + 0.625, 'wood', 0.25, false);
+    b.box(x + 0.25, x + 0.75, 0.5, 0.75, y + 0.625, y + 0.875, 'wood', 0.25, false); // backrest
+    b.add(x + 0.375, 0, cz, 0.25, 'dark');
+    b.add(x + 0.625, 0, cz, 0.25, 'dark');
+  }
+  for (const c of b.cubes) if (c.mat === NAMES.water) c.c = water;
+  return b.cubes;
 }

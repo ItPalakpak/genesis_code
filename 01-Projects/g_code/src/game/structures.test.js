@@ -1,6 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { gen, NAMES, W } from './world.js';
-import { lotRects, buildingLots, streetStructures, STRUCTURE_TYPES } from './structures.js';
+import {
+  lotRects,
+  buildingLots,
+  streetStructures,
+  STRUCTURE_TYPES,
+  parkFeatures,
+  featureCubes,
+} from './structures.js';
 import { hasPattern } from './pixelPatterns.js';
 
 const streets = Array.from({ length: 12 }, (_, i) => 'struct' + i);
@@ -87,5 +94,42 @@ describe('streetStructures', () => {
       expect(g[i].n).toBe(NAMES.bld);
       expect(top).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('park features', () => {
+  it('puts fountains, lamps and benches only on park tiles without a plant', () => {
+    const kinds = new Set();
+    for (const key of streets) {
+      const g = gen(0, key);
+      const planted = new Set(g.flatMap((c, i) => (c.n === NAMES.grass && i % 2 ? [i] : [])));
+      for (const f of parkFeatures(g, key, planted)) {
+        const i = f.y * W + f.x;
+        expect(g[i].n).toBe(NAMES.grass);
+        expect(planted.has(i)).toBe(false);
+        kinds.add(f.kind);
+      }
+    }
+    expect([...kinds].sort()).toEqual(['bench', 'fountain', 'lamp']);
+  });
+
+  it('builds each feature inside its tile from drawable quarter blocks, fountains with water', () => {
+    for (const kind of ['fountain', 'lamp', 'bench']) {
+      const cubes = featureCubes({ x: 3, y: 4, kind }, '#123456');
+      expect(cubes.length).toBeGreaterThan(0);
+      for (const c of cubes) {
+        expect(hasPattern(c.mat)).toBe(true);
+        expect(c.s).toBe(0.25);
+        expect(c.x).toBeGreaterThan(3);
+        expect(c.x).toBeLessThan(4);
+        expect(c.z).toBeGreaterThan(4);
+        expect(c.z).toBeLessThan(5);
+      }
+    }
+    const water = featureCubes({ x: 3, y: 4, kind: 'fountain' }, '#123456').filter(
+      (c) => c.mat === NAMES.water,
+    );
+    expect(water.length).toBeGreaterThan(0);
+    expect(water.every((c) => c.c === '#123456')).toBe(true);
   });
 });
