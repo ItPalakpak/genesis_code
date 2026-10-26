@@ -1,10 +1,11 @@
-// Mouse on the map, keyboard (WASD/arrows, Z/X, F territory) and the on-screen pad.
+// Mouse on the map, keyboard (WASD/arrows, Z/X, F territory, U underground) and the on-screen pad.
 import { state, characterAt } from '../game/state.js';
 import { zoomIn, zoomOut, jumpTo, move, clickTile } from '../game/actions.js';
 import { tileFromEvent, toggleTerritory } from './canvas.js';
 import { render, showHint, showTip, clearHover } from './panels.js';
 import { report } from './story.js';
 import { $ } from './dom.js';
+import { toggleUnderground } from './underground.js';
 
 const KEY_MOVES = {
   w: [0, -1],
@@ -29,6 +30,12 @@ function flipTerritory() {
   const shown = toggleTerritory();
   $('terr').setAttribute('aria-pressed', String(shown));
   report(shown ? 'Faction territory shown (F).' : 'Faction territory hidden (F).');
+}
+
+function flipUnderground() {
+  const shown = toggleUnderground();
+  $('ug').setAttribute('aria-pressed', String(shown));
+  report(shown ? 'Underground view on: the subway shows under the street (U).' : 'Underground view off (U).');
 }
 
 export function bindInput({ isTyping }) {
@@ -62,6 +69,7 @@ export function bindInput({ isTyping }) {
     } else if (key === 'z') act(zoomIn)();
     else if (key === 'x') act(zoomOut)();
     else if (key === 'f') flipTerritory();
+    else if (key === 'u') flipUnderground();
   });
 
   document.querySelectorAll('.pad button').forEach((b) => {
@@ -74,4 +82,5 @@ export function bindInput({ isTyping }) {
   $('zi').onclick = act(zoomIn);
   $('zo').onclick = act(zoomOut);
   $('terr').onclick = flipTerritory;
+  $('ug').onclick = flipUnderground;
 }

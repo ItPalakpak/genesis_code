@@ -7,7 +7,6 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
-- [ ] S4 Subway: lines under main roads, station stairs, skylights, `U` underground view
 - [ ] S5 Trains: monorail + hanging train on pylons (Type I+)
 - [ ] S6 Interchanges: elevated highways every few streets, stack/cloverleaf where two cross (Type I+)
 - [ ] S7 Flying cars in sky lanes (Type II+); speed check; docs + ADR 0010
@@ -31,6 +30,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] S4 Subway: lines under every 2nd north-south / 3rd east-west road at two depths, stations with platforms, stairs and glass skylights on open ground, 4-car trains on a planet-wide timetable (same trains on neighbouring streets), `U` / Underground button: see-through street in 3D, tunnels + trains on the 2D map; 407 tests (2026-10-26)
 - [x] S3 Crowd and more NPCs: 24/32/40 passers-by (Type 0/I/II+) walk the sidewalks, turn at corners and cross at zebras only on the crossed road's red; block figures in 3D (instanced, swinging limbs), tiny figures in 2D; drivers stop for them. Streets have 10 real NPCs (first 6 unchanged, golden test); save v10, v9 streets with 6 load (checked with a real v9 browser save); 398 tests (2026-10-26)
 - [x] S2 Vehicles in 3D and 2D: car, taxi, van, bus, truck, motorbike, bicycle (one InstancedMesh per part, `ui/three/traffic.js`; rectangles from above in 2D), traffic light bulbs switch with the signal in both views (`streetRoads(..., { live: true })`); one shared live traffic per street (`ui/traffic.js`, paused at tempo 0); vehicles drive off the street edge and come back in (no wrap-round gridlock); 390 tests. FPS not measured (browser pane hidden) (2026-10-26)
 - [x] S1 Traffic logic (`game/traffic.js`): right-hand lanes from the road layout, junction signal cycle (offset from the planet-wide junction, so neighbours agree), safe gaps and smooth braking, stop on red/amber, don't block the box, left/right turns (left yields to oncoming), stop for people, turn round at water; none on natural streets; 387 tests (2026-10-26)

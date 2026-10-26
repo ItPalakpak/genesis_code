@@ -11,6 +11,9 @@ import { streetRoads, SIGNALS } from '../game/roads.js';
 import { VEHICLE_PARTS, PART_COLOURS, signalAt, vehicleSpot } from '../game/traffic.js';
 import { liveTraffic } from './traffic.js';
 import { spotOf } from '../game/crowd.js';
+import { streetSubway, trainsAt, trackAt, TRAIN, TRAIN_LEN, STATION } from '../game/subway.js';
+import { civLevel } from '../game/civilization.js';
+import { undergroundShown } from './underground.js';
 import { stepPosition } from '../game/motion.js';
 import { swims, flightHeight } from '../game/behaviour.js';
 import { worldTime } from './clock.js';
@@ -23,6 +26,7 @@ const EDGE = 2; // px of border drawn inside a tile where the holder changes
 let showTerritory = true;
 let territoryLayer = { g: null, canvas: null };
 let roadLayer = { g: null, canvas: null, lights: [] };
+let subwayLayer = { g: null, subway: null };
 
 // F key: show or hide faction territory on the 2D map.
 export function toggleTerritory() {
@@ -256,6 +260,65 @@ function drawTerritory(ctx, view) {
   ctx.drawImage(territoryLayer.canvas, 0, 0);
 }
 
+const UNDERGROUND_ALPHA = 0.45;
+
+// A rectangle across a line: `along` from..to, `across` from..to, in tiles, turned to the line's axis.
+function lineRect(ctx, line, along0, along1, across0, across1) {
+  const [x0, x1, y0, y1] =
+    line.axis === 'ns' ? [across0, across1, along0, along1] : [along0, along1, across0, across1];
+  ctx.fillRect(x0 * T, y0 * T, (x1 - x0) * T, (y1 - y0) * T);
+}
+
+// The subway on the 2D map: station entrances always (a sign in the line's colour on the stairs, glass on the
+// skylights); in the underground view also the tunnels, stations and trains under the streets.
+function drawSubway(ctx, view) {
+  if (subwayLayer.g !== view.g)
+    subwayLayer = { g: view.g, subway: streetSubway(view.g, view.seed, civLevel(state.root, state.path)) };
+  const { lines } = subwayLayer.subway;
+  if (undergroundShown()) {
+    const t = liveTraffic()?.t ?? 0;
+    ctx.globalAlpha = UNDERGROUND_ALPHA;
+    for (const line of lines) {
+      ctx.fillStyle = line.colour;
+      lineRect(ctx, line, 0, line.length, line.road, line.road + 2);
+      for (const s of line.stations)
+        lineRect(ctx, line, s.centre - STATION.half, s.centre + STATION.half, line.road - 1, line.road + 3);
+    }
+    ctx.globalAlpha = 1;
+    for (const line of lines)
+      for (const train of trainsAt(line, t)) {
+        const across = trackAt(line, train.dir);
+        ctx.fillStyle = theme.ink;
+        lineRect(
+          ctx,
+          line,
+          train.centre - TRAIN_LEN / 2,
+          train.centre + TRAIN_LEN / 2,
+          across - 0.42,
+          across + 0.42,
+        );
+        ctx.fillStyle = line.colour;
+        for (let car = 0; car < TRAIN.cars; car++) {
+          const start = train.centre - TRAIN_LEN / 2 + car * (TRAIN.carLen + TRAIN.gap);
+          lineRect(ctx, line, start + 0.1, start + TRAIN.carLen - 0.1, across - 0.3, across + 0.3);
+        }
+      }
+  }
+  for (const line of lines)
+    for (const s of line.stations)
+      for (const o of s.openings) {
+        if (o.kind === 'skylight') {
+          ctx.fillStyle = '#9ad0e6';
+          ctx.fillRect(o.x * T + 2, o.y * T + 2, T - 4, T - 4);
+          continue;
+        }
+        ctx.fillStyle = theme.ink; // the stairwell, with the line's sign in it
+        ctx.fillRect(o.x * T + 2, o.y * T + 2, T - 4, T - 4);
+        ctx.fillStyle = line.colour;
+        ctx.fillRect(o.x * T + 5, o.y * T + 5, T - 10, T - 10);
+      }
+}
+
 function drawFrame(ctx) {
   const v = state.view;
   for (let y = 0; y < H; y++) {
@@ -272,6 +335,7 @@ function drawFrame(ctx) {
   if (v.L === 0) {
     drawRoads(ctx, v);
     drawTraffic(ctx);
+    drawSubway(ctx, v);
   }
   if (showTerritory) drawTerritory(ctx, v);
   if (state.picked) {
