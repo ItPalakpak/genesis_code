@@ -7,6 +7,8 @@ import * as THREE from 'three';
 import { NAMES, P, W, H, hs } from '../../game/world.js';
 import { PLANET_TYPES, PLANET_SIZES, planetType, planetSize, planetCities } from '../../game/planetTypes.js';
 import { islandVoxels, planetIslands } from '../../game/islands.js';
+import { civSites } from '../../game/planetCiv.js';
+import { civSky } from './civSky.js';
 import { onWater } from '../../game/figure.js';
 import {
   GLOBE_R,
@@ -81,7 +83,8 @@ function addTrees(blocks, view, seed, built, kinds) {
 }
 
 // Little towers on a city tile, standing on the ground; clicking one picks its tile like the ground does.
-function addCity(blocks, view, tiles) {
+function addCity(blocks, view, tiles, civ) {
+  const taller = 1 + civ * 0.35; // more advanced civilizations build higher
   const m = new THREE.Matrix4();
   for (const { x, y } of tiles) {
     const { lat } = globeAngles(x, y);
@@ -90,7 +93,7 @@ function addCity(blocks, view, tiles) {
     const wide = (2 * Math.PI * ground * Math.cos(lat)) / W,
       deep = (Math.PI * ground) / H;
     TOWERS.forEach(([a, b], i) => {
-      const h = (2 + (hs(`city:${x},${y}:${i}`) % 6)) * GLOBE_LAYER * 0.5;
+      const h = (2 + (hs(`city:${x},${y}:${i}`) % 6)) * GLOBE_LAYER * 0.5 * taller;
       const at = up
         .clone()
         .multiplyScalar(ground + h / 2)
@@ -100,6 +103,54 @@ function addCity(blocks, view, tiles) {
       blocks.add(NAMES.bld, P.bld[(x + y + i) % P.bld.length], i % 3, m.setPosition(at), { x, y });
     });
   }
+}
+
+// A box standing on tile (x, y) of the globe: centre (a, b) and size (w, d) as shares of the tile, height h and
+// lift above the ground in world units. Clicking it picks the tile.
+function onTile(blocks, view, [x, y], [a, b, w, d], h, lift, mat, colour) {
+  const { lat } = globeAngles(x, y);
+  const { up, east, north } = tileFrame(x, y);
+  const ground = globeSurface(view.g[y * W + x]);
+  const wide = (2 * Math.PI * ground * Math.cos(lat)) / W,
+    deep = (Math.PI * ground) / H;
+  const m = new THREE.Matrix4()
+    .makeBasis(east, up, north)
+    .scale(new THREE.Vector3(w * wide, h, d * deep))
+    .setPosition(
+      up
+        .clone()
+        .multiplyScalar(ground + lift + h / 2)
+        .addScaledVector(east, a * wide)
+        .addScaledVector(north, b * deep),
+    );
+  blocks.add(mat, colour, 0, m, { x, y });
+}
+
+// A military base: a walled compound with two hangars, a radar mast and dish, and a helipad.
+function addBase(blocks, view, at) {
+  const L = GLOBE_LAYER;
+  const wall = ['stone', '#5a5f52'];
+  for (const edge of [
+    [0, -0.45, 1, 0.08],
+    [0, 0.45, 1, 0.08],
+    [-0.45, 0, 0.08, 1],
+    [0.45, 0, 0.08, 1],
+  ])
+    onTile(blocks, view, at, edge, 0.5 * L, 0, ...wall);
+  onTile(blocks, view, at, [-0.18, -0.15, 0.3, 0.45], 0.7 * L, 0, 'metal', '#6b7060');
+  onTile(blocks, view, at, [0.18, -0.15, 0.3, 0.45], 0.7 * L, 0, 'metal', '#6b7060');
+  onTile(blocks, view, at, [-0.2, 0.25, 0.04, 0.04], 1.6 * L, 0, 'metal', '#3a3f48');
+  onTile(blocks, view, at, [-0.2, 0.25, 0.3, 0.06], 0.05 * L, 1.6 * L, 'plain', '#d8d8d0');
+  onTile(blocks, view, at, [0.2, 0.25, 0.25, 0.25], 0.05 * L, 0, 'plain', '#3a3f48');
+}
+
+// A spaceport: a launch pad with a rocket on it (white body, red tip) beside its service tower.
+function addPort(blocks, view, at) {
+  const L = GLOBE_LAYER;
+  onTile(blocks, view, at, [0, 0, 0.8, 0.8], 0.1 * L, 0, 'plain', '#9a9aa0');
+  onTile(blocks, view, at, [0, 0, 0.1, 0.1], 2.4 * L, 0.1 * L, 'plain', '#f2f2ee');
+  onTile(blocks, view, at, [0, 0, 0.06, 0.06], 0.4 * L, 2.5 * L, 'plain', '#d23a2a');
+  onTile(blocks, view, at, [0.16, 0, 0.08, 0.08], 2.2 * L, 0.1 * L, 'metal', '#6b6f78');
 }
 
 // Floating islands above the planet. Scenery: their meshes carry no pick, so clicks go through to the ground.
@@ -178,11 +229,12 @@ function clouds(seed, [colour, opacity]) {
   return puffs;
 }
 
-export function buildPlanet(view, seed) {
+export function buildPlanet(view, seed, { civ = 0 } = {}) {
   const typeName = planetType(seed);
   const type = PLANET_TYPES[typeName];
   const scale = PLANET_SIZES[planetSize(seed)].scale;
-  const city = planetCities(view.g, seed);
+  const city = planetCities(view.g, seed, civ);
+  const sites = civSites(view.g, seed, civ, city);
   const snow = type.colours[NAMES.ice][0];
   const blocks = blockSet();
   const m = new THREE.Matrix4();
@@ -197,8 +249,17 @@ export function buildPlanet(view, seed) {
       blocks.add(name, colour, variant, globeBlock(m, col.x, col.y, r), tile);
     }
   }
-  addCity(blocks, view, city);
-  if (type.trees) addTrees(blocks, view, seed, new Set(city.map((t) => t.y * W + t.x)), type.treeKinds);
+  addCity(blocks, view, city, civ);
+  for (const at of sites.bases) addBase(blocks, view, [at.x, at.y]);
+  for (const at of sites.ports) addPort(blocks, view, [at.x, at.y]);
+  if (type.trees)
+    addTrees(
+      blocks,
+      view,
+      seed,
+      new Set([...city, ...sites.bases, ...sites.ports].map((t) => t.y * W + t.x)),
+      type.treeKinds,
+    );
   const globe = blocks.build();
   const core = new THREE.Mesh(
     new THREE.SphereGeometry(GLOBE_R + GLOBE_LAYER / 2, 48, 32),
@@ -209,6 +270,7 @@ export function buildPlanet(view, seed) {
     clouds(seed, type.clouds),
     islands(seed, typeName, type),
     glow(type.air, (GLOBE_R + 3) * 2.4, 0.35),
+    civSky(seed, civ, GLOBE_R, GLOBE_R + 2 * GLOBE_LAYER), // elevators start at coast height
   );
   globe.scale.setScalar(scale);
   const world = new THREE.Group();

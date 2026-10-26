@@ -184,13 +184,18 @@ export const planetSize = (key) => SIZE_NAMES[hs(key + ':size') % SIZE_NAMES.len
 const CITY_GROUND = new Set([NAMES.sand, NAMES.forest, NAMES.hills]);
 const CITY_SPREAD = 0.55; // chance each neighbour of a city tile is built up too
 
+// How many cities a civilization builds, against the planet's size: a pre-planetary world has a few towns, a
+// planetary one has the full count, and more advanced ones grow further. Even a small planet has some.
+const CITY_FACTOR = [0.4, 1, 1.6, 2, 2.2, 2.4];
+
 // Tiles covered by cities: a seed tile on dry, flat-enough land, spreading to some neighbours. Each tile appears once.
-export function planetCities(g, key) {
+export function planetCities(g, key, civ = 1) {
   const r = rng(hs(key + ':cities'));
   const land = [];
   g.forEach((cell, i) => CITY_GROUND.has(cell.n) && land.push(i));
   const taken = new Set();
-  for (let c = 0; c < PLANET_SIZES[planetSize(key)].cities && land.length; c++) {
+  const count = Math.max(civ, Math.round(PLANET_SIZES[planetSize(key)].cities * CITY_FACTOR[civ]));
+  for (let c = 0; c < count && land.length; c++) {
     const centre = land[Math.floor(r() * land.length)];
     taken.add(centre);
     const cx = centre % W,
