@@ -12,6 +12,7 @@ import { buildGalaxy } from './galaxy.js';
 import { buildUniverse } from './universe.js';
 import { buildMultiverse } from './multiverse.js';
 import { createCharacters } from './characters.js';
+import { undergroundShown } from '../underground.js';
 
 // One builder per layer (L counts down: 0 = Street … 5 = Multiverse). A builder returns { world, stand(x, y) → { at, up }, size (character scale), look (sky, camera, spin),
 // update(seconds)? } and gives every clickable object `userData.pick(hit) → tile`.
@@ -27,6 +28,7 @@ let renderer, scene, camera, controls, layer, cast;
 let ticks = []; // userData.tick of every moving decoration in the layer (see bodies.js)
 const MAX_STEP = 0.1; // seconds: after a pause (hidden tab) things carry on instead of jumping
 let builtFor = null; // the view the current objects were built from
+let seeThroughOn = false; // whether the current layer shows the underground view
 const timer = new THREE.Timer(); // seconds between frames, for orbits
 let on3D = false; // the player's 2D/3D choice
 let onShow = () => {};
@@ -92,6 +94,7 @@ function rebuild() {
   layer.world.traverse((o) => o.userData.tick && ticks.push(o.userData.tick));
   cast.clear();
   builtFor = state.view;
+  seeThroughOn = false;
   applyLook(layer.look);
 }
 
@@ -101,6 +104,8 @@ function frame() {
   fitToScreen();
   timer.update();
   const dt = Math.min(timer.getDelta(), MAX_STEP);
+  if (layer.underground && undergroundShown() !== seeThroughOn)
+    layer.underground((seeThroughOn = undergroundShown()));
   layer.update?.(dt);
   for (const tick of ticks) tick(dt);
   cast.sync(state.view, layer);

@@ -14,6 +14,7 @@ const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 
 export function crowdGroup(rows) {
   const group = new THREE.Group();
+  group.userData.keepSolid = true; // stays solid in the underground view
   const live = liveTraffic();
   if (!live || !live.crowd.people.length) return group;
   const { people } = live.crowd;

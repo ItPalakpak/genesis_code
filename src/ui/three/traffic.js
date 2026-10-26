@@ -56,6 +56,7 @@ function bulbMesh(group, lights, rows) {
 // `lights` are the street's live traffic lights (game/roads.js with { live: true }); rows = the map's height.
 export function trafficGroup(lights, rows) {
   const group = new THREE.Group();
+  group.userData.keepSolid = true; // stays solid in the underground view
   const live = liveTraffic();
   if (!live) return group;
   const meshes = vehicleMeshes(group, live.traffic);

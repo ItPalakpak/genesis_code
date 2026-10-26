@@ -1,0 +1,280 @@
+// Subways under civilized streets. Lines run under main roads, picked from the planet-wide road grid (every second
+// north-south road, every third east-west one), so a line carries on from one street into the next. North-south
+// lines run one level down, east-west lines a level below them, so they cross without meeting.
+// A station is a 36 m box under its road with a platform each side; it reaches the street through stairs and glass
+// skylights on the open ground (park or coast) beside the road. Trains keep a timetable from planet-wide places:
+// every street works out the same trains, so one leaving a street's edge is the one arriving at the next.
+// Units: map tiles (1 tile = 3 m) along the street, blocks (3 m) up from the street's ground (0 = bottom of the
+// ground columns, so the subway is below everything else). Nothing here is saved.
+import {
+  hs,
+  W,
+  NAMES,
+  streetFrame,
+  roadLane,
+  ROAD_EVERY_X,
+  ROAD_EVERY_Y,
+  ROAD_AT,
+  ROAD_WIDTH,
+} from './world.js';
+
+export const TUNNEL = { interior: 1.4, slab: 0.1 }; // 4.2 m high inside, 30 cm floor and roof
+export const FLOORS = { ns: -1.6, ew: -3.3 }; // where each kind of line's floor slab starts
+export const STATION = { half: 6, platform: 1, platformUp: 0.35 }; // 36 m long, 3 m platforms, 1 m above the track
+export const TRAIN = { cars: 4, carLen: 2.9, gap: 0.1, height: 1.05, width: 0.8 };
+export const TRAIN_LEN = TRAIN.cars * TRAIN.carLen + (TRAIN.cars - 1) * TRAIN.gap;
+const LINE_COLOURS = ['#d23a2a', '#2e6fb5', '#2f8a4c', '#e8b030', '#7a4a9a', '#d9822b', '#4aa3a2'];
+const OPEN_GROUND = new Set([NAMES.grass, NAMES.sand]); // where a hole down to a station can be dug
+const SKYLIGHTS = 2; // per platform side, after the stairs
+
+// Stations every 24 tiles down a north-south line and every 30 across an east-west one, always in the middle of a
+// block (centre ≡ 1 within the road stretch), so their openings never land on a road.
+const SPACING = { ns: 24, ew: 30 };
+const STATION_AT = { ns: 9, ew: 11 };
+
+// Timetable: run between stations with a smooth start and stop, then wait at the platform.
+export const RUN = 7; // seconds from one station to the next
+export const DWELL = 5; // seconds at each station
+const PERIOD = RUN + DWELL;
+
+const isTrail = (g) => g.some((cell) => cell.n === NAMES.road && cell.label === 'trail');
+const mod = (v, n) => ((v % n) + n) % n;
+
+// Whether the road starting at planet-wide column/row `start` carries a subway line.
+const hasLine = (axis, start) => {
+  const index = (start - ROAD_AT) / (axis === 'ns' ? ROAD_EVERY_X : ROAD_EVERY_Y);
+  return mod(index, axis === 'ns' ? 2 : 3) === 0;
+};
+
+// The station centres (local along-coordinates) whose box reaches into a line of `length` starting at planet `first`.
+function stationCentres(axis, first, length) {
+  const centres = [];
+  const every = SPACING[axis];
+  for (let g = first - STATION.half - every; g <= first + length + STATION.half + every; g++)
+    if (mod(g - STATION_AT[axis], every) === 0) {
+      const centre = g - first;
+      if (centre + STATION.half > 0 && centre - STATION.half < length) centres.push(centre);
+    }
+  return centres;
+}
+
+// Stairs then skylights on open ground beside the platforms, in the middle five tiles of the station.
+function openingsFor(g, rows, axis, road, centre) {
+  const openings = [];
+  const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= rows ? null : g[y * W + x]);
+  for (const side of [road - 1, road + ROAD_WIDTH]) {
+    let count = 0;
+    for (let k = centre - 2; k <= centre + 2 && count <= SKYLIGHTS; k++) {
+      const [x, y] = axis === 'ns' ? [side, k] : [k, side];
+      if (!OPEN_GROUND.has(at(x, y)?.n)) continue;
+      openings.push({ x, y, kind: count === 0 ? 'stairs' : 'skylight', side: side < road ? -1 : 1 });
+      count++;
+    }
+  }
+  return openings;
+}
+
+// A street's subway: its lines (with stations and openings) and the set of tiles opened down to a station.
+export function streetSubway(g, seed, civ) {
+  const none = { lines: [], openings: new Set() };
+  if (civ === null || civ === undefined || isTrail(g)) return none;
+  const rows = g.length / W;
+  const frame = streetFrame(seed);
+  const lines = [];
+  const add = (axis, road, first, across, length) => {
+    const start = across + road;
+    const index = Math.round((start - ROAD_AT) / (axis === 'ns' ? ROAD_EVERY_X : ROAD_EVERY_Y));
+    const stations = stationCentres(axis, first, length).map((centre) => ({
+      centre,
+      openings: openingsFor(g, rows, axis, road, centre),
+    }));
+    lines.push({
+      axis,
+      road,
+      first, // planet-wide along-coordinate of the street's edge (row 0 or column 0)
+      length,
+      floor: FLOORS[axis],
+      colour: LINE_COLOURS[hs(`${frame.base}:line:${axis}:${index}`) % LINE_COLOURS.length],
+      name: `${axis === 'ns' ? 'North–South' : 'East–West'} Line ${mod(index, 100)}`,
+      phase: hs(`${frame.base}:timetable:${axis}:${index}`) % PERIOD,
+      stations,
+    });
+  };
+  for (let c = -1; c < W; c++)
+    if (roadLane(frame.gx0 + c, ROAD_EVERY_X) === 0 && hasLine('ns', frame.gx0 + c))
+      add('ns', c, frame.gy0, frame.gx0, rows);
+  for (let r = -1; r < rows; r++)
+    if (roadLane(frame.gy0 + r, ROAD_EVERY_Y) === 0 && hasLine('ew', frame.gy0 + r))
+      add('ew', r, frame.gx0, frame.gy0, W);
+  // An east-west station's shaft passes the north-south level on its way down: never through a north-south box.
+  const nsBoxes = lines.filter((l) => l.axis === 'ns');
+  for (const line of lines)
+    if (line.axis === 'ew')
+      for (const s of line.stations)
+        s.openings = s.openings.filter((o) => !nsBoxes.some((ns) => inSection(ns, o.y, o.x)));
+  const openings = new Set();
+  for (const line of lines)
+    for (const s of line.stations) for (const o of s.openings) openings.add(o.y * W + o.x);
+  return { lines, openings };
+}
+
+const stationAt = (line, along) => line.stations.find((s) => Math.abs(along - s.centre) < STATION.half);
+// The across-tiles a line's box takes at `along`: its two lanes, plus a platform each side at a station.
+const sectionAt = (line, along) =>
+  stationAt(line, along) ? [line.road - 1, line.road + ROAD_WIDTH + 1] : [line.road, line.road + ROAD_WIDTH];
+// Whether tile (along, across) of a line's own axes lies inside its tunnel or station box.
+export function inSection(line, along, across) {
+  const [from, to] = sectionAt(line, along + 0.5);
+  return across >= from && across < to;
+}
+
+// What the subway looks like, as boxes { x, y, z, w, h, d, kind, c, tile? } like roads.js: centre x/z in map-grid
+// units, but y is the bottom in blocks from the bottom of the ground (the subway is under the street, y < 0 down
+// there; `ground` is the street's ground level for stairs, skylights and signs). `tile` marks what clicks pick.
+export const SUBWAY_COLOURS = {
+  concrete: '#8d8b86',
+  roof: '#8d8b86', // the roof slab: the underground view lifts it off to show the trains
+  platform: '#b9b6ad',
+  edge: '#e8b030',
+  rail: '#7d838c',
+  sleeper: '#5a4632',
+  light: '#fff3c4',
+  stairs: '#9a978f',
+  metal: '#3a3f48',
+  glass: '#9ad0e6',
+};
+const GAUGE = 0.48; // 1.435 m between the rails
+const STEPS = 12;
+const RAIL_H = 0.3; // 90 cm railing round a stairwell
+
+export function subwayBoxes(subway, ground) {
+  const boxes = [];
+  for (const line of subway.lines) {
+    const ns = line.axis === 'ns';
+    // along/across → map x/z, so each piece is written once for both kinds of line
+    const put = (along, across, y, alongLen, h, acrossLen, kind, extra = {}) =>
+      boxes.push({
+        x: ns ? across : along,
+        z: ns ? along : across,
+        y,
+        w: ns ? acrossLen : alongLen,
+        h,
+        d: ns ? alongLen : acrossLen,
+        kind,
+        c: SUBWAY_COLOURS[kind] ?? line.colour,
+        ...extra,
+      });
+    const floorTop = line.floor + TUNNEL.slab;
+    const roofAt = floorTop + TUNNEL.interior;
+    const opened = (along, across) => subway.openings.has(ns ? along * W + across : across * W + along);
+    for (let k = 0; k < line.length; k++) {
+      const mid = k + 0.5;
+      const station = stationAt(line, mid);
+      const [from, to] = sectionAt(line, mid);
+      put(mid, (from + to) / 2, line.floor, 1, TUNNEL.slab, to - from, 'concrete'); // floor
+      for (let a = from; a < to; a++) if (!opened(k, a)) put(mid, a + 0.5, roofAt, 1, TUNNEL.slab, 1, 'roof');
+      put(mid, from + 0.05, floorTop, 1, TUNNEL.interior, 0.1, 'concrete'); // side walls
+      put(mid, to - 0.05, floorTop, 1, TUNNEL.interior, 0.1, 'concrete');
+      for (const dir of [1, -1]) {
+        const track = trackAt(line, dir);
+        put(mid, track - GAUGE / 2, floorTop, 1, 0.04, 0.04, 'rail');
+        put(mid, track + GAUGE / 2, floorTop, 1, 0.04, 0.04, 'rail');
+        put(mid, track, floorTop, 0.12, 0.02, 0.7, 'sleeper');
+      }
+      if (!station) continue;
+      put(mid, line.road + 1, roofAt - 0.03, 0.6, 0.03, 0.15, 'light');
+      for (const [a, edge] of [
+        [line.road - 1, line.road - 0.06],
+        [line.road + ROAD_WIDTH, line.road + ROAD_WIDTH + 0.06],
+      ]) {
+        put(mid, a + 0.5, floorTop, 1, STATION.platformUp, 1, 'platform');
+        put(mid, edge, floorTop + STATION.platformUp, 1, 0.01, 0.12, 'edge');
+        // the platform's ends, where the box narrows back to the tunnel
+        if (!stationAt(line, mid - 1)) put(k + 0.05, a + 0.5, floorTop, 0.1, TUNNEL.interior, 1, 'concrete');
+        if (!stationAt(line, mid + 1)) put(k + 0.95, a + 0.5, floorTop, 0.1, TUNNEL.interior, 1, 'concrete');
+      }
+    }
+    for (const s of line.stations)
+      for (const o of s.openings) addOpening(put, line, o, floorTop, roofAt, ground);
+  }
+  return boxes;
+}
+
+// Stairs down to the platform with a railing and a sign in the line's colour, or a walk-on glass skylight.
+function addOpening(put, line, o, floorTop, roofAt, ground) {
+  const ns = line.axis === 'ns';
+  const along = ns ? o.y : o.x,
+    across = ns ? o.x : o.y;
+  const tile = { tile: { x: o.x, y: o.y } };
+  const platform = floorTop + STATION.platformUp;
+  const roofTop = roofAt + TUNNEL.slab;
+  if (roofTop < -1e-9) {
+    // a deeper line: the shaft is lined from the bottom of the ground down to the station's roof
+    put(along + 0.5, across + 0.05, roofTop, 1, -roofTop, 0.1, 'concrete');
+    put(along + 0.5, across + 0.95, roofTop, 1, -roofTop, 0.1, 'concrete');
+    put(along + 0.05, across + 0.5, roofTop, 0.1, -roofTop, 1, 'concrete');
+    put(along + 0.95, across + 0.5, roofTop, 0.1, -roofTop, 1, 'concrete');
+  }
+  if (o.kind === 'skylight') {
+    put(along + 0.5, across + 0.5, ground - 0.04, 1, 0.04, 1, 'glass', tile);
+    put(along + 0.5, across + 0.02, ground, 1, 0.03, 0.04, 'metal');
+    put(along + 0.5, across + 0.98, ground, 1, 0.03, 0.04, 'metal');
+    return;
+  }
+  const drop = ground - platform;
+  for (let i = 0; i < STEPS; i++) {
+    const top = ground - ((i + 0.5) * drop) / STEPS; // half a step below the street, half a step above the platform
+    put(
+      along + (i + 0.5) / STEPS,
+      across + 0.5,
+      platform,
+      1 / STEPS,
+      top - platform,
+      0.8,
+      'stairs',
+      i ? {} : tile,
+    );
+  }
+  put(along + 0.5, across + 0.08, ground, 1, RAIL_H, 0.04, 'metal'); // railings on both long sides
+  put(along + 0.5, across + 0.92, ground, 1, RAIL_H, 0.04, 'metal');
+  put(along + 0.98, across + 0.5, ground, 0.04, RAIL_H, 0.84, 'metal'); // and across the deep end
+  put(along + 0.04, across + 0.08, ground, 0.04, 0.9, 0.04, 'metal'); // sign post
+  put(along + 0.04, across + 0.08, ground + 0.9, 0.2, 0.2, 0.06, 'sign');
+}
+
+// Distance a train has come since t = 0: one station gap per period, waiting first, then a smooth run.
+function travelled(every, t) {
+  const cycles = Math.floor(t / PERIOD);
+  const u = t - cycles * PERIOD;
+  const run = u < DWELL ? 0 : (1 - Math.cos((Math.PI * (u - DWELL)) / RUN)) / 2;
+  return (cycles + run) * every;
+}
+
+// The track a train runs on: like the roads above, trains keep right (north-south: southbound in the west lane;
+// east-west: eastbound in the south lane). Returns the track's centre across the line.
+export const trackAt = (line, dir) =>
+  line.axis === 'ns' ? line.road + (dir > 0 ? 0.5 : 1.5) : line.road + (dir > 0 ? 1.5 : 0.5);
+
+// The trains on a line at time t that reach into the street: [{ dir, centre, moving }], `centre` a local
+// along-coordinate. One train every second station on each track; the two tracks are a station apart.
+export function trainsAt(line, t) {
+  const every = SPACING[line.axis];
+  const time = t + line.phase;
+  const gone = travelled(every, time);
+  const moving = time - Math.floor(time / PERIOD) * PERIOD >= DWELL;
+  const out = [];
+  for (const dir of [1, -1]) {
+    const start = STATION_AT[line.axis] + (dir > 0 ? 0 : every); // where train 0 of this track began
+    const head = start + dir * gone;
+    const lo = line.first - TRAIN_LEN,
+      hi = line.first + line.length + TRAIN_LEN;
+    for (let k = Math.ceil((lo - head) / (2 * every)); head + k * 2 * every <= hi; k++) {
+      const g = head + k * 2 * every;
+      out.push({ dir, centre: g - line.first, moving, planet: g });
+    }
+  }
+  return out;
+}
+
+// Seconds of the timetable, for tests and the views.
+export const SUBWAY_PERIOD = PERIOD;

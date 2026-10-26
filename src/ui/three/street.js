@@ -32,6 +32,8 @@ import { blockSet, addPlant } from './blocks.js';
 import { daylight } from './env.js';
 import { trafficGroup } from './traffic.js';
 import { crowdGroup } from './crowd.js';
+import { subwayGroup } from './subway.js';
+import { streetSubway } from '../../game/subway.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -53,10 +55,12 @@ const BOAT = [
 const BOAT_LOOK = { hull: [BARK, '#6b4a2b'], mast: [BARK, '#4a3426'], sail: [NAMES.ice, '#f4f1e8'] };
 
 // Trees, bushes and flowers on the park tiles, standing on top of each tile's column.
-// Returns the set of planted tiles, so park features go elsewhere.
-function addPlants(blocks, view, seed, look) {
-  const planted = new Set();
+// Returns the set of planted tiles, so park features go elsewhere. Tiles opened down to a subway station (`open`)
+// get no plant and count as taken.
+function addPlants(blocks, view, seed, look, open) {
+  const planted = new Set(open);
   for (const plant of streetPlants(view.g, seed, look)) {
+    if (open.has(plant.y * W + plant.x)) continue;
     planted.add(plant.y * W + plant.x);
     const p = tileToWorld(plant.x, plant.y);
     const ground = streetHeight(view.g[plant.y * W + plant.x], plant.x, plant.y, seed);
@@ -198,8 +202,9 @@ function addPierTile(blocks, p, tile, water) {
 }
 
 // Returns the standing heights of building tiles, the structures' moving parts and, on the street itself (`live`),
-// its traffic lights, whose bulbs the traffic group switches with the signals.
-function addStreet(blocks, view, seed, civ, live = false) {
+// its traffic lights, whose bulbs the traffic group switches with the signals. Tiles in `open` are dug out down to
+// a subway station (its stairs and skylights fill them).
+function addStreet(blocks, view, seed, civ, live = false, open = new Set()) {
   const look = view.look || streetLook(seed);
   const { structures, tops } = streetStructures(view.g, seed, civ);
   const roads = streetRoads(view.g, seed, { live });
@@ -208,6 +213,7 @@ function addStreet(blocks, view, seed, civ, live = false) {
     const p = tileToWorld(col.x, col.y);
     const variant = tileVariant(col.x, col.y);
     const tile = { x: col.x, y: col.y };
+    if (open.has(col.y * W + col.x)) continue;
     if (roads.piers.has(col.y * W + col.x)) {
       addPierTile(blocks, p, tile, look.water);
       continue;
@@ -223,7 +229,7 @@ function addStreet(blocks, view, seed, civ, live = false) {
   }
   addStructures(blocks, structures, view.g.length / W);
   addRoadBoxes(blocks, roads.boxes, view.g.length / W);
-  addFeatures(blocks, view, seed, look, addPlants(blocks, view, seed, look));
+  addFeatures(blocks, view, seed, look, addPlants(blocks, view, seed, look, open));
   addBoats(blocks, view, seed, look);
   return { tops, movers: structures.flatMap((s) => s.movers), lights: roads.lights };
 }
@@ -337,11 +343,35 @@ function moversGroup(movers, rows) {
   return group;
 }
 
+const GHOST = 0.07; // how much of the street above still shows in the underground view
+
+// The underground view: everything not marked `keepSolid` (the subway, traffic, crowd) turns faint and stops hiding
+// what is behind it; turning it off puts every material back as it was.
+function seeThrough(world, on) {
+  const solid = (o) => {
+    for (let p = o; p; p = p.parent) if (p.userData.keepSolid) return true;
+    return false;
+  };
+  world.traverse((o) => {
+    o.userData.underground?.(on);
+    if (!o.isMesh || solid(o)) return;
+    for (const mat of [].concat(o.material)) {
+      mat.userData.was ??= { transparent: mat.transparent, opacity: mat.opacity, depthWrite: mat.depthWrite };
+      const was = mat.userData.was;
+      mat.transparent = on || was.transparent;
+      mat.opacity = on ? GHOST : was.opacity;
+      mat.depthWrite = on ? false : was.depthWrite;
+      mat.needsUpdate = true;
+    }
+  });
+}
+
 // ctx.around(ring) lists the neighbouring streets; ctx.civ is the planet's civilization level (scene.js).
 export function buildStreet(view, seed, { around = () => [], civ = 0 } = {}) {
   const look = view.look || streetLook(seed);
   const blocks = blockSet();
-  const { tops, movers, lights } = addStreet(blocks, view, seed, civ, true);
+  const subway = streetSubway(view.g, view.seed, civ); // the map's own seed, as the 2D map and traffic use
+  const { tops, movers, lights } = addStreet(blocks, view, seed, civ, true, subway.openings);
   const present = addSurroundings(blocks, around, civ);
   addLandscape(blocks, seed, look, present);
   const world = blocks.build();
@@ -352,9 +382,11 @@ export function buildStreet(view, seed, { around = () => [], civ = 0 } = {}) {
     moversGroup(movers, rows),
     trafficGroup(lights, rows),
     crowdGroup(rows),
+    subwayGroup(subway, rows, GROUND),
   );
   return {
     world,
+    underground: (on) => seeThrough(world, on),
     // Where a character on tile (x, y) stands, and which way is up there.
     stand(x, y) {
       const p = tileToWorld(x, y);
