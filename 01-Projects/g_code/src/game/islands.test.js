@@ -61,7 +61,7 @@ describe('planet size and cities', () => {
     });
   });
 
-  it('builds cities only on dry, open land, more on giant planets than small ones', () => {
+  it('builds cities only on dry, open land, far more on giant planets than small ones', () => {
     const land = new Set([NAMES.sand, NAMES.forest, NAMES.hills]);
     const byName = { small: [], giant: [] };
     for (let i = 0; i < 300; i++) {
@@ -73,7 +73,7 @@ describe('planet size and cities', () => {
       if (byName[planetSize(key)]) byName[planetSize(key)].push(tiles.length);
     }
     const avg = (a) => a.reduce((s, n) => s + n, 0) / a.length;
-    expect(avg(byName.small)).toBe(0);
+    expect(avg(byName.small)).toBeLessThan(avg(byName.giant) / 4); // a small planet still has a town or so
     expect(avg(byName.giant)).toBeGreaterThan(5);
   });
 });

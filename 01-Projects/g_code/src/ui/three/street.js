@@ -297,8 +297,8 @@ function addSurroundings(blocks, around) {
   return present;
 }
 
-// `around(ring)` lists the neighbouring streets (scene.js passes neighbourStreets for the current street).
-export function buildStreet(view, seed, around = () => []) {
+// ctx.around(ring) lists the neighbouring streets (scene.js passes neighbourStreets for the current street).
+export function buildStreet(view, seed, { around = () => [] } = {}) {
   const look = view.look || streetLook(seed);
   const blocks = blockSet();
   const tops = addStreet(blocks, view, seed);

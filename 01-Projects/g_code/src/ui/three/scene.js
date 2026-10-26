@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { state, keyOf } from '../../game/state.js';
 import { neighbourStreets } from '../../game/realms.js';
+import { civLevel } from '../../game/civilization.js';
 import { buildStreet } from './street.js';
 import { buildPlanet } from './planet.js';
 import { buildSystem } from './system.js';
@@ -80,9 +81,12 @@ function rebuild() {
       [].concat(o.material ?? []).forEach((mat) => mat.dispose()); // textures are cached and stay
     });
   }
-  // The street builder also draws the streets round it; the other builders ignore the third argument.
-  const around = (ring) => neighbourStreets(state, state.root, state.path, ring);
-  layer = BUILDERS[state.view.L](state.view, keyOf(state.path.length), around);
+  // Context for the builders: the streets round a street, and the realm's civilization level (Kardashev 0–5).
+  const ctx = {
+    around: (ring) => neighbourStreets(state, state.root, state.path, ring),
+    civ: civLevel(state.root, state.path),
+  };
+  layer = BUILDERS[state.view.L](state.view, keyOf(state.path.length), ctx);
   scene.add(layer.world);
   ticks = [];
   layer.world.traverse((o) => o.userData.tick && ticks.push(o.userData.tick));
