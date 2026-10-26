@@ -1,27 +1,35 @@
-// Street layer in 3D: every tile is a column of unit blocks with pixel-art faces. The street's biome decides its
-// trees and the land round the city (hills, lakes, mountains, snow), and the colour of the sky.
+// Street layer in 3D: every tile is a column of unit blocks with pixel-art faces. The street's look (its planet and
+// tile, game/streetLook.js) decides its trees, the land or sea round the city, the colour of the sky, boats on the
+// water and the floating islands hanging far off in the sky.
 import * as THREE from 'three';
 import { NAMES, W, H } from '../../game/world.js';
-import {
-  streetColumns,
-  streetHeight,
-  tileToWorld,
-  streetBiome,
-  streetPlants,
-  streetLandscape,
-  BIOMES,
-} from '../../game/space.js';
-import { SOIL, tileVariant } from '../../game/pixelPatterns.js';
+import { streetColumns, streetHeight, tileToWorld, streetPlants, streetLandscape } from '../../game/space.js';
+import { streetLook, streetBoats } from '../../game/streetLook.js';
+import { islandVoxels, skyIslands } from '../../game/islands.js';
+import { SOIL, BARK, tileVariant } from '../../game/pixelPatterns.js';
 import { blockSet, addPlant } from './blocks.js';
 import { daylight } from './env.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
 const PLANT_CUBE = 1 / 3; // plant cubes are a third of a tile, so a tree fits on its tile
+const WATER_TOP = 1; // canal and sea blocks end one block up
+// A small boat in plant cubes: [x, y, z, part], hull along x, mast and sail amidships.
+const BOAT = [
+  [-1, 0, 0, 'hull'],
+  [0, 0, 0, 'hull'],
+  [1, 0, 0, 'hull'],
+  [0, 1, 0, 'mast'],
+  [0, 2, 0, 'mast'],
+  [0, 3, 0, 'mast'],
+  [-1, 2, 0, 'sail'],
+  [-1, 3, 0, 'sail'],
+];
+const BOAT_LOOK = { hull: [BARK, '#6b4a2b'], mast: [BARK, '#4a3426'], sail: [NAMES.ice, '#f4f1e8'] };
 
 // Trees, bushes and flowers on the park tiles, standing on top of each tile's column.
-function addPlants(blocks, view, seed) {
-  for (const plant of streetPlants(view.g, seed)) {
+function addPlants(blocks, view, seed, look) {
+  for (const plant of streetPlants(view.g, seed, look)) {
     const p = tileToWorld(plant.x, plant.y);
     const ground = streetHeight(view.g[plant.y * W + plant.x], plant.x, plant.y, seed);
     const place = (x, y, z, m) =>
@@ -34,9 +42,9 @@ function addPlants(blocks, view, seed) {
 
 // The land round the city: columns outside the map, earth under the top block, rock under mountains.
 // It is scenery, not part of the map, so clicking it picks nothing.
-function addLandscape(blocks, seed) {
+function addLandscape(blocks, seed, look) {
   const m = new THREE.Matrix4();
-  for (const cell of streetLandscape(seed)) {
+  for (const cell of streetLandscape(seed, undefined, look)) {
     const x = cell.gx - W / 2 + 0.5;
     const z = cell.gy - H / 2 + 0.5;
     const variant = Math.abs(cell.gx * 7 + cell.gy * 13) % 3;
@@ -50,7 +58,61 @@ function addLandscape(blocks, seed) {
   }
 }
 
+// Boats on the open water, each turned its own way; clicking one picks the water tile under it.
+function addBoats(blocks, view, seed, look) {
+  const m = new THREE.Matrix4();
+  const turn = new THREE.Matrix4();
+  for (const boat of streetBoats(view.g, seed, look)) {
+    const p = tileToWorld(boat.x, boat.y);
+    turn.makeRotationY(boat.turn);
+    for (const [x, y, z, part] of BOAT) {
+      const [name, colour] = BOAT_LOOK[part];
+      m.makeScale(PLANT_CUBE, PLANT_CUBE, PLANT_CUBE).setPosition(
+        x * PLANT_CUBE,
+        WATER_TOP + (y + 0.5) * PLANT_CUBE,
+        z * PLANT_CUBE,
+      );
+      m.premultiply(turn).premultiply(new THREE.Matrix4().makeTranslation(p.x, 0, p.z));
+      blocks.add(name, colour, 0, m, { x: boat.x, y: boat.y });
+    }
+  }
+}
+
+// Floating islands far out in the sky. Scenery: no pick, so clicks pass through to whatever is behind.
+function skyIslandGroup(seed, look) {
+  const blocks = blockSet();
+  const m = new THREE.Matrix4();
+  const parts = {
+    top: [look.ground === NAMES.mtn ? NAMES.mtn : NAMES.grass, look.park[0]],
+    earth: [SOIL, ''],
+    rock: [NAMES.mtn, look.rock],
+    water: [NAMES.water, look.water],
+  };
+  for (const isle of skyIslands(seed, look.typeName || 'earthlike')) {
+    for (const cube of islandVoxels(isle.seed, isle.radius)) {
+      const [name, colour] = parts[cube.part];
+      blocks.add(name, colour, 0, m.makeTranslation(isle.x + cube.x, isle.y + cube.y, isle.z + cube.z), null);
+    }
+    if (look.trees.length) {
+      const kind = look.trees[0];
+      const place = (x, y, z, mm) =>
+        mm
+          .makeScale(PLANT_CUBE * 2, PLANT_CUBE * 2, PLANT_CUBE * 2)
+          .setPosition(
+            isle.x + x * PLANT_CUBE * 2,
+            isle.y + 0.5 + (y + 0.5) * PLANT_CUBE * 2,
+            isle.z + z * PLANT_CUBE * 2,
+          );
+      addPlant(blocks, kind, isle.seed, place, null);
+    }
+  }
+  const group = blocks.build();
+  group.traverse((o) => delete o.userData.pick);
+  return group;
+}
+
 export function buildStreet(view, seed) {
+  const look = view.look || streetLook(seed);
   const blocks = blockSet();
   const m = new THREE.Matrix4();
   for (const col of streetColumns(view.g, seed)) {
@@ -63,10 +125,11 @@ export function buildStreet(view, seed) {
       blocks.add(isTile ? col.n : SOIL, isTile ? col.c : '', variant, m, tile);
     }
   }
-  addPlants(blocks, view, seed);
-  addLandscape(blocks, seed);
+  addPlants(blocks, view, seed, look);
+  addBoats(blocks, view, seed, look);
+  addLandscape(blocks, seed, look);
   const world = blocks.build();
-  world.add(daylight());
+  world.add(daylight(), skyIslandGroup(seed, look));
   return {
     world,
     // Where a character on tile (x, y) stands, and which way is up there.
@@ -76,8 +139,8 @@ export function buildStreet(view, seed) {
     },
     size: 1, // characters are one block wide
     look: {
-      background: BIOMES[streetBiome(seed)].sky,
-      fog: [55, 110], // far enough to see the mountains, close enough to fade the edge of the world
+      background: look.sky,
+      fog: [60, 120], // far enough to see the mountains and sky islands, close enough to fade the world's edge
       camera: [0, 26, 30],
       target: [0, 2, 0],
       distance: [8, 80],

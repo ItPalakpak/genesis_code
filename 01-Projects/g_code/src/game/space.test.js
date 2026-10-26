@@ -382,9 +382,10 @@ describe('street landscapes', () => {
   const seeds = Array.from({ length: 40 }, (_, i) => 'st' + i);
   const g = gen(0, SEED);
 
-  it('puts every street in one biome, the same every visit, and uses all four', () => {
+  it('gives a street with no planet to ask one of the four plain biomes, the same every visit', () => {
     expect(streetBiome(SEED)).toBe(streetBiome(SEED));
-    expect(new Set(seeds.map(streetBiome))).toEqual(new Set(Object.keys(BIOMES)));
+    expect(new Set(seeds.map(streetBiome))).toEqual(new Set(['temperate', 'desert', 'snowy', 'tropical']));
+    for (const biome of Object.keys(BIOMES)) expect(BIOMES[biome].sky).toBeGreaterThan(0);
   });
 
   it("grows plants only on park tiles, with trees of the street's own biome", () => {
