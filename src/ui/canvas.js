@@ -56,12 +56,16 @@ function cuesFor(c, at, now) {
   const wet = onWater(state.view.g[c.y * W + c.x]);
   const flying = c.act?.kind === 'fly';
   const lift = Math.round(flightHeight(c, now) * FLY_PX);
-  const swimming = wet && swims(c) && !flying;
-  const rowing = wet && !swims(c) && !flying;
+  const swimming =
+    (wet || (at.moving && ['wadeIn', 'climbOut'].includes(c.step?.motion))) && swims(c) && !flying;
+  // how deep: wading in, the water climbs from the feet to the shoulders; climbing out, it falls away again
+  const motion = at.moving ? c.step?.motion : null;
+  const depth = motion === 'wadeIn' ? at.k : motion === 'climbOut' ? 1 - at.k : 1;
+  const rowing = (wet || (at.moving && c.step?.motion === 'row')) && !swims(c) && !flying; // boat until they step out
   const fighting = c.act?.kind === 'fight';
   const jab = fighting ? Math.round(Math.sin(now * Math.PI * 4)) : 0;
   const running = at.moving && c.step?.motion === 'run';
-  return { lift, swimming, rowing, flying, jab, running };
+  return { lift, swimming, depth, rowing, flying, jab, running };
 }
 
 function drawCharacter(ctx, c, layer) {
@@ -94,8 +98,8 @@ function drawCharacter(ctx, c, layer) {
   const frame = afloat || cue.flying || !at.moving ? 0 : Math.floor(at.k * strides) % 2;
   const sprite = spriteCanvas(frame, lookOf(c.name, colour, c.hurt));
   if (cue.swimming) {
-    // only head and shoulders above the water, with a ripple round them
-    const shown = SPRITE_RISE + WATERLINE;
+    // only what is above the water shows (head and shoulders when swimming), with a ripple round them
+    const shown = Math.round(SPRITE_H - (SPRITE_H - SPRITE_RISE - WATERLINE) * cue.depth);
     ctx.drawImage(sprite, 0, 0, T, shown, px, py - SPRITE_RISE, T, shown);
     ctx.strokeStyle = theme.paper;
     ctx.globalAlpha = 0.6;

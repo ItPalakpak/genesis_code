@@ -62,6 +62,11 @@ function makeBoat(c) {
 
 // One figure: a group at the feet holding the boat and the body (a box per part). Arms and legs hang from
 // joints so they can swing; the body rises onto the boat's floor on water.
+const ease = (v) => {
+  const s = Math.max(0, Math.min(1, v));
+  return s * s * (3 - 2 * s);
+};
+
 // A map pin: a thin beacon standing on the spot and a head marker on top, in the character's colour.
 function makePin(c) {
   const pin = new THREE.Group();
@@ -82,7 +87,14 @@ function makeFigure(c) {
   const body = new THREE.Group();
   const { boat, materials: boatMaterials, meshes: boatMeshes } = makeBoat(c);
   const { pin, pinMaterial, pinMeshes } = makePin(c);
-  root.add(body, boat, pin);
+  // rings spreading on the water round anyone in it
+  const ripple = new THREE.Mesh(
+    new THREE.RingGeometry(0.3, 0.36, 24),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, depthWrite: false }),
+  );
+  ripple.rotation.x = -Math.PI / 2;
+  ripple.visible = false;
+  root.add(body, boat, pin, ripple);
   const materials = {};
   const joints = new Map(); // 'leg-1' → joint group
   for (const part of FIGURE_PARTS) {
@@ -118,6 +130,7 @@ function makeFigure(c) {
     pin,
     pinMaterial,
     pinMeshes,
+    ripple,
     materials,
     joints: [...joints.values()],
     meshes,
@@ -229,8 +242,17 @@ export function createCharacters(scene) {
     e.face.addScaledVector(up, -e.face.dot(up)).normalize(); // stay level as the ground curves (globes)
     e.walk += ((moving ? 1 : 0) - e.walk) * WALK_BLEND;
     const flying = c.act?.kind === 'fly';
-    const rowing = Boolean(target.water) && !swims(c) && !flying;
+    const rowStep = at.moving && c.step?.motion === 'row';
+    const leaving = rowStep && Boolean(start.water) && !target.water; // stepping out of the boat onto land
+    const boarding = rowStep && !start.water && Boolean(target.water); // stepping down into the boat
+    const rowing = (Boolean(target.water) || leaving) && !swims(c) && !flying;
     e.figure.boat.visible = rowing;
+    // how far seated: down into the boat on the way in, up and out on the way out
+    const seat = boarding ? ease((at.k - 0.45) / 0.35) : leaving ? 1 - ease((at.k - 0.2) / 0.35) : 1;
+    // the water's surface under the figure, in its own (scaled) units, for the boat and the ripples
+    const waterAt = target.water ? target.at : start.water ? start.at : null;
+    const waterline = waterAt ? waterAt.clone().sub(e.at).dot(up) / size : 0;
+    e.figure.boat.position.y = waterline;
 
     const root = e.figure.root;
     basis.makeBasis(new THREE.Vector3().crossVectors(up, e.face), up, e.face);
@@ -240,19 +262,36 @@ export function createCharacters(scene) {
     root.position.copy(e.at);
     root.scale.setScalar(size);
     const swimming = Boolean(target.water) && swims(c) && !flying;
-    return { at, rowing, swimming };
+    const wet = Boolean(waterAt) && !flying && (rowing || swims(c));
+    return { at, rowing, swimming, seat, waterline, wet };
   }
 
   // The body and limbs for what the character is doing (game/poses.js). In a boat the figure sits: legs straight out
   // in front, arms rowing. A swimmer in the water swims even while waiting.
-  function pose(c, e, { at, rowing, swimming }, now, seconds) {
+  function pose(c, e, { at, rowing, swimming, seat, waterline, wet }, now, seconds) {
     const body = e.figure.body;
+    const ripple = e.figure.ripple;
+    ripple.visible = wet;
+    if (wet) {
+      const spread = (seconds * 0.8) % 1; // one ring spreading and fading, then the next
+      ripple.position.y = waterline + 0.01;
+      ripple.scale.setScalar(1 + spread * 1.2);
+      ripple.material.opacity = 0.5 * (1 - spread);
+    }
     if (rowing) {
-      body.position.set(0, seatedDrop(), SEAT.z);
+      // sitting down into the boat, or standing up out of it, as the seat share says
+      body.position.set(0, seatedDrop() * seat, SEAT.z * seat);
       body.rotation.set(0, 0, 0);
-      for (const { rotation, userData } of e.figure.joints)
+      for (const { rotation, userData } of e.figure.joints) {
+        const swing = limbSwing(
+          seconds,
+          userData.side,
+          userData.pivot,
+          userData.pivot === 'leg' ? 1 - seat : 1,
+        );
         rotation.x =
-          userData.pivot === 'leg' ? SEAT.legTurn : limbSwing(seconds, userData.side, userData.pivot, e.walk);
+          userData.pivot === 'leg' ? SEAT.legTurn * seat + swing : swing * (at.moving ? 1 : e.walk);
+      }
       return;
     }
     const a = c.act;
@@ -304,6 +343,8 @@ export function createCharacters(scene) {
     Object.values(e.figure.materials).forEach((m) => m.dispose());
     e.figure.boatMaterials.forEach((m) => m.dispose());
     e.figure.pinMaterial.dispose();
+    e.figure.ripple.geometry.dispose();
+    e.figure.ripple.material.dispose();
     e.figure.pinMeshes[1].geometry.dispose();
     remove(e.ring);
     entries.delete(c);
