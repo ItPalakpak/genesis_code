@@ -1,5 +1,16 @@
 import { describe, it, expect } from 'vitest';
-import { FIGURE_PARTS, FIGURE_HEIGHT, PIVOT_Y, figureColours, limbSwing, idleTurn } from './figure.js';
+import {
+  FIGURE_PARTS,
+  FIGURE_HEIGHT,
+  PIVOT_Y,
+  figureColours,
+  limbSwing,
+  idleTurn,
+  onWater,
+  BOAT_PARTS,
+  BOAT_LIFT,
+} from './figure.js';
+import { NAMES } from './world.js';
 import { lookOf, PANTS, HURT } from './pixelPatterns.js';
 
 describe('figure', () => {
@@ -48,5 +59,24 @@ describe('figure', () => {
     expect(idleTurn('Aren')).not.toBe(idleTurn('Siveor'));
     expect(idleTurn('Aren')).toBeGreaterThanOrEqual(0);
     expect(idleTurn('Aren')).toBeLessThan(2 * Math.PI);
+  });
+});
+
+describe('boats', () => {
+  it('floats anyone on canals, sea and planet oceans, and no one on land', () => {
+    expect(onWater({ n: NAMES.water })).toBe(true);
+    expect(onWater({ n: NAMES.ocean })).toBe(true);
+    for (const n of [NAMES.road, NAMES.grass, NAMES.sand, NAMES.bld]) expect(onWater({ n })).toBe(false);
+    expect(onWater(undefined)).toBe(false);
+  });
+
+  it('builds a boat under the feet that the figure stands in', () => {
+    const tops = BOAT_PARTS.map((p) => p.at[1] + p.size[1] / 2);
+    const bottoms = BOAT_PARTS.map((p) => p.at[1] - p.size[1] / 2);
+    expect(Math.min(...bottoms)).toBeCloseTo(0, 5);
+    const hull = BOAT_PARTS.find((p) => p.name === 'hull');
+    expect(hull.at[1] + hull.size[1] / 2).toBeLessThanOrEqual(BOAT_LIFT + 1e-9);
+    expect(Math.max(...tops)).toBeGreaterThan(BOAT_LIFT); // the sides rise above the floor
+    for (const p of BOAT_PARTS) expect(p.colour).toMatch(/^#[0-9a-f]{6}$/i);
   });
 });

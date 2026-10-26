@@ -1,6 +1,6 @@
 // 3D characters as block figures: the parts of one figure as data (sizes in figure units, 1 = one block wide),
 // and the walk swing. The UI turns these into meshes; keeping them here lets tests check the shape.
-import { hs } from './world.js';
+import { hs, NAMES } from './world.js';
 import { PANTS, BOOTS, OUTLINE, HURT } from './pixelPatterns.js';
 
 export const FIGURE_HEIGHT = 1.5; // same as the 16×24 sprite: one and a half tiles
@@ -81,3 +81,17 @@ export const limbSwing = (t, side, pivot, walking) =>
 
 // The way a character faces before they first move: a fixed angle from their name, so a crowd doesn't all stare one way.
 export const idleTurn = (name) => (hs(name + ':face') / 4294967296) * 2 * Math.PI;
+
+// Characters on water ride a small rowboat: canals, sea streets and planet oceans alike.
+export const onWater = (cell) => cell?.n === NAMES.water || cell?.n === NAMES.ocean;
+export const BOAT_LIFT = 0.2; // the figure stands this high, on the boat's floor
+
+// The rowboat under a figure on water, in figure units like FIGURE_PARTS: long along the facing (z).
+export const BOAT_PARTS = [
+  { name: 'hull', colour: '#6b4a2b', size: [0.62, 0.2, 1.1], at: [0, 0.1, 0] },
+  { name: 'bow', colour: '#6b4a2b', size: [0.4, 0.2, 0.2], at: [0, 0.15, 0.62] },
+  { name: 'gunwaleL', colour: '#8a6238', size: [0.08, 0.12, 1.1], at: [-0.31, 0.26, 0] },
+  { name: 'gunwaleR', colour: '#8a6238', size: [0.08, 0.12, 1.1], at: [0.31, 0.26, 0] },
+  { name: 'oarL', colour: '#c8a878', size: [0.5, 0.05, 0.08], at: [-0.55, 0.3, 0.05] },
+  { name: 'oarR', colour: '#c8a878', size: [0.5, 0.05, 0.08], at: [0.55, 0.3, 0.05] },
+];

@@ -6,6 +6,7 @@ import { THEME_EVENT } from './theme.js';
 import { hasPattern, tileVariant, lookOf, SPRITE_H } from '../game/pixelPatterns.js';
 import { tileCanvas, spriteCanvas } from './pixelArt.js';
 import { territoryOf } from '../game/territory.js';
+import { onWater, BOAT_PARTS } from '../game/figure.js';
 
 const MAX_RING = 6;
 const SPRITE_RISE = SPRITE_H - T;
@@ -29,9 +30,23 @@ function refreshThemeColours() {
   territoryLayer = { g: null, canvas: null }; // banner poles use the theme ink
 }
 
+const HULL = BOAT_PARTS.find((p) => p.name === 'hull').colour;
+const RIM = BOAT_PARTS.find((p) => p.name === 'gunwaleL').colour;
+const BOAT_RISE = 2; // px the sprite sits up, standing in the boat
+
+// A little rowboat under a character on water, in the same browns as the 3D boat.
+function drawBoat(ctx, px, py) {
+  ctx.fillStyle = HULL;
+  ctx.fillRect(px + 1, py + 11, 14, 3);
+  ctx.fillRect(px + 3, py + 14, 10, 1);
+  ctx.fillStyle = RIM;
+  ctx.fillRect(px, py + 10, 16, 1);
+}
+
 function drawCharacter(ctx, c, layer) {
   const px = c.x * T;
-  const py = c.y * T;
+  const afloat = onWater(state.view.g[c.y * W + c.x]);
+  const py = c.y * T - (afloat ? BOAT_RISE : 0);
   const ring = clamp(c.t - BASE[layer], 0, MAX_RING); // bigger ring = stronger than this layer's base tier
   const colour = colourOf(c);
 
@@ -44,8 +59,9 @@ function drawCharacter(ctx, c, layer) {
   ctx.globalAlpha = 1;
 
   // Sprites are 1.5 tiles tall: the feet sit on the character's tile, the head pokes into the tile above.
-  const frame = (state.frame + c.x) % 2; // two-frame walk cycle
+  const frame = afloat ? 0 : (state.frame + c.x) % 2; // two-frame walk cycle; no walking in a boat
   ctx.drawImage(spriteCanvas(frame, lookOf(c.name, colour, c.hurt)), px, py - SPRITE_RISE);
+  if (afloat) drawBoat(ctx, px, py + BOAT_RISE);
 
   if (c === state.selected) {
     ctx.strokeStyle = theme.accent;

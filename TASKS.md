@@ -9,7 +9,6 @@ project: "[[g_code]]"
 ## Next
 
 ## Backlog
-- [ ] Characters on a sea street stand on the water; give them boats or keep them on islets and piers
 - [ ] Territory in the 3D views (today 2D only)
 - [ ] Hunters attack the hero every few ticks forever and dominate the story; let a hunter lose interest after a decisive win
 - [ ] Optional AI narrator (N4): Claude via a local proxy, authored prose as fallback — decide later
@@ -25,6 +24,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] Characters on water (sea streets, canals, planet oceans) ride a rowboat in 3D and 2D; legs still, arms row; 296 tests (2026-10-26)
 - [x] Street structures: building lots cut into rectangles, 28 structure types from a shuffled bag (towers, glass skyscrapers, pagodas, domes, castles, stadiums, windmills, lighthouses…), new block looks (glass, metal, roof tiles, stone, plaster, gold), park fountains/lamps/benches; Street ~144 fps, p95 7.7 ms (dev build); 294 tests (2026-10-26)
 - [x] Streets follow their planet type and planet tile: sea streets on ocean tiles (islets, piers, boats), shore towns, snowy/alpine streets, typed-world colours (lava canals…), floating islands in street skies; save v6 (v5 loads) (2026-10-26)
 - [x] Planet sizes (small–giant) with block cities on bigger planets, floating islands (some with waterfalls), trees that fit the planet type (2026-10-26)

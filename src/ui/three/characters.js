@@ -1,12 +1,21 @@
 // Characters in 3D: block figures in the 2D sprite's colours (hair, skin, faction clothes), standing where the layer
 // says (on a column, on a globe). They face the way they walk and swing their limbs; they never turn to the camera.
+// On water (a layer's stand() says so) they ride a small rowboat.
 // Tier ring at the feet, accent ring when selected, a marker over the one you control, name labels.
 import * as THREE from 'three';
 import { TIERS, BASE } from '../../game/world.js';
 import { state, characters, colourOf } from '../../game/state.js';
 import { clamp } from '../../game/sim.js';
 import { lookOf } from '../../game/pixelPatterns.js';
-import { FIGURE_PARTS, PIVOT_Y, figureColours, limbSwing, idleTurn } from '../../game/figure.js';
+import {
+  FIGURE_PARTS,
+  PIVOT_Y,
+  figureColours,
+  limbSwing,
+  idleTurn,
+  BOAT_PARTS,
+  BOAT_LIFT,
+} from '../../game/figure.js';
 import { THEME_EVENT } from '../theme.js';
 
 const MAX_RING = 6;
@@ -26,9 +35,30 @@ function refreshTheme() {
   for (const k of Object.keys(theme)) theme[k] = css.getPropertyValue('--' + k).trim() || theme[k];
 }
 
-// One figure: a group at the feet holding a box per part. Arms and legs hang from joints so they can swing.
+// The rowboat under a figure on water: one material per colour, hidden on land.
+function makeBoat(c) {
+  const boat = new THREE.Group();
+  const materials = new Map();
+  for (const part of BOAT_PARTS) {
+    if (!materials.has(part.colour))
+      materials.set(part.colour, new THREE.MeshLambertMaterial({ color: part.colour }));
+    const mesh = new THREE.Mesh(BOX, materials.get(part.colour));
+    mesh.scale.set(...part.size);
+    mesh.position.set(...part.at);
+    mesh.userData.character = c;
+    boat.add(mesh);
+  }
+  boat.visible = false;
+  return { boat, materials: [...materials.values()], meshes: boat.children };
+}
+
+// One figure: a group at the feet holding the boat and the body (a box per part). Arms and legs hang from
+// joints so they can swing; the body rises onto the boat's floor on water.
 function makeFigure(c) {
   const root = new THREE.Group();
+  const body = new THREE.Group();
+  const { boat, materials: boatMaterials, meshes: boatMeshes } = makeBoat(c);
+  root.add(body, boat);
   const materials = {};
   const joints = new Map(); // 'leg-1' → joint group
   for (const part of FIGURE_PARTS) {
@@ -38,7 +68,7 @@ function makeFigure(c) {
     mesh.userData.character = c;
     if (!part.pivot) {
       mesh.position.set(...part.at);
-      root.add(mesh);
+      body.add(mesh);
       continue;
     }
     const key = part.pivot + part.side;
@@ -47,15 +77,25 @@ function makeFigure(c) {
       joint.position.set(part.at[0], PIVOT_Y[part.pivot], 0);
       joint.userData = { pivot: part.pivot, side: part.side };
       joints.set(key, joint);
-      root.add(joint);
+      body.add(joint);
     }
     const joint = joints.get(key);
     mesh.position.set(part.at[0] - joint.position.x, part.at[1] - joint.position.y, part.at[2]);
     joint.add(mesh);
   }
   const meshes = [];
-  root.traverse((o) => o.isMesh && meshes.push(o));
-  return { root, materials, joints: [...joints.values()], meshes, colourKey: '' };
+  body.traverse((o) => o.isMesh && meshes.push(o));
+  return {
+    root,
+    body,
+    boat,
+    boatMaterials,
+    boatMeshes,
+    materials,
+    joints: [...joints.values()],
+    meshes,
+    colourKey: '',
+  };
 }
 
 // A unit vector along the ground at a spot with this `up`, turned by `angle`.
@@ -152,6 +192,8 @@ export function createCharacters(scene) {
     else if (!e.face) e.face = groundDirection(up, idleTurn(c.name));
     e.face.addScaledVector(up, -e.face.dot(up)).normalize(); // stay level as the ground curves (globes)
     e.walk += ((moving ? 1 : 0) - e.walk) * WALK_BLEND;
+    e.figure.boat.visible = Boolean(target.water);
+    e.figure.body.position.y = target.water ? BOAT_LIFT : 0;
 
     const root = e.figure.root;
     basis.makeBasis(new THREE.Vector3().crossVectors(up, e.face), up, e.face);
@@ -162,9 +204,12 @@ export function createCharacters(scene) {
     root.scale.setScalar(size);
   }
 
+  // In a boat the legs stay still and the arms row.
   function pose(e, t) {
-    for (const joint of e.figure.joints)
-      joint.rotation.x = limbSwing(t, joint.userData.side, joint.userData.pivot, e.walk);
+    const afloat = e.figure.boat.visible;
+    for (const { rotation, userData } of e.figure.joints)
+      rotation.x =
+        afloat && userData.pivot === 'leg' ? 0 : limbSwing(t, userData.side, userData.pivot, e.walk);
   }
 
   function paint(e, look) {
@@ -192,6 +237,7 @@ export function createCharacters(scene) {
     const e = entries.get(c);
     group.remove(e.figure.root);
     Object.values(e.figure.materials).forEach((m) => m.dispose());
+    e.figure.boatMaterials.forEach((m) => m.dispose());
     remove(e.ring);
     entries.delete(c);
     if (labels.has(c)) dropLabel(c);
@@ -259,7 +305,10 @@ export function createCharacters(scene) {
   }
 
   // Every part of every figure, so clicking any part of a character picks them.
-  const bodies = () => [...entries.values()].flatMap((e) => e.figure.meshes);
+  const bodies = () =>
+    [...entries.values()].flatMap((e) =>
+      e.figure.boat.visible ? [...e.figure.meshes, ...e.figure.boatMeshes] : e.figure.meshes,
+    );
 
   return { sync, clear, bodies };
 }
