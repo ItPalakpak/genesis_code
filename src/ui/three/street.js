@@ -12,7 +12,7 @@ import {
   streetPlants,
   streetLandscape,
 } from '../../game/space.js';
-import { streetStructures } from '../../game/structures.js';
+import { streetStructures, parkFeatures, featureCubes } from '../../game/structures.js';
 import { streetLook, streetBoats } from '../../game/streetLook.js';
 import { islandVoxels, skyIslands } from '../../game/islands.js';
 import { SOIL, BARK, tileVariant } from '../../game/pixelPatterns.js';
@@ -38,8 +38,11 @@ const BOAT = [
 const BOAT_LOOK = { hull: [BARK, '#6b4a2b'], mast: [BARK, '#4a3426'], sail: [NAMES.ice, '#f4f1e8'] };
 
 // Trees, bushes and flowers on the park tiles, standing on top of each tile's column.
+// Returns the set of planted tiles, so park features go elsewhere.
 function addPlants(blocks, view, seed, look) {
+  const planted = new Set();
   for (const plant of streetPlants(view.g, seed, look)) {
+    planted.add(plant.y * W + plant.x);
     const p = tileToWorld(plant.x, plant.y);
     const ground = streetHeight(view.g[plant.y * W + plant.x], plant.x, plant.y, seed);
     const place = (x, y, z, m) =>
@@ -48,6 +51,7 @@ function addPlants(blocks, view, seed, look) {
         .setPosition(p.x + x * PLANT_CUBE, ground + (y + 0.5) * PLANT_CUBE, p.z + z * PLANT_CUBE);
     addPlant(blocks, plant.kind, seed + ':' + plant.x + ',' + plant.y, place, { x: plant.x, y: plant.y });
   }
+  return planted;
 }
 
 // The land round the city: columns outside the map, earth under the top block, rock under mountains.
@@ -121,6 +125,16 @@ function skyIslandGroup(seed, look) {
   return group;
 }
 
+// Fountains, lamp posts and benches on park tiles without a plant.
+function addFeatures(blocks, view, seed, look, planted) {
+  const m = new THREE.Matrix4();
+  for (const feature of parkFeatures(view.g, seed, planted))
+    for (const c of featureCubes(feature, look.water)) {
+      m.makeScale(c.s, c.s, c.s).setPosition(c.x - W / 2, GROUND + c.y + c.s / 2, c.z - H / 2);
+      blocks.add(c.mat, c.c, 0, m, { x: feature.x, y: feature.y });
+    }
+}
+
 // The street's structures, cube by cube. Clicking a cube picks the map tile it stands over.
 function addStructures(blocks, structures, rows) {
   const m = new THREE.Matrix4();
@@ -153,7 +167,7 @@ export function buildStreet(view, seed) {
     }
   }
   addStructures(blocks, structures, view.g.length / W);
-  addPlants(blocks, view, seed, look);
+  addFeatures(blocks, view, seed, look, addPlants(blocks, view, seed, look));
   addBoats(blocks, view, seed, look);
   addLandscape(blocks, seed, look);
   const world = blocks.build();
