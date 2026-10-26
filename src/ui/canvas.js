@@ -5,16 +5,28 @@ import { clamp } from '../game/sim.js';
 import { THEME_EVENT } from './theme.js';
 import { hasPattern, tileVariant, lookOf, SPRITE_H } from '../game/pixelPatterns.js';
 import { tileCanvas, spriteCanvas } from './pixelArt.js';
+import { territoryOf } from '../game/territory.js';
 
 const MAX_RING = 6;
 const SPRITE_RISE = SPRITE_H - T;
 const LABEL_FONT = '600 10px "IBM Plex Mono", monospace';
+const WASH_ALPHA = 0.22; // faint, so the pixel art still reads under it
+const EDGE = 2; // px of border drawn inside a tile where the holder changes
+let showTerritory = true;
+let territoryLayer = { g: null, canvas: null };
+
+// F key: show or hide faction territory on the 2D map.
+export function toggleTerritory() {
+  showTerritory = !showTerritory;
+  return showTerritory;
+}
 
 // Labels, markers and the selection box follow the Draftline theme; map tiles keep their game colours.
 const theme = { ink: '#201b17', paper: '#eee6d8', accent: '#1547c5' };
 function refreshThemeColours() {
   const css = getComputedStyle(document.documentElement);
   for (const k of Object.keys(theme)) theme[k] = css.getPropertyValue('--' + k).trim() || theme[k];
+  territoryLayer = { g: null, canvas: null }; // banner poles use the theme ink
 }
 
 function drawCharacter(ctx, c, layer) {
@@ -55,6 +67,47 @@ function drawCharacter(ctx, c, layer) {
   }
 }
 
+// Territory is drawn once per map into its own canvas, then copied each frame.
+function paintTerritory(view) {
+  const { owner, seats } = territoryOf(view);
+  const canvas = document.createElement('canvas');
+  canvas.width = W * T;
+  canvas.height = H * T;
+  const ctx = canvas.getContext('2d');
+  const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? -1 : owner[y * W + x]);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const f = at(x, y);
+      if (f < 0) continue;
+      const px = x * T,
+        py = y * T;
+      ctx.fillStyle = view.fac[f].c;
+      ctx.globalAlpha = WASH_ALPHA;
+      ctx.fillRect(px, py, T, T);
+      ctx.globalAlpha = 0.9;
+      if (at(x, y - 1) !== f) ctx.fillRect(px, py, T, EDGE);
+      if (at(x, y + 1) !== f) ctx.fillRect(px, py + T - EDGE, T, EDGE);
+      if (at(x - 1, y) !== f) ctx.fillRect(px, py, EDGE, T);
+      if (at(x + 1, y) !== f) ctx.fillRect(px + T - EDGE, py, EDGE, T);
+    }
+  ctx.globalAlpha = 1;
+  seats.forEach((s, f) => {
+    const px = s.x * T,
+      py = s.y * T;
+    ctx.fillStyle = theme.ink;
+    ctx.fillRect(px + 4, py + 2, 2, 12); // banner pole
+    ctx.fillRect(px + 6, py + 2, 8, 6);
+    ctx.fillStyle = view.fac[f].c;
+    ctx.fillRect(px + 7, py + 3, 6, 4);
+  });
+  return canvas;
+}
+
+function drawTerritory(ctx, view) {
+  if (territoryLayer.g !== view.g) territoryLayer = { g: view.g, canvas: paintTerritory(view) };
+  ctx.drawImage(territoryLayer.canvas, 0, 0);
+}
+
 function drawFrame(ctx) {
   const v = state.view;
   for (let y = 0; y < H; y++) {
@@ -68,6 +121,7 @@ function drawFrame(ctx) {
       }
     }
   }
+  if (showTerritory) drawTerritory(ctx, v);
   if (state.picked) {
     ctx.setLineDash([3, 2]);
     ctx.strokeStyle = theme.accent;

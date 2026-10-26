@@ -9,6 +9,7 @@ project: "[[g_code]]"
 ## Next
 
 ## Backlog
+- [ ] Territory in the 3D views (today 2D only)
 - [ ] Hunters attack the hero every few ticks forever and dominate the story; let a hunter lose interest after a decisive win
 - [ ] Optional AI narrator (N4): Claude via a local proxy, authored prose as fallback — decide later
 - [ ] Fix: keep a possessed character after changing layers (today `enter()` resets control to the hero)
@@ -23,6 +24,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] Faction territory on the 2D map: each faction's area washed in its colour with borders and a seat banner, unclaimed land between, suns/erased never held; hint names the holder, side card shows each faction's share; `F` / Territory button toggles; 255 tests (2026-10-26)
 - [x] Factions: random names on every layer, power systems (Ki, Prana, Aura, Mana, Psionics, Cultivation, Divinity, Void) with realm ceilings, factions sworn to a faction one layer up, ~1 in 6 NPCs unaligned; dossier shows power + ceiling + sworn-to, side card lists the realm's factions; hero Unbound; no save change; 251 tests (2026-10-26)
 - [x] Park tiles take the street's biome colour (snow, sand, deep green) in 2D and 3D, set in `buildView` so the map fingerprint and saves are unchanged; 239 tests (2026-10-26)
 - [x] Landscapes: streets get a biome (temperate/desert/snowy/tropical) with block trees, bushes and flowers on park tiles and a 14-tile ring of hills, lakes and mountains round the city; planets get trees by latitude, snow caps, drifting block clouds and an atmosphere glow (2026-10-26)

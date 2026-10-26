@@ -3,6 +3,7 @@ import { tierLabel, LAYERS, W } from '../game/world.js';
 import { esc } from '../game/custom.js';
 import { state, placeNameAt, tileRealmName, colourOf, factionName, powerOf } from '../game/state.js';
 import { powerSystem } from '../game/factions.js';
+import { territoryOf, holderAt } from '../game/territory.js';
 import { scaleNote, canEnter } from '../game/actions.js';
 import { $ } from './dom.js';
 
@@ -46,12 +47,14 @@ function powerLine(c) {
 
 // The realm's factions: name, system and the faction a layer up they answer to.
 function factionList() {
-  const rows = state.view.fac.map((f) => {
+  const { share } = territoryOf(state.view);
+  const rows = state.view.fac.map((f, i) => {
     const ps = powerSystem(f.ps);
     const sworn = f.parent ? ` · sworn to ${esc(f.parent.n)}` : '';
     return (
       `<li class="factions__item"><span class="dossier__swatch" style="background:${f.c}"></span>` +
-      `<b>${esc(f.n)}</b><br><span class="muted">${ps.name}, up to ${LAYERS[ps.ceiling]}${sworn}</span></li>`
+      `<b>${esc(f.n)}</b><br><span class="muted">${ps.name}, up to ${LAYERS[ps.ceiling]}${sworn}<br>` +
+      `holds ${Math.round(share[i] * 100)}% of the realm</span></li>`
     );
   });
   return `<hr class="card__rule"><span class="k">Factions here</span><ul class="factions">${rows.join('')}</ul>`;
@@ -92,8 +95,10 @@ export function render() {
 export function showHint(tile) {
   const v = state.view;
   const t = v.g[tile.y * W + tile.x];
+  const holder = holderAt(v, tile.x, tile.y);
   $('hint').textContent =
     t.n +
+    (holder < 0 ? ' · unclaimed' : ' · held by ' + v.fac[holder].n) +
     (t.erased
       ? ' – nothing left to enter'
       : !canEnter(t)

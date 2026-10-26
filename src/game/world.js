@@ -310,5 +310,5 @@ export function mk(L, key) {
     });
   }
   joinFactions(npcs, fac, L, key);
-  return { L, g: gen(L, key), npcs, fac, name: placeName(L, key) };
+  return { L, seed: key, g: gen(L, key), npcs, fac, name: placeName(L, key) };
 }
