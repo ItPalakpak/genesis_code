@@ -11,7 +11,10 @@ import {
   PYLON,
   ELEVATED_TRAIN,
   ELEVATED_TRAIN_LEN,
+  BANDS,
 } from './elevated.js';
+import { LEVEL, DECK } from './highways.js';
+import { SKY_LEVEL, SKY_VEHICLES } from './skyTraffic.js';
 
 const KEYS = ['road/planet/3,5', 'road/planet/12,9', 'road/planet/30,14', 'road/planet/7,20'];
 const GROUND = 2;
@@ -98,5 +101,29 @@ describe('elevated trains', () => {
         for (let i = 1; i < mine.length; i++)
           expect(Math.abs(mine[i] - mine[i - 1])).toBeGreaterThan(ELEVATED_TRAIN_LEN);
       }
+  });
+});
+
+describe('layers that cross', () => {
+  it('keep their own height bands: monorail, suspended railway, both highways, sky lanes', () => {
+    const truck = VEHICLES.truck.size[1];
+    const train = (kind) => [BANDS[kind][0], BANDS[kind][1]];
+    const deck = (axis) => [LEVEL[axis] - DECK.slab, LEVEL[axis] + truck]; // a deck with a truck on it
+    const sky = (axis) => [SKY_LEVEL[axis], SKY_LEVEL[axis] + SKY_VEHICLES.skybus.size[1]];
+    const apart = ([a0, a1], [b0, b1]) => a1 < b0 || b1 < a0;
+    // pairs that meet over a junction: a north-south thing crossing an east-west one
+    const crossings = [
+      [train('monorail'), train('hanging')],
+      [train('monorail'), deck('ew')],
+      [deck('ns'), train('hanging')],
+      [deck('ns'), deck('ew')],
+      [sky('ns'), deck('ew')],
+      [sky('ns'), sky('ew')],
+      [sky('ns'), train('hanging')],
+      [deck('ns'), sky('ew')],
+    ];
+    for (const [a, b] of crossings) expect(apart(a, b)).toBe(true);
+    // a suspended car hangs clear under its own beam
+    expect(LEVELS.hanging.floor + ELEVATED_TRAIN.height).toBeLessThanOrEqual(LEVELS.hanging.beam);
   });
 });

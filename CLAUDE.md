@@ -210,21 +210,24 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   timetable from planet-wide places (7 s run, 5 s dwell, cosine start/stop) on the street's live clock. Underground view (`ui/underground.js`):
   `layer.underground(on)` makes every material not under a `keepSolid` group faint (opacity 0.07, no depth write) and lifts the tunnel roofs.
 - **Elevated railways (2026-10-26):** `game/elevated.js`, Type I+ only, on the roads the subway leaves out (odd north-south roads:
-  monorail riding twin beams at 7.8–9.2 m; every third east-west road one past the subway's: suspended cars hanging 8.6–11.4 m
-  under beams at 11.9 m). Pylons (48 cm) stand on the centre line every 4 tiles, never in a junction or on a crossing (a bus each side
+  monorail riding twin beams at 7.8–9.2 m, cars to 12 m; every third east-west road one past the subway's: suspended cars hanging
+  14.1–17 m under beams at 17.4 m, above the monorail where they cross). Pylons (48 cm) stand on the centre line every 4 tiles, never in a junction or on a crossing (a bus each side
   still fits); stations are 24 m covered decks over the road edges (kept inside the kerb strip, so off the buildings), halfway
   between subway stations. Trains use subway.js `trainsAt` (any line with `spacing`, `stationAt`, `trainLen`, `phase`). 3D drawing
   for both railways is shared in `ui/three/rails.js` (`boxMeshes`, `railTrains`). No stairs up to the elevated stations yet.
-- **Highways (2026-10-26):** `game/highways.js`, Type I+. Over every 8th north-south road (deck top 5.2 = 15.6 m) and every 6th
-  east-west road (7.2 = 21.6 m, so they pass over each other); one lane each way, centre-line pylons clear of junctions. Each crossing
+- **Highways (2026-10-26):** `game/highways.js`, Type I+. Over every 8th north-south road (deck top 6.6 = 19.8 m) and every 6th
+  east-west road (8.4 = 25.2 m, so they pass over each other); one lane each way, centre-line pylons clear of junctions. Each crossing
   is a cloverleaf: per way in, an outer quarter-turn ramp (leaves 19 tiles before, radius 18.5) and a 270° loop (radius 2.5), rising
   between the levels on a cosine profile; a test checks no two ramps meet at similar heights. `interchangeLand` (in `buildView`,
   save v11) turns lots within 20 tiles of a crossing into park so no building pokes through a ramp. Ramps reach over the neighbouring
   streets. `highwayTraffic.js`: gaps, slow-down before a planned ramp, wait at a ramp's end to merge, off at edges and back. Boxes
   may carry `yaw`/`pitch` (rails.js turns them). Main decks are drawn 20 tiles past each edge.
-- **Flying cars (2026-10-26):** `game/skyTraffic.js`, Type II+: lanes over the roads only (never over lots), north-south at 9.5
-  (28.5 m), east-west at 11.5, a second tier 4 higher from Type III; keep right, gaps, turn at crossings and climb/drop to the new
+- **Flying cars (2026-10-26):** `game/skyTraffic.js`, Type II+: lanes over the roads only (never over lots), north-south at 10.5
+  (31.5 m), east-west at 12.5, a second tier 4 higher from Type III; keep right, gaps, turn at crossings and climb/drop to the new
   lane (1.5 blocks/s). Tallest structures are ~23 blocks, so lanes stay over roads. ADR [[0010-g-code-city-transport]].
+- **Height bands (2026-10-26):** things that cross over junctions keep their own bands, bottom to top: monorail (elevated.js `BANDS`),
+  suspended railway, north-south highway, east-west highway, north-south sky lane, east-west sky lane. A test in elevated.test.js
+  checks every crossing pair (with a truck on a deck, a bus in the sky); change one height and re-run it.
 - **Speed (2026-10-26):** all street simulation (roads, crowd, highway, sky) costs < 0.1 ms a frame. Render fps NOT measured: the
   browser pane throttles frames (8 fps seen while hidden); measure in a normal browser window.
 - **Suns can't be entered** (`canEnter`). 3D clicks: `userData.solid` swallows, `userData.pick` gives a tile, anything else passes through.

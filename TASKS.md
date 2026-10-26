@@ -7,6 +7,11 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
+- [ ] F2 No wood on roads (concrete bridge decks, steel railings); 4 lanes on main roads (every second road), side streets 2; save v12
+- [ ] F3 Seamless interchange: ramps join/leave through widening lanes (no stacked decks), 6-lane highway inside the zone with barrier + markings, on/off ramps down to street roads
+- [ ] F4 32×32 block textures (was 16×16): brick joints, window frames, panel lines
+- [ ] F5 Elevated railways, highways and interchanges drawn over the neighbouring streets out to the horizon, with moving trains/cars
+- [ ] F6 Measure render fps in a normal browser window; simplify the far ring if needed
 
 ## Backlog
 - [ ] Tie civilization level to factions, tiers and the story (today it is scenery and a label)
@@ -27,6 +32,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] F1 Suspended trains no longer pass through monorail trains at junctions: every crossing layer has its own height band (suspended railway raised to 14–19 m, highways to 20/25 m, sky lanes to 31/37 m); band test; 429 tests (2026-10-26)
 - [x] S7 Flying cars (Type II+, second tier from III) in sky lanes over the roads, 3D + 2D; simulation < 0.1 ms/frame (render fps unmeasured: pane throttled); ADR [[0010-g-code-city-transport]]; 428 tests (2026-10-26)
 - [x] S6 Highways (Type I+): elevated highways over every 8th north-south road (15 m) and every 6th east-west road (21 m), cloverleaf interchanges (outer ramps + 270° loops) where they cross, land round them cleared to park (save v11), cars that keep gaps, take ramps and merge; 3D (turned/tilted decks and cars) and 2D; 422 tests. Stack interchange for higher levels not built: cloverleaf on every level (2026-10-26)
 - [x] S5 Elevated railways (Type I+): monorails over odd north-south roads, suspended skytrains over every third east-west road, slim centre-line pylons clear of junctions and crossings, covered stations, 3-car trains on the shared planet-wide timetable; 3D and 2D; subway/elevated 3D drawing shared (`rails.js`); 412 tests (2026-10-26)

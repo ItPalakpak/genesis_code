@@ -25,10 +25,17 @@ export const ELEVATED_TRAIN = { cars: 3, carLen: 2.6, gap: 0.1, height: 0.95, wi
 export const ELEVATED_TRAIN_LEN =
   ELEVATED_TRAIN.cars * ELEVATED_TRAIN.carLen + (ELEVATED_TRAIN.cars - 1) * ELEVATED_TRAIN.gap;
 // Heights above the street (blocks of 3 m). Monorail: cars ride on top of the beams. Suspended: cars hang below.
+// The two cross at junctions, so each keeps its own height band: the suspended cars hang above the monorail's
+// roofs (BANDS lists every layer's band; a test keeps them apart).
 export const LEVELS = {
   // `head`: top of the pylons' cross-head the beams rest on (monorail) or hang from (suspended)
-  monorail: { beam: 2.6, beamH: 0.45, head: 2.6, floor: 3.05 }, // beam 7.8–9.2 m, cars from 9.2 m
-  hanging: { beam: 3.95, beamH: 0.35, head: 4.45, floor: 2.85 }, // beam 11.9–12.9 m, cars 8.6–11.4 m
+  monorail: { beam: 2.6, beamH: 0.45, head: 2.6, floor: 3.05 }, // beam 7.8–9.2 m, cars 9.2–12 m
+  hanging: { beam: 5.8, beamH: 0.35, head: 6.3, floor: 4.7 }, // cars 14.1–17 m, beam 17.4–18.5 m
+};
+// The lowest and highest point of each elevated line, cars and stations included (station roofs: floor + 1.21).
+export const BANDS = {
+  monorail: [LEVELS.monorail.beam - 0.15, LEVELS.monorail.floor + 1.21],
+  hanging: [LEVELS.hanging.floor - 0.25, LEVELS.hanging.head],
 };
 export const PYLON = 0.16; // 48 cm square: fits between two buses passing on the centre line
 const PYLON_EVERY = 4;
