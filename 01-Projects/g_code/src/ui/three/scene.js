@@ -30,7 +30,7 @@ const MAX_STEP = 0.1; // seconds: after a pause (hidden tab) things carry on ins
 let builtFor = null; // the view the current objects were built from
 let seeThroughOn = false; // whether the current layer shows the underground view
 const timer = new THREE.Timer(); // seconds between frames, for orbits
-let on3D = false; // the player's 2D/3D choice
+let on3D = false; // off until the first set3D(true), after Three.js loads
 let onShow = () => {};
 
 function setup(canvas) {
