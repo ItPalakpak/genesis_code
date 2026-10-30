@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { gen, NAMES, W, roadIndexOf, streetFrame } from './world.js';
+import { gen, NAMES, W, H, roadIndexOf, streetFrame } from './world.js';
 import { streetThrough as keyAt, southOf } from './testStreets.js';
-import { TRAIL } from './streetLook.js';
+import { TRAIL, streetLook, dressStreet, seaField } from './streetLook.js';
 import {
   streetSubway,
   subwayBoxes,
@@ -18,6 +18,7 @@ import {
 
 // north-south lines run under even roads, east-west ones under roads 1, 4, 7 … (subway.js hasLine)
 const KEYS = [keyAt(0, 1), keyAt(2, 1), keyAt(2, 4), keyAt(12, 4)];
+const INLAND = KEYS[3]; // its lines run the whole street, clear of any coast
 const subwayOf = (key, civ = 0) => streetSubway(gen(0, key), key, civ);
 
 describe('streetSubway', () => {
@@ -83,7 +84,7 @@ describe('streetSubway', () => {
 });
 
 describe('trainsAt', () => {
-  const line = subwayOf(KEYS[0]).lines.find((l) => l.axis === 'ns');
+  const line = subwayOf(INLAND).lines.find((l) => l.axis === 'ns'); // a looping line, not a coastal shuttle
 
   it('runs trains on the right-hand track, never two overlapping on one track', () => {
     for (let t = 0; t < 60; t += 0.5) {
@@ -118,14 +119,62 @@ describe('trainsAt', () => {
   });
 
   it('gives neighbouring streets the same trains (planet-wide timetable)', () => {
-    const north = subwayOf(KEYS[0]).lines.find((l) => l.axis === 'ns');
-    const south = subwayOf(southOf(KEYS[0])).lines.find((l) => l.axis === 'ns');
+    const north = subwayOf(INLAND).lines.find((l) => l.axis === 'ns');
+    const south = subwayOf(southOf(INLAND)).lines.find((l) => l.axis === 'ns');
     const planets = (l) =>
       trainsAt(l, 17.3)
         .map((tr) => `${tr.dir}:${tr.planet.toFixed(3)}`)
         .sort();
     const shared = planets(north).filter((p) => planets(south).includes(p));
     expect(shared.length).toBeGreaterThan(0);
+  });
+});
+
+describe('subway at the coast', () => {
+  // Streets on road/planet next to an ocean tile (from row 8: the polar coasts have no lines), dressed as in the game.
+  const planet = gen(1, 'road/planet');
+  const sea = seaField(planet);
+  const coastal = [];
+  for (let py = 8; py < H - 1 && coastal.length < 16; py++)
+    for (let px = 0; px < W - 1 && coastal.length < 16; px++) {
+      if (planet[py * W + px].n === NAMES.ocean) continue;
+      const near = [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ].some(([dx, dy]) => planet[(py + dy) * W + px + dx]?.n === NAMES.ocean);
+      if (!near) continue;
+      const key = `road/planet/${px},${py}`;
+      const look = streetLook(key, 'earthlike', planet[py * W + px].n);
+      coastal.push({ key, g: dressStreet(gen(0, key), key, look, sea) });
+    }
+  const isSea = (cell) => cell?.n === NAMES.water && cell.label && cell.label !== 'canal';
+
+  it('runs tunnels only under the dry road, ending at a terminal before the sea like the elevated lines', () => {
+    let shuttles = 0;
+    for (const { key, g } of coastal)
+      for (const line of streetSubway(g, key, 1).lines) {
+        if (line.isShuttle) shuttles++;
+        for (let k = Math.ceil(line.startK); k < Math.floor(line.endK); k++)
+          for (let a = line.road; a < line.road + line.width; a++) {
+            const [x, y] = line.axis === 'ns' ? [a, k] : [k, a];
+            if (x >= 0 && y >= 0 && x < W && y < H) expect(isSea(g[y * W + x])).toBe(false);
+          }
+      }
+    expect(shuttles).toBeGreaterThan(0);
+  });
+
+  it('turns shuttle trains back at the terminals, never past them', () => {
+    for (const { key, g } of coastal)
+      for (const line of streetSubway(g, key, 1).lines.filter((l) => l.isShuttle)) {
+        const [first, last] = [line.planetStations[0], line.planetStations.at(-1)];
+        for (let t = 0; t < SUBWAY_PERIOD * 8; t += 0.5)
+          for (const train of trainsAt(line, t)) {
+            expect(train.planet).toBeGreaterThanOrEqual(first - 1e-9);
+            expect(train.planet).toBeLessThanOrEqual(last + 1e-9);
+          }
+      }
   });
 });
 
