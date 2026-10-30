@@ -252,6 +252,11 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   (`enter`) and generated NPCs (`buildView`) from starting inside one. Plants and park features are placed from `view.seed` in
   3D too, so drawing and rules agree. `plantLook(kind, seed)`: size 0.8–1.3 (bushes 0.75–1.1), 5 leaf shades, 12% of oaks and
   bushes in autumn colours, blossom pinks, 3 barks.
+- **Far land (2026-10-30):** `game/farLand.js` fills every street round the drawn ones (and missing near ones past a pole)
+  out to 7 × 10 streets (280/260 tiles, past fog 140 + camera 90) with coarse cells (4 × 6.5 tiles) from the planet map, an
+  ice cap past the poles, and road / highway (coastal-network stems) / elevated strips over flat dry land, so nothing is cut
+  at the drawn edge. In ring 2 whole buildings thin out (`farKeep`: all at its inner edge, ~1% at its outer edge). The old
+  14-tile landscape ring is only used off-planet (`farLand` returns []). Not done: ring-2 trains still vanish at street edges.
 - **Horizon (2026-10-26):** `ui/three/horizon.js` draws the neighbours' elevated railways (trains on the shared timetable,
   `line.offset`) and highways + interchanges (cars on their main lanes only; ramp traffic runs on the current street) over ring 1
   (full detail) and ring 2 (structure only), as one instanced set moved out by each street's offset. Each interchange is drawn
