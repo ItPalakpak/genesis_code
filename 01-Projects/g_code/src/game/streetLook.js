@@ -2,7 +2,20 @@
 // An ocean tile gives a sea street (open water, a few islets, piers), a coast tile a shore town with the sea on one
 // side, ice a snowy street, mountains an alpine one; a typed planet (desert, volcanic, crystal…) sets the biome and
 // lends its colours: lava canals on a volcanic world, a yellow sky on a toxic one.
-import { hs, noise, streetFrame, NAMES, W, H } from './world.js';
+import {
+  hs,
+  noise,
+  streetFrame,
+  NAMES,
+  W,
+  H,
+  roadAt,
+  roadStart,
+  roadWidth,
+  roadFloor,
+  ROAD_EVERY_X,
+  ROAD_EVERY_Y,
+} from './world.js';
 import { biomeLook, plainLook, tintParks } from './space.js';
 import { PLANET_TYPES } from './planetTypes.js';
 
@@ -27,11 +40,12 @@ function tileBiome(key, tileN) {
 }
 
 // The look of the street with realm key `key` on a planet of type `typeName`, entered from a tile of kind `tileN`.
-export function streetLook(key, typeName = 'earthlike', tileN = null) {
+export function streetLook(key, typeName = 'earthlike', tileN = null, oceanMode = null) {
   const biome = TYPE_BIOME[typeName] || tileBiome(key, tileN);
   const look = biome ? biomeLook(biome) : plainLook(key);
   look.typeName = typeName;
   look.sea = tileN === NAMES.ocean;
+  look.oceanMode = oceanMode;
   look.shore = tileN === NAMES.sand ? SHORE_SIDES[hs(key + ':shore') % SHORE_SIDES.length] : null;
   look.seaLabel = 'open sea';
   const type = PLANET_TYPES[typeName];
@@ -67,31 +81,211 @@ export function seaField(planetG, wrap = W * W) {
   };
 }
 
-const WATER_AT = 0.55; // sea reach plus wobble above this is water
-const BEACH_AT = 0.45; // …and above this a beach
-const PIERS_UNDER = 0.8; // roads in shallower water than this run on as piers
-const WOBBLE = 0.7; // how far the coast noise moves the shoreline
+export const WATER_AT = 0.28; // sea reach plus fractal coastline shift above this is open water
+export const BEACH_AT = 0.19; // …and above this a sandy beach
 const ISLET = 0.72; // islet noise above this keeps the land, even far out at sea
+
+// Domain-warped multi-octave coastline offset at planet-wide (gx, gy). Every scale divides W * W = 1600 so
+// coastlines wrap seamlessly across the date line and match edge-to-edge between neighbouring streets.
+function coastWave(gx, gy, frame) {
+  const warpX = (noise(frame.base + ':warpX', gx, gy, 16, frame.wrap) - 0.5) * 9;
+  const warpY = (noise(frame.base + ':warpY', gx, gy, 16, frame.wrap) - 0.5) * 9;
+  const wx = gx + warpX,
+    wy = gy + warpY;
+  const macro = noise(frame.base + ':coast0', wx, wy, 20, frame.wrap) - 0.5;
+  const med = noise(frame.base + ':coast1', wx, wy, 8, frame.wrap) - 0.5;
+  const fine = noise(frame.base + ':coast2', gx, gy, 4, frame.wrap) - 0.5;
+  const detail = noise(frame.base + ':coast3', gx, gy, 2, frame.wrap) - 0.5;
+  return macro * 0.34 + med * 0.24 + fine * 0.14 + detail * 0.07;
+}
+
+export function seaLevel(reach, gx, gy, frame) {
+  if (reach <= 0) return 0;
+  const env = Math.min(1, reach * 4.5);
+  const edgePull = Math.max(0, (reach - 0.38) * 1.9);
+  return reach + coastWave(gx, gy, frame) * env + edgePull;
+}
+
+// Planet-wide test for whether street tile (gx, gy) is flooded by sea water (matches seaKind across all street seams).
+export function isPlanetSeaWater(sea, gx, gy, frame) {
+  const reach = sea(gx, gy);
+  if (reach <= 0) return false;
+  if (reach > 0.62 && noise(frame.base + ':islets', gx, gy, 5, frame.wrap) > ISLET) return false;
+  return seaLevel(reach, gx, gy, frame) > WATER_AT;
+}
 
 // The tile kind at planet-wide (gx, gy) once the sea has come in.
 function seaKind(cell, reach, gx, gy, frame) {
   if (reach <= 0) return cell.n;
-  const coast = noise(frame.base + ':coast', gx, gy, 5, frame.wrap);
-  const w = reach + (coast - 0.5) * WOBBLE;
-  if (noise(frame.base + ':islets', gx, gy, 5, frame.wrap) > ISLET) return cell.n;
-  if (w > WATER_AT) return cell.n === NAMES.road && w < PIERS_UNDER ? cell.n : NAMES.water;
-  if (w > BEACH_AT && cell.n !== NAMES.road) return NAMES.sand;
+  if (reach > 0.62 && noise(frame.base + ':islets', gx, gy, 5, frame.wrap) > ISLET) return cell.n;
+  const w = seaLevel(reach, gx, gy, frame);
+  if (w > WATER_AT) return NAMES.water;
+  if (w > BEACH_AT) return NAMES.sand;
   return cell.n;
+}
+
+// An empty ocean street: tranquil, open sea with calm waters, peaceful boats, and no terrestrial infrastructure.
+export function openSeaStreet(seed, look) {
+  const water = look.water;
+  const label = look.seaLabel || 'open sea';
+  const g = Array.from({ length: W * H }, () => ({
+    n: NAMES.water,
+    c: water,
+    label,
+  }));
+  // A rare solitary rocky reef/beacon islet far at sea
+  if (hs(seed + ':reef') % 4 === 0) {
+    const cx = 18,
+      cy = 12;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (Math.abs(dx) + Math.abs(dy) <= 1) {
+          g[(cy + dy) * W + (cx + dx)] = { n: NAMES.sand, c: look.sand, label: 'reef' };
+        }
+      }
+    }
+  }
+  return g;
+}
+
+// A floating city street: marine city arcology on floating landmass platforms, connected via bridges across the sea.
+export function floatingOceanStreet(seed, look) {
+  const water = look.water;
+  const label = look.seaLabel || 'open sea';
+  const g = Array.from({ length: W * H }, () => ({
+    n: NAMES.water,
+    c: water,
+    label,
+  }));
+
+  // Two floating modular landmass platforms: West (12, 12) and East (28, 12)
+  const platforms = [
+    { cx: 12, cy: 12, rx: 6, ry: 5 },
+    { cx: 28, cy: 12, rx: 6, ry: 5 },
+  ];
+
+  platforms.forEach(({ cx, cy, rx, ry }) => {
+    for (let y = cy - ry; y <= cy + ry; y++) {
+      for (let x = cx - rx; x <= cx + rx; x++) {
+        if (x < 1 || x >= W - 1 || y < 1 || y >= H - 1) continue;
+        const norm = ((x - cx) * (x - cx)) / (rx * rx) + ((y - cy) * (y - cy)) / (ry * ry);
+        if (norm > 1) continue;
+        const idx = y * W + x;
+        if (norm > 0.65) {
+          // Perimeter promenade/dock
+          g[idx] = { n: NAMES.sand, c: look.sand, label: 'promenade' };
+        } else if (y === cy || y === cy - 1) {
+          // Central platform spine walkway
+          g[idx] = { n: NAMES.road, c: '#5a6270', label: 'walkway' };
+        } else if (Math.abs(x - cx) >= 2 && Math.abs(y - cy) >= 2) {
+          // Modular building lots on the floating platform
+          g[idx] = { n: NAMES.bld, c: '#c8ccd2', label: 'floating arcology' };
+        } else {
+          // Floating green garden/park
+          const parkC = look.park?.[idx % look.park.length] || '#4d8c58';
+          g[idx] = { n: NAMES.grass, c: parkC, label: 'floating garden' };
+        }
+      }
+    }
+  });
+
+  // Connecting bridge between the two floating platforms: spanning x: 18..22 at y: 11..12
+  for (let x = 18; x <= 22; x++) {
+    for (const y of [11, 12]) {
+      g[y * W + x] = { n: NAMES.road, c: '#5a6270', label: 'bridge' };
+    }
+  }
+
+  return g;
+}
+
+// An underwater city street: subaquatic biodomes on the seabed, connected via submerged conduits.
+export function underwaterOceanStreet(seed, look) {
+  const water = look.water;
+  const g = Array.from({ length: W * H }, () => ({
+    n: NAMES.water,
+    c: water,
+    label: 'seabed',
+  }));
+
+  // Two subaquatic biodome sites on the seabed
+  const domes = [
+    { cx: 12, cy: 12, r: 5.5 },
+    { cx: 28, cy: 12, r: 5.5 },
+  ];
+
+  domes.forEach(({ cx, cy, r }) => {
+    const ir = Math.ceil(r);
+    for (let y = cy - ir; y <= cy + ir; y++) {
+      for (let x = cx - ir; x <= cx + ir; x++) {
+        if (x < 1 || x >= W - 1 || y < 1 || y >= H - 1) continue;
+        const d = Math.hypot(x - cx, y - cy);
+        if (d > r) continue;
+        const idx = y * W + x;
+        if (d > r - 1.2) {
+          // Dome base airlock & perimeter ring
+          g[idx] = { n: NAMES.sand, c: look.sand, label: 'airlock ring' };
+        } else if (y === cy || y === cy - 1) {
+          // Interior corridor
+          g[idx] = { n: NAMES.road, c: '#485460', label: 'conduit' };
+        } else if (Math.abs(x - cx) >= 2 && Math.abs(y - cy) >= 2) {
+          // Subaquatic habitat & research quarters
+          g[idx] = { n: NAMES.bld, c: '#b0bec5', label: 'subsea habitat' };
+        } else {
+          // Hydroponic bioluminescent garden
+          const parkC = look.park?.[idx % look.park.length] || '#26a69a';
+          g[idx] = { n: NAMES.grass, c: parkC, label: 'hydroponic dome' };
+        }
+      }
+    }
+  });
+
+  // Subsea pressurized transit conduit connecting the two biodomes
+  for (let x = 17; x <= 23; x++) {
+    for (const y of [11, 12]) {
+      g[y * W + x] = { n: NAMES.road, c: '#485460', label: 'subsea conduit' };
+    }
+  }
+
+  return g;
 }
 
 // A generated street map dressed for its look: the sea brought in, parks tinted, canals and beaches recoloured.
 // `sea` is seaField() of the street's planet; without one (a street with a layout of its own) the street is all
 // sea or all land by its tile. Sea water is labelled ('open sea', 'lava sea'…); canals stay canals, in the planet's
 // liquid if it has one.
-export function dressStreet(g, seed, look, sea = () => (look.sea ? 1 : 0)) {
+export function dressStreet(g, seed, look, sea = null) {
+  if (look.oceanMode === 'open' || look.oceanMode === 'abyss') {
+    return openSeaStreet(seed, look);
+  }
+  if (look.oceanMode === 'floating') {
+    return floatingOceanStreet(seed, look);
+  }
+  if (look.oceanMode === 'underwater') {
+    return underwaterOceanStreet(seed, look);
+  }
   const frame = streetFrame(seed);
+  const rows = g.length / W;
+  if (!sea) {
+    if (look.sea) sea = () => 1;
+    else if (look.shore) {
+      sea = (gx, gy) => {
+        const lx = gx - frame.gx0,
+          ly = gy - frame.gy0;
+        const t =
+          look.shore === 'w'
+            ? (14 - lx) / 28
+            : look.shore === 'e'
+              ? (lx - (W - 15)) / 28
+              : look.shore === 'n'
+                ? (10 - ly) / 20
+                : (ly - (rows - 11)) / 20;
+        return Math.max(0, Math.min(1, t));
+      };
+    } else sea = () => 0;
+  }
   const parked = tintParks(g, look.park);
-  return parked.map((cell, i) => {
+  const seaG = parked.map((cell, i) => {
     const x = i % W,
       y = (i - x) / W;
     const gx = frame.gx0 + x,
@@ -102,6 +296,142 @@ export function dressStreet(g, seed, look, sea = () => (look.sea ? 1 : 0)) {
     if (n === NAMES.sand) return { n, c: look.sand, label: 'beach' };
     return cell;
   });
+
+  const hasSea = Boolean(!look.sea && seaG.some((c) => c.label === look.seaLabel || c.label === 'beach'));
+  const waterCount = seaG.filter((c) => c.n === NAMES.water).length;
+  // On coastal shore streets, trim dead-end seaward road stubs past the outermost intact dry cross-road so
+  // waterfront streets terminate in clean real-life T-intersections and corner curves behind the sandy beach.
+  if (hasSea && waterCount < seaG.length * 0.95) {
+    const isSeaWaterAt = (gx, gy) => {
+      const lx = gx - frame.gx0,
+        ly = gy - frame.gy0;
+      if (lx >= 0 && lx < W && ly >= 0 && ly < rows) return seaG[ly * W + lx].label === look.seaLabel;
+      return isPlanetSeaWater(sea, gx, gy, frame);
+    };
+    const isDryRoadTile = (gx, gy) => {
+      const lx = gx - frame.gx0,
+        ly = gy - frame.gy0;
+      if (lx >= 0 && lx < W && ly >= 0 && ly < rows) {
+        if (parked[ly * W + lx].n !== NAMES.road) return false;
+      }
+      return (
+        !isSeaWaterAt(gx, gy) &&
+        !isSeaWaterAt(gx + 1, gy) &&
+        !isSeaWaterAt(gx - 1, gy) &&
+        !isSeaWaterAt(gx, gy + 1) &&
+        !isSeaWaterAt(gx, gy - 1)
+      );
+    };
+
+    const rxMin = roadFloor(frame.gx0 - 3, ROAD_EVERY_X) - 2;
+    const rxMax = roadFloor(frame.gx0 + W, ROAD_EVERY_X) + 3;
+    const ryMin = roadFloor(frame.gy0 - 3, ROAD_EVERY_Y) - 2;
+    const ryMax = roadFloor(frame.gy0 + rows, ROAD_EVERY_Y) + 3;
+    const jKey = (rx, ry) => `${rx},${ry}`;
+    const intact = new Map();
+
+    for (let ry = ryMin; ry <= ryMax; ry++) {
+      const y0 = roadStart(ry, ROAD_EVERY_Y),
+        rh = roadWidth(ry);
+      for (let rx = rxMin; rx <= rxMax; rx++) {
+        const x0 = roadStart(rx, ROAD_EVERY_X),
+          rw = roadWidth(rx);
+        let ok = true;
+        for (let gy = y0; gy < y0 + rh && ok; gy++)
+          for (let gx = x0; gx < x0 + rw && ok; gx++) if (!isDryRoadTile(gx, gy)) ok = false;
+        intact.set(jKey(rx, ry), ok);
+      }
+    }
+
+    const dryH = new Map();
+    const dryV = new Map();
+    for (let ry = ryMin; ry <= ryMax; ry++) {
+      const y0 = roadStart(ry, ROAD_EVERY_Y),
+        rh = roadWidth(ry);
+      for (let rx = rxMin; rx < rxMax; rx++) {
+        const xFrom = roadStart(rx, ROAD_EVERY_X) + roadWidth(rx);
+        const xTo = roadStart(rx + 1, ROAD_EVERY_X);
+        let ok = true;
+        for (let gy = y0; gy < y0 + rh && ok; gy++)
+          for (let gx = xFrom; gx < xTo && ok; gx++) if (!isDryRoadTile(gx, gy)) ok = false;
+        dryH.set(jKey(rx, ry), ok);
+      }
+    }
+    for (let ry = ryMin; ry < ryMax; ry++) {
+      const yFrom = roadStart(ry, ROAD_EVERY_Y) + roadWidth(ry);
+      const yTo = roadStart(ry + 1, ROAD_EVERY_Y);
+      for (let rx = rxMin; rx <= rxMax; rx++) {
+        const x0 = roadStart(rx, ROAD_EVERY_X),
+          rw = roadWidth(rx);
+        let ok = true;
+        for (let gy = yFrom; gy < yTo && ok; gy++)
+          for (let gx = x0; gx < x0 + rw && ok; gx++) if (!isDryRoadTile(gx, gy)) ok = false;
+        dryV.set(jKey(rx, ry), ok);
+      }
+    }
+
+    const hasH = (rx, ry) =>
+      Boolean(dryH.get(jKey(rx, ry)) && intact.get(jKey(rx, ry)) && intact.get(jKey(rx + 1, ry)));
+    const hasV = (rx, ry) =>
+      Boolean(dryV.get(jKey(rx, ry)) && intact.get(jKey(rx, ry)) && intact.get(jKey(rx, ry + 1)));
+
+    for (let pass = 0; pass < 2; pass++) {
+      const drop = [];
+      for (let ry = ryMin + 1; ry < ryMax; ry++) {
+        for (let rx = rxMin + 1; rx < rxMax; rx++) {
+          if (!intact.get(jKey(rx, ry))) continue;
+          const deg =
+            (hasH(rx - 1, ry) ? 1 : 0) +
+            (hasH(rx, ry) ? 1 : 0) +
+            (hasV(rx, ry - 1) ? 1 : 0) +
+            (hasV(rx, ry) ? 1 : 0);
+          if (deg < 2) drop.push(jKey(rx, ry));
+        }
+      }
+      for (const k of drop) intact.set(k, false);
+    }
+
+    const nearBeachOrSea = (x, y, gx, gy) => {
+      if (seaLevel(sea(gx, gy), gx, gy, frame) > BEACH_AT - 0.05) return true;
+      for (let dy = -2; dy <= 2; dy++)
+        for (let dx = -2; dx <= 2; dx++) {
+          const nx = x + dx,
+            ny = y + dy;
+          if (nx < 0 || nx >= W || ny < 0 || ny >= rows) continue;
+          const lbl = seaG[ny * W + nx].label;
+          if (lbl === 'beach' || lbl === look.seaLabel) return true;
+        }
+      return false;
+    };
+
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < W; x++) {
+        const idx = y * W + x;
+        if (parked[idx].n !== NAMES.road) continue;
+        const gx = frame.gx0 + x,
+          gy = frame.gy0 + y;
+        const rxInfo = roadAt(gx, ROAD_EVERY_X),
+          ryInfo = roadAt(gy, ROAD_EVERY_Y);
+        let keep = false;
+        if (rxInfo && ryInfo) {
+          keep = Boolean(intact.get(jKey(rxInfo.index, ryInfo.index)));
+        } else if (rxInfo) {
+          keep = hasV(rxInfo.index, roadFloor(gy, ROAD_EVERY_Y));
+        } else if (ryInfo) {
+          keep = hasH(roadFloor(gx, ROAD_EVERY_X), ryInfo.index);
+        }
+        if (keep) {
+          seaG[idx] = parked[idx];
+        } else if (seaG[idx].n === NAMES.road) {
+          seaG[idx] = nearBeachOrSea(x, y, gx, gy)
+            ? { n: NAMES.sand, c: look.sand, label: 'beach' }
+            : { n: NAMES.grass, c: look.park[idx % look.park.length], label: 'park' };
+        }
+      }
+    }
+  }
+
+  return seaG;
 }
 
 // A street on a planet with no civilization: no city. Building lots grow back to wild land in the street's own park

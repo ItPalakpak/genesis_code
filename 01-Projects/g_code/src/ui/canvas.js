@@ -19,6 +19,7 @@ import { highwaySpot } from '../game/highwayTraffic.js';
 import { SKY_PARTS, SKY_COLOURS, skySpot } from '../game/skyTraffic.js';
 import {
   elevatedLines,
+  elevatedTrackPose,
   ELEVATED_TRAIN,
   ELEVATED_TRAIN_LEN,
   PYLON,
@@ -341,17 +342,30 @@ function drawSubway(ctx, view) {
 
 const STATION_DECK = '#b3b0a8';
 
-// Elevated railways from above: covered platforms each side at stations, the twin beams in the line's colour, pylon
-// tops between them and the trains on (or under) the beams. Drawn over the traffic: they are above it.
+// Elevated railways from above: covered platforms and ground-to-station buildings at stations, twin beams in the
+// line's colour, pylon tops between them and the trains on (or under) the beams. Drawn over the traffic.
 function drawElevated(ctx, view) {
   if (elevatedLayer.g !== view.g)
     elevatedLayer = { g: view.g, lines: elevatedLines(view.g, view.seed, civLevel(state.root, state.path)) };
   const t = liveTraffic()?.t ?? 0;
   for (const line of elevatedLayer.lines) {
-    ctx.fillStyle = STATION_DECK;
+    const startK = line.startK ?? 0;
+    const endK = line.endK ?? line.length;
     for (const s of line.stations) {
-      const from = s.centre - STATION_HALF,
-        to = s.centre + STATION_HALF;
+      for (const wing of s.wings ?? []) {
+        const a0 = wing.side < 0 ? wing.adj - (wing.depth - 1) : wing.adj;
+        const a1 = wing.side < 0 ? wing.adj + 1 : wing.adj + wing.depth;
+        ctx.fillStyle = '#3a3f48';
+        lineRect(ctx, line, wing.from + 0.06, wing.to - 0.06, a0 + 0.06, a1 - 0.06);
+        ctx.fillStyle = line.colour;
+        const trim0 = wing.side < 0 ? a1 - 0.22 : a0 + 0.06;
+        const trim1 = wing.side < 0 ? a1 - 0.06 : a0 + 0.22;
+        lineRect(ctx, line, wing.from + 0.14, wing.to - 0.14, trim0, trim1);
+      }
+      ctx.fillStyle = STATION_DECK;
+      const from = Math.max(startK, s.centre - STATION_HALF),
+        to = Math.min(endK, s.centre + STATION_HALF);
+      if (to <= from) continue;
       lineRect(ctx, line, from, to, line.road - PLATFORM.out, line.road + PLATFORM.in);
       lineRect(
         ctx,
@@ -365,7 +379,30 @@ function drawElevated(ctx, view) {
     ctx.fillStyle = line.colour;
     for (const dir of [1, -1]) {
       const across = trackAt(line, dir);
-      lineRect(ctx, line, 0, line.length, across - 0.09, across + 0.09);
+      lineRect(ctx, line, startK, endK, across - 0.09, across + 0.09);
+    }
+    for (const [sw, swDir] of [
+      [line.startCrossover, 1],
+      [line.endCrossover, -1],
+    ]) {
+      if (!sw) continue;
+      const [sw0, sw1] = sw;
+      if (sw1 <= startK || sw0 >= endK) continue;
+      const ca0 = Math.max(startK, sw0),
+        ca1 = Math.min(endK, sw1);
+      const c0 = elevatedTrackPose(line, swDir, ca0).across;
+      const c1 = elevatedTrackPose(line, swDir, ca1).across;
+      ctx.strokeStyle = line.colour;
+      ctx.lineWidth = Math.max(1.5, 0.18 * T);
+      ctx.beginPath();
+      if (line.axis === 'ns') {
+        ctx.moveTo(c0 * T, ca0 * T);
+        ctx.lineTo(c1 * T, ca1 * T);
+      } else {
+        ctx.moveTo(ca0 * T, c0 * T);
+        ctx.lineTo(ca1 * T, c1 * T);
+      }
+      ctx.stroke();
     }
     ctx.fillStyle = theme.ink;
     for (const k of line.pylons)
@@ -378,23 +415,26 @@ function drawElevated(ctx, view) {
         line.road + line.width / 2 + PYLON,
       );
     for (const train of trainsAt(line, t)) {
-      const across = trackAt(line, train.dir);
-      ctx.fillStyle = theme.ink;
-      lineRect(
-        ctx,
-        line,
-        train.centre - ELEVATED_TRAIN_LEN / 2,
-        train.centre + ELEVATED_TRAIN_LEN / 2,
-        across - 0.42,
-        across + 0.42,
-      );
+      const tFrom = Math.max(startK + 0.2, train.centre - ELEVATED_TRAIN_LEN / 2);
+      const tTo = Math.min(endK - 0.2, train.centre + ELEVATED_TRAIN_LEN / 2);
+      if (tTo - tFrom < 0.8) continue;
       for (let car = 0; car < ELEVATED_TRAIN.cars; car++) {
         const start =
           train.centre - ELEVATED_TRAIN_LEN / 2 + car * (ELEVATED_TRAIN.carLen + ELEVATED_TRAIN.gap);
+        const c0 = Math.max(startK + 0.25, start + 0.05);
+        const c1 = Math.min(endK - 0.25, start + ELEVATED_TRAIN.carLen - 0.05);
+        if (c1 - c0 < 0.4) continue;
+        const carMid = (c0 + c1) / 2;
+        const across =
+          line.startCrossover || line.endCrossover
+            ? elevatedTrackPose(line, train.dir, carMid).across
+            : trackAt(line, train.dir);
+        ctx.fillStyle = theme.ink;
+        lineRect(ctx, line, c0 - 0.05, c1 + 0.05, across - 0.42, across + 0.42);
         ctx.fillStyle = '#e9e6df';
-        lineRect(ctx, line, start + 0.05, start + ELEVATED_TRAIN.carLen - 0.05, across - 0.36, across + 0.36);
+        lineRect(ctx, line, c0, c1, across - 0.36, across + 0.36);
         ctx.fillStyle = line.colour;
-        lineRect(ctx, line, start + 0.05, start + ELEVATED_TRAIN.carLen - 0.05, across - 0.08, across + 0.08);
+        lineRect(ctx, line, c0, c1, across - 0.08, across + 0.08);
       }
     }
   }
@@ -407,7 +447,8 @@ function drawHighways(ctx) {
   if (!live) return;
   const { hw, vehicles } = live.highway;
   const layers = [
-    ...hw.roads.map((road) => ({ road, h: LEVEL[road.axis] })),
+    ...hw.roads.map((road) => ({ road, h: LEVEL[road.axis], coastal: false })),
+    ...(hw.coastalRoads ?? []).map((road) => ({ road, h: road.level ?? LEVEL[road.axis], coastal: true })),
     ...hw.ramps.map((ramp) => ({ ramp, h: ramp.pts.reduce((sum, p) => sum + p.h, 0) / ramp.pts.length })),
   ].sort((a, b) => a.h - b.h);
   for (const layer of layers) {
@@ -416,15 +457,23 @@ function drawHighways(ctx) {
       const { axis, road, centre } = layer.road;
       const line = { axis };
       const len = axis === 'ns' ? H : W;
-      lineRect(ctx, line, 0, len, centre - MAIN_HALF.plain, centre + MAIN_HALF.plain);
-      // six lanes inside an interchange
-      for (const c of hw.crossings) {
-        if ((axis === 'ns' ? c.nsRoad : c.ewRoad) !== road) continue;
-        const at = axis === 'ns' ? c.y : c.x;
-        lineRect(ctx, line, at - REACH, at + REACH, centre - MAIN_HALF.zone, centre + MAIN_HALF.zone);
+      const from = layer.road.kMin ?? 0;
+      const to = layer.road.kMax ?? len;
+      lineRect(ctx, line, from, to, centre - MAIN_HALF.plain, centre + MAIN_HALF.plain);
+      if (!layer.coastal) {
+        // six lanes inside an interchange
+        for (const c of hw.crossings) {
+          if ((axis === 'ns' ? c.nsRoad : c.ewRoad) !== road) continue;
+          const at = axis === 'ns' ? c.y : c.x;
+          const zFrom = Math.max(from, at - REACH);
+          const zTo = Math.min(to, at + REACH);
+          if (zTo > zFrom) {
+            lineRect(ctx, line, zFrom, zTo, centre - MAIN_HALF.zone, centre + MAIN_HALF.zone);
+          }
+        }
       }
       ctx.fillStyle = HIGHWAY_COLOURS.barrier;
-      lineRect(ctx, line, 0, len, centre - 0.06, centre + 0.06);
+      lineRect(ctx, line, from, to, centre - 0.06, centre + 0.06);
     } else {
       ctx.lineWidth = RAMP_W * T;
       ctx.beginPath();

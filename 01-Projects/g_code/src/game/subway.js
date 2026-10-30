@@ -39,12 +39,15 @@ export const DWELL = 5; // seconds at each station
 const PERIOD = RUN + DWELL;
 
 const isTrail = (g) => g.some((cell) => cell.n === NAMES.road && cell.label === 'trail');
+const isWaterStreet = (g) => g.filter((cell) => cell.n === NAMES.water).length > g.length * 0.45;
 const mod = (v, n) => ((v % n) + n) % n;
 
-// Whether the road starting at planet-wide column/row `start` carries a subway line.
+// Whether the road starting at planet-wide column/row `start` carries a subway line (never an elevated line's road:
+// those are 8, 24, 40 … in every sixteen, game/elevated.js).
 const hasLine = (axis, start) => {
   const index = roadIndexOf(start, axis === 'ns' ? ROAD_EVERY_X : ROAD_EVERY_Y);
-  return axis === 'ns' ? mod(index, 2) === 0 : mod(index, 3) === 1; // east-west: not the elevated lines' roads
+  if (mod(index, 16) === 8) return false;
+  return axis === 'ns' ? mod(index, 2) === 0 : mod(index, 3) === 1;
 };
 
 // The station centres (local along-coordinates) of stations `every` tiles apart from planet-wide `at`, whose
@@ -78,7 +81,7 @@ function openingsFor(g, rows, axis, road, width, centre) {
 // A street's subway: its lines (with stations and openings) and the set of tiles opened down to a station.
 export function streetSubway(g, seed, civ) {
   const none = { lines: [], openings: new Set() };
-  if (civ === null || civ === undefined || isTrail(g)) return none;
+  if (civ === null || civ === undefined || isTrail(g) || isWaterStreet(g)) return none;
   const rows = g.length / W;
   const frame = streetFrame(seed);
   const lines = [];
@@ -265,10 +268,55 @@ export const trackAt = (line, dir) => {
   return line.axis === 'ns' ? centre + (dir > 0 ? -0.5 : 0.5) : centre + (dir > 0 ? 0.5 : -0.5);
 };
 
+// Closed out-and-back shuttle timetable for coastal-bounded elevated lines: trains run from terminal to terminal,
+// dwell inside the coastal terminal station, and reverse direction back inland without ever passing the bumper stops.
+function shuttleTrainsAt(line, t) {
+  const S = line.planetStations;
+  const lo = line.first - line.trainLen,
+    hi = line.first + line.length + line.trainLen;
+  const time = t + line.phase;
+  const totalCycles = Math.floor(time / PERIOD);
+  const u = time - totalCycles * PERIOD;
+  const moving = u >= DWELL;
+  const frac = !moving ? 0 : (1 - Math.cos((Math.PI * (u - DWELL)) / RUN)) / 2;
+
+  if (S.length === 1) {
+    const g = S[0];
+    if (g < lo || g > hi) return [];
+    const dir = mod(totalCycles, 2) === 0 ? 1 : -1;
+    return [{ dir, centre: g - line.first, moving: false, planet: g }];
+  }
+
+  const m = S.length - 1;
+  const loopLegs = 2 * m;
+  const out = [];
+  for (let j = 0; j < m; j++) {
+    const leg = mod(totalCycles + j * 2, loopLegs);
+    let dir, fromG, toG;
+    if (leg < m) {
+      dir = 1;
+      fromG = S[leg];
+      toG = S[leg + 1];
+    } else {
+      dir = -1;
+      const idx = loopLegs - leg;
+      fromG = S[idx];
+      toG = S[idx - 1];
+    }
+    const g = fromG + (toG - fromG) * frac;
+    if (g >= lo && g <= hi) {
+      out.push({ dir, centre: g - line.first, moving, planet: g });
+    }
+  }
+  out.sort((a, b) => a.centre - b.centre);
+  return out;
+}
+
 // The trains on a line at time t that reach into the street: [{ dir, centre, moving }], `centre` a local
 // along-coordinate. One train every second station on each track; the two tracks are a station apart.
 // Any line with `spacing`, `stationAt`, `trainLen`, `phase`, `first` and `length` runs this way (subway, elevated).
 export function trainsAt(line, t) {
+  if (line.isShuttle && line.planetStations?.length) return shuttleTrainsAt(line, t);
   const every = line.spacing;
   const time = t + line.phase;
   const gone = travelled(every, time);

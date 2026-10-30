@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { gen, NAMES, W } from './world.js';
-import { TRAIL, streetLook } from './streetLook.js';
+import { gen, NAMES, W, H } from './world.js';
+import { TRAIL, streetLook, dressStreet, seaField } from './streetLook.js';
+import { streetPlants } from './space.js';
+import { parkFeatures } from './structures.js';
 import { makeTraffic, handOver } from './traffic.js';
 import {
   streetHighways,
@@ -13,12 +15,13 @@ import {
   ROAD_CLEAR,
   HIGHWAY_FROM,
   crossingKey,
+  planetInterchanges,
 } from './highways.js';
-import { LANE, MAIN_HALF, RAMP_W } from './interchange.js';
+import { LANE, MAIN_HALF, RAMP_W, LAYOUT } from './interchange.js';
 import { makeHighwayTraffic, stepHighway, highwaySpot } from './highwayTraffic.js';
 
-// A street with an interchange in it (ns highway at planet column 243, ew highway at planet row 291) and others.
-const AT_CROSSING = 'road/planet/6,11';
+// A street with an interchange on the edge of a designated urban/city area (ns highway at planet column 723, ew highway at planet row 339).
+const AT_CROSSING = 'road/planet/18,13';
 const landOf = (key) => interchangeLand(gen(0, key), key, streetLook(key));
 const hwOf = (key, civ = 1) => streetHighways(landOf(key), key, civ);
 const TRUCK = 1.17; // a truck's height, blocks
@@ -39,7 +42,7 @@ describe('streetHighways', () => {
     expect(hw.roads.map(({ axis, road }) => ({ axis, road }))).toEqual(
       expect.arrayContaining([
         { axis: 'ns', road: 3 },
-        { axis: 'ew', road: 5 },
+        { axis: 'ew', road: 1 },
       ]),
     );
     for (const road of hw.roads) {
@@ -166,7 +169,7 @@ describe('interchangeLand', () => {
 });
 
 describe('highwayBoxes', () => {
-  it('builds solid decks, barriers and gantry signs, and never stands a ramp pier on a road', () => {
+  it('builds solid decks, barriers and gantry signs, and never stands a pier on a road', () => {
     const g = landOf(AT_CROSSING);
     const hw = streetHighways(g, AT_CROSSING, 1);
     const { boxes, signs } = highwayBoxes(hw, g, AT_CROSSING, 2);
@@ -177,12 +180,83 @@ describe('highwayBoxes', () => {
     for (const b of boxes) {
       for (const v of [b.w, b.h, b.d]) expect(v).toBeGreaterThan(0);
       expect(b.c).toMatch(/^#[0-9a-f]{6}$/i);
+      // Pylons on the ground must NEVER stand in the middle of a ground road
       if (b.kind !== 'pylon' || b.y !== 0) continue;
-      const onMain = hw.roads.some((r) => Math.abs((r.axis === 'ns' ? b.x : b.z) - r.centre) < 1e-9);
       const tx = Math.floor(b.x),
         ty = Math.floor(b.z);
-      if (!onMain && tx >= 0 && ty >= 0 && tx < W && ty < g.length / W)
+      if (tx >= 0 && ty >= 0 && tx < W && ty < g.length / W) {
         expect(g[ty * W + tx].n).not.toBe(NAMES.road);
+      }
+    }
+  });
+
+  it('places spiral ramp columns around the spirals and never through lower road decks', () => {
+    const g = landOf(AT_CROSSING);
+    const hw = streetHighways(g, AT_CROSSING, 1);
+    const { boxes } = highwayBoxes(hw, g, AT_CROSSING, 2);
+    const downRamps = hw.ramps.filter((r) => r.part === 'down');
+    expect(downRamps.length).toBeGreaterThan(0);
+    for (const ramp of downRamps) {
+      for (const b of boxes) {
+        if (b.kind !== 'pylon' || b.y !== 0) continue;
+        // Pylons must not pierce lower decks of the spiral
+        for (const p of ramp.pts) {
+          if (p.h > 0.6) {
+            const dist = Math.hypot(b.x - p.x, b.z - p.y);
+            if (dist < RAMP_W / 2) {
+              // Directly under the road deck: pylon height cannot exceed the deck bottom
+              expect(b.h).toBeLessThanOrEqual(p.h + 0.1);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('creates seamless interchange connections with infill wedges and continuous parapets', () => {
+    const g = landOf(AT_CROSSING);
+    const hw = streetHighways(g, AT_CROSSING, 1);
+    const { boxes } = highwayBoxes(hw, g, AT_CROSSING, 2);
+    // Infill deck and asphalt boxes exist bridging the gore wedge gap
+    expect(boxes.some((b) => b.kind === 'deck' && b.w > 0.1 && b.d > 0.1)).toBe(true);
+    expect(boxes.some((b) => b.kind === 'asphalt' && b.w > 0.1 && b.d > 0.1)).toBe(true);
+    // Parapets exist along the ramp approaches and main highway
+    const parapets = boxes.filter((b) => b.kind === 'parapet');
+    expect(parapets.length).toBeGreaterThan(50);
+    // Ground slip road retaining walls never stand in road cells
+    const walls = boxes.filter((b) => b.kind === 'wall');
+    for (const w of walls) {
+      const tx = Math.floor(w.x),
+        ty = Math.floor(w.z);
+      if (tx >= 0 && ty >= 0 && tx < W && ty < g.length / W) {
+        expect(g[ty * W + tx].n).not.toBe(NAMES.road);
+      }
+    }
+  });
+
+  it('marks noTree, noPlant, and noFeature under spiral ramps so trees and park clutter never phase through road decks', () => {
+    const land = landOf(AT_CROSSING);
+    const noTreeTiles = land.filter((c) => c.noTree);
+    expect(noTreeTiles.length).toBeGreaterThan(0);
+    const noPlantTiles = land.filter((c) => c.noPlant);
+    expect(noPlantTiles.length).toBeGreaterThan(0);
+    const noFeatureTiles = land.filter((c) => c.noFeature);
+    expect(noFeatureTiles.length).toBeGreaterThan(0);
+
+    const plants = streetPlants(land, AT_CROSSING, streetLook(AT_CROSSING));
+    for (const p of plants) {
+      const cell = land[p.y * W + p.x];
+      expect(cell?.noPlant).toBeFalsy();
+      if (cell?.noTree) {
+        expect(p.kind).toBe('flowers');
+      }
+    }
+
+    const features = parkFeatures(land, AT_CROSSING, new Set());
+    for (const f of features) {
+      const cell = land[f.y * W + f.x];
+      expect(cell?.noFeature).toBeFalsy();
+      expect(cell?.noPlant).toBeFalsy();
     }
   });
 });
@@ -255,7 +329,7 @@ describe('ground links', () => {
 describe('drawing interchanges over several streets', () => {
   it('names a crossing the same from every street it reaches, so it is drawn once', () => {
     const here = hwOf(AT_CROSSING);
-    const west = 'road/planet/5,11'; // the next street west shares the interchange
+    const west = 'road/planet/17,13'; // the next street west shares the interchange
     const there = hwOf(west);
     const keys = (hw, key) => hw.crossings.map((c) => crossingKey(key, c));
     expect(keys(there, west)).toEqual(expect.arrayContaining(keys(here, AT_CROSSING)));
@@ -277,5 +351,142 @@ describe('drawing interchanges over several streets', () => {
       const along = Math.abs(b.d - 1) < 1e-9 ? b.z : b.x;
       expect(along).toBeGreaterThanOrEqual(0);
     }
+  });
+});
+
+describe('designated urban/city area interchanges', () => {
+  it('places exactly one interchange on the edge outside each city cluster', () => {
+    const list = planetInterchanges('road/planet', 1);
+    expect(list.length).toBeGreaterThan(0);
+    // Road/planet has 2 city clusters, each getting 1 edge interchange
+    expect(list).toHaveLength(2);
+    for (const c of list) {
+      // Must not be inside any city tile
+      expect(
+        [
+          { x: 17, y: 11 },
+          { x: 18, y: 11 },
+          { x: 19, y: 11 },
+          { x: 18, y: 12 },
+          { x: 17, y: 13 },
+          { x: 19, y: 13 },
+          { x: 35, y: 18 },
+          { x: 33, y: 19 },
+          { x: 34, y: 19 },
+          { x: 33, y: 20 },
+        ].some((t) => t.x === c.px && t.y === c.py),
+      ).toBe(false);
+    }
+  });
+
+  it('keeps highway overpasses straight without ramps inside the urban area and preserves buildings', () => {
+    // road/planet/18,11 is inside City 0 and contains a highway crossing at local (5, 7)
+    const insideKey = 'road/planet/18,11';
+    const rawG = gen(0, insideKey);
+    const land = landOf(insideKey);
+    const hw = streetHighways(land, insideKey, 1);
+    // Both highways run through the street
+    expect(hw.roads.length).toBeGreaterThanOrEqual(2);
+    // But the crossing inside the city does NOT form an interchange
+    expect(hw.crossings.filter((c) => c.x >= 0 && c.x < W && c.y >= 0 && c.y < 26)).toEqual([]);
+    // Buildings around the internal crossing (5, 7) are kept (not cleared to park)
+    const nearOverpass = (i) => {
+      const x = i % W,
+        y = (i - x) / W;
+      return Math.abs(x - 5) <= 10 && Math.abs(y - 7) <= 10;
+    };
+    const rawNear = rawG.filter((c, i) => c.n === NAMES.bld && nearOverpass(i)).length;
+    const landNear = land.filter((c, i) => c.n === NAMES.bld && nearOverpass(i)).length;
+    expect(landNear).toBe(rawNear);
+    expect(landNear).toBeGreaterThan(0);
+  });
+
+  it('builds no interchange for crossings out in the wild far from any city', () => {
+    const wildKey = 'road/planet/6,11';
+    const land = landOf(wildKey);
+    const hw = streetHighways(land, wildKey, 1);
+    expect(hw.roads.length).toBeGreaterThanOrEqual(2);
+    expect(hw.crossings).toEqual([]);
+    expect(hw.ramps).toEqual([]);
+  });
+});
+
+describe('all 4 spiral supporting pillars and coastal highway curves / T-interchanges', () => {
+  it('supports all 4 interchange spirals with outer perimeter pillars even when overhanging street edges', () => {
+    const g = landOf(AT_CROSSING);
+    const hw = streetHighways(g, AT_CROSSING, 1);
+    const { boxes } = highwayBoxes(hw, g, AT_CROSSING, 2);
+    const downRamps = hw.ramps.filter((r) => r.crossing && r.part === 'down');
+    expect(downRamps).toHaveLength(4);
+
+    const groundPylons = boxes.filter((b) => b.kind === 'pylon' && b.y === 0);
+    const loopTurnLen = 2 * Math.PI * LAYOUT.down.helixR;
+
+    for (const ramp of downRamps) {
+      let sx = 0,
+        sy = 0;
+      for (let m = 0; m < 16; m++) {
+        const sp = pathPoint(ramp, 18 + (m / 16) * loopTurnLen);
+        sx += sp.x;
+        sy += sp.y;
+      }
+      const hx = sx / 16;
+      const hy = sy / 16;
+      const ringCols = groundPylons.filter((b) => {
+        const dist = Math.hypot(b.x - hx, b.z - hy);
+        return dist >= LAYOUT.down.helixR + RAMP_W / 2 + 0.1 && dist <= LAYOUT.down.helixR + RAMP_W / 2 + 1.2;
+      });
+      // Every single one of the 4 spirals must have at least 4 outer supporting pillars
+      expect(ringCols.length).toBeGreaterThanOrEqual(4);
+    }
+  });
+
+  it('handles undefined crossing in crossingKey and builds drivable coastal curves and T-interchanges without crashing', () => {
+    expect(crossingKey(AT_CROSSING, undefined)).toBe('');
+    expect(crossingKey(AT_CROSSING, null)).toBe('');
+
+    const planetKey = 'road/planet';
+    const planet = gen(1, planetKey);
+    const sea = seaField(planet);
+    let coastalHighwayCount = 0;
+    let rampedVehiclesSeen = 0;
+
+    for (let py = 1; py < H - 1 && coastalHighwayCount < 5; py++) {
+      for (let px = 0; px < W - 1 && coastalHighwayCount < 5; px++) {
+        if (planet[py * W + px].n === NAMES.ocean) continue;
+        const nearOcean =
+          planet[py * W + px + 1]?.n === NAMES.ocean ||
+          planet[(py + 1) * W + px]?.n === NAMES.ocean ||
+          (px > 0 && planet[py * W + px - 1]?.n === NAMES.ocean) ||
+          planet[(py - 1) * W + px]?.n === NAMES.ocean;
+        if (!nearOcean) continue;
+
+        const key = `${planetKey}/${px},${py}`;
+        const look = streetLook(key, 'earthlike', planet[py * W + px].n);
+        const dressed = dressStreet(gen(0, key), key, look, sea);
+        const land = interchangeLand(dressed, key, look, 1);
+        const hw = streetHighways(land, key, 1);
+        const coastalRamps = hw.ramps.filter((r) => !r.crossing);
+        if (!coastalRamps.length) continue;
+
+        coastalHighwayCount++;
+        // highwayBoxes must never throw when skip is non-empty and coastal ramps have no crossing
+        const { boxes } = highwayBoxes(hw, land, key, 2, { skip: new Set(['0,0']), past: 0 });
+        expect(boxes.length).toBeGreaterThan(0);
+
+        // Simulate highway & ground traffic to confirm vehicles actively drive across coastal curves/ramps
+        const tr = makeHighwayTraffic(hw, key);
+        const ground = makeTraffic(land, key, 1);
+        for (let t = 0; t < 40; t += 0.1) {
+          stepHighway(tr, 0.1, ground);
+          for (const v of tr.vehicles) {
+            if (!v.off && v.path.kind === 'ramp' && !v.path.crossing) rampedVehiclesSeen++;
+          }
+        }
+      }
+    }
+
+    expect(coastalHighwayCount).toBeGreaterThan(0);
+    expect(rampedVehiclesSeen).toBeGreaterThan(0);
   });
 });

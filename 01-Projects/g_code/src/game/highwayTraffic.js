@@ -5,7 +5,7 @@
 // there is room, as on the roads below (game/traffic.js).
 // No bicycles on a highway. Animation state: never saved.
 import { hs, rng } from './world.js';
-import { VEHICLES, handOver } from './traffic.js';
+import { VEHICLES, handOver, takeFromGround } from './traffic.js';
 import { pathPoint } from './highways.js';
 
 const TYPES = Object.keys(VEHICLES).filter((type) => type !== 'bicycle');
@@ -77,6 +77,17 @@ export function makeHighwayTraffic(hw, seed) {
       tr.vehicles.push(v);
     }
   });
+  hw.ramps.forEach((ramp, ri) => {
+    if (!ramp.fromGround) return;
+    for (let s = 2; s < ramp.length - 2; s += 2) {
+      if (r() >= DENSITY) continue;
+      const v = newVehicle(r, hs(`${seed}:hwr:${ri}:${s}`));
+      if (!fits(tr, ramp, s, v.len, null)) continue;
+      put(v, ramp, s);
+      v.v = ramp.speed * 0.8;
+      tr.vehicles.push(v);
+    }
+  });
   return tr;
 }
 
@@ -122,8 +133,34 @@ function advance(tr, v, moved, ground) {
   } else v.s = v.path.length; // wait at the ramp's end
 }
 
-function comeBack(tr, v, step) {
-  if (v.r() >= BACK_IN * step || !tr.hw.lanes.length) return;
+function comeBack(tr, v, step, ground = null) {
+  const upRamps = tr.hw.ramps.filter((rp) => rp.fromGround);
+  if (ground && upRamps.length) {
+    for (const ramp of upRamps) {
+      if (!fits(tr, ramp, 0, v.len + GAP, v)) continue;
+      const fromG = takeFromGround(ground, ramp.fromGround);
+      if (fromG) {
+        const { size, speed } = VEHICLES[fromG.type] ?? VEHICLES[v.type];
+        v.type = fromG.type;
+        v.colour = fromG.colour;
+        v.len = size[0];
+        v.top = speed * TOP_SPEED * 0.92;
+        put(v, ramp, 0);
+        v.v = ramp.speed * 0.8;
+        return;
+      }
+    }
+  }
+  if (v.r() >= BACK_IN * step) return;
+  if (upRamps.length && v.r() < 0.3) {
+    const ramp = upRamps[Math.floor(v.r() * upRamps.length)];
+    if (fits(tr, ramp, 0, v.len + GAP, v)) {
+      put(v, ramp, 0);
+      v.v = ramp.speed * 0.8;
+      return;
+    }
+  }
+  if (!tr.hw.lanes.length) return;
   const lane = tr.hw.lanes[Math.floor(v.r() * tr.hw.lanes.length)];
   const s = -v.len / 2;
   if (!fits(tr, lane, s, v.len + GAP, v)) return;
@@ -132,13 +169,13 @@ function comeBack(tr, v, step) {
 }
 
 // Runs the highway traffic for dt seconds; `ground` is the street's own traffic, which vehicles coming down the
-// helix ramps join.
+// helix ramps join and from which vehicles enter ascending ground-to-highway ramps.
 export function stepHighway(tr, dt, ground = null) {
   for (let done = 0; done < dt; done += MAX_DT) {
     const step = Math.min(MAX_DT, dt - done);
     for (const v of tr.vehicles) {
       if (v.off) {
-        comeBack(tr, v, step);
+        comeBack(tr, v, step, ground);
         continue;
       }
       const limit = room(tr, v);

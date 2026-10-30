@@ -129,10 +129,11 @@ function buildLanes(g, frame) {
 }
 
 const isTrail = (g) => g.some((cell) => cell.n === NAMES.road && cell.label === 'trail');
+const isWaterStreet = (g) => g.filter((cell) => cell.n === NAMES.water).length > g.length * 0.45;
 
 // The traffic of a street: its lanes and the vehicles on them. None on natural streets (civ null) or trails.
 export function makeTraffic(g, seed, civ) {
-  if (civ === null || civ === undefined || isTrail(g)) return { lanes: [], vehicles: [] };
+  if (civ === null || civ === undefined || isTrail(g) || isWaterStreet(g)) return { lanes: [], vehicles: [] };
   const lanes = buildLanes(g, streetFrame(seed));
   const traffic = { lanes, vehicles: [] };
   const r = rng(hs(seed + ':traffic'));
@@ -205,11 +206,15 @@ function turnTarget(traffic, lane, j, turn) {
   const to = traffic.lanes.findIndex((other) => {
     if (other.axis !== axis || other.dir !== dir) return false;
     const at = travel(lane, other.tile + 0.5);
-    return at >= j.start && at < j.end;
+    if (at < j.start || at >= j.end) return false;
+    const entry = travel(other, lane.tile + 0.5);
+    const oj = other.junctions.find((box) => entry >= box.start && entry < box.end);
+    const past = oj ? oj.end : Math.floor(entry) + 1;
+    return past >= other.length ? Boolean(other.open[other.length - 1]) : Boolean(other.open[past]);
   });
   if (to < 0) return null;
   const target = traffic.lanes[to];
-  return { to, at: travel(lane, target.tile + 0.5), entry: travel(target, lane.tile + 0.5) };
+  return { turn, to, at: travel(lane, target.tile + 0.5), entry: travel(target, lane.tile + 0.5) };
 }
 
 // The lane beside `lane` on the same road, running the other way.
@@ -248,6 +253,9 @@ function room(traffic, v, t, people) {
   const lane = traffic.lanes[v.lane];
   const front = v.p + v.len / 2;
   let limit = runAhead(lane, front) - 0.05;
+  if (v.plan && v.plan.turn !== 'straight' && v.plan.at > v.p) {
+    limit = Math.max(limit, v.plan.at - v.p + 0.02);
+  }
   let leader = null;
   for (const o of traffic.vehicles) {
     if (o === v || o.off || o.lane !== v.lane || o.p <= v.p) continue;
@@ -258,6 +266,16 @@ function room(traffic, v, t, people) {
     }
   }
   limit = Math.min(limit, personAhead(lane, front, people) - GAP);
+  if (
+    v.plan &&
+    v.plan.mustTurn &&
+    v.plan.turn !== 'straight' &&
+    v.plan.at >= v.p &&
+    v.plan.at - v.p <= 2.5 &&
+    !fits(traffic, v.plan.to, v.plan.entry, v.len + 1, v)
+  ) {
+    limit = Math.min(limit, Math.max(0, v.plan.at - v.p));
+  }
   const next = nextJunction(lane, front);
   if (next) {
     const { j, d } = next;
@@ -277,10 +295,19 @@ function decide(traffic, v) {
   const lane = traffic.lanes[v.lane];
   const next = nextJunction(lane, v.p + v.len / 2);
   if (!next || next.d > DECIDE || v.plan?.j === next.j) return;
+  const continues =
+    next.j.end >= lane.length ? Boolean(lane.open[lane.length - 1]) : Boolean(lane.open[next.j.end]);
   const roll = v.r();
+  if (!continues) {
+    const first = roll < 0.55 ? 'right' : 'left';
+    const second = first === 'right' ? 'left' : 'right';
+    const target = turnTarget(traffic, lane, next.j, first) || turnTarget(traffic, lane, next.j, second);
+    v.plan = target ? { j: next.j, mustTurn: true, wait: 0, ...target } : { j: next.j, turn: 'straight' };
+    return;
+  }
   const turn = roll < 0.6 ? 'straight' : roll < 0.8 ? 'right' : 'left';
   const target = turn === 'straight' ? null : turnTarget(traffic, lane, next.j, turn);
-  v.plan = target ? { j: next.j, turn, ...target } : { j: next.j, turn: 'straight' };
+  v.plan = target ? { j: next.j, ...target } : { j: next.j, turn: 'straight' };
 }
 
 // Moves v by `moved` along its lane, taking its planned turn if it passes the turn point and the turn is safe.
@@ -290,15 +317,21 @@ function advance(traffic, v, moved) {
   const plan = v.plan;
   if (plan && plan.turn !== 'straight') {
     const toTurn = plan.at - v.p;
-    if (toTurn >= 0 && toTurn <= moved) {
+    if (toTurn >= 0 && toTurn <= moved + 1e-6) {
       const safe =
         fits(traffic, plan.to, plan.entry, v.len + 1, v) &&
         (plan.turn !== 'left' || !oncomingNear(traffic, lane, plan.at));
-      v.plan = { j: plan.j, turn: 'straight' };
       if (safe) {
-        Object.assign(v, { lane: plan.to, p: plan.entry + (moved - toTurn), plan: null });
+        Object.assign(v, { lane: plan.to, p: plan.entry + Math.max(0, moved - toTurn), plan: null });
         return;
       }
+      if (plan.mustTurn && (plan.wait ?? 0) < 60) {
+        v.p = plan.at;
+        v.v = 0;
+        plan.wait = (plan.wait ?? 0) + 1;
+        return;
+      }
+      v.plan = { j: plan.j, turn: 'straight' };
     }
   }
   v.p += moved;
@@ -307,6 +340,7 @@ function advance(traffic, v, moved) {
 
 // At the end of a road: turn round into the other lane, or, with no room there, leave the street.
 function turnRound(traffic, v) {
+  if (v.plan && v.plan.turn !== 'straight' && v.plan.at >= v.p - 0.05) return;
   const lane = traffic.lanes[v.lane];
   if (runAhead(lane, v.p + v.len / 2) > 0.1) return;
   const opp = oppositeOf(traffic, lane);
@@ -329,17 +363,67 @@ function comeBack(traffic, v, step) {
 // along `axis` at map coordinate `across`, at `along`. It takes the place of a vehicle of the same type waiting off
 // the street, so the views' vehicle counts stay as they were. Returns whether it could join.
 export function handOver(traffic, { axis, dir, across, along }, type) {
-  const li = traffic.lanes.findIndex(
-    (l) => l.axis === axis && l.dir === dir && l.tile === Math.floor(across),
+  const openAt = (l, pos) => {
+    const p = travel(l, pos);
+    return p >= 0 && p < l.length && l.open[Math.floor(p)] && runAhead(l, p) >= 3.5;
+  };
+  let li = traffic.lanes.findIndex(
+    (l) => l.axis === axis && l.dir === dir && l.tile === Math.floor(across) && openAt(l, along),
   );
+  if (li < 0) {
+    li = traffic.lanes.findIndex(
+      (l) => l.axis === axis && l.dir === dir && Math.abs(l.tile + 0.5 - across) <= 2.2 && openAt(l, along),
+    );
+  }
+  let alongCoord = along;
+  if (li < 0) {
+    li = traffic.lanes.findIndex(
+      (l) => l.axis !== axis && Math.abs(l.tile + 0.5 - along) <= 2.6 && openAt(l, across),
+    );
+    alongCoord = across;
+  }
   if (li < 0) return false;
   const lane = traffic.lanes[li];
-  const p = travel(lane, along);
+  const p = travel(lane, alongCoord);
   if (p < 0 || p >= lane.length || !lane.open[Math.floor(p)]) return false;
-  const v = traffic.vehicles.find((o) => o.off && o.type === type);
+  const v =
+    traffic.vehicles.find((o) => o.off && o.type === type) ??
+    traffic.vehicles.find((o) => o.off && o.type !== 'bicycle');
   if (!v || !fits(traffic, li, p, v.len, v)) return false;
   Object.assign(v, { lane: li, p, v: v.top / 2, off: false, plan: null });
   return true;
+}
+
+// A vehicle on a ground road near the foot of an ascending highway ramp takes the ramp up to the elevated highway.
+export function takeFromGround(traffic, link) {
+  if (!traffic || !link) return null;
+  const { axis, dir, across, along } = link;
+  let li = traffic.lanes.findIndex((l) => l.axis === axis && l.dir === dir && l.tile === Math.floor(across));
+  if (li < 0) {
+    li = traffic.lanes.findIndex(
+      (l) => l.axis === axis && l.dir === dir && Math.abs(l.tile + 0.5 - across) <= 2.2,
+    );
+  }
+  let v = null;
+  if (li >= 0) {
+    const lane = traffic.lanes[li];
+    const p = travel(lane, along);
+    v = traffic.vehicles.find(
+      (o) => !o.off && o.lane === li && o.type !== 'bicycle' && Math.abs(o.p - p) <= 3.5,
+    );
+  }
+  if (!v) {
+    const perpIdx = traffic.lanes.findIndex((l) => l.axis !== axis && Math.abs(l.tile + 0.5 - along) <= 2.6);
+    if (perpIdx >= 0) {
+      const p = travel(traffic.lanes[perpIdx], across);
+      v = traffic.vehicles.find(
+        (o) => !o.off && o.lane === perpIdx && o.type !== 'bicycle' && Math.abs(o.p - p) <= 3.5,
+      );
+    }
+  }
+  if (!v) return null;
+  v.off = true;
+  return { type: v.type, colour: v.colour };
 }
 
 // Runs the traffic from time t for dt seconds. `people` are characters on the map ({ x, y } tile centres).

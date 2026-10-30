@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { gen, NAMES, P } from './world.js';
-import { PLANET_TYPES, PLANET_TYPE_NAMES, planetType, tintPlanet } from './planetTypes.js';
+import { PLANET_TYPES, PLANET_TYPE_NAMES, planetType, tintPlanet, oceanTileMode } from './planetTypes.js';
 import { ORIGINAL, buildView } from './realms.js';
 
 const PLANET_TILES = [NAMES.ocean, NAMES.sand, NAMES.forest, NAMES.hills, NAMES.mtn, NAMES.ice];
@@ -73,5 +73,42 @@ describe('tintPlanet', () => {
     ];
     const view = buildView(world, ORIGINAL, path);
     expect(view.g).toEqual(tintPlanet(gen(1, '12,8/25,14/19,9/23,12'), planetType('12,8/25,14/19,9/23,12')));
+  });
+});
+
+describe('oceanTileMode', () => {
+  const g = gen(1, 'planet-ocean-mode');
+
+  it('identifies land tiles as land', () => {
+    const landIdx = g.findIndex((c) => c.n !== NAMES.ocean);
+    expect(landIdx).toBeGreaterThanOrEqual(0);
+    expect(oceanTileMode(g, landIdx % 40, Math.floor(landIdx / 40), 'test', 1)).toBe('land');
+  });
+
+  it('classifies ocean tiles on natural worlds only as open or abyss', () => {
+    const modes = new Set();
+    g.forEach((c, i) => {
+      if (c.n === NAMES.ocean) {
+        modes.add(oceanTileMode(g, i % 40, Math.floor(i / 40), 'test', 0));
+      }
+    });
+    expect(modes.has('open')).toBe(true);
+    for (const m of modes) expect(['open', 'abyss']).toContain(m);
+    expect(modes.has('floating')).toBe(false);
+    expect(modes.has('underwater')).toBe(false);
+  });
+
+  it('spawns floating cities for Type I and underwater cities for Type II+', () => {
+    const modes1 = new Set();
+    const modes2 = new Set();
+    g.forEach((c, i) => {
+      if (c.n === NAMES.ocean) {
+        modes1.add(oceanTileMode(g, i % 40, Math.floor(i / 40), 'test', 1));
+        modes2.add(oceanTileMode(g, i % 40, Math.floor(i / 40), 'test', 2));
+      }
+    });
+    expect(modes1.has('floating')).toBe(true);
+    expect(modes1.has('underwater')).toBe(false);
+    expect(modes2.has('underwater')).toBe(true);
   });
 });

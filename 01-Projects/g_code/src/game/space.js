@@ -440,11 +440,15 @@ export function streetPlants(g, seed, look = plainLook(seed)) {
     );
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
-      if (g[y * W + x].n !== NAMES.grass) continue;
+      const cell = g[y * W + x];
+      if (cell.n !== NAMES.grass || cell.noPlant) continue;
       const roll = r();
       const pick = r();
       let kind = null;
-      if (roll < 0.35) {
+      if (cell.noTree) {
+        // Under spirals and ramps: keep clear of trees and high bushes so they never phase through the roadway
+        if (roll < 0.35 && look.flowers) kind = 'flowers';
+      } else if (roll < 0.35) {
         if (look.trees.length) kind = look.trees[Math.floor(pick * look.trees.length)];
       } else if (roll < 0.5 && look.flowers) kind = pick < 0.5 ? 'bush' : 'flowers';
       if (kind && LOW_AND_WIDE.has(kind) && byRoad(x, y)) kind = look.flowers ? 'flowers' : null;
@@ -579,12 +583,12 @@ const LAND_COLOURS = {
   [NAMES.mtn]: P.mtn[0],
   [NAMES.hills]: P.hills[0],
 };
-// Which land cells a shore street's sea covers: everything past the map's edge on that side.
+// Which land cells a shore street's sea covers: organically curved past the map's edge on that side.
 const SEA_SIDE = {
-  w: (gx) => gx < 0,
-  e: (gx) => gx >= W,
-  n: (gx, gy) => gy < 0,
-  s: (gx, gy) => gy >= H,
+  w: (gx, gy, shift) => gx < shift,
+  e: (gx, gy, shift) => gx >= W + shift,
+  n: (gx, gy, shift) => gy < shift,
+  s: (gx, gy, shift) => gy >= H + shift,
 };
 export function streetLandscape(seed, width = RING, look = plainLook(seed)) {
   const rock = look.rock; // the colour of mountain rock here
@@ -594,7 +598,9 @@ export function streetLandscape(seed, width = RING, look = plainLook(seed)) {
       if (gx >= 0 && gx < W && gy >= 0 && gy < H) continue;
       const out = Math.max(-gx, gx - W + 1, -gy, gy - H + 1); // tiles from the map's edge, 1…width
       const v = noise(seed + ':land', gx, gy, 7) * 0.7 + noise(seed + ':land2', gx, gy, 3) * 0.3;
-      const atSea = look.sea || (look.shore && SEA_SIDE[look.shore](gx, gy));
+      const shoreShift =
+        (noise(seed + ':shore0', gx, gy, 9) - 0.5) * 6 + (noise(seed + ':shore1', gx, gy, 4) - 0.5) * 3;
+      const atSea = look.sea || (look.shore && SEA_SIDE[look.shore](gx, gy, shoreShift));
       if (atSea ? v < 0.78 : v < 0.32 && out < 8 && look.lakes) {
         cells.push({ gx, gy, h: 1, n: NAMES.water, c: look.water, rock }); // sea or a lake, a block below the ground
         continue;

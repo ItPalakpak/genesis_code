@@ -10,7 +10,7 @@ import { clearSpot } from './obstacles.js';
 import { streetLook, dressStreet, seaField, wildStreet } from './streetLook.js';
 import { civLevel } from './civilization.js';
 import { factionsFor, linkParents } from './factions.js';
-import { planetType, tintPlanet } from './planetTypes.js';
+import { planetType, tintPlanet, oceanTileMode } from './planetTypes.js';
 
 export const ORIGINAL = 'root';
 export const TOP = 5; // layer index of a multiverse
@@ -127,11 +127,16 @@ export function buildView(world, root, path) {
   // Same key as the 3D view, so the 2D and 3D maps agree.
   if (view.L === 0) {
     const { typeName, tileN, planetG } = streetSetting(world, root, path);
-    view.look = streetLook(key, typeName, tileN);
-    view.g = dressStreet(view.g, seed, view.look, seaField(planetG));
     const civ = civLevel(root, path);
+    const tile = path[path.length - 1];
+    const oceanMode =
+      tileN === NAMES.ocean
+        ? oceanTileMode(planetG, tile.x, tile.y, realmKey(root, path.slice(0, -1)), civ)
+        : null;
+    view.look = streetLook(key, typeName, tileN, oceanMode);
+    view.g = dressStreet(view.g, seed, view.look, seaField(planetG));
     if (civ === null) view.g = wildStreet(view.g, view.look);
-    else if (civ >= HIGHWAY_FROM) view.g = interchangeLand(view.g, seed, view.look); // no buildings under the ramps
+    else if (civ >= HIGHWAY_FROM) view.g = interchangeLand(view.g, seed, view.look, civ); // no buildings under the ramps
   }
   if (view.L === 1) view.g = tintPlanet(view.g, planetType(key));
   view.baseG = view.g;
