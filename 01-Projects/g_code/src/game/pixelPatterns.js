@@ -1,8 +1,8 @@
-// Pixel art as data: 32×32 tile textures and 16×24 character sprites, Terraria-style. No DOM.
+// Pixel art as data: 64×64 tile textures and 16×24 character sprites, Terraria-style. No DOM.
 // Each function returns an array of '#rrggbb' colours (null = transparent), row by row; ui/pixelArt.js paints them.
 import { NAMES, hs, rng } from './world.js';
 
-export const TILE = 32; // block textures: twice the old 16 px, for finer detail up close
+export const TILE = 64; // block textures: four times the old 16 px, for finer detail up close
 export const SPRITE_W = 16;
 export const SPRITE_H = 24;
 export const VARIANTS = 3; // each tile kind has 3 looks so a field of grass doesn't repeat
@@ -34,7 +34,13 @@ export function shade(c, f) {
 export const tileVariant = (x, y) => hs('v' + x + ',' + y) % VARIANTS;
 
 const T = TILE;
-const S = TILE / 16; // patterns are laid out on the old 16-grid and drawn S pixels to a cell, plus fine detail
+const S = TILE / 16; // one cell of the old 16-grid
+// Patterns are laid out on the 32-grid: u(n) places a position or size from it. Lines (mortar, cracks, frames,
+// grille slats) stay 1 px thin and specks stay single pixels, so the bigger texture gains detail instead of
+// only growing. Counts of scattered specks grow with the area (AREA).
+const U = TILE / 32;
+const u = (n) => Math.round(n * U);
+const AREA = U * U;
 
 function canvas(fill) {
   const px = new Array(T * T).fill(fill);
@@ -52,7 +58,7 @@ function canvas(fill) {
 // of most patterns. Patches keep a big surface from looking like flat noise.
 function speckled(base, r, amount = 0.3, dark = 0.86, light = 1.12, patch = 0.06) {
   const t = canvas(base);
-  const cell = 8;
+  const cell = T / 4;
   const blotch = Array.from({ length: (T / cell + 1) ** 2 }, () => 1 + (r() - 0.5) * 2 * patch);
   const at = (x, y) => {
     // bilinear between the patch corners
@@ -104,10 +110,10 @@ function pebble(t, x, y, w, h, base) {
 
 function grassTop(base, r, variant) {
   const t = speckled(base, r, 0.35, 0.86, 1.12, 0.08);
-  for (let i = 0; i < 70; i++) {
+  for (let i = 0; i < 70 * AREA; i++) {
     const x = Math.floor(r() * T);
-    const y = Math.floor(r() * (T - 2));
-    const tall = 2 + Math.floor(r() * 2);
+    const y = Math.floor(r() * (T - u(2)));
+    const tall = u(2) + Math.floor(r() * u(2));
     for (let k = 0; k < tall; k++) t.set(x, y + k, shade(base, k === 0 ? 1.3 : 1.12)); // a blade, lit at its tip
     t.set(x + 1, y + tall - 1, shade(base, 0.8)); // its shadow
   }
@@ -117,17 +123,29 @@ function grassTop(base, r, variant) {
       [22, 20, '#f7f3e8'],
       [26, 7, '#e85a5a'],
     ]) {
-      t.rect(fx, fy, 2, 2, c); // a flower: four petals round a centre
-      t.set(fx, fy, shade(c, 1.15));
+      const x = u(fx),
+        y = u(fy);
+      t.rect(x - 1, y, 4, 2, c); // a flower: four petals round a lit centre, with a shadow under it
+      t.rect(x, y - 1, 2, 4, c);
+      t.set(x, y, shade(c, 1.15));
+      t.set(x + 1, y + 1, '#f4d35e');
+      t.rect(x, y + 3, 2, 1, shade(base, 0.7));
     }
   return t;
 }
 
 function soil(r) {
   const t = speckled(DIRT, r, 0.4, 0.78, 1.18, 0.1);
-  for (let i = 0; i < 4; i++)
-    pebble(t, Math.floor(r() * 28), 6 + Math.floor(r() * 24), 3 + Math.floor(r() * 2), 2, STONE);
-  for (let i = 0; i < 2; i++) crack(t, r, shade(DIRT, 0.62), 8); // roots and seams
+  for (let i = 0; i < 4 * U; i++)
+    pebble(
+      t,
+      Math.floor(r() * u(28)),
+      u(6) + Math.floor(r() * u(24)),
+      u(3) + Math.floor(r() * u(2)),
+      u(2),
+      STONE,
+    );
+  for (let i = 0; i < 2 * U; i++) crack(t, r, shade(DIRT, 0.62), u(8)); // roots and seams
   return t;
 }
 
@@ -135,23 +153,23 @@ function soil(r) {
 function grassSide(base, r) {
   const t = soil(r);
   for (let x = 0; x < T; x++) {
-    const depth = 6 + (r() < 0.5 ? 2 : 0) + (r() < 0.15 ? 2 : 0);
+    const depth = u(6) + (r() < 0.5 ? u(2) : 0) + (r() < 0.15 ? u(2) : 0);
     for (let y = 0; y < depth; y++)
-      t.set(x, y, shade(base, y >= depth - 1 ? 0.78 : r() < 0.2 ? 1.12 : 1 - y * 0.015));
-    if (r() < 0.25) t.set(x, depth, shade(base, 0.7)); // a blade hanging over the dirt
+      t.set(x, y, shade(base, y >= depth - 1 ? 0.78 : r() < 0.2 ? 1.12 : 1 - (y / U) * 0.015));
+    if (r() < 0.25) t.rect(x, depth, 1, 1 + Math.floor(r() * u(2)), shade(base, 0.7)); // a blade hanging over the dirt
   }
   return t;
 }
 
 function roadTop(base, r) {
   const t = speckled(base, r, 0.55, 0.84, 1.14, 0.06); // asphalt: dense aggregate
-  for (let i = 0; i < 18; i++) t.set(Math.floor(r() * T), Math.floor(r() * T), shade(base, 1.45)); // bright chips
-  crack(t, r, shade(base, 0.68), 14, shade(base, 1.08));
+  for (let i = 0; i < 18 * AREA; i++) t.set(Math.floor(r() * T), Math.floor(r() * T), shade(base, 1.45)); // bright chips
+  crack(t, r, shade(base, 0.68), u(14), shade(base, 1.08));
   if (r() < 0.5) {
-    const x = Math.floor(r() * 20),
-      y = Math.floor(r() * 20);
-    for (let j = 0; j < 6; j++)
-      for (let i = 0; i < 8; i++) if (r() < 0.8) t.set(x + i, y + j, shade(base, 0.8)); // a tar patch
+    const x = Math.floor(r() * u(20)),
+      y = Math.floor(r() * u(20));
+    for (let j = 0; j < u(6); j++)
+      for (let i = 0; i < u(8); i++) if (r() < 0.8) t.set(x + i, y + j, shade(base, 0.8)); // a tar patch
   }
   return t;
 }
@@ -159,12 +177,13 @@ function roadTop(base, r) {
 // The cut edge of a road: kerb on top, then the pavement layers (surface, binder, base) down into the ground.
 function roadSide(base, r) {
   const t = speckled(shade(base, 0.92), r, 0.3);
-  t.rect(0, 0, T, 3, shade(base, 1.18)); // kerb
-  t.rect(0, 3, T, 1, shade(base, 0.7));
-  t.rect(0, 10, T, 1, shade(base, 0.72)); // surface | binder
-  t.rect(0, 20, T, 8, shade('#8c7a5c', 1)); // base course of crushed stone
-  for (let i = 0; i < 20; i++)
-    t.set(Math.floor(r() * T), 20 + Math.floor(r() * 8), shade('#8c7a5c', r() < 0.5 ? 0.75 : 1.2));
+  t.rect(0, 0, T, u(3), shade(base, 1.18)); // kerb
+  t.rect(0, 0, T, 1, shade(base, 1.32)); // its lit edge
+  t.rect(0, u(3), T, U, shade(base, 0.7));
+  t.rect(0, u(10), T, 1, shade(base, 0.72)); // surface | binder
+  t.rect(0, u(20), T, u(8), shade('#8c7a5c', 1)); // base course of crushed stone
+  for (let i = 0; i < 20 * AREA; i++)
+    t.set(Math.floor(r() * T), u(20) + Math.floor(r() * u(8)), shade('#8c7a5c', r() < 0.5 ? 0.75 : 1.2));
   return t;
 }
 
@@ -173,40 +192,50 @@ function buildingSide(base, r) {
   const t = canvas(base);
   const mortar = shade(base, 1.32);
   const brickShade = new Map();
+  const bh = u(4),
+    bw = u(8);
   for (let y = 0; y < T; y++) {
-    const course = Math.floor(y / 4);
-    const offset = course % 2 ? 4 : 0;
+    const course = Math.floor(y / bh);
+    const offset = course % 2 ? bw / 2 : 0;
     for (let x = 0; x < T; x++) {
-      const inBrick = (x + offset) % 8;
-      if (y % 4 === 3 || inBrick === 7) t.set(x, y, mortar);
+      const inBrick = (x + offset) % bw;
+      const inCourse = y % bh;
+      if (inCourse === bh - 1 || inBrick === bw - 1) t.set(x, y, mortar);
       else {
-        const brick = course + ':' + Math.floor((x + offset) / 8);
+        const brick = course + ':' + Math.floor((x + offset) / bw);
         if (!brickShade.has(brick)) brickShade.set(brick, 0.86 + r() * 0.22);
-        const f = brickShade.get(brick) * (y % 4 === 0 ? 1.08 : y % 4 === 2 ? 0.94 : 1); // lit top edge, shaded bottom
+        // lit top and left edges, shaded bottom
+        const f =
+          brickShade.get(brick) * (inCourse === 0 || inBrick === 0 ? 1.08 : inCourse === bh - 2 ? 0.92 : 1);
         t.set(x, y, shade(base, r() < 0.06 ? f * 0.9 : f));
       }
     }
   }
-  for (const left of [4, 18]) {
+  for (const left of [u(4), u(18)]) {
     const lit = r() < 0.25;
     const glass = lit ? GLASS_LIT : GLASS;
-    const w = 10,
-      h = 15,
-      top = 7;
-    t.rect(left - 1, top - 2, w + 2, 2, shade(base, 0.62)); // lintel
+    const w = u(10),
+      h = u(15),
+      top = u(7);
+    t.rect(left - U, top - u(2), w + u(2), u(2), shade(base, 0.62)); // lintel
+    t.rect(left - U, top - u(2), w + u(2), 1, shade(base, 0.78)); // its lit top
     for (let y = top; y < top + h; y++)
       for (let x = left; x < left + w; x++) {
-        const frame = y === top || y === top + h - 1 || x === left || x === left + w - 1;
+        const frame = y < top + U || y >= top + h - U || x < left + U || x >= left + w - U;
         const mullion = x === left + Math.floor(w / 2) || y === top + Math.floor(h / 2);
         // the pane is brighter near its top, as if the sky reflects in it
         const pane = shade(glass, 1.08 - ((y - top) / h) * 0.16);
         t.set(x, y, frame ? shade(base, 0.5) : mullion ? shade(base, 0.62) : pane);
       }
-    if (lit) t.rect(left + 1, top + 1, 2, h - 2, shade('#c0504d', 0.9)); // a curtain
-    for (let i = 0; i < 3; i++) t.set(left + 2 + i, top + 4 - i, '#f2fbff'); // glint
-    t.set(left + 1, top + 1, glass); // keep the true glass colour in each window
-    t.rect(left - 2, top + h, w + 4, 2, SILL); // sill
-    t.rect(left - 2, top + h + 2, w + 4, 1, shade(base, 0.66)); // its shadow
+    if (lit) {
+      t.rect(left + U, top + U, u(2), h - u(2), shade('#c0504d', 0.9)); // a curtain, with a fold
+      for (let y = top + U; y < top + h - U; y++) t.set(left + U + 1, y, shade('#c0504d', 0.72));
+    }
+    for (let i = 0; i < u(3); i++) t.set(left + u(2) + i, top + u(4) - i, '#f2fbff'); // glint
+    t.set(left + U, top + U, glass); // keep the true glass colour in each window
+    t.rect(left - u(2), top + h, w + u(4), u(2), SILL); // sill
+    t.rect(left - u(2), top + h, w + u(4), 1, shade(SILL, 1.1));
+    t.rect(left - u(2), top + h + u(2), w + u(4), U, shade(base, 0.66)); // its shadow
   }
   return t;
 }
@@ -215,46 +244,51 @@ function roof(base, r) {
   const t = speckled(shade(base, 0.8), r, 0.45, 0.85, 1.12); // gravel
   const rim = shade(base, 1.15);
   for (let i = 0; i < T; i++)
-    for (let k = 0; k < 2; k++) {
+    for (let k = 0; k < u(2); k++) {
       t.set(i, k, rim);
       t.set(i, T - 1 - k, shade(rim, 0.85));
       t.set(k, i, rim);
       t.set(T - 1 - k, i, shade(rim, 0.85));
     }
-  const vx = 6 + Math.floor(r() * 14);
-  const vy = 6 + Math.floor(r() * 14);
-  t.rect(vx, vy, 7, 7, '#5a5a60'); // a vent with a grille
-  for (let k = 1; k < 7; k += 2) t.rect(vx + 1, vy + k, 5, 1, '#3e3e44');
-  t.rect(vx, vy, 7, 1, '#7a7a82');
+  const vx = u(6) + Math.floor(r() * u(14));
+  const vy = u(6) + Math.floor(r() * u(14));
+  const vs = u(7);
+  t.rect(vx + U, vy + vs, vs, U, shade(base, 0.6)); // the vent's shadow on the gravel
+  t.rect(vx, vy, vs, vs, '#5a5a60'); // a vent with a grille
+  for (let k = 2; k < vs - 1; k += 2) t.rect(vx + U, vy + k, vs - u(2), 1, '#3e3e44');
+  t.rect(vx, vy, vs, 1, '#7a7a82');
   if (r() < 0.5) {
-    const sx = vx > 16 ? 4 : 20;
-    t.rect(sx, 5, 8, 6, GLASS); // a skylight
-    t.rect(sx, 5, 8, 1, shade(base, 0.6));
+    const sx = vx > u(16) ? u(4) : u(20);
+    t.rect(sx, u(5), u(8), u(6), shade(GLASS, 0.88)); // a skylight in two panes, darker than a wall window from above
+    t.rect(sx, u(5), u(8), 1, shade(base, 0.6));
+    t.rect(sx + u(4), u(5), 1, u(6), shade(base, 0.6));
+    t.set(sx + 1, u(5) + 2, '#f2fbff');
   }
   return t;
 }
 
 function water(base, r, variant) {
   const t = speckled(base, r, 0.2, 0.92, 1.05, 0.05);
-  for (let y = 2; y < T; y += 6)
+  for (let y = u(2); y < T; y += u(6))
     for (let x = 0; x < T; x++) {
-      const wave = (x + y * 3 + variant * 9) % 19;
-      if (wave < 5) t.set(x, y + (wave < 2 ? 0 : 1), shade(base, 1.32)); // ripple crests, slightly curved
-      if (wave === 5) t.set(x, y + 2, shade(base, 0.85));
+      const wave = (x + y * 3 + variant * u(9)) % u(19);
+      if (wave < u(5)) t.set(x, y + (wave < u(2) ? 0 : 1), shade(base, 1.32)); // ripple crests, slightly curved
+      if (wave >= u(5) && wave < u(6)) t.set(x, y + 2, shade(base, 0.85));
     }
-  t.set(Math.floor(r() * T), Math.floor(r() * T), '#ffffff'); // a sparkle
+  for (let i = 0; i < U; i++) t.set(Math.floor(r() * T), Math.floor(r() * T), '#ffffff'); // a sparkle
   return t;
 }
 
 function sand(base, r) {
   const t = speckled(base, r, 0.5, 0.9, 1.08, 0.05);
-  for (let y = 4; y < T; y += 9)
-    for (let x = 0; x < T; x++) if ((x + y) % 7 < 4) t.set(x, y + ((x >> 2) % 2), shade(base, 0.86)); // wind ripples
-  for (let i = 0; i < 5; i++) t.set(Math.floor(r() * T), Math.floor(r() * T), shade(base, 0.72));
-  const sx = Math.floor(r() * 28),
-    sy = Math.floor(r() * 28);
-  t.rect(sx, sy, 3, 2, '#f7f3e8'); // a shell
-  t.set(sx + 1, sy + 1, '#e0c8b8');
+  for (let y = u(4); y < T; y += u(9))
+    for (let x = 0; x < T; x++)
+      if ((x + y) % u(7) < u(4)) t.set(x, y + (Math.floor(x / u(4)) % 2), shade(base, 0.86)); // wind ripples
+  for (let i = 0; i < 5 * AREA; i++) t.set(Math.floor(r() * T), Math.floor(r() * T), shade(base, 0.72));
+  const sx = Math.floor(r() * u(28)),
+    sy = Math.floor(r() * u(28));
+  t.rect(sx, sy, u(3), u(2), '#f7f3e8'); // a shell, ridged
+  for (let i = 1; i < u(3); i += 2) t.set(sx + i, sy + 1, '#e0c8b8');
   return t;
 }
 
@@ -262,9 +296,9 @@ function sand(base, r) {
 function forest(base, r) {
   const t = canvas(shade(base, 0.6));
   for (let i = 0; i < 6; i++) {
-    const cx = 4 + r() * 24;
-    const cy = 4 + r() * 24;
-    const rad = 6 + r() * 5;
+    const cx = u(4) + r() * u(24);
+    const cy = u(4) + r() * u(24);
+    const rad = (6 + r() * 5) * U;
     for (let y = 0; y < T; y++)
       for (let x = 0; x < T; x++) {
         const dx = x - cx,
@@ -272,7 +306,7 @@ function forest(base, r) {
         const d = Math.hypot(dx, dy);
         if (d > rad) continue;
         const light = 1.15 - ((dx + dy) / rad) * 0.18; // brighter towards the light
-        const f = d > rad - 1.5 ? 0.7 : r() < 0.22 ? light * 0.86 : light;
+        const f = d > rad - 1.5 * U ? 0.7 : r() < 0.22 ? light * 0.86 : light;
         t.set(x, y, shade(base, f));
       }
   }
@@ -282,13 +316,14 @@ function forest(base, r) {
 function hills(base, r) {
   const t = speckled(base, r, 0.3, 0.86, 1.12, 0.08);
   for (let k = 0; k < 3; k++) {
-    const cx = 5 + r() * 22;
-    const cy = 8 + r() * 18;
-    for (let x = -8; x <= 8; x++) {
-      const y = Math.round(cy - Math.sqrt(64 - x * x) * 0.6);
-      t.set(Math.round(cx + x), y, shade(base, 1.22)); // lit hill crest
-      t.set(Math.round(cx + x), y + 1, shade(base, 1.08));
-      t.set(Math.round(cx + x), y + 2, shade(base, 0.8));
+    const cx = u(5) + r() * u(22);
+    const cy = u(8) + r() * u(18);
+    const half = u(8);
+    for (let x = -half; x <= half; x++) {
+      const y = Math.round(cy - Math.sqrt(half * half - x * x) * 0.6);
+      t.rect(Math.round(cx + x), y, 1, U, shade(base, 1.22)); // lit hill crest
+      t.rect(Math.round(cx + x), y + U, 1, U, shade(base, 1.08));
+      t.rect(Math.round(cx + x), y + 2 * U, 1, U, shade(base, 0.8));
     }
   }
   return t;
@@ -296,18 +331,19 @@ function hills(base, r) {
 
 function rock(base, r, variant) {
   const t = speckled(base, r, 0.35, 0.85, 1.12, 0.1);
-  for (let y = 5; y < T; y += 8)
-    for (let x = 0; x < T; x++) if (r() < 0.7) t.set(x, y + (x % 9 < 4 ? 0 : 1), shade(base, 0.82)); // strata
-  for (let i = 0; i < 4; i++) crack(t, r, shade(base, 0.64), 10, shade(base, 1.1));
-  if (variant === 2) for (let i = 0; i < 30; i++) t.set(Math.floor(r() * T), Math.floor(r() * 9), '#f4f6f8'); // snow on the top
+  for (let y = u(5); y < T; y += u(8))
+    for (let x = 0; x < T; x++) if (r() < 0.7) t.set(x, y + (x % u(9) < u(4) ? 0 : 1), shade(base, 0.82)); // strata
+  for (let i = 0; i < 4 * U; i++) crack(t, r, shade(base, 0.64), u(10), shade(base, 1.1));
+  if (variant === 2)
+    for (let i = 0; i < 30 * AREA; i++) t.set(Math.floor(r() * T), Math.floor(r() * u(9)), '#f4f6f8'); // snow on the top
   return t;
 }
 
 function ice(base, r) {
   const t = speckled(base, r, 0.2, 0.96, 1.04, 0.04);
-  for (let i = 0; i < 3; i++) crack(t, r, '#9cc9dc', 14, '#ffffff');
-  for (let i = 0; i < 6; i++) t.set(6 + i, 4 + i, shade(base, 1.08)); // a sheen
-  t.set(Math.floor(r() * T), Math.floor(r() * T), '#ffffff');
+  for (let i = 0; i < 3 * U; i++) crack(t, r, '#9cc9dc', u(14), '#ffffff');
+  for (let i = 0; i < u(6); i++) t.rect(u(6) + i, u(4) + i, U, 1, shade(base, 1.08)); // a sheen
+  for (let i = 0; i < U; i++) t.set(Math.floor(r() * T), Math.floor(r() * T), '#ffffff');
   return t;
 }
 
@@ -337,11 +373,16 @@ function bark(base, r) {
     const f = 0.82 + r() * 0.3; // each column of bark its own shade, so the grain runs up the trunk
     for (let y = 0; y < T; y++) t.set(x, y, shade(base, r() < 0.08 ? f * 0.8 : f));
   }
-  for (let x = 3; x < T; x += 7) for (let y = 0; y < T; y++) if (r() < 0.85) t.set(x, y, shade(base, 0.68)); // furrows
-  const kx = 6 + Math.floor(r() * 20);
-  const ky = 6 + Math.floor(r() * 20);
-  t.rect(kx, ky, 3, 2, shade(base, 0.55)); // a knot
-  t.set(kx + 1, ky - 1, shade(base, 0.7));
+  for (let x = u(3); x < T; x += u(7))
+    for (let y = 0; y < T; y++)
+      if (r() < 0.85) {
+        t.set(x, y, shade(base, 0.68)); // furrows, with a lit ridge beside them
+        t.set(x - 1, y, shade(base, 1.08));
+      }
+  const kx = u(6) + Math.floor(r() * u(20));
+  const ky = u(6) + Math.floor(r() * u(20));
+  t.rect(kx - 1, ky - 1, u(3) + 2, u(2) + 2, shade(base, 0.72)); // a knot with a ring round it
+  t.rect(kx, ky, u(3), u(2), shade(base, 0.55));
   return t;
 }
 
@@ -351,18 +392,19 @@ function glassPanel(base, r) {
   const frame = shade(base, 0.52);
   for (let y = 0; y < T; y++)
     for (let x = 0; x < T; x++) {
-      const pane = y % 16;
-      if (!(x % 16 === 0 || y % 16 === 0)) t.set(x, y, shade(t.get(x, y), 1.1 - pane * 0.014)); // sky reflects at the top
+      const pane = y % (T / 2);
+      if (!(x % (T / 2) === 0 || pane === 0)) t.set(x, y, shade(t.get(x, y), 1.1 - (pane / U) * 0.014)); // sky reflects at the top
     }
   for (let i = 0; i < T; i++)
-    for (const k of [0, 16]) {
+    for (const k of [0, T / 2]) {
       t.set(i, k, frame);
       t.set(k, i, frame);
       t.set(i, k + 1, shade(frame, 1.25)); // the frame's lit edge
     }
-  for (let i = 0; i < 9; i++) {
-    t.set(4 + i, 13 - i, shade(base, 1.5)); // a glint across one pane
-    t.set(5 + i, 13 - i, shade(base, 1.3));
+  for (let i = 0; i < u(9); i++) {
+    t.set(u(4) + i, u(13) - i, shade(base, 1.5)); // a glint across one pane
+    t.set(u(4) + 1 + i, u(13) - i, shade(base, 1.3));
+    if (i < u(4)) t.set(u(4) + u(2) + i, u(13) - i, shade(base, 1.2)); // and a short second one
   }
   return t;
 }
@@ -374,8 +416,8 @@ function metalPanel(base, r) {
     for (let x = 0; x < T; x++) t.set(x, y, shade(base, r() < 0.1 ? f * 0.95 : f));
   }
   for (let x = 0; x < T; x++) {
-    t.set(x, 15, shade(base, 0.66)); // seam
-    t.set(x, 16, shade(base, 1.22));
+    t.set(x, T / 2 - 1, shade(base, 0.66)); // seam
+    t.set(x, T / 2, shade(base, 1.22));
   }
   for (const [x, y] of [
     [3, 3],
@@ -387,8 +429,9 @@ function metalPanel(base, r) {
     [3, 28],
     [28, 28],
   ]) {
-    t.set(x, y, shade(base, 1.4)); // rivets, lit with a shadow
-    t.set(x + 1, y + 1, shade(base, 0.7));
+    t.rect(u(x) + 1, u(y) + 1, U, U, shade(base, 0.7)); // rivets, lit with a shadow
+    t.rect(u(x), u(y), U, U, shade(base, 1.25));
+    t.set(u(x), u(y), shade(base, 1.5));
   }
   return t;
 }
@@ -396,12 +439,13 @@ function metalPanel(base, r) {
 function roofTiles(base, r) {
   const t = canvas(base);
   for (let y = 0; y < T; y++) {
-    const offset = Math.floor(y / 6) % 2 ? 3 : 0;
+    const row = u(6);
+    const offset = Math.floor(y / row) % 2 ? u(3) : 0;
     for (let x = 0; x < T; x++) {
-      const inRow = y % 6;
-      const edge = inRow === 5 || (x + offset) % 6 === 5;
+      const inRow = y % row;
+      const edge = inRow === row - 1 || (x + offset) % row === row - 1;
       // each tile curved: lit at the top of the row, darker towards the overlap
-      t.set(x, y, shade(base, edge ? 0.64 : 1.06 - inRow * 0.05 + r() * 0.04));
+      t.set(x, y, shade(base, edge ? 0.64 : 1.06 - (inRow / U) * 0.05 + r() * 0.04));
     }
   }
   return t;
@@ -411,15 +455,16 @@ function stoneBlocks(base, r) {
   const t = speckled(base, r, 0.25, 0.92, 1.06, 0.05);
   const mortar = shade(base, 0.7);
   for (let y = 0; y < T; y++) {
-    const course = Math.floor(y / 16);
-    const offset = course % 2 ? 8 : 0;
+    const block = T / 2;
+    const course = Math.floor(y / block);
+    const offset = course % 2 ? block / 2 : 0;
     for (let x = 0; x < T; x++) {
-      const bx = (x + offset) % 16,
-        by = y % 16;
-      if (by === 15 || bx === 15) t.set(x, y, mortar);
-      else if (by === 0 || bx === 0)
+      const bx = (x + offset) % block,
+        by = y % block;
+      if (by === block - 1 || bx === block - 1) t.set(x, y, mortar);
+      else if (by < U || bx < U)
         t.set(x, y, shade(t.get(x, y), 1.14)); // bevelled, lit top-left
-      else if (by === 14 || bx === 14) t.set(x, y, shade(t.get(x, y), 0.84));
+      else if (by >= block - 1 - U || bx >= block - 1 - U) t.set(x, y, shade(t.get(x, y), 0.84));
     }
   }
   return t;
@@ -427,15 +472,15 @@ function stoneBlocks(base, r) {
 
 function plaster(base, r) {
   const t = speckled(base, r, 0.18, 0.95, 1.04, 0.04);
-  if (r() < 0.6) crack(t, r, shade(base, 0.86), 9); // a hairline crack
+  if (r() < 0.6) crack(t, r, shade(base, 0.86), u(9)); // a hairline crack
   return t;
 }
 
 function goldLeaf(base, r) {
   const t = speckled(base, r, 0.35, 0.85, 1.2, 0.08);
-  for (let i = 0; i < 8; i++) {
-    const x = 3 + ((i * 7) % 26),
-      y = 3 + ((i * 11) % 26);
+  for (let i = 0; i < 8 * U; i++) {
+    const x = u(3) + ((i * 7 * U + (i >= 8 ? u(3) : 0)) % u(26)),
+      y = u(3) + ((i * 11 * U + (i >= 8 ? u(5) : 0)) % u(26));
     t.set(x, y, '#fff6c8'); // sparkles: a little cross of light
     t.set(x - 1, y, '#f4dc80');
     t.set(x + 1, y, '#f4dc80');
