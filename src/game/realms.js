@@ -7,6 +7,7 @@
 import { keyP, mk, gen, placeName, P, NAMES, W, H } from './world.js';
 import { interchangeLand, HIGHWAY_FROM } from './highways.js';
 import { trimRoadStubs } from './roads.js';
+import { addCarParks } from './parking.js';
 import { clearSpot } from './obstacles.js';
 import { streetLook, dressStreet, seaField, wildStreet } from './streetLook.js';
 import { civLevel } from './civilization.js';
@@ -136,6 +137,7 @@ function streetGround(world, root, path) {
   let g = dressStreet(gen(0, seed), seed, look, seaField(planetG));
   if (civ === null) g = wildStreet(g, look);
   else if (civ >= HIGHWAY_FROM) g = interchangeLand(g, seed, look, civ); // no buildings under the ramps
+  g = addCarParks(g, seed, civ);
   if (groundCache.size > 400) groundCache.delete(groundCache.keys().next().value);
   const ground = { g, look };
   groundCache.set(id, ground);

@@ -85,7 +85,7 @@ describe('streetStructures', () => {
           expect(c.z).toBeLessThan(rect.y + rect.h + 1);
         }
       }
-  });
+  }, 20000); // builds many full streets
 
   it('records how high a character stands on each built tile', () => {
     const key = streets[2];

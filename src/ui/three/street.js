@@ -40,6 +40,7 @@ import { highwayGroup } from './highway.js';
 import { horizonGroup } from './horizon.js';
 import { boxMeshes } from './rails.js';
 import { farLand, farKeep } from '../../game/farLand.js';
+import { parkingBoxes } from '../../game/parking.js';
 import { skyGroup } from './sky.js';
 import { elevatedLines, stationFootprints } from '../../game/elevated.js';
 
@@ -314,6 +315,7 @@ function addStreet(blocks, view, seed, civ, live = false, open = new Set()) {
   }
   addStructures(blocks, structures, view.g.length / W);
   addRoadBoxes(blocks, roads.boxes, view.g.length / W);
+  addRoadBoxes(blocks, parkingBoxes(view.g, mapSeed), view.g.length / W); // car park bay lines
   addIntersectionCurves(blocks, view.g, civ);
   const blockedPlants = stations.size ? new Set([...open, ...stations.keys()]) : open;
   addFeatures(blocks, view, seed, look, addPlants(blocks, view, seed, look, blockedPlants));

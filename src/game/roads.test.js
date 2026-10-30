@@ -224,5 +224,5 @@ describe('trimRoadStubs', () => {
         }
       expect(left).toEqual([]);
     }
-  });
+  }, 20000); // builds full streets with their neighbours' ground
 });

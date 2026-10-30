@@ -3,6 +3,7 @@ import { gen, NAMES, W, H, streetFrame, roadStart } from './world.js';
 import { streetThrough } from './testStreets.js';
 import { roadKind, streetRoads } from './roads.js';
 import { TRAIL } from './streetLook.js';
+import { ORIGINAL, buildView, neighbourStreets } from './realms.js';
 import {
   makeTraffic,
   stepTraffic,
@@ -18,6 +19,7 @@ import {
   streetSpot,
   carryOver,
   handOver,
+  route,
 } from './traffic.js';
 
 // streets with main roads (0 and 8 each way), side streets and junctions on land; see testStreets.js
@@ -340,5 +342,85 @@ describe('traffic over a street and its neighbours', () => {
     const s = streetSpot(traffic, v);
     expect(Math.floor(s.x)).toBe(Math.floor(link.across));
     expect(Math.abs(s.y - link.along)).toBeLessThan(0.01);
+  });
+});
+
+describe('car parks and trips', () => {
+  // a city street area with car parks (Thuri World, Type I), as the game builds it
+  const SYS = [
+    { x: 12, y: 8 },
+    { x: 25, y: 14 },
+    { x: 19, y: 9 },
+    { x: 11, y: 6 },
+  ];
+  const areaOf = (at) => {
+    const path = SYS.concat(at);
+    const world = { root: ORIGINAL, multiverses: [ORIGINAL], realms: {}, views: {}, path };
+    const view = buildView(world, ORIGINAL, path);
+    return makeTraffic(view.g, view.seed, 1, regionOf(view, neighbourStreets(world, ORIGINAL, path, 1)));
+  };
+  const traffic = areaOf({ x: 33, y: 18 });
+
+  it('finds the way to a car park lane, turn by turn', () => {
+    // a car park some lane can reach by turning (one up a one-way lane before any junction is reached only from the edge)
+    const gates = traffic.parks.flatMap((park) => park.gates);
+    const reachable = (gate) =>
+      traffic.lanes.some((_, li) => !['here', null].includes(route(traffic, li, 0, gate.li, gate.p)));
+    const gate = gates.find(reachable);
+    expect(gate).toBeTruthy();
+    expect(route(traffic, gate.li, gate.p - 3, gate.li, gate.p)).toBe('here');
+    let routed = 0;
+    for (const [li, lane] of traffic.lanes.entries()) {
+      const hop = route(traffic, li, 0, gate.li, gate.p);
+      if (!hop || hop === 'here') continue;
+      routed++;
+      expect(traffic.turns[li]).toContain(hop); // the first move is a turn this lane offers
+      expect(hop.at).toBeLessThanOrEqual(lane.length);
+    }
+    expect(routed).toBeGreaterThan(0);
+  });
+
+  it('parks cars in free bays, then sends them off to another car park, without anyone getting stuck', () => {
+    const tr = areaOf({ x: 33, y: 18 });
+    expect(tr.parks.length).toBeGreaterThan(0);
+    const before = new Map(tr.vehicles.map((v) => [v, Boolean(v.parked)]));
+    let arrived = 0,
+      left = 0;
+    const still = new Map();
+    for (let t = 0; t < 240; t += 0.1) {
+      stepTraffic(tr, t, 0.1);
+      if (Math.round(t * 10) % 10 === 0) {
+        const bays = tr.vehicles.filter((v) => v.parked).map((v) => v.parked.bay);
+        expect(new Set(bays).size).toBe(bays.length); // one car per bay
+      }
+      for (const v of tr.vehicles) {
+        const now = Boolean(v.parked);
+        if (now && !before.get(v)) arrived++;
+        if (!now && before.get(v)) left++;
+        before.set(v, now);
+        const waiting = !now && !v.off && v.v < 0.01;
+        still.set(v, waiting ? (still.get(v) ?? 0) + 0.1 : 0);
+        expect(still.get(v)).toBeLessThan(60);
+      }
+    }
+    expect(arrived).toBeGreaterThan(10);
+    expect(left).toBeGreaterThan(10);
+    for (const v of tr.vehicles.filter((o) => o.trip)) expect(VEHICLES[v.type]).toBeTruthy();
+    expect(
+      tr.vehicles.filter((v) => v.trip).every((v) => !['bus', 'truck', 'bicycle'].includes(v.type)),
+    ).toBe(true);
+  }, 20000); // builds a 3 × 3 street area and runs four minutes of traffic
+
+  it('keeps a parked car in the same bay when walking into the street next door', () => {
+    const from = areaOf({ x: 33, y: 18 });
+    const to = carryOver(from, areaOf({ x: 34, y: 18 }));
+    const spot = (tr, v) => {
+      const s = vehicleSpot(tr, v);
+      return `${s.x + tr.gx0},${s.y + tr.gy0}`;
+    };
+    const parked = new Map(from.vehicles.filter((v) => v.parked).map((v) => [v.id, spot(from, v)]));
+    const carried = to.vehicles.filter((v) => v.parked && parked.has(v.id));
+    expect(carried.length).toBeGreaterThan(0);
+    for (const v of carried) expect(spot(to, v)).toBe(parked.get(v.id));
   });
 });
