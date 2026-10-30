@@ -2,6 +2,7 @@
 import { ORIGINAL, realmKey, realmName, buildView } from './realms.js';
 import { newChronicle, record } from './story.js';
 import { newBook } from './book.js';
+import { W } from './world.js';
 import { powerSystem } from './factions.js';
 
 export const hero = {
@@ -39,6 +40,7 @@ export const state = {
   hover: null, // hovered tile {x, y}, or null
   picked: null, // last clicked map tile {x, y}: the Realm panel's target (null = controlled character's tile)
   frame: 0,
+  busy: new Set(), // street tiles under a vehicle or a passer-by right now (ui/traffic.js keeps it up to date)
   chronicle: newChronicle(), // the story so far, as beats + memory + arcs (game/story.js)
   book: newBook(), // the story as told: chapters and paragraphs (game/book.js)
 };
@@ -54,6 +56,15 @@ export function currentView() {
 
 export const characters = () => [...state.view.npcs, hero];
 export const characterAt = (x, y) => characters().find((c) => c.x === x && c.y === y);
+// Whether `c` may step onto tile (x, y): nobody else stands there or is stepping into it (a step sets x, y to where
+// it goes), and no vehicle or passer-by is on it. Flyers cruising overhead pass over everyone and nobody minds them;
+// one taking off or landing is near the ground and keeps its tile.
+const cruising = (c) => c.act?.kind === 'fly' && c.act.phase === 'cruise';
+export function tileTaken(c, x, y) {
+  if (cruising(c)) return false;
+  if (characters().some((o) => o !== c && o.x === x && o.y === y && !cruising(o))) return true;
+  return state.view.L === 0 && state.busy.has(y * W + x);
+}
 export const colourOf = (c) => c.col || state.view.fac[c.f].c;
 export const factionName = (c) => (c.hero ? 'Wanderer' : c.f < 0 ? 'Independent' : state.view.fac[c.f].n);
 // The power system a character trains: their own, else their faction's. The hero and unaligned custom characters have none.

@@ -20,6 +20,7 @@ import {
   carryOver,
   handOver,
   route,
+  busyTiles,
 } from './traffic.js';
 
 // streets with main roads (0 and 8 each way), side streets and junctions on land; see testStreets.js
@@ -422,5 +423,20 @@ describe('car parks and trips', () => {
     const carried = to.vehicles.filter((v) => v.parked && parked.has(v.id));
     expect(carried.length).toBeGreaterThan(0);
     for (const v of carried) expect(spot(to, v)).toBe(parked.get(v.id));
+  });
+});
+
+describe('busyTiles', () => {
+  it('marks the tiles under every vehicle, parked ones too, and under passers-by', () => {
+    const key = KEYS[0];
+    const traffic = makeTraffic(gen(0, key), key, 1);
+    const v = traffic.vehicles.find((o) => !o.off);
+    const busy = busyTiles(traffic, [{ x: 3.5, y: 7.2 }]);
+    const s = streetSpot(traffic, v);
+    expect(busy.has(Math.floor(s.y) * W + Math.floor(s.x))).toBe(true);
+    expect(busy.has(7 * W + 3)).toBe(true);
+    const parked = { ...v, parked: { bay: { x: 9, y: 9, dir: [1, 0] } } };
+    expect(busyTiles({ ...traffic, vehicles: [parked] }).has(9 * W + 9)).toBe(true);
+    expect(busyTiles({ ...traffic, vehicles: [{ ...v, off: true }] }).size).toBe(0);
   });
 });

@@ -6,7 +6,7 @@ import { W } from '../game/world.js';
 import { state, characters } from '../game/state.js';
 import { neighbourStreets } from '../game/realms.js';
 import { civLevel } from '../game/civilization.js';
-import { makeTraffic, stepTraffic, vehicleSpot, regionOf, carryOver } from '../game/traffic.js';
+import { makeTraffic, stepTraffic, vehicleSpot, regionOf, carryOver, busyTiles } from '../game/traffic.js';
 import { makeCrowd, stepCrowd, spotOf, crowdSpots } from '../game/crowd.js';
 import { lowObstacles } from '../game/obstacles.js';
 import { streetHighways } from '../game/highways.js';
@@ -99,6 +99,7 @@ export function liveTraffic() {
     stepSky(live.sky, dt);
     live.t += dt;
     ease(dt);
+    state.busy = busyTiles(live.traffic, crowdSpots(live.crowd), view.g.length / W); // characters keep off these
   }
   return live;
 }
