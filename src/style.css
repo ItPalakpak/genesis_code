@@ -80,6 +80,23 @@
 .map3d:active {
   cursor: grabbing;
 }
+/* With 3D on, the 2D map becomes an interactive minimap in the bottom-right corner, over the control bar
+   (view3d.js sets data-minimap). 0.65 = 416 / 640, the map's shape. */
+.hud-page {
+  --minimap-w: min(240px, 26vw);
+}
+.hud-page[data-minimap] #c {
+  position: fixed;
+  z-index: 5; /* over the 3D map, under the panels */
+  right: 12px;
+  bottom: var(--hud-bottom, 77px);
+  width: var(--minimap-w);
+  border: 2px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
+}
+.hud-page[data-minimap] .hud--side {
+  bottom: calc(var(--hud-bottom, 77px) + var(--minimap-w) * 0.65 + 12px);
+}
 
 /* Floating panels */
 .hud {
@@ -346,6 +363,18 @@
   .stage {
     place-items: start center; /* the 2D map sits just under the top bar, clear of the sheet */
     padding-top: var(--hud-top, 140px);
+  }
+  /* the bottom sheet takes the bottom, so the minimap sits top-right under the top bar */
+  .hud-page {
+    --minimap-w: 38vw;
+  }
+  .hud-page[data-minimap] #c {
+    top: var(--hud-top, 98px);
+    right: 8px;
+    bottom: auto;
+  }
+  .hud-page[data-minimap] .hud--side {
+    bottom: var(--hud-bottom, 77px);
   }
 }
 /* Dossier (side card and tooltip) */

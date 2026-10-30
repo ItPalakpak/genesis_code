@@ -1,40 +1,22 @@
-// 2D/3D switch (the "3D view (V)" button and V key) and the mouse on the 3D map.
-// The page opens in 3D unless this browser last chose 2D. Three.js loads on the first switch to 3D, so the 2D map
-// shows (and the game runs) while it loads.
+// The 3D map and the 2D minimap. The page always opens in 3D, with the 2D map as an interactive minimap in the
+// bottom-right corner (it keeps its own hover, click and double-click). Three.js loads after the page starts, so the
+// 2D map fills the screen (and the game runs) while it loads, and stays full-size if 3D cannot load.
 import { state, characterAt } from '../game/state.js';
 import { zoomIn, clickTile, streetAt, goToStreet } from '../game/actions.js';
 import { act } from './input.js';
 import { showHint, showStreetHint, showTip, clearHover } from './panels.js';
 import { $ } from './dom.js';
 
-const ON_LABEL = '3D view (V)';
-const FAILED_LABEL = '3D could not load – retry (V)';
 const DRAG_PX = 5; // a press that moves further than this rotated the view; it is not a click
-const VIEW_KEY = 'g_code-view'; // '2d' when the player last chose the 2D map; 3D otherwise
-
-function rememberView(on3D) {
-  try {
-    if (on3D) localStorage.removeItem(VIEW_KEY);
-    else localStorage.setItem(VIEW_KEY, '2d');
-  } catch {
-    // storage blocked: the page opens in 3D next time
-  }
-}
-function wants2D() {
-  try {
-    return localStorage.getItem(VIEW_KEY) === '2d';
-  } catch {
-    return false;
-  }
-}
 
 let scene = null; // the ./three/scene.js module once loaded
 let pressedAt = null;
 
+// `on` = 3D fills the screen and the 2D map shrinks to the minimap; otherwise the 2D map fills the screen.
 function show(on) {
-  if (on) state.hover = null; // the hidden 2D map gets no mouseleave, and Z would dive into a stale tile
+  if (on) state.hover = null; // the 2D map moves from under the mouse, and Z would dive into a stale tile
   $('c3').hidden = !on;
-  $('c').hidden = on;
+  document.body.toggleAttribute('data-minimap', on);
 }
 
 async function loadScene() {
@@ -45,20 +27,18 @@ async function loadScene() {
   return scene;
 }
 
-async function toggle3D() {
+async function start3D() {
   let s;
   try {
     s = await loadScene();
   } catch (err) {
-    // e.g. offline or the dev server stopped before the 3D code was fetched; pressing again retries
+    // e.g. offline or the dev server stopped before the 3D code was fetched; the retry button tries again
     console.error('3D view failed to load:', err);
-    $('v3').textContent = FAILED_LABEL;
+    $('v3').hidden = false;
     return;
   }
-  $('v3').textContent = ON_LABEL; // clears a failed-load label after a successful retry
-  s.set3D(!s.is3D());
-  $('v3').setAttribute('aria-pressed', String(s.is3D()));
-  rememberView(s.is3D());
+  $('v3').hidden = true;
+  s.set3D(true);
 }
 
 const wasDrag = (e) => !pressedAt || Math.hypot(e.clientX - pressedAt.x, e.clientY - pressedAt.y) > DRAG_PX;
@@ -99,11 +79,8 @@ function bindMouse(map) {
   });
 }
 
-export function bindView3D({ isTyping }) {
-  $('v3').onclick = toggle3D;
+export function bindView3D() {
+  $('v3').onclick = start3D;
   bindMouse($('c3'));
-  addEventListener('keydown', (e) => {
-    if (!isTyping() && e.key.toLowerCase() === 'v') toggle3D();
-  });
-  if (!wants2D()) toggle3D();
+  start3D();
 }
