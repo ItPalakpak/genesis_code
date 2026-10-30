@@ -1,9 +1,9 @@
 // Simulation: fights and the per-tick world update. No DOM; functions return story lines for the UI to log.
 import { duel, tierLabel, W, H, FLAV, NAMES } from './world.js';
-import { state, hero, characters, fullName, tell } from './state.js';
+import { state, hero, characters, fullName, tell, tileTaken } from './state.js';
 import { advance } from './story.js';
 import { PACE, startStep, stepDone } from './motion.js';
-import { findPath, nearestOpen } from './paths.js';
+import { findPath, nearestOpen, tileCost } from './paths.js';
 import {
   idle,
   walkTo,
@@ -107,6 +107,28 @@ function pickGoal(c) {
   return null;
 }
 
+// Whether a flyer coming down here would land on someone, or on a vehicle or passer-by.
+const landingTaken = (c) => othersAt(c, c.x, c.y) || (state.view.L === 0 && state.busy.has(c.y * W + c.x));
+// A flyer over a taken tile moves on to the nearest free walkable neighbour (still in the air).
+function hoverAside(c) {
+  const free = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+    [1, 1],
+    [-1, -1],
+    [1, -1],
+    [-1, 1],
+  ]
+    .map(([dx, dy]) => ({ x: c.x + dx, y: c.y + dy }))
+    .filter(({ x, y }) => x >= 0 && y >= 0 && x < W && y < state.view.g.length / W)
+    .filter(({ x, y }) => tileCost(state.view, y * W + x, 'walk') < Infinity && !othersAt(c, x, y))
+    .filter(({ x, y }) => !(state.view.L === 0 && state.busy.has(y * W + x)));
+  if (free.length) startStep(c, free[0].x, free[0].y, state.frame, PACE.fly, 'fly');
+}
+const othersAt = (c, x, y) => characters().some((o) => o !== c && o.x === x && o.y === y);
+const MAX_WAIT = 6; // ticks a character waits for a tile to clear before choosing something else to do
 const SHORE_PAUSE = 1; // ticks at the water's edge before wading in or stepping into the boat
 const SHAKE_OFF = 2; // ticks shaking off after climbing out
 
@@ -126,6 +148,12 @@ function stepAlong(c, kind) {
     a.hold = { why: 'edge', until: state.frame + SHORE_PAUSE };
     return 'moved';
   }
+  if (tileTaken(c, next.x, next.y)) {
+    // someone (or a car) is there: wait, and after a while give up and go somewhere else
+    a.waited = (a.waited ?? 0) + 1;
+    return a.waited > MAX_WAIT ? 'stuck' : 'moved';
+  }
+  a.waited = 0;
   const pace =
     kind === 'fly' ? PACE.fly : SWIM_MOTIONS.has(motion) ? PACE.swim : kind === 'run' ? PACE.run : PACE.walk;
   startStep(c, next.x, next.y, state.frame, pace, motion);
@@ -187,9 +215,11 @@ function moveNpc(c) {
   } else if (a.kind === 'fly') {
     if (a.phase === 'takeoff' && f >= a.until)
       Object.assign(a, { phase: 'cruise', start: f, until: f + LENGTH.walkLimit });
-    else if (a.phase === 'cruise' && (f >= a.until || stepAlong(c, 'fly') !== 'moved'))
+    else if (a.phase === 'cruise' && (f >= a.until || stepAlong(c, 'fly') !== 'moved')) {
+      if (!stepDone(c, f)) return; // still flying over to the next tile
+      if (landingTaken(c)) return void hoverAside(c); // someone stands below: drift to a free tile first
       Object.assign(a, { phase: 'land', start: f, until: f + LENGTH.land });
-    else if (a.phase === 'land' && f >= a.until) {
+    } else if (a.phase === 'land' && f >= a.until) {
       c.act = idle(f, Math.random, 'fly');
       syncTarget(c);
     }

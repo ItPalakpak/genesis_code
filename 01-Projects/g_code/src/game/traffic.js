@@ -712,3 +712,22 @@ export function carryOver(from, to, wrap = W * W) {
   }
   return result;
 }
+
+// The current street's tiles that vehicles (parked ones too) and `walkers` ([{ x, y }] street tiles, e.g. the crowd)
+// stand on, as tile indexes: characters do not step onto them (state.js tileTaken).
+export function busyTiles(traffic, walkers = [], rows = H) {
+  const busy = new Set();
+  const add = (x, y) => {
+    if (x >= 0 && y >= 0 && x < W && y < rows) busy.add(y * W + x);
+  };
+  for (const v of traffic.vehicles) {
+    if (v.off) continue;
+    const s = streetSpot(traffic, v);
+    const [len, , width] = VEHICLES[v.type].size;
+    const [hx, hy] = s.dir[0] !== 0 ? [len / 2, width / 2] : [width / 2, len / 2];
+    for (let y = Math.floor(s.y - hy); y <= Math.floor(s.y + hy - 1e-6); y++)
+      for (let x = Math.floor(s.x - hx); x <= Math.floor(s.x + hx - 1e-6); x++) add(x, y);
+  }
+  for (const w of walkers) add(Math.floor(w.x), Math.floor(w.y));
+  return busy;
+}

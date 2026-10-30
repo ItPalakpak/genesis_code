@@ -163,3 +163,38 @@ describe('routes on a street', () => {
     expect(visited).not.toContain(NAMES.bld);
   });
 });
+
+describe('nobody walks through anybody', () => {
+  // everyone but flyers cruising overhead (taking off or landing, they are near the ground and keep their tile)
+  const walkers = () =>
+    state.view.npcs.concat(hero).filter((c) => !(c.act?.kind === 'fly' && c.act.phase === 'cruise'));
+
+  it('never puts two characters on one tile, however long they wander', () => {
+    START_STREET();
+    state.busy = new Set();
+    for (let i = 0; i < 400; i++) {
+      tick(2);
+      const seen = new Set();
+      for (const c of walkers()) {
+        const key = c.x + ',' + c.y;
+        expect(seen.has(key)).toBe(false);
+        seen.add(key);
+      }
+    }
+  });
+
+  it('keeps everyone off tiles a vehicle or passer-by is on', () => {
+    START_STREET();
+    // pretend the whole map is under traffic but the tiles people already stand on
+    const free = new Set(walkers().map((c) => c.y * W + c.x));
+    state.busy = new Set([...Array(W * H).keys()].filter((i) => !free.has(i)));
+    const where = new Map(walkers().map((c) => [c, c.x + ',' + c.y]));
+    const flew = new Set();
+    for (let i = 0; i < 50; i++) {
+      tick(2);
+      for (const c of where.keys()) if (c.act?.kind === 'fly') flew.add(c); // flyers pass over the traffic
+    }
+    for (const [c, at] of where) if (!flew.has(c)) expect(c.x + ',' + c.y).toBe(at);
+    state.busy = new Set();
+  });
+});
