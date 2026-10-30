@@ -1,11 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { gen, NAMES, W } from './world.js';
+import { streetThrough } from './testStreets.js';
 import { TRAIL } from './streetLook.js';
 import { makeCrowd, stepCrowd, spotOf, crowdSpots } from './crowd.js';
 import { signalAt } from './traffic.js';
 import { junctionOffset } from './roads.js';
 
-const KEYS = ['road/planet/3,5', 'road/planet/12,9', 'road/planet/30,14'];
+// streets with main roads (0 and 8 each way), side streets and junctions on land; see testStreets.js
+const KEYS = [streetThrough(0, 1), streetThrough(8, 8), streetThrough(2, 4)];
 const cellAt = (g, x, y) => g[Math.floor(y) * W + Math.floor(x)];
 const onMap = (g, { x, y }) => x >= 0 && y >= 0 && x < W && y < g.length / W;
 

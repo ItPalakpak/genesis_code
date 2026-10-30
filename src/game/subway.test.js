@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { gen, NAMES, W, ROAD_EVERY_X } from './world.js';
+import { gen, NAMES, W, roadIndexOf, streetFrame } from './world.js';
+import { streetThrough as keyAt, southOf } from './testStreets.js';
 import { TRAIL } from './streetLook.js';
 import {
   streetSubway,
@@ -15,7 +16,8 @@ import {
   SUBWAY_PERIOD,
 } from './subway.js';
 
-const KEYS = ['road/planet/3,5', 'road/planet/12,9', 'road/planet/30,14', 'road/planet/7,20'];
+// north-south lines run under even roads, east-west ones under roads 1, 4, 7 … (subway.js hasLine)
+const KEYS = [keyAt(0, 1), keyAt(2, 1), keyAt(2, 4), keyAt(12, 4)];
 const subwayOf = (key, civ = 0) => streetSubway(gen(0, key), key, civ);
 
 describe('streetSubway', () => {
@@ -39,11 +41,13 @@ describe('streetSubway', () => {
   });
 
   it('puts a line under every second north-south road, so it carries on into the next street', () => {
-    const a = subwayOf('road/planet/3,5').lines.filter((l) => l.axis === 'ns');
-    const b = subwayOf('road/planet/3,6').lines.filter((l) => l.axis === 'ns'); // the street to the south
+    const a = subwayOf(KEYS[1]).lines.filter((l) => l.axis === 'ns');
+    const b = subwayOf(southOf(KEYS[1])).lines.filter((l) => l.axis === 'ns'); // the street to the south
     expect(a.map((l) => l.road)).toEqual(b.map((l) => l.road));
     expect(a.map((l) => l.colour)).toEqual(b.map((l) => l.colour));
-    expect(a.length).toBe(W / ROAD_EVERY_X / 2);
+    expect(a.length).toBeGreaterThan(0);
+    const { gx0 } = streetFrame(KEYS[1]);
+    for (const l of a) expect(roadIndexOf(gx0 + l.road, 'x') % 2).toBe(0);
   });
 
   it('opens stations only on park or coast beside the line, stairs first on each side', () => {
@@ -114,8 +118,8 @@ describe('trainsAt', () => {
   });
 
   it('gives neighbouring streets the same trains (planet-wide timetable)', () => {
-    const north = subwayOf('road/planet/3,5').lines.find((l) => l.axis === 'ns');
-    const south = subwayOf('road/planet/3,6').lines.find((l) => l.axis === 'ns');
+    const north = subwayOf(KEYS[0]).lines.find((l) => l.axis === 'ns');
+    const south = subwayOf(southOf(KEYS[0])).lines.find((l) => l.axis === 'ns');
     const planets = (l) =>
       trainsAt(l, 17.3)
         .map((tr) => `${tr.dir}:${tr.planet.toFixed(3)}`)
