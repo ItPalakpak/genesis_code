@@ -14,6 +14,12 @@ export const PAIR_GAP = 16; // ticks: the same two fighters are told in full at 
 const RECENT = 32; // variants remembered to avoid repeats
 
 const ROMAN = [
+  [1000, 'M'],
+  [900, 'CM'],
+  [500, 'D'],
+  [400, 'CD'],
+  [100, 'C'],
+  [90, 'XC'],
   [50, 'L'],
   [40, 'XL'],
   [10, 'X'],
