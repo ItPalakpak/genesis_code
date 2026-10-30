@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { W } from './world.js';
 import { ORIGINAL, realmKey, buildView, addMultiverse, addRealm, deleteRealm, realmName } from './realms.js';
-import { search, MAX_RESULTS } from './search.js';
+import { search, indexPlaces, MAX_RESULTS } from './search.js';
 
 const START = [
   { x: 12, y: 8 },
@@ -17,6 +17,57 @@ function world() {
   return w;
 }
 const find = (w, q) => search(w, hero, q);
+
+// A Type I planet in the starting star system, and a street on it where a highway crossing becomes an interchange,
+// with subway and elevated stations and landmark buildings (found by search over its streets).
+const PLANET = START.slice(0, 3).concat({ x: 11, y: 6 });
+const STREET = PLANET.concat({ x: 0, y: 5 });
+function cityWorld() {
+  const w = { root: ORIGINAL, multiverses: [ORIGINAL], realms: {}, views: {}, path: STREET };
+  for (const p of [PLANET, STREET]) w.views[realmKey(ORIGINAL, p)] = buildView(w, ORIGINAL, p);
+  return w;
+}
+
+describe('search: places in visited realms', () => {
+  const w = cityWorld();
+  const places = (q) => find(w, q).filter((r) => r.type === 'Place');
+
+  it('lists the places of indexed realms, and always those of the realm the player is in', () => {
+    const away = { ...cityWorld(), path: START }; // standing somewhere else: nothing indexed yet
+    expect(find(away, 'interchange')).toEqual([]);
+    expect(indexPlaces(away, Infinity)).toBe(0);
+    expect(find(away, 'interchange').length).toBeGreaterThan(0);
+    expect(indexPlaces(away, Infinity)).toBe(0); // nothing left to do
+    expect(find(cityWorld(), 'interchange').length).toBeGreaterThan(0); // standing on the street itself
+    expect(indexPlaces(cityWorld(), 0)).toBe(2); // no time: both views still waiting
+  });
+
+  it('finds interchanges, stations and landmark buildings on a visited street, with the tile to land on', () => {
+    for (const q of ['interchange', 'station', 'observatory', 'twin towers']) {
+      const found = places(q);
+      expect(found.length).toBeGreaterThan(0);
+      for (const r of found) {
+        expect(r.path).toEqual(STREET);
+        expect(r.tile.x).toBeGreaterThanOrEqual(0);
+        expect(r.tile.x).toBeLessThan(W);
+        expect(r.tile.y).toBeGreaterThanOrEqual(0);
+        expect(r.tile.y).toBeLessThan(26);
+        expect(r.trail).toContain(realmName(w, ORIGINAL, STREET));
+      }
+    }
+    expect(places('interchange')[0].name).toBe('Interchange');
+  });
+
+  it('finds bases and spaceports on a visited planet', () => {
+    indexPlaces(w, Infinity);
+    expect(places('spaceport')[0]).toMatchObject({ name: 'Spaceport', path: PLANET });
+    expect(places('base').some((r) => r.name === 'Base')).toBe(true);
+  });
+
+  it('finds no transport in natural realms', () => {
+    expect(find(world(), 'interchange')).toEqual([]); // the starting planet has no civilization
+  });
+});
 
 describe('search', () => {
   it('finds multiverses, visited realms, the realms on seen map tiles, and characters', () => {

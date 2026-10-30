@@ -1,12 +1,141 @@
 // Search across what the player has seen or made. The world is practically infinite (1,040 realms per map),
 // so the index covers: every multiverse, every visited realm, the realm on every tile of a seen map, every
-// player-made realm record, and every character in a visited realm (plus the hero). Erased realms are left out.
+// player-made realm record, every character in a visited realm (plus the hero), and the notable places in every
+// visited realm: interchanges, stations and landmark buildings on streets, bases and spaceports on planets.
+// Erased realms are left out.
 import { W, H, tierLabel } from './world.js';
 import { realmKey, parseKey, realmName, isErased } from './realms.js';
+import { civLevel } from './civilization.js';
+import { streetStructures } from './structures.js';
+import { streetHighways } from './highways.js';
+import { streetSubway } from './subway.js';
+import { elevatedLines } from './elevated.js';
+import { civSites } from './planetCiv.js';
+import { planetCities } from './planetTypes.js';
 
 export const MAX_RESULTS = 30;
 const MIN_QUERY = 2;
-const TYPE_ORDER = { Multiverse: 0, Realm: 1, Character: 2 };
+const TYPE_ORDER = { Multiverse: 0, Realm: 1, Place: 2, Character: 3 };
+
+// Structure kinds worth finding by name (structures.js); houses, plain towers, blocks and kiosks are left out.
+export const LANDMARKS = {
+  stadium: 'Stadium',
+  castle: 'Castle',
+  pyramid: 'Pyramid',
+  ziggurat: 'Ziggurat',
+  lighthouse: 'Lighthouse',
+  clockTower: 'Clock tower',
+  observatory: 'Observatory',
+  pagoda: 'Pagoda',
+  windmill: 'Windmill',
+  statue: 'Statue',
+  obelisk: 'Obelisk',
+  spire: 'Spire',
+  twistedTower: 'Twisted tower',
+  twinTowers: 'Twin towers',
+  archGate: 'Arch gate',
+  domeHall: 'Dome hall',
+  greenhouse: 'Greenhouse',
+  factory: 'Factory',
+  radioMast: 'Radio mast',
+  waterTower: 'Water tower',
+  roundTower: 'Round tower',
+  arcology: 'Arcology',
+  holoTower: 'Holo tower',
+  landingPad: 'Landing pad',
+  skyBridges: 'Sky bridges',
+  hoverBlock: 'Hover block',
+  maglev: 'Maglev',
+};
+
+const inside = (x, y, rows) => x >= 0 && y >= 0 && x < W && y < rows;
+
+// A rail station's tile: its stairs if it has any (subway), else the road above or under its middle.
+function stationTile(line, s) {
+  const o = s.openings?.[0];
+  if (o) return { x: o.x, y: o.y };
+  const along = Math.round(s.centre);
+  return line.axis === 'ns' ? { x: line.road, y: along } : { x: along, y: line.road };
+}
+
+// The notable places in a street view: [{ name, kind, x, y }], using the same calls as the 3D street.
+function streetPlaces(view, civ) {
+  const rows = view.g.length / W;
+  const seed = view.seed;
+  const out = [];
+  const add = (name, kind, x, y) => {
+    x = Math.round(x);
+    y = Math.round(y);
+    if (inside(x, y, rows)) out.push({ name, kind, x, y });
+  };
+  for (const { kind, rect } of streetStructures(view.g, seed, civ).structures)
+    if (LANDMARKS[kind])
+      add(LANDMARKS[kind], 'landmark', rect.x + rect.w / 2 - 0.5, rect.y + rect.h / 2 - 0.5);
+  if (civ === null || civ === undefined) return out; // a natural street: no transport
+  const hw = streetHighways(view.g, seed, civ);
+  for (const c of hw.crossings) add('Interchange', 'highway', c.x, c.y);
+  for (const c of hw.coastalNodes) add('Coastal interchange', 'highway', c.x, c.y);
+  for (const lines of [streetSubway(view.g, seed, civ).lines, elevatedLines(view.g, seed, civ)])
+    for (const line of lines)
+      for (const s of line.stations) {
+        const t = stationTile(line, s);
+        add(`${line.name} station`, 'station', t.x, t.y);
+      }
+  return out;
+}
+
+// A planet view's bases and spaceports (the same sites the 3D planet draws).
+function planetPlaces(view, key, civ) {
+  if (civ === null || civ === undefined) return [];
+  const { bases, ports } = civSites(view.g, key, civ, planetCities(view.g, key, civ));
+  return [
+    ...bases.map((t) => ({ name: 'Base', kind: 'base', ...t })),
+    ...ports.map((t) => ({ name: 'Spaceport', kind: 'spaceport', ...t })),
+  ];
+}
+
+// Working these out takes a street's highways and structures (a few ms each; a long game has visited hundreds of
+// streets), so each view's list is worked out once and kept, a few at a time in idle moments (indexPlaces), and
+// search lists only the views indexed so far, plus the realm the player is in.
+const placeCache = new WeakMap(); // view -> { civ, places }
+function cachedPlaces(view, root, path) {
+  const hit = placeCache.get(view);
+  return hit && hit.civ === civLevel(root, path) ? hit.places : null;
+}
+function indexView(view, key, root, path) {
+  const civ = civLevel(root, path);
+  const places = view.L === 0 ? streetPlaces(view, civ) : view.L === 1 ? planetPlaces(view, key, civ) : [];
+  placeCache.set(view, { civ, places });
+  return places;
+}
+const liveViews = (world) =>
+  Object.entries(world.views)
+    .map(([key, view]) => ({ key, view, ...parseKey(key) }))
+    .filter(({ root, path }) => world.multiverses.includes(root) && !isErased(world, root, path));
+
+// Indexes the places of views not yet indexed until `budgetMs` is spent; returns how many are still waiting.
+export function indexPlaces(world, budgetMs, now = () => performance.now()) {
+  const end = now() + budgetMs;
+  const waiting = liveViews(world).filter(({ view, root, path }) => !cachedPlaces(view, root, path));
+  let done = 0;
+  for (const { key, view, root, path } of waiting) {
+    if (now() >= end) break;
+    indexView(view, key, root, path);
+    done++;
+  }
+  return waiting.length - done;
+}
+
+function placeEntries(world) {
+  const out = [];
+  const here = realmKey(world.root, world.path);
+  for (const { key, view, root, path } of liveViews(world)) {
+    const places = cachedPlaces(view, root, path) ?? (key === here ? indexView(view, key, root, path) : []);
+    for (const p of places)
+      out.push({ type: 'Place', name: p.name, extra: p.kind, root, path, tile: { x: p.x, y: p.y } });
+  }
+  return out;
+}
 
 function realmEntries(world) {
   const out = new Map(); // key -> entry, so a realm is listed once however it was found
@@ -77,7 +206,7 @@ const trail = (world, root, path) =>
 export function search(world, hero, query) {
   const q = query.trim().toLowerCase();
   if (q.length < MIN_QUERY) return [];
-  return [...realmEntries(world), ...characterEntries(world, hero)]
+  return [...realmEntries(world), ...placeEntries(world), ...characterEntries(world, hero)]
     .map((e) => ({ e, r: rank(e, q) }))
     .filter(({ r }) => r >= 0)
     .sort(

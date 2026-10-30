@@ -318,6 +318,11 @@ describe('goTo (search results)', () => {
     expect(state.selected).toBe(npc);
   });
 
+  it('arrives at a given tile, as when opening a place found by search', () => {
+    goTo(ORIGINAL, [{ x: 3, y: 4 }], null, { x: 7, y: 9 });
+    expect([hero.x, hero.y]).toEqual([7, 9]);
+  });
+
   it('refuses an erased realm', () => {
     deleteRealmAt([{ x: 3, y: 4 }]);
     expect(goTo(ORIGINAL, [{ x: 3, y: 4 }])).toBe('That realm was erased; there is nothing left to open.');
