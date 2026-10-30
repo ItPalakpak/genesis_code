@@ -215,7 +215,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   top-left in it; `streetSpot`, `handOver`, `takeFromGround` and people work in street tiles); walking next door keeps the
   shared cars (`carryOver`). Roads never stop short in a block: `trimRoadStubs` (in buildView, looking into neighbours'
   `streetGround`) turns a dead-end run back to its junction into a grass 'verge' (save v16; ~300 ms more per street entry).
-  `ui/traffic.js` keeps one live traffic + crowd per street view for both 2D and 3D (real seconds, paused at tempo 0; not saved). Neighbour streets have no ground traffic (their highways do).
+  `ui/traffic.js` keeps one live traffic + crowd per street view for both 2D and 3D (real seconds, paused at tempo 0; not saved). Ring-1 neighbours share the area traffic; ring 2 has no ground traffic.
   Crowd (`game/crowd.js`, 24/32/40 for Type 0/I/II+): walks sidewalk lines 1/6 tile in from each road, picks a way at block corners,
   waits at the kerb until the crossed road has red with 6 s to spare, never walks on water or off the map across a road. Drivers stop for it.
 - **Subway (2026-10-26):** `game/subway.js`, civilized streets only. Lines under every 2nd north-south road and every 3rd east-west road
