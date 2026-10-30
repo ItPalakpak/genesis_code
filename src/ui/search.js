@@ -1,6 +1,7 @@
-// Search panel (top strip): type to search characters, realms and multiverses; click a result to open it.
+// Search panel (top strip): type to search characters, realms, multiverses and places (interchanges, stations,
+// landmarks, bases, spaceports); click a result to open it, landing on the place's tile.
 // Results are built with DOM nodes and textContent, so player-typed names can't inject HTML.
-import { search, MAX_RESULTS } from '../game/search.js';
+import { search, indexPlaces, MAX_RESULTS } from '../game/search.js';
 import { state, hero } from '../game/state.js';
 import { goTo } from '../game/actions.js';
 import { render } from './panels.js';
@@ -9,9 +10,25 @@ import { $, isTyping } from './dom.js';
 
 const DEBOUNCE_MS = 120;
 const HINT =
-  'Type at least 2 letters. Covers everything you have visited or made, and the realms on maps you have seen.';
+  'Type at least 2 letters. Covers everything you have visited or made, the realms on maps you have seen, and places in visited realms (interchanges, stations, landmarks, spaceports).';
 let results = [];
 let timer = 0;
+let waiting = 0; // visited realms whose places are not indexed yet
+let indexing = false;
+const IDLE_MS = 8; // per slice when the browser has no idle callback
+
+// Indexes the places of visited realms in idle moments, so a search never stalls the game working them all out.
+function indexInBackground() {
+  if (indexing) return;
+  indexing = true;
+  const later = (fn) => (window.requestIdleCallback ? requestIdleCallback(fn) : setTimeout(fn, 50));
+  const slice = (deadline) => {
+    waiting = indexPlaces(state, deadline ? Math.max(2, deadline.timeRemaining()) : IDLE_MS);
+    if (waiting) later(slice);
+    else indexing = false;
+  };
+  later(slice);
+}
 
 function resultItem(r, i) {
   const button = document.createElement('button');
@@ -25,8 +42,10 @@ function resultItem(r, i) {
   name.textContent = r.name;
   const where = document.createElement('span');
   where.className = 'small';
-  const tile = r.path.length ? ` · tile (${r.path.at(-1).x}, ${r.path.at(-1).y})` : '';
-  where.textContent = (r.type === 'Character' ? r.extra + ' · in ' : '') + r.trail + tile;
+  const at = r.tile ?? r.path.at(-1); // a place's own tile, else the realm's tile on the map above
+  const tile = at ? ` · tile (${at.x}, ${at.y})` : '';
+  const before = r.type === 'Character' || r.type === 'Place' ? r.extra + ' · in ' : '';
+  where.textContent = before + r.trail + tile;
   button.append(type, name, where);
   const li = document.createElement('li');
   li.append(button);
@@ -38,13 +57,16 @@ function runSearch() {
   results = search(state, hero, query);
   $('q-results').replaceChildren(...results.map(resultItem));
   if (query.trim().length < 2) $('q-note').textContent = HINT;
-  else if (!results.length) $('q-note').textContent = 'No matches in what you have seen or made.';
+  else if (!results.length)
+    $('q-note').textContent = 'No matches in what you have seen or made.' + stillIndexing();
   else
     $('q-note').textContent =
       results.length === MAX_RESULTS
         ? `First ${MAX_RESULTS} matches; type more to narrow it down.`
-        : `${results.length} found.`;
+        : `${results.length} found.` + stillIndexing();
 }
+
+const stillIndexing = () => (waiting ? ` Still finding places in ${waiting} visited realms.` : '');
 
 function open(show) {
   // Leave the hidden panel without focus inside it, or game keys stay paused (isTyping) after Enter opens a result.
@@ -52,6 +74,7 @@ function open(show) {
   $('spanel').hidden = !show;
   $('sq').setAttribute('aria-expanded', String(show));
   if (show) {
+    indexInBackground(); // realms visited since the last search
     runSearch(); // the world may have changed since the last search
     $('q').focus();
     $('q').select();
@@ -62,12 +85,13 @@ function openResult(i) {
   const r = results[i];
   if (!r) return;
   open(false);
-  report(goTo(r.root, r.path, r.char || null));
+  report(goTo(r.root, r.path, r.char || null, r.tile || null));
   render();
 }
 
 export function bindSearch() {
   $('q-note').textContent = HINT;
+  indexInBackground();
   $('sq').onclick = () => open($('spanel').hidden);
   $('q').addEventListener('input', () => {
     clearTimeout(timer);
