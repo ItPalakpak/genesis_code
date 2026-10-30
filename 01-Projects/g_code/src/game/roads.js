@@ -230,3 +230,52 @@ function addPierEdge(out, x, y, dx, dy) {
     }
   }
 }
+
+// Roads that run into something other than road (the sea or a beach dressed over their end, a floating garden, land
+// cleared round an interchange) are taken back to their last junction, so no road stops short in a block: a road
+// tile goes when, looking along its road either way, something other than road comes before the next junction. The
+// look may run on into the streets round this one: `around(dx, dy)` gives a neighbour's ground before its own
+// trimming (null when there is none, e.g. past a pole), and each street trims only its own tiles, so the two halves
+// of a cut road go together. With no `around`, or where it gives null, the road is taken to carry on. The freed
+// tiles become a grass verge.
+export function trimRoadStubs(g, seed, look, around = null) {
+  const frame = streetFrame(seed);
+  const rows = g.length / W;
+  const cellAt = (x, y) => {
+    if (x >= 0 && y >= 0 && x < W && y < rows) return g[y * W + x];
+    if (!around) return null;
+    const dx = Math.floor(x / W),
+      dy = Math.floor(y / rows);
+    return around(dx, dy)?.[(y - dy * rows) * W + (x - dx * W)] ?? null;
+  };
+  const isJunction = (x, y) => roadKind(frame.gx0 + x, frame.gy0 + y)?.dir === 'junction';
+  // whether the road from (x, y) going `step` meets something other than road before a junction
+  const deadEnd = (x, y, [sx, sy]) => {
+    for (let cx = x + sx, cy = y + sy; ; cx += sx, cy += sy) {
+      const cell = cellAt(cx, cy);
+      if (!cell) return false; // past what we know: it carries on
+      if (cell.n !== NAMES.road) return true;
+      if (isJunction(cx, cy)) return false;
+    }
+  };
+  const out = g.slice();
+  for (let y = 0; y < rows; y++)
+    for (let x = 0; x < W; x++) {
+      if (g[y * W + x].n !== NAMES.road) continue;
+      const kind = roadKind(frame.gx0 + x, frame.gy0 + y);
+      if (!kind || kind.dir === 'junction') continue;
+      const steps =
+        kind.dir === 'ns'
+          ? [
+              [0, 1],
+              [0, -1],
+            ]
+          : [
+              [1, 0],
+              [-1, 0],
+            ];
+      if (steps.some((step) => deadEnd(x, y, step)))
+        out[y * W + x] = { n: NAMES.grass, c: look.park[(x + y) % look.park.length], label: 'verge' };
+    }
+  return out;
+}

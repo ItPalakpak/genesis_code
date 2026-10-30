@@ -6,6 +6,7 @@
 // Seeds: same as the key, except a realm re-made with "Add realm" carries '@gen', so its whole subtree is regenerated.
 import { keyP, mk, gen, placeName, P, NAMES, W, H } from './world.js';
 import { interchangeLand, HIGHWAY_FROM } from './highways.js';
+import { trimRoadStubs } from './roads.js';
 import { clearSpot } from './obstacles.js';
 import { streetLook, dressStreet, seaField, wildStreet } from './streetLook.js';
 import { civLevel } from './civilization.js';
@@ -116,6 +117,40 @@ function streetSetting(world, root, path) {
   return { typeName, tileN: g[tile.y * W + tile.x].n, planetG: g };
 }
 
+// A street's ground: the generated map dressed for its planet (coast, parks, canals), grown wild on a natural planet
+// or cleared round interchanges; before road stubs are trimmed. Cached: a street's neighbours ask for it too.
+const groundCache = new Map();
+function streetGround(world, root, path) {
+  const seed = seedKey(world.realms, root, path);
+  const key = realmKey(root, path);
+  const id = key + '|' + seed;
+  if (groundCache.has(id)) return groundCache.get(id);
+  const { typeName, tileN, planetG } = streetSetting(world, root, path);
+  const civ = civLevel(root, path);
+  const tile = path[path.length - 1];
+  const oceanMode =
+    tileN === NAMES.ocean
+      ? oceanTileMode(planetG, tile.x, tile.y, realmKey(root, path.slice(0, -1)), civ)
+      : null;
+  const look = streetLook(key, typeName, tileN, oceanMode);
+  let g = dressStreet(gen(0, seed), seed, look, seaField(planetG));
+  if (civ === null) g = wildStreet(g, look);
+  else if (civ >= HIGHWAY_FROM) g = interchangeLand(g, seed, look, civ); // no buildings under the ramps
+  if (groundCache.size > 400) groundCache.delete(groundCache.keys().next().value);
+  const ground = { g, look };
+  groundCache.set(id, ground);
+  return ground;
+}
+
+// The ground of the street dx, dy streets from the one at `path` (the planet wraps east-west), or null past a pole
+// or where it was erased.
+function groundBeside(world, root, path, dx, dy) {
+  const { x, y } = path[path.length - 1];
+  if (y + dy < 0 || y + dy >= H) return null;
+  const at = path.slice(0, -1).concat({ x: (((x + dx) % W) + W) % W, y: y + dy });
+  return isErased(world, root, at) ? null : streetGround(world, root, at).g;
+}
+
 export function buildView(world, root, path) {
   const seed = seedKey(world.realms, root, path);
   const view = mk(layerOf(path), seed);
@@ -126,17 +161,12 @@ export function buildView(world, root, path) {
   }
   // Same key as the 3D view, so the 2D and 3D maps agree.
   if (view.L === 0) {
-    const { typeName, tileN, planetG } = streetSetting(world, root, path);
-    const civ = civLevel(root, path);
-    const tile = path[path.length - 1];
-    const oceanMode =
-      tileN === NAMES.ocean
-        ? oceanTileMode(planetG, tile.x, tile.y, realmKey(root, path.slice(0, -1)), civ)
-        : null;
-    view.look = streetLook(key, typeName, tileN, oceanMode);
-    view.g = dressStreet(view.g, seed, view.look, seaField(planetG));
-    if (civ === null) view.g = wildStreet(view.g, view.look);
-    else if (civ >= HIGHWAY_FROM) view.g = interchangeLand(view.g, seed, view.look, civ); // no buildings under the ramps
+    const { g, look } = streetGround(world, root, path);
+    view.look = look;
+    // no road stops short in a block, even where the cut is in the street next door; a street with its own layout
+    // ('@gen', re-added by the player) has no neighbours to line up with
+    const own = seed.includes('@gen');
+    view.g = trimRoadStubs(g, seed, look, own ? null : (dx, dy) => groundBeside(world, root, path, dx, dy));
   }
   if (view.L === 1) view.g = tintPlanet(view.g, planetType(key));
   view.baseG = view.g;
