@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { W } from '../../game/world.js';
 import { GROUND } from '../../game/space.js';
-import { VEHICLE_PARTS, PART_COLOURS, signalAt, vehicleSpot } from '../../game/traffic.js';
+import { VEHICLE_PARTS, PART_COLOURS, signalAt, streetSpot } from '../../game/traffic.js';
 import { SIGNALS } from '../../game/roads.js';
 import { liveTraffic } from '../traffic.js';
 
@@ -73,7 +73,7 @@ export function trafficGroup(lights, rows) {
           mesh.setMatrixAt(i, HIDDEN); // driven off the street for now
           return;
         }
-        const { x, y } = vehicleSpot(traffic, v);
+        const { x, y } = streetSpot(traffic, v); // in a neighbouring street too
         place.makeTranslation(x - W / 2, GROUND, y - rows / 2);
         turn.makeRotationY(-v.face); // map heading (x east, y south) → turn about the up axis
         mesh.setMatrixAt(i, m.multiplyMatrices(place, turn).multiply(part));
