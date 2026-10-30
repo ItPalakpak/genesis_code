@@ -8,9 +8,7 @@
 // ground (the street's surface is `ground`). Nothing here is saved.
 import {
   hs,
-  gen,
   W,
-  H,
   NAMES,
   streetFrame,
   roadLane,
@@ -18,20 +16,11 @@ import {
   ROAD_EVERY_Y,
   MAIN_WIDTH,
   roadIndexOf,
-  roadStart,
   roadWidth,
 } from './world.js';
 import { roadKind } from './roads.js';
-import {
-  stationCentres,
-  trackAt,
-  LINE_COLOURS,
-  SUBWAY_PERIOD,
-  ELEVATED_EVERY,
-  ELEVATED_AT,
-} from './subway.js';
-import { seaField, isPlanetSeaWater } from './streetLook.js';
-import { planetType, tintPlanet } from './planetTypes.js';
+import { LINE_COLOURS, SUBWAY_PERIOD, ELEVATED_EVERY, ELEVATED_AT } from './subway.js';
+import { planLineSpan, streetSea, trackPose } from './coastalLine.js';
 
 export const ELEVATED_FROM = 1; // Type I: a planetary civilization builds over its roads
 export const ELEVATED_TRAIN = { cars: 3, carLen: 2.6, gap: 0.1, height: 0.95, width: 0.8 };
@@ -89,80 +78,13 @@ function pylonSpots(line, frame) {
   return spots;
 }
 
-const planetSeaCache = new Map();
-function getPlanetSea(base, wrap) {
-  if (!base || !wrap) return null;
-  if (planetSeaCache.has(base)) return planetSeaCache.get(base);
-  const realmBase = base.replace(/@[^/:]+/g, '');
-  const planetG = tintPlanet(gen(1, base), planetType(realmBase));
-  const sea = seaField(planetG, wrap);
-  const entry = { planetG, sea };
-  planetSeaCache.set(base, entry);
-  return entry;
-}
-
-// Continuous lateral track position and subtle yaw angle for a train car at local `along`, smoothly gliding
-// across the 3D concrete crossover switch beam when a train reverses direction out of a coastal terminal station.
-export function elevatedTrackPose(line, dir, along) {
-  const posTrack = trackAt(line, 1);
-  const negTrack = trackAt(line, -1);
-  let across = dir > 0 ? posTrack : negTrack;
-  let dAcrossDAlong = 0;
-
-  if (dir < 0 && line.endCrossover) {
-    const [sw0, sw1] = line.endCrossover;
-    if (along >= sw1) {
-      across = posTrack;
-    } else if (along > sw0) {
-      const len = sw1 - sw0;
-      const u = (sw1 - along) / len;
-      const k = (1 - Math.cos(Math.PI * u)) / 2;
-      across = posTrack + (negTrack - posTrack) * k;
-      dAcrossDAlong = -(negTrack - posTrack) * (Math.PI / (2 * len)) * Math.sin(Math.PI * u);
-    }
-  } else if (dir > 0 && line.startCrossover) {
-    const [sw0, sw1] = line.startCrossover;
-    if (along <= sw0) {
-      across = negTrack;
-    } else if (along < sw1) {
-      const len = sw1 - sw0;
-      const u = (along - sw0) / len;
-      const k = (1 - Math.cos(Math.PI * u)) / 2;
-      across = negTrack + (posTrack - negTrack) * k;
-      dAcrossDAlong = (posTrack - negTrack) * (Math.PI / (2 * len)) * Math.sin(Math.PI * u);
-    }
-  }
-
-  const rotY = line.axis === 'ns' ? Math.atan(dAcrossDAlong) : -Math.atan(dAcrossDAlong);
-  return { across, rotY };
-}
+export { trackPose as elevatedTrackPose };
 
 export function elevatedLines(g, seed, civ) {
   if (civ === null || civ === undefined || civ < ELEVATED_FROM || isTrail(g) || isWaterStreet(g)) return [];
   const rows = g.length / W;
   const frame = streetFrame(seed);
-  const pSea = getPlanetSea(frame.base, frame.wrap);
-  const planetG = pSea?.planetG ?? null;
-  const px = Math.floor(frame.gx0 / W);
-  const py = Math.floor(frame.gy0 / H);
-  const isOceanStreet = (ox, oy) => {
-    if (!planetG) return false;
-    const ny = py + oy;
-    if (ny < 0 || ny >= H) return true;
-    const nx = (((px + ox) % W) + W) % W;
-    const tile = planetG[ny * W + nx];
-    return Boolean(tile && tile.n === NAMES.ocean);
-  };
-
-  const hasCoastalTiles = g.some(
-    (c) =>
-      c.label === 'beach' ||
-      c.label === 'interchange green' ||
-      (c.n === NAMES.water && c.label && c.label !== 'canal'),
-  );
-  // Synthetic unit tests sometimes pass raw gen(0, key) on a planet coordinate that happens to be an ocean tile.
-  const rawOceanTest = Boolean(planetG && planetG[py * W + px]?.n === NAMES.ocean && !hasCoastalTiles);
-  const isSeaWaterCell = (c) => Boolean(c && c.n === NAMES.water && c.label && c.label !== 'canal');
+  const sea = streetSea(g, frame);
   const cellAt = (x, y) => (x < 0 || y < 0 || x >= W || y >= rows ? null : g[y * W + x]);
 
   const lines = [];
@@ -174,43 +96,11 @@ export function elevatedLines(g, seed, civ) {
     const index = roadIndexOf(start, ns ? ROAD_EVERY_X : ROAD_EVERY_Y);
     const width = roadWidth(index);
 
-    const isViaductTile = (k) => {
-      for (let off = 0; off < width; off++) {
-        const tx = ns ? road + off : k;
-        const ty = ns ? k : road + off;
-        if (tx < 0 || tx >= W || ty < 0 || ty >= rows) continue;
-        const cell = cellAt(tx, ty);
-        if (!cell || cell.n !== NAMES.road) return false;
-        if (
-          isSeaWaterCell(cellAt(tx + 1, ty)) ||
-          isSeaWaterCell(cellAt(tx - 1, ty)) ||
-          isSeaWaterCell(cellAt(tx, ty + 1)) ||
-          isSeaWaterCell(cellAt(tx, ty - 1))
-        ) {
-          return false;
-        }
-      }
-      return true;
-    };
-
-    // Pick the longest contiguous dry road span on this street.
-    let bestStart = 0,
-      bestEnd = 0,
-      curStart = 0;
-    for (let k = 0; k <= length; k++) {
-      if (k < length && isViaductTile(k)) continue;
-      if (k - curStart > bestEnd - bestStart) {
-        bestStart = curStart;
-        bestEnd = k;
-      }
-      curStart = k + 1;
-    }
-    if (bestEnd <= bestStart) return;
-
     const isJunctionGlobal = (gAlong) =>
       (ns ? roadKind(start, gAlong) : roadKind(gAlong, start))?.dir === 'junction';
 
-    const crossesPerpGlobal = (gCentre) => {
+    // A station centred at gCentre would stand where the other kind of elevated line crosses over.
+    const crossesPerp = (gCentre) => {
       const kMin = Math.floor(gCentre - STATION_HALF - 0.5);
       const kMax = Math.ceil(gCentre + STATION_HALF + 0.5);
       for (let gk = kMin; gk <= kMax; gk++) {
@@ -221,242 +111,35 @@ export function elevatedLines(g, seed, civ) {
       return false;
     };
 
-    let fromK = bestStart;
-    let toK = bestEnd;
-    let terminatesStart = false;
-    let terminatesEnd = false;
-    let isShuttle = false;
-    let planetStations = null;
-    let startCrossover = null;
-    let endCrossover = null;
-    let stations;
-
-    if (pSea && frame.wrap > 0 && !rawOceanTest) {
-      const { sea } = pSea;
-      const maxNs = H * H;
-      const isSeaPoint = (gx, gy) => {
-        if (gy < 0 || gy >= maxNs) return true;
-        const tpx = mod(Math.floor(gx / W), W);
-        const tpy = Math.floor(gy / H);
-        if (planetG[tpy * W + tpx]?.n === NAMES.ocean) return true;
-        return isPlanetSeaWater(sea, gx, gy, frame);
-      };
-      const isClearTile = (gx, gy) =>
-        !isSeaPoint(gx, gy) &&
-        !isSeaPoint(gx + 1, gy) &&
-        !isSeaPoint(gx - 1, gy) &&
-        !isSeaPoint(gx, gy + 1) &&
-        !isSeaPoint(gx, gy - 1);
-
-      const isPlanetViaductDry = (gAlong) => {
-        if (ns && (gAlong < 0 || gAlong >= maxNs)) return false;
-        for (let off = 0; off < width; off++) {
-          const gx = ns ? start + off : gAlong;
-          const gy = ns ? gAlong : start + off;
-          if (!isClearTile(gx, gy)) return false;
-        }
-        return true;
-      };
-
-      // Whether a perpendicular cross-road junction at gAlong connects dryly to at least one adjacent parallel road.
-      const isConnectedCrossJunction = (gAlong) => {
-        if (!isJunctionGlobal(gAlong)) return false;
-        const axisKey = ns ? ROAD_EVERY_X : ROAD_EVERY_Y;
-        for (const dirSign of [-1, 1]) {
-          // as far as the next parallel road on that side
-          const stepSpan =
-            dirSign > 0
-              ? roadStart(index + 1, axisKey) - (start + width)
-              : start - (roadStart(index - 1, axisKey) + roadWidth(index - 1));
-          let ok = true;
-          for (let d = 1; d <= stepSpan && ok; d++) {
-            const gx = ns ? start + (dirSign > 0 ? width - 1 + d : -d) : gAlong;
-            const gy = ns ? gAlong : start + (dirSign > 0 ? width - 1 + d : -d);
-            if (!isClearTile(gx, gy)) ok = false;
-          }
-          if (ok) return true;
-        }
-        return false;
-      };
-
-      const seedG = first + Math.floor((bestStart + bestEnd) / 2);
-      let gStart = first + bestStart;
-      let gEnd = first + bestEnd;
-      if (isPlanetViaductDry(seedG)) {
-        const minLim = ns ? 0 : seedG - frame.wrap;
-        const maxLim = ns ? maxNs : seedG + frame.wrap;
-        gStart = seedG;
-        gEnd = seedG + 1;
-        while (gStart > minLim && isPlanetViaductDry(gStart - 1)) gStart--;
-        while (gEnd < maxLim && gEnd - gStart < frame.wrap && isPlanetViaductDry(gEnd)) gEnd++;
-      }
-
-      const fullRing = !ns && gEnd - gStart >= frame.wrap;
-      if (fullRing) {
-        fromK = 0;
-        toK = length;
-        stations = stationCentres(first, length, SPACING[axis], STATION_AT[axis], STATION_HALF).map(
-          (centre) => ({ centre }),
-        );
-      } else {
-        const hitCoastStart = ns ? gStart > 0 || isSeaPoint(start, 0) : true;
-        const hitCoastEnd = ns ? gEnd < maxNs || isSeaPoint(start, maxNs - 1) : true;
-
-        // Trim dead-end coastal road stubs back to the outermost connected cross-road junction, then step inland of it.
-        if (hitCoastStart) {
-          let scan = gStart;
-          while (scan < gEnd && scan - gStart <= 12 && !isConnectedCrossJunction(scan)) scan++;
-          if (scan < gEnd && scan - gStart <= 12) gStart = scan;
-          while (gStart < gEnd && isJunctionGlobal(gStart)) gStart++;
-        }
-        if (hitCoastEnd) {
-          let scan = gEnd - 1;
-          while (scan >= gStart && gEnd - 1 - scan <= 12 && !isConnectedCrossJunction(scan)) scan--;
-          if (scan >= gStart && gEnd - 1 - scan <= 12) gEnd = scan + 1;
-          while (gEnd > gStart && isJunctionGlobal(gEnd - 1)) gEnd--;
-        }
-
-        if (gEnd - gStart < STATION_HALF * 2 + 4) return;
-
-        // Build planet-wide station list along [gStart, gEnd] so every street agrees on terminal turnback points.
-        const minSC = gStart + STATION_HALF + 0.8;
-        const maxSC = gEnd - STATION_HALF - 0.8;
-        const pList = stationCentres(gStart, gEnd - gStart, SPACING[axis], STATION_AT[axis], STATION_HALF)
-          .map((c) => gStart + c)
-          .filter((gc) => gc >= minSC && gc <= maxSC);
-
-        // Start terminal station
-        let startTerm = Math.min(maxSC, gStart + STATION_HALF + 0.8);
-        while (startTerm + 1 <= maxSC && crossesPerpGlobal(startTerm)) startTerm += 1;
-        const nearStart = pList.find((gc) => Math.abs(gc - startTerm) < STATION_HALF * 2.2);
-        if (!nearStart && !crossesPerpGlobal(startTerm)) pList.push(startTerm);
-
-        // End terminal station
-        let endTerm = Math.max(minSC, gEnd - STATION_HALF - 0.8);
-        while (endTerm - 1 >= minSC && crossesPerpGlobal(endTerm)) endTerm -= 1;
-        const nearEnd = pList.find((gc) => Math.abs(gc - endTerm) < STATION_HALF * 2.2);
-        if (!nearEnd && !crossesPerpGlobal(endTerm)) pList.push(endTerm);
-
-        pList.sort((a, b) => a - b);
-        if (!pList.length) return;
-
-        // Nudge terminal stations slightly inland if their 0.8-tile bumper tip would barely poke (< 3 tiles) across a street seam.
-        const spanUnit = ns ? rows : W;
-        let tipStart = Math.max(gStart, pList[0] - STATION_HALF - 0.8);
-        const startRem = mod(tipStart, spanUnit);
-        if (startRem > spanUnit - 3.0 && pList.length >= 2 && pList[1] - pList[0] > STATION_HALF * 2 + 4) {
-          const shift = spanUnit - startRem + 0.2;
-          if (!crossesPerpGlobal(pList[0] + shift)) pList[0] += shift;
-          tipStart = Math.max(gStart, pList[0] - STATION_HALF - 0.8);
-        }
-        let tipEnd = Math.min(gEnd, pList.at(-1) + STATION_HALF + 0.8);
-        const endRem = mod(tipEnd, spanUnit);
-        if (
-          endRem > 0 &&
-          endRem < 3.0 &&
-          pList.length >= 2 &&
-          pList.at(-1) - pList.at(-2) > STATION_HALF * 2 + 4
-        ) {
-          const shift = endRem + 0.2;
-          if (!crossesPerpGlobal(pList.at(-1) - shift)) pList[pList.length - 1] -= shift;
-          tipEnd = Math.min(gEnd, pList.at(-1) + STATION_HALF + 0.8);
-        }
-
-        gStart = tipStart;
-        gEnd = tipEnd;
-
-        fromK = Math.max(0, gStart - first);
-        toK = Math.min(length, gEnd - first);
-        if (hasCoastalTiles) {
-          fromK = Math.max(fromK, bestStart);
-          toK = Math.min(toK, bestEnd);
-        }
-        if (toK - fromK < 1.5) return;
-
-        terminatesStart = gStart >= first - 1e-6 && gStart <= first + length + 1e-6;
-        terminatesEnd = gEnd >= first - 1e-6 && gEnd <= first + length + 1e-6;
-        isShuttle = true;
-        planetStations = pList;
-
-        if (pList.length >= 2) {
-          const gap0 = pList[1] - pList[0] - STATION_HALF * 2;
-          if (gap0 > 1.0) {
-            const swLen = Math.min(3.4, Math.max(1.0, (gap0 - 0.4) / 2));
-            const s0 = pList[0] + STATION_HALF + 0.2 - first;
-            startCrossover = [s0, s0 + swLen];
-          }
-          const gap1 = pList.at(-1) - pList.at(-2) - STATION_HALF * 2;
-          if (gap1 > 1.0) {
-            const swLen = Math.min(3.4, Math.max(1.0, (gap1 - 0.4) / 2));
-            const s1 = pList.at(-1) - STATION_HALF - 0.2 - first;
-            endCrossover = [s1 - swLen, s1];
-          }
-        }
-
-        stations = pList
-          .map((gc, idx) => ({
-            centre: gc - first,
-            ...(idx === 0 ? { terminal: true, terminalEnd: 'start' } : {}),
-            ...(idx === pList.length - 1 ? { terminal: true, terminalEnd: idx === 0 ? 'start' : 'end' } : {}),
-          }))
-          .filter((s) => s.centre + STATION_HALF > fromK && s.centre - STATION_HALF < toK);
-      }
-    } else {
-      // Standalone non-planet map fallback
-      const neighbourStartOcean = ns ? isOceanStreet(0, -1) : isOceanStreet(-1, 0);
-      const neighbourEndOcean = ns ? isOceanStreet(0, 1) : isOceanStreet(1, 0);
-      terminatesStart = fromK > 0 || (hasCoastalTiles && neighbourStartOcean);
-      terminatesEnd = toK < length || (hasCoastalTiles && neighbourEndOcean);
-      const isJunctionAt = (k) => isJunctionGlobal(first + k);
-
-      if (terminatesStart) {
-        if (fromK === 0 && neighbourStartOcean) fromK = Math.min(toK, 2);
-        while (fromK < toK && isJunctionAt(fromK)) fromK++;
-      }
-      if (terminatesEnd) {
-        if (toK === length && neighbourEndOcean) toK = Math.max(fromK, length - 2);
-        while (toK > fromK && isJunctionAt(toK - 1)) toK--;
-      }
-      if ((terminatesStart || terminatesEnd) && toK - fromK < STATION_HALF * 2 + 2) return;
-
-      const minStationC = terminatesStart ? fromK + STATION_HALF + 0.2 : fromK - 0.5;
-      const maxStationC = terminatesEnd ? toK - STATION_HALF - 0.2 : toK + 0.5;
-      stations = stationCentres(first, length, SPACING[axis], STATION_AT[axis], STATION_HALF)
-        .filter((centre) => centre >= minStationC && centre <= maxStationC)
-        .map((centre) => ({ centre }));
-
-      if (terminatesEnd && toK - fromK >= STATION_HALF * 2 + 1) {
-        let termCentre = Math.max(fromK + STATION_HALF + 0.5, toK - STATION_HALF - 0.5);
-        while (termCentre - 1 >= fromK + STATION_HALF + 0.5 && crossesPerpGlobal(first + termCentre)) {
-          termCentre -= 1;
-        }
-        const near = stations.find((s) => Math.abs(s.centre - termCentre) < STATION_HALF * 2.1);
-        if (near) {
-          near.terminal = true;
-          near.terminalEnd = 'end';
-        } else if (!crossesPerpGlobal(first + termCentre)) {
-          stations.push({ centre: termCentre, terminal: true, terminalEnd: 'end' });
-        }
-      }
-      if (terminatesStart && toK - fromK >= STATION_HALF * 2 + 1) {
-        let termCentre = Math.min(toK - STATION_HALF - 0.5, fromK + STATION_HALF + 0.5);
-        while (termCentre + 1 <= toK - STATION_HALF - 0.5 && crossesPerpGlobal(first + termCentre)) {
-          termCentre += 1;
-        }
-        const near = stations.find((s) => Math.abs(s.centre - termCentre) < STATION_HALF * 2.1);
-        if (near) {
-          near.terminal = true;
-          near.terminalEnd = near.terminalEnd || 'start';
-        } else if (!crossesPerpGlobal(first + termCentre)) {
-          stations.push({ centre: termCentre, terminal: true, terminalEnd: 'start' });
-        }
-      }
-      stations.sort((a, b) => a.centre - b.centre);
-      if ((terminatesStart || terminatesEnd) && stations.length) {
-        isShuttle = true;
-        planetStations = stations.map((s) => first + s.centre);
-      }
-    }
+    const span = planLineSpan({
+      g,
+      rows,
+      frame,
+      axis,
+      road,
+      start,
+      width,
+      index,
+      first,
+      length,
+      ...sea,
+      spacing: SPACING[axis],
+      stationAt: STATION_AT[axis],
+      half: STATION_HALF,
+      crossesPerp,
+    });
+    if (!span) return;
+    const {
+      fromK,
+      toK,
+      terminatesStart,
+      terminatesEnd,
+      isShuttle,
+      planetStations,
+      startCrossover,
+      endCrossover,
+      stations,
+    } = span;
 
     // Attach ground-to-station building wings on adjacent dry non-road block tiles for every station.
     for (const s of stations) {
@@ -612,8 +295,8 @@ export function elevatedBoxes(lines, ground) {
         const ca0 = Math.max(fromK, a0);
         const ca1 = Math.min(toK, a1);
         if (ca1 - ca0 < 0.08) continue;
-        const c0 = elevatedTrackPose(line, swDir, ca0).across;
-        const c1 = elevatedTrackPose(line, swDir, ca1).across;
+        const c0 = trackPose(line, swDir, ca0).across;
+        const c1 = trackPose(line, swDir, ca1).across;
         const x0 = ns ? c0 : ca0,
           z0 = ns ? ca0 : c0;
         const x1 = ns ? c1 : ca1,

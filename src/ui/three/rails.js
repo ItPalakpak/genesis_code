@@ -81,12 +81,12 @@ export function railTrains(group, lines, { spec, parts, base }, rows) {
       const [ox, oz] = line.offset ?? [0, 0];
       const hasSwitch = Boolean(line.startCrossover || line.endCrossover);
       const minAlong = line.planetStations?.length
-        ? line.planetStations[0] - STATION_HALF - 0.35 - line.first
+        ? line.planetStations[0] - (line.stationHalf ?? STATION_HALF) - 0.35 - line.first
         : line.startK !== undefined && line.terminatesStart
           ? line.startK + 0.4
           : -Infinity;
       const maxAlong = line.planetStations?.length
-        ? line.planetStations.at(-1) + STATION_HALF + 0.35 - line.first
+        ? line.planetStations.at(-1) + (line.stationHalf ?? STATION_HALF) + 0.35 - line.first
         : line.endK !== undefined && line.terminatesEnd
           ? line.endK - 0.4
           : Infinity;

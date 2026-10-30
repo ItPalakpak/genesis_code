@@ -294,7 +294,7 @@ function drawSubway(ctx, view) {
     ctx.globalAlpha = UNDERGROUND_ALPHA;
     for (const line of lines) {
       ctx.fillStyle = line.colour;
-      lineRect(ctx, line, 0, line.length, line.road, line.road + line.width);
+      lineRect(ctx, line, line.startK, line.endK, line.road, line.road + line.width);
       for (const s of line.stations)
         lineRect(
           ctx,
@@ -308,7 +308,10 @@ function drawSubway(ctx, view) {
     ctx.globalAlpha = 1;
     for (const line of lines)
       for (const train of trainsAt(line, t)) {
-        const across = trackAt(line, train.dir);
+        const switching = line.startCrossover || line.endCrossover;
+        const across = switching
+          ? elevatedTrackPose(line, train.dir, train.centre).across
+          : trackAt(line, train.dir);
         ctx.fillStyle = theme.ink;
         lineRect(
           ctx,

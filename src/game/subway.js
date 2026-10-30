@@ -54,17 +54,8 @@ const hasLine = (axis, start) => {
   return axis === 'ns' ? mod(index, 2) === 0 : mod(index, 3) === 1;
 };
 
-// The station centres (local along-coordinates) of stations `every` tiles apart from planet-wide `at`, whose
-// `half`-length box reaches into a line of `length` starting at planet `first`. Elevated lines use it too.
-export function stationCentres(first, length, every, at, half) {
-  const centres = [];
-  for (let g = first - half - every; g <= first + length + half + every; g++)
-    if (mod(g - at, every) === 0) {
-      const centre = g - first;
-      if (centre + half > 0 && centre - half < length) centres.push(centre);
-    }
-  return centres;
-}
+import { stationCentres, trackAt, trackPose, planLineSpan, streetSea } from './coastalLine.js';
+export { stationCentres, trackAt };
 
 // Stairs then skylights on open ground beside the platforms, in the middle five tiles of the station.
 function openingsFor(g, rows, axis, road, width, centre) {
@@ -88,17 +79,36 @@ export function streetSubway(g, seed, civ) {
   if (civ === null || civ === undefined || isTrail(g) || isWaterStreet(g)) return none;
   const rows = g.length / W;
   const frame = streetFrame(seed);
+  const sea = streetSea(g, frame);
   const lines = [];
   const add = (axis, road, first, across, length) => {
     const start = across + road;
     const index = roadIndexOf(start, axis === 'ns' ? ROAD_EVERY_X : ROAD_EVERY_Y);
     const width = roadWidth(index);
-    const stations = stationCentres(first, length, SPACING[axis], STATION_AT[axis], STATION.half).map(
-      (centre) => ({
-        centre,
-        openings: openingsFor(g, rows, axis, road, width, centre),
-      }),
-    );
+    // Like the elevated lines: only under the dry stretch of the road, ending at terminals inland of the coast.
+    // Crossing lines run at other depths, so a station may sit over or under one (crossesPerp never objects).
+    const span = planLineSpan({
+      g,
+      rows,
+      frame,
+      axis,
+      road,
+      start,
+      width,
+      index,
+      first,
+      length,
+      ...sea,
+      spacing: SPACING[axis],
+      stationAt: STATION_AT[axis],
+      half: STATION.half,
+      crossesPerp: () => false,
+    });
+    if (!span) return;
+    const stations = span.stations.map((s) => ({
+      ...s,
+      openings: openingsFor(g, rows, axis, road, width, s.centre),
+    }));
     lines.push({
       axis,
       road,
@@ -112,6 +122,15 @@ export function streetSubway(g, seed, civ) {
       spacing: SPACING[axis], // timetable: stations this far apart, the first at `stationAt`
       stationAt: STATION_AT[axis],
       trainLen: TRAIN_LEN,
+      stationHalf: STATION.half,
+      startK: span.fromK, // the tunnel runs from startK to endK along the street
+      endK: span.toK,
+      terminatesStart: span.terminatesStart,
+      terminatesEnd: span.terminatesEnd,
+      isShuttle: span.isShuttle,
+      planetStations: span.planetStations,
+      startCrossover: span.startCrossover,
+      endCrossover: span.endCrossover,
       stations,
     });
   };
@@ -139,6 +158,7 @@ const sectionAt = (line, along) =>
   stationAt(line, along) ? [line.road - 1, line.road + line.width + 1] : [line.road, line.road + line.width];
 // Whether tile (along, across) of a line's own axes lies inside its tunnel or station box.
 export function inSection(line, along, across) {
+  if (along + 1 <= line.startK || along >= line.endK) return false;
   const [from, to] = sectionAt(line, along + 0.5);
   return across >= from && across < to;
 }
@@ -157,6 +177,7 @@ export const SUBWAY_COLOURS = {
   stairs: '#9a978f',
   metal: '#3a3f48',
   glass: '#9ad0e6',
+  buffer: '#d23a2a',
 };
 const GAUGE = 0.48; // 1.435 m between the rails
 const STEPS = 12;
@@ -182,7 +203,7 @@ export function subwayBoxes(subway, ground) {
     const floorTop = line.floor + TUNNEL.slab;
     const roofAt = floorTop + TUNNEL.interior;
     const opened = (along, across) => subway.openings.has(ns ? along * W + across : across * W + along);
-    for (let k = 0; k < line.length; k++) {
+    for (let k = Math.max(0, Math.floor(line.startK)); k < Math.min(line.length, Math.ceil(line.endK)); k++) {
       const mid = k + 0.5;
       const station = stationAt(line, mid);
       const [from, to] = sectionAt(line, mid);
@@ -195,6 +216,11 @@ export function subwayBoxes(subway, ground) {
         put(mid, track - GAUGE / 2, floorTop, 1, 0.04, 0.04, 'rail');
         put(mid, track + GAUGE / 2, floorTop, 1, 0.04, 0.04, 'rail');
         put(mid, track, floorTop, 0.12, 0.02, 0.7, 'sleeper');
+      }
+      for (const along of crossoverPoints(line, k)) {
+        const across = trackPose(line, along.dir, along.at).across; // the switch from one track to the other
+        put(along.at, across - GAUGE / 2, floorTop, CROSSOVER_STEP, 0.04, 0.04, 'rail');
+        put(along.at, across + GAUGE / 2, floorTop, CROSSOVER_STEP, 0.04, 0.04, 'rail');
       }
       if (!station) continue;
       put(mid, line.road + line.width / 2, roofAt - 0.03, 0.6, 0.03, 0.15, 'light');
@@ -211,8 +237,42 @@ export function subwayBoxes(subway, ground) {
     }
     for (const s of line.stations)
       for (const o of s.openings) addOpening(put, line, o, floorTop, roofAt, ground);
+    // A terminal's end: the tunnel closed by a wall, with buffer stops on both tracks.
+    for (const [ends, at, inward] of [
+      [line.terminatesStart, line.startK, 1],
+      [line.terminatesEnd, line.endK, -1],
+    ]) {
+      if (!ends || at <= 0 || at >= line.length) continue;
+      const [from, to] = sectionAt(line, at + inward * 0.5);
+      put(
+        at + inward * 0.05,
+        (from + to) / 2,
+        line.floor,
+        0.1,
+        TUNNEL.slab * 2 + TUNNEL.interior,
+        to - from,
+        'concrete',
+      );
+      for (const dir of [1, -1])
+        put(at + inward * 0.3, trackAt(line, dir), floorTop, 0.2, 0.3, GAUGE + 0.1, 'buffer');
+    }
   }
   return boxes;
+}
+
+// Along-positions (with the track direction that uses them) where a crossover's rails cross tile k.
+const CROSSOVER_STEP = 0.25;
+function crossoverPoints(line, k) {
+  const points = [];
+  for (const [range, dir] of [
+    [line.startCrossover, 1],
+    [line.endCrossover, -1],
+  ]) {
+    if (!range) continue;
+    for (let at = range[0] + CROSSOVER_STEP / 2; at < range[1]; at += CROSSOVER_STEP)
+      if (at >= k && at < k + 1) points.push({ at, dir });
+  }
+  return points;
 }
 
 // Stairs down to the platform with a railing and a sign in the line's colour, or a walk-on glass skylight.
@@ -264,13 +324,6 @@ function travelled(every, t) {
   const run = u < DWELL ? 0 : (1 - Math.cos((Math.PI * (u - DWELL)) / RUN)) / 2;
   return (cycles + run) * every;
 }
-
-// The track a train runs on: like the roads above, trains keep right (north-south: southbound in the west lane;
-// east-west: eastbound in the south lane). Returns the track's centre across the line.
-export const trackAt = (line, dir) => {
-  const centre = line.road + line.width / 2; // under (or over) the road's two middle lanes
-  return line.axis === 'ns' ? centre + (dir > 0 ? -0.5 : 0.5) : centre + (dir > 0 ? 0.5 : -0.5);
-};
 
 // Closed out-and-back shuttle timetable for coastal-bounded elevated lines: trains run from terminal to terminal,
 // dwell inside the coastal terminal station, and reverse direction back inland without ever passing the bumper stops.
