@@ -54,7 +54,7 @@ g_code/
 │  │  ├─ narrator.js       # beats → chapters + prose (trait voices, callbacks, pacing); book.js keeps the pages
 │  │  ├─ sim.js            # fight() and tick(): NPC movement, fights, flavour lines
 │  │  ├─ actions.js        # player actions (zoom, move, talk…, addCustom); each returns a story line
-│  │  ├─ save.js           # save format v16 (+ story): snapshot() / restore() with full validation (v1–v15 load)
+│  │  ├─ save.js           # save format v17 (+ story): snapshot() / restore() with full validation (v1–v16 load)
 │  │  ├─ custom.js         # player-made characters: checkCustom(), decorate(), esc()
 │  │  └─ *.test.js         # Vitest tests next to each module
 │  ├─ ui/                  # DOM only: reads `state`, calls game/ functions
@@ -154,7 +154,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - **Hybrid world:** generated realms need no storage; `state.realms[key]` only exists for a realm the player named, described,
   added on a tile (`kind`, `gen`) or erased (`deleted`). Erasing removes the realm's views and every record below it.
   The original multiverse keeps bare keys (`root`, `12,8`…) so old saves and the starting path stay identical.
-- **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** v16 = v15 fields, made after road stubs were trimmed to grass verges; v15 = v14 fields, made after east-west highways went to every 8th road (more interchanges); v14 = v13 fields, made after road blocks became 16/32/64 tiles at random with every 8th road a main road; v13 = v12 fields, made after interchanges became stacks with cleared land; v12 = v11 fields, made after every second road became a 4-lane main road; v11 = v10 fields, made after lots round highway interchanges (Type I+) became park; v10 = v9 fields, made after streets got 10 NPCs (`npcCount`; a v9 street's 6 keep their state, the 4 new ones start fresh); v9 = v8 fields, made after natural planets' streets became wild land; v8 = v7 fields, made after roads became two lanes wide; v7 = v6 fields, made after streets became one seamless planet-wide layout (every street's ground changed); v6 = v5 fields, made after streets started following their planet (a v5 save's characters on an ocean-tile street may now stand on water); v5 = v4 fields, made after the 2026-10-26 terrain fix; v4 adds `story` (chronicle + pages); v3 adds `root`, `multiverses`, `realms`; v2 stores the path, hero x/y/tier/stats,
+- **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** v17 = v16 fields, made after some lots became car parks; v16 = v15 fields, made after road stubs were trimmed to grass verges; v15 = v14 fields, made after east-west highways went to every 8th road (more interchanges); v14 = v13 fields, made after road blocks became 16/32/64 tiles at random with every 8th road a main road; v13 = v12 fields, made after interchanges became stacks with cleared land; v12 = v11 fields, made after every second road became a 4-lane main road; v11 = v10 fields, made after lots round highway interchanges (Type I+) became park; v10 = v9 fields, made after streets got 10 NPCs (`npcCount`; a v9 street's 6 keep their state, the 4 new ones start fresh); v9 = v8 fields, made after natural planets' streets became wild land; v8 = v7 fields, made after roads became two lanes wide; v7 = v6 fields, made after streets became one seamless planet-wide layout (every street's ground changed); v6 = v5 fields, made after streets started following their planet (a v5 save's characters on an ocean-tile street may now stand on water); v5 = v4 fields, made after the 2026-10-26 terrain fix; v4 adds `story` (chronicle + pages); v3 adds `root`, `multiverses`, `realms`; v2 stores the path, hero x/y/tier/stats,
   per visited view each NPC's x/y/tier/stats/rel/move target (matched by list index), and a separate `custom` list per view
   (name, colour, faction + numbers). v1–v3 load (they begin a new Chapter I). Not saved: possession, `hurt`, notes.
 - **Changing world generation breaks old saves silently** (NPCs matched by index). Bump `SAVE_VERSION` when `mk`/`gen` output changes; the map fingerprint test in world.test.js fails when it does.
@@ -215,6 +215,9 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   top-left in it; `streetSpot`, `handOver`, `takeFromGround` and people work in street tiles); walking next door keeps the
   shared cars (`carryOver`). Roads never stop short in a block: `trimRoadStubs` (in buildView, looking into neighbours'
   `streetGround`) turns a dead-end run back to its junction into a grass 'verge' (save v16; ~300 ms more per street entry).
+  Car parks (`game/parking.js`, in `streetGround`): ~1 in 6 lots facing a road, road tiles labelled 'car park', one bay per
+  tile, gates onto the kerb-side lane. Cars/taxis/vans/motorbikes park (20–90 s), pull out at a gate and drive a `route`
+  (BFS over `traffic.turns`, re-planned each junction) to another car park; parked cars are off the lanes (`onRoad`).
   `ui/traffic.js` keeps one live traffic + crowd per street view for both 2D and 3D (real seconds, paused at tempo 0; not saved). Ring-1 neighbours share the area traffic; ring 2 has no ground traffic.
   Crowd (`game/crowd.js`, 24/32/40 for Type 0/I/II+): walks sidewalk lines 1/6 tile in from each road, picks a way at block corners,
   waits at the kerb until the crossed road has red with 6 s to spare, never walks on water or off the map across a road. Drivers stop for it.
