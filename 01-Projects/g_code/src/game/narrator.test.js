@@ -118,6 +118,14 @@ describe('narrate', () => {
     expect(next[0]).toMatchObject({ type: 'chapter', number: 2 });
     expect(roman(14)).toBe('XIV');
   });
+
+  it('numbers chapters past fifty with C, D and M', () => {
+    expect(roman(89)).toBe('LXXXIX');
+    expect(roman(94)).toBe('XCIV');
+    expect(roman(449)).toBe('CDXLIX');
+    expect(roman(568)).toBe('DLXVIII');
+    expect(roman(1994)).toBe('MCMXCIV');
+  });
 });
 
 describe('callbacks from memory', () => {
