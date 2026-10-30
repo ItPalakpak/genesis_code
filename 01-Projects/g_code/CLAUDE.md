@@ -12,13 +12,13 @@ Project notes live next to this file: PROJECT.md, PRD.md, TASKS.md (PRD = direct
   Each system has a **ceiling**: the highest layer its users perceive/explore. A faction may swear to a faction one layer up; about 1 in 6 NPCs has no faction.
 - The player controls **Aren the Wanderer** (City Block level) and can Talk, Provoke, Challenge, Empower, Possess and Release other characters.
 - Power uses a 30-step tier scale, Microscopic (weakest) to High Multiverse. Codes (`11-C` … `2-A`, VS Battles style) stay in data; the UI shows names only.
-- Purpose: a just-for-fun simulator. Every layer has a 2D pixel-art map and a 3D view (`V`); see PRD.md for direction.
+- Purpose: a just-for-fun simulator. Every layer has a 3D view with its 2D pixel-art map as a minimap; see PRD.md for direction.
 
 ## Stack
 - Vite `8.3.5` + plain JavaScript ES modules + CSS. No framework.
 - Dev tools (dev dependencies only): Vitest `5.0.5`, ESLint `10.13` (`@eslint/js`, `globals`), Prettier `3.9.10`.
 - Rendering: HTML `<canvas>` 2D (640×416, a 40×26 grid of 16px pixel-art tiles; sprites 16×24 stand into the tile above), `requestAnimationFrame` loop.
-- No backend. Saves go to localStorage (+ Export/Import JSON). 3D: Three.js `0.186.1` (the only runtime dependency), loaded on the first switch to 3D.
+- No backend. Saves go to localStorage (+ Export/Import JSON). 3D: Three.js `0.186.1` (the only runtime dependency), loaded right after the page starts.
 
 ## Folder structure
 ```
@@ -27,7 +27,7 @@ g_code/
 ├─ src/
 │  ├─ main.js              # entry point only: binds the UI, boots, starts the loops
 │  ├─ game/                # rules and data. No DOM; everything here is unit-tested
-│  │  ├─ world.js          # hashing, noise, map gen, names, mk(), tiers, duel(); space.js = 3D layout (street columns, biomes, plants, landscape, planet globe, discs, orbits, galaxy/universe shapes, bubbles, sky); pixelPatterns.js = tile (32×32) / sprite (16×24) pixel art as data
+│  │  ├─ world.js          # hashing, noise, map gen, names, mk(), tiers, duel(); space.js = 3D layout (street columns, biomes, plants, landscape, planet globe, discs, orbits, galaxy/universe shapes, bubbles, sky); pixelPatterns.js = tile (64×64) / sprite (16×24) pixel art as data
 │  │  ├─ state.js          # the one shared `state` object + hero + lookups (currentView, characterAt, fullName…)
 │  │  ├─ factions.js       # power systems + ceilings, factionsFor(), linkParents(), joinFactions()
 │  │  ├─ territory.js      # which faction holds each tile: seats, reach, wobbly borders; territoryOf() caches per map
@@ -58,7 +58,7 @@ g_code/
 │  │  ├─ custom.js         # player-made characters: checkCustom(), decorate(), esc()
 │  │  └─ *.test.js         # Vitest tests next to each module
 │  ├─ ui/                  # DOM only: reads `state`, calls game/ functions
-│  │  ├─ canvas.js         # 2D draw loop, tileFromEvent(); view3d.js = 2D/3D switch (V) + 3D mouse; three/ = scene, tileAt() via userData.pick, characters, env, blocks, bodies (decorations, no pick), a builder per layer; pixelArt.js = patterns → cached canvases
+│  │  ├─ canvas.js         # 2D draw loop, tileFromEvent(); view3d.js = starts 3D, 2D map → minimap, 3D mouse; three/ = scene, tileAt() via userData.pick, characters, env, blocks, bodies (decorations, no pick), a builder per layer; pixelArt.js = patterns → cached canvases
 │  │  ├─ panels.js         # breadcrumb, side card, dossier, tooltip, hint (innerHTML + esc)
 │  │  ├─ hud.js            # floating panels: side-panel tabs, folding, --hud-top/--hud-bottom (saved per browser)
 │  │  ├─ input.js          # mouse, keyboard, pad; act() = run action → log → render
@@ -91,7 +91,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - Opens at http://localhost:5173 (Vite default). Claude's preview uses `g-code` in the vault's `.claude/launch.json` (port 5190).
 - Opening `index.html` by double-click does **not** work (module script needs a server). The old prototype still opens that way.
 - Controls: WASD / arrows or the on-screen pad to move · `Z` or double-click a tile to zoom in · `X` to zoom out ·
-  click a character to select · buttons on the right for actions · Tempo slider 0–3 (0 = paused). · `V` 3D view (drag rotate, wheel zooms to the cursor, right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · `F` or the Territory button shows/hides faction territory (2D only) · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map)
+  click a character to select · buttons on the right for actions · Tempo slider 0–3 (0 = paused). · 3D view (drag rotate, wheel zooms to the cursor, right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map)
 
 ## Test / build
 - **Tests:** `npm test` (Vitest, Node, no DOM). 307 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
@@ -245,9 +245,9 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   (full detail) and ring 2 (structure only), as one instanced set moved out by each street's offset. Each interchange is drawn
   once (`crossingKey`, `skip`); with neighbours drawn the current street's main decks stop at its edges (`past: 0`). `buildStreet`
   lists `around(1)` / `around(2)` once. A street now builds in ~0.26 s (horizon ~0.13 s): 292 meshes, 140k instances.
-- **Block textures (2026-10-26):** `TILE` is 32 (was 16): bevelled bricks, four-pane windows with frames, lintels and sills, gravel
+- **Block textures (2026-10-26, 64×64 since 2026-10-30):** `TILE` is 64 (was 32, before that 16): bevelled bricks, four-pane windows with frames, lintels and sills, gravel
   roofs with vents and skylights, asphalt aggregate and tar patches, pavement layers on road sides, grass blades, pebbles, wood
-  furrows, reflecting glass, brushed metal, bevelled stone. Patterns lay out on the old 16-grid (`S` = 2) plus fine detail.
+  furrows, reflecting glass, brushed metal, bevelled stone. Patterns lay out on the 32-grid via `u(n)` (`U` = 2) while lines (mortar, cracks, frames) stay 1 px, so the extra size is extra detail; speck counts scale with `AREA`.
   The 2D map draws tiles at its own 16 px (`drawImage(..., T, T)`); sprites stay 16×24.
 - **Height bands (2026-10-26):** things that cross over junctions keep their own bands, bottom to top: monorail (elevated.js `BANDS`),
   suspended railway, north-south highway, east-west highway, flyovers (east-west then north-south), north-south sky lane,
@@ -265,8 +265,8 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - Layout (ADR [[0008-g-code-full-window-realm-view]]): the map fills the window (`.stage`; the page never scrolls) and the UI
   floats over it: top bar (G_Code | Layer | Realm | Search, Theme + path), story panel (left), side panel (right; tabs Character
   = dossier + actions, Realm, World), control bar (bottom, hint above). `ui/hud.js` runs tabs/folding and sets `--hud-top` /
-  `--hud-bottom`. Phones (≤760px): side panel = bottom sheet with a Story tab. Opens in 3D unless the browser chose 2D
-  (`g_code-view`). Element ids are unchanged. Checked at 1366×768 and 375px: no scroll, every control reachable.
+  `--hud-bottom`. Phones (≤760px): side panel = bottom sheet with a Story tab. Always opens in 3D (no V key or 3D button since 2026-10-30): the 2D map
+  `#c` becomes a minimap when `body[data-minimap]` is set; if Three.js fails to load it stays full-size and the hidden `v3` retry button shows. Element ids are unchanged. Checked at 1366×768 and 375px: no scroll, every control reachable.
 - Mobile: tooltip and double-click zoom need a mouse; pad and Zoom buttons work on touch. UNVERIFIED on a real phone.
 
 ## Working rules for this folder
