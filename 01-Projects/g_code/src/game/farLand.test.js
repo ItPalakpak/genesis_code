@@ -1,0 +1,88 @@
+import { describe, it, expect } from 'vitest';
+import { W, H, streetFrame, roadStart, roadIndexOf } from './world.js';
+import { GROUND } from './space.js';
+import { streetLook } from './streetLook.js';
+import { farLand, farKeep, FAR_STREETS } from './farLand.js';
+
+const KEY = 'road/planet/10,12'; // half land, half sea round it
+const drawn = (rings = 2) => {
+  const present = new Set();
+  for (let dy = -rings; dy <= rings; dy++)
+    for (let dx = -rings; dx <= rings; dx++) present.add(dx + ',' + dy);
+  return present;
+};
+const streetOf = (x, z) => `${Math.floor(x / W)},${Math.floor(z / H)}`;
+
+describe('farLand', () => {
+  const boxes = farLand(KEY, streetLook(KEY), 1, drawn());
+  const land = boxes.filter((b) => b.kind === 'farland');
+  const groundAt = (x, z) => land.find((b) => Math.abs(x - b.x) <= b.w / 2 && Math.abs(z - b.z) <= b.d / 2);
+
+  it('covers every street round the drawn ones out past the fog, and never a drawn street', () => {
+    const covered = new Set(land.map((b) => streetOf(b.x, b.z)));
+    for (let dy = -FAR_STREETS.y; dy <= FAR_STREETS.y; dy++)
+      for (let dx = -FAR_STREETS.x; dx <= FAR_STREETS.x; dx++)
+        expect(covered.has(`${dx},${dy}`)).toBe(!drawn().has(`${dx},${dy}`));
+    for (const b of boxes) expect(drawn().has(streetOf(b.x, b.z))).toBe(false);
+    // the land reaches further than the fog's far end (140) plus the camera's farthest pull-back (90)
+    expect(FAR_STREETS.x * W).toBeGreaterThan(230);
+    expect(FAR_STREETS.y * H).toBeGreaterThan(230);
+  });
+
+  it('fills missing near streets too (past a pole), so nothing ends at the drawn edge', () => {
+    const polar = 'road/planet/10,0';
+    const present = new Set([...drawn()].filter((k) => Number(k.split(',')[1]) >= 0)); // no streets north of row 0
+    const north = farLand(polar, streetLook(polar), 1, present).filter((b) => b.kind === 'farland');
+    expect(north.some((b) => streetOf(b.x, b.z) === '0,-1')).toBe(true);
+  });
+
+  it('lays roads only on flat dry ground, in line with the planet-wide road grid', () => {
+    const roads = boxes.filter((b) => b.kind === 'farroad');
+    expect(roads.length).toBeGreaterThan(0);
+    const { gx0, gy0 } = streetFrame(KEY);
+    for (const r of roads) {
+      expect(r.y).toBe(GROUND);
+      const ns = r.d > r.w || r.w <= 4;
+      for (const t of [0.05, 0.5, 0.95]) {
+        const [x, z] = ns ? [r.x, r.z - r.d / 2 + t * r.d] : [r.x - r.w / 2 + t * r.w, r.z];
+        expect(groundAt(x, z).h).toBe(GROUND);
+      }
+      if (ns && r.d > 4) {
+        const start = gx0 + r.x - r.w / 2;
+        expect(roadStart(roadIndexOf(start, 'x'), 'x')).toBe(start);
+      } else if (!ns) {
+        const start = gy0 + r.z - r.d / 2;
+        expect(roadStart(roadIndexOf(start, 'y'), 'y')).toBe(start);
+      }
+    }
+  });
+
+  it('carries highways and elevated lines on, and leaves a natural world bare', () => {
+    expect(boxes.some((b) => b.kind === 'fardeck')).toBe(true);
+    expect(boxes.some((b) => b.kind === 'farbeam')).toBe(true);
+    const natural = farLand(KEY, streetLook(KEY), null, drawn());
+    expect(natural.every((b) => b.kind === 'farland')).toBe(true);
+  });
+});
+
+describe('farKeep', () => {
+  // buildings in the street two east of this one, on its inner side (towards us), its middle and its outer side
+  const share = (x) => {
+    let kept = 0;
+    for (let i = 0; i < 400; i++) kept += farKeep(2, 0, { x, y: i % 20, w: 2, h: 3 }, 'key' + i);
+    return kept / 400;
+  };
+
+  it('keeps nearly every building at the far ring inner edge, fewer outwards, almost none at its outer edge', () => {
+    const [inner, middle, outer] = [share(0), share(18), share(37)];
+    expect(inner).toBeGreaterThan(0.8);
+    expect(middle).toBeLessThan(inner);
+    expect(middle).toBeGreaterThan(outer);
+    expect(outer).toBeLessThan(0.05);
+  });
+
+  it('keeps or drops a building the same way every visit', () => {
+    const rect = { x: 12, y: 4, w: 5, h: 3 };
+    expect(farKeep(2, 1, rect, 'a/b/1,2')).toBe(farKeep(2, 1, rect, 'a/b/1,2'));
+  });
+});

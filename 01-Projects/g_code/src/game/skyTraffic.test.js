@@ -142,7 +142,11 @@ describe('stepSky', () => {
           stepSky(sky, 0.1);
           const flying = sky.vehicles.filter((v) => !v.off).map((v) => boxOf(sky, v));
           for (let i = 0; i < flying.length; i++)
-            for (let j = i + 1; j < flying.length; j++) expect(meet(flying[i], flying[j])).toBe(false);
+            for (let j = i + 1; j < flying.length; j++) {
+              const [a, b] = [flying[i], flying[j]];
+              if (Math.abs(a.x - b.x) > 4 || Math.abs(a.y - b.y) > 4 || Math.abs(a.h - b.h) > 1) continue; // far apart
+              if (meet(a, b)) expect.unreachable(`vehicles touch at t=${t.toFixed(1)}`);
+            }
         }
       }
   });
