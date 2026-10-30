@@ -10,6 +10,7 @@
 // functions that talk to the rest of the game (handOver, takeFromGround, people, streetSpot) work in street tiles.
 import { hs, rng, W, H, NAMES, streetFrame, roadAt, ROAD_EVERY_X, ROAD_EVERY_Y } from './world.js';
 import { roadKind, junctionOffset, SIGNAL_CYCLE } from './roads.js';
+import { carParks } from './parking.js';
 
 export { junctionOffset };
 
@@ -169,6 +170,8 @@ export function makeTraffic(g, seed, civ, area = null) {
   const frame = area?.frame ?? streetFrame(seed);
   const lanes = buildLanes(area?.g ?? g, frame, area?.cols ?? W);
   const traffic = { lanes, vehicles: [], origin: area?.origin ?? [0, 0], gx0: frame.gx0, gy0: frame.gy0 };
+  traffic.turns = lanes.map((lane) => turnsFrom(traffic, lane));
+  traffic.parks = parksOn(traffic, carParks(area?.g ?? g, area?.cols ?? W, frame));
   const r = rng(hs(seed + ':traffic'));
   lanes.forEach((lane, li) => {
     for (let k = 0; k < lane.length; k++) {
@@ -180,7 +183,122 @@ export function makeTraffic(g, seed, civ, area = null) {
         traffic.vehicles.push(vehicle);
     }
   });
+  startTrips(traffic, r, seed);
   return traffic;
+}
+
+// The vehicles that make trips from car park to car park; buses, trucks and bicycles drive through.
+const PARKS = new Set(['car', 'taxi', 'van', 'motorbike']);
+const PARKED_SHARE = 0.45; // of the bays taken when the traffic starts
+const DWELL = [20, 90]; // seconds a car stays parked
+const AT_GATE = 0.12; // how close to its gate a car must be to turn in
+
+// Every turn a lane offers: [{ j, at, to, entry, turn }] at each of its junctions.
+function turnsFrom(traffic, lane) {
+  const out = [];
+  for (const j of lane.junctions)
+    for (const turn of ['left', 'right']) {
+      const target = turnTarget(traffic, lane, j, turn);
+      if (target) out.push({ j, ...target });
+    }
+  return out;
+}
+
+// Car parks with each gate tied to the lane beside it: [{ bays, gates: [{ x, y, li, p }] }]; gates on no lane go.
+function parksOn(traffic, parks) {
+  return parks
+    .map((park) => {
+      const gates = [];
+      for (const gate of park.gates) {
+        const { x, y } = gate.road;
+        // a road east or west of the gate runs north-south, one north or south of it east-west
+        const axis = x !== gate.x ? 'ns' : 'ew';
+        const across = axis === 'ns' ? x : y,
+          along = (axis === 'ns' ? y : x) + 0.5;
+        const lane = traffic.lanes.findIndex((l) => l.axis === axis && l.tile === across); // the kerb-side lane
+        if (lane < 0) continue;
+        gates.push({ x: gate.x, y: gate.y, li: lane, p: travel(traffic.lanes[lane], along) });
+      }
+      return { ...park, gates };
+    })
+    .filter((park) => park.gates.length);
+}
+
+// The first move on the way from lane `from` (at p) to `to` (before p `goal`): { j, turn, to, at, entry } for a turn
+// at junction j, 'here' when the goal is straight ahead on this lane, or null when it cannot be reached.
+export function route(traffic, from, p, to, goal) {
+  const queue = [{ li: from, p, first: null }];
+  const seen = new Set();
+  while (queue.length) {
+    const { li, p: at, first } = queue.shift();
+    if (li === to && at <= goal) return first ?? 'here';
+    const key = li + ':' + Math.round(at);
+    if (seen.has(key) || seen.size > 4000) continue;
+    seen.add(key);
+    for (const t of traffic.turns[li]) if (t.at > at) queue.push({ li: t.to, p: t.entry, first: first ?? t });
+  }
+  return null;
+}
+
+// A new destination for v: a car park other than `not` that v can reach from lane li at p. Returns { park, gate }.
+function pickTrip(traffic, v, li, p, not = null) {
+  const choices = traffic.parks.filter((park) => park !== not);
+  for (let tries = 0; tries < 4 && choices.length; tries++) {
+    const park = choices[Math.floor(v.r() * choices.length)];
+    const gate = park.gates[Math.floor(v.r() * park.gates.length)];
+    if (route(traffic, li, p, gate.li, gate.p)) return { park, gate };
+  }
+  return null;
+}
+
+const bayTaken = (traffic, bay) => traffic.vehicles.some((o) => o.parked?.bay === bay);
+
+// Parks v in a free bay of its destination, or sends it on to another car park when that one is full.
+function arrive(traffic, v, t) {
+  const park = v.trip.park;
+  const bay = park.bays.find((b) => !bayTaken(traffic, b));
+  if (!bay) {
+    v.trip = pickTrip(traffic, v, v.lane, v.p, park);
+    return;
+  }
+  const [lo, hi] = DWELL;
+  Object.assign(v, {
+    parked: { bay, park, until: t + lo + v.r() * (hi - lo) },
+    trip: null,
+    plan: null,
+    v: 0,
+  });
+}
+
+// A parked car whose time is up pulls out at a gate of its car park, with room on the lane, and sets off to the next.
+function leave(traffic, v, t) {
+  if (t < v.parked.until) return;
+  const { park } = v.parked;
+  const gate = park.gates[Math.floor(v.r() * park.gates.length)];
+  if (!fits(traffic, gate.li, gate.p, v.len + 1, v)) return;
+  const trip = pickTrip(traffic, v, gate.li, gate.p, park);
+  if (!trip) {
+    v.parked.until = t + DWELL[0]; // nowhere to go yet: stay a while longer
+    return;
+  }
+  Object.assign(v, { parked: null, lane: gate.li, p: gate.p, v: 0, plan: null, trip });
+}
+
+// Fills some bays at the start, and gives the driving cars that park a destination.
+function startTrips(traffic, r, seed) {
+  if (!traffic.parks.length) return;
+  traffic.parks.forEach((park, pi) =>
+    park.bays.forEach((bay, bi) => {
+      if (r() >= PARKED_SHARE) return;
+      const type = pickType(r());
+      if (!PARKS.has(type)) return;
+      const v = newVehicle(type, r, hs(`${seed}:parked:${pi}:${bi}`));
+      v.parked = { bay, park, until: v.r() * DWELL[1] };
+      traffic.vehicles.push(v);
+    }),
+  );
+  for (const v of traffic.vehicles)
+    if (!v.parked && PARKS.has(v.type)) v.trip = pickTrip(traffic, v, v.lane, v.p);
 }
 
 function pickType(roll) {
@@ -205,9 +323,14 @@ function newVehicle(type, r, id) {
     p: 0,
     off: false, // driven off the street; it comes back in at an edge when there is room
     plan: null, // { j, turn, to, at, entry } once the next junction is decided
+    trip: null, // { park, gate } where it is driving to, for cars that park
+    parked: null, // { bay, park, until } while it stands in a car park
     r: rng(id), // this driver's own choices, so a street's traffic replays the same way
   };
 }
+
+// Driving on a lane: not off the map and not parked in a car park.
+const onRoad = (o) => !o.off && !o.parked;
 
 const inJunction = (lane, p) => lane.junctions.some((j) => p >= j.start && p < j.end);
 
@@ -221,7 +344,7 @@ function runAhead(lane, p) {
 // Whether a vehicle of length len fits at p on lane li without touching anyone (except `self`).
 const fits = (traffic, li, p, len, self) =>
   traffic.vehicles.every(
-    (o) => o === self || o.off || o.lane !== li || Math.abs(p - o.p) >= (len + o.len) / 2 + GAP,
+    (o) => o === self || !onRoad(o) || o.lane !== li || Math.abs(p - o.p) >= (len + o.len) / 2 + GAP,
   );
 
 // The next junction ahead of `front` that it has not entered yet, and the distance to its start.
@@ -261,7 +384,7 @@ function oncomingNear(traffic, lane, at) {
   if (opp < 0) return false;
   const point = travel(traffic.lanes[opp], coordOf(lane, at));
   return traffic.vehicles.some((o) => {
-    if (o.off || o.lane !== opp) return false;
+    if (!onRoad(o) || o.lane !== opp) return false;
     const d = point - o.p;
     return d < YIELD && d > -(1 + o.len / 2);
   });
@@ -291,7 +414,7 @@ function room(traffic, v, t, people) {
   }
   let leader = null;
   for (const o of traffic.vehicles) {
-    if (o === v || o.off || o.lane !== v.lane || o.p <= v.p) continue;
+    if (o === v || !onRoad(o) || o.lane !== v.lane || o.p <= v.p) continue;
     const gap = o.p - v.p - (v.len + o.len) / 2 - GAP;
     if (gap < limit) {
       limit = gap;
@@ -299,6 +422,8 @@ function room(traffic, v, t, people) {
     }
   }
   limit = Math.min(limit, personAhead(lane, front, people) - GAP);
+  if (v.trip && v.trip.gate.li === v.lane && v.trip.gate.p >= v.p - AT_GATE)
+    limit = Math.min(limit, Math.max(0, v.trip.gate.p - v.p)); // pull up at the car park's gate
   if (
     v.plan &&
     v.plan.mustTurn &&
@@ -330,6 +455,26 @@ function decide(traffic, v) {
   if (!next || next.d > DECIDE || v.plan?.j === next.j) return;
   const continues =
     next.j.end >= lane.length ? Boolean(lane.open[lane.length - 1]) : Boolean(lane.open[next.j.end]);
+  if (v.trip) {
+    const hop = route(traffic, v.lane, v.p, v.trip.gate.li, v.trip.gate.p);
+    if (hop && hop !== 'here' && hop.j === next.j) {
+      v.plan = {
+        j: next.j,
+        mustTurn: !continues,
+        wait: 0,
+        turn: hop.turn,
+        to: hop.to,
+        at: hop.at,
+        entry: hop.entry,
+      };
+      return;
+    }
+    if (hop && (continues || hop === 'here')) {
+      v.plan = { j: next.j, turn: 'straight' }; // its way goes on past this junction
+      return;
+    }
+    v.trip = null; // lost: from here it drives about like through traffic
+  }
   const roll = v.r();
   if (!continues) {
     const first = roll < 0.55 ? 'right' : 'left';
@@ -390,6 +535,7 @@ function comeBack(traffic, v, step) {
   const p = -v.len / 2; // just outside the edge, driving in
   if (!traffic.lanes[li].open[0] || !fits(traffic, li, p, v.len + GAP, v)) return;
   Object.assign(v, { lane: li, p, v: v.top / 2, off: false, plan: null });
+  v.trip = PARKS.has(v.type) ? pickTrip(traffic, v, li, p) : null;
 }
 
 // A place given in street tiles ({ axis, across, along }) in the traffic's own map (see `origin`).
@@ -450,7 +596,7 @@ export function takeFromGround(traffic, link) {
     const lane = traffic.lanes[li];
     const p = travel(lane, along);
     v = traffic.vehicles.find(
-      (o) => !o.off && o.lane === li && o.type !== 'bicycle' && Math.abs(o.p - p) <= 3.5,
+      (o) => onRoad(o) && o.lane === li && o.type !== 'bicycle' && Math.abs(o.p - p) <= 3.5,
     );
   }
   if (!v) {
@@ -458,7 +604,7 @@ export function takeFromGround(traffic, link) {
     if (perpIdx >= 0) {
       const p = travel(traffic.lanes[perpIdx], across);
       v = traffic.vehicles.find(
-        (o) => !o.off && o.lane === perpIdx && o.type !== 'bicycle' && Math.abs(o.p - p) <= 3.5,
+        (o) => onRoad(o) && o.lane === perpIdx && o.type !== 'bicycle' && Math.abs(o.p - p) <= 3.5,
       );
     }
   }
@@ -478,11 +624,18 @@ export function stepTraffic(traffic, t, dt, streetPeople = []) {
         comeBack(traffic, v, step);
         continue;
       }
+      if (v.parked) {
+        leave(traffic, v, t + done);
+        continue;
+      }
       decide(traffic, v);
       const limit = room(traffic, v, t + done, people);
       v.v = Math.min(v.v + ACCEL * step, v.top, Math.sqrt(2 * BRAKE * limit));
       advance(traffic, v, Math.min(v.v * step, limit));
-      if (!v.off) turnRound(traffic, v);
+      if (v.off) continue;
+      if (v.trip && v.lane === v.trip.gate.li && Math.abs(v.p - v.trip.gate.p) <= AT_GATE)
+        arrive(traffic, v, t + done);
+      else turnRound(traffic, v);
     }
   }
 }
@@ -491,6 +644,10 @@ export function stepTraffic(traffic, t, dt, streetPeople = []) {
 // four axes). Vehicles driving in or out may stand partly past the map's edge; check `v.off` before drawing.
 // streetSpot gives the same in the current street's tiles (negative or past its size in a neighbour).
 export function vehicleSpot(traffic, v) {
+  if (v.parked) {
+    const { x, y, dir } = v.parked.bay;
+    return { x: x + 0.5, y: y + 0.5, dir };
+  }
   const lane = traffic.lanes[v.lane];
   const along = coordOf(lane, v.p),
     across = lane.tile + 0.5;
@@ -526,6 +683,23 @@ export function carryOver(from, to, wrap = W * W) {
     const s = vehicleSpot(from, v);
     const at = { x: s.x + shiftX, y: s.y + shiftY };
     if (!shared(at)) continue;
+    // its destination, in the new traffic's car parks (the park with a gate on the same tile), if it is there
+    const parkAt = (x, y) =>
+      to.parks?.find((park) => park.gates.some((g) => g.x === x + shiftX && g.y === y + shiftY));
+    const tripTo = (trip) => {
+      const park = trip && parkAt(trip.gate.x, trip.gate.y);
+      const gate = park?.gates.find((g) => g.x === trip.gate.x + shiftX && g.y === trip.gate.y + shiftY);
+      return gate ? { park, gate } : null;
+    };
+    if (v.parked) {
+      const { bay } = v.parked;
+      const park = to.parks?.find((pk) =>
+        pk.bays.some((b) => b.x === bay.x + shiftX && b.y === bay.y + shiftY),
+      );
+      const same = park?.bays.find((b) => b.x === bay.x + shiftX && b.y === bay.y + shiftY);
+      if (same) result.vehicles.push({ ...v, parked: { ...v.parked, bay: same, park } });
+      continue;
+    }
     const lane = from.lanes[v.lane];
     const [across, along] = lane.axis === 'ns' ? [at.x, at.y] : [at.y, at.x];
     const li = to.lanes.findIndex(
@@ -533,7 +707,8 @@ export function carryOver(from, to, wrap = W * W) {
     );
     if (li < 0) continue;
     const p = travel(to.lanes[li], along);
-    if (fits(result, li, p, v.len, null)) result.vehicles.push({ ...v, lane: li, p, plan: null });
+    if (fits(result, li, p, v.len, null))
+      result.vehicles.push({ ...v, lane: li, p, plan: null, trip: tripTo(v.trip) });
   }
   return result;
 }
