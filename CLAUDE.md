@@ -54,7 +54,7 @@ g_code/
 │  │  ├─ narrator.js       # beats → chapters + prose (trait voices, callbacks, pacing); book.js keeps the pages
 │  │  ├─ sim.js            # fight() and tick(): NPC movement, fights, flavour lines
 │  │  ├─ actions.js        # player actions (zoom, move, talk…, addCustom); each returns a story line
-│  │  ├─ save.js           # save format v14 (+ story): snapshot() / restore() with full validation (v1–v13 load)
+│  │  ├─ save.js           # save format v15 (+ story): snapshot() / restore() with full validation (v1–v14 load)
 │  │  ├─ custom.js         # player-made characters: checkCustom(), decorate(), esc()
 │  │  └─ *.test.js         # Vitest tests next to each module
 │  ├─ ui/                  # DOM only: reads `state`, calls game/ functions
@@ -154,7 +154,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - **Hybrid world:** generated realms need no storage; `state.realms[key]` only exists for a realm the player named, described,
   added on a tile (`kind`, `gen`) or erased (`deleted`). Erasing removes the realm's views and every record below it.
   The original multiverse keeps bare keys (`root`, `12,8`…) so old saves and the starting path stay identical.
-- **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** v14 = v13 fields, made after road blocks became 16/32/64 tiles at random with every 8th road a main road; v13 = v12 fields, made after interchanges became stacks with cleared land; v12 = v11 fields, made after every second road became a 4-lane main road; v11 = v10 fields, made after lots round highway interchanges (Type I+) became park; v10 = v9 fields, made after streets got 10 NPCs (`npcCount`; a v9 street's 6 keep their state, the 4 new ones start fresh); v9 = v8 fields, made after natural planets' streets became wild land; v8 = v7 fields, made after roads became two lanes wide; v7 = v6 fields, made after streets became one seamless planet-wide layout (every street's ground changed); v6 = v5 fields, made after streets started following their planet (a v5 save's characters on an ocean-tile street may now stand on water); v5 = v4 fields, made after the 2026-10-26 terrain fix; v4 adds `story` (chronicle + pages); v3 adds `root`, `multiverses`, `realms`; v2 stores the path, hero x/y/tier/stats,
+- **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** v15 = v14 fields, made after east-west highways went to every 8th road (more interchanges); v14 = v13 fields, made after road blocks became 16/32/64 tiles at random with every 8th road a main road; v13 = v12 fields, made after interchanges became stacks with cleared land; v12 = v11 fields, made after every second road became a 4-lane main road; v11 = v10 fields, made after lots round highway interchanges (Type I+) became park; v10 = v9 fields, made after streets got 10 NPCs (`npcCount`; a v9 street's 6 keep their state, the 4 new ones start fresh); v9 = v8 fields, made after natural planets' streets became wild land; v8 = v7 fields, made after roads became two lanes wide; v7 = v6 fields, made after streets became one seamless planet-wide layout (every street's ground changed); v6 = v5 fields, made after streets started following their planet (a v5 save's characters on an ocean-tile street may now stand on water); v5 = v4 fields, made after the 2026-10-26 terrain fix; v4 adds `story` (chronicle + pages); v3 adds `root`, `multiverses`, `realms`; v2 stores the path, hero x/y/tier/stats,
   per visited view each NPC's x/y/tier/stats/rel/move target (matched by list index), and a separate `custom` list per view
   (name, colour, faction + numbers). v1–v3 load (they begin a new Chapter I). Not saved: possession, `hurt`, notes.
 - **Changing world generation breaks old saves silently** (NPCs matched by index). Bump `SAVE_VERSION` when `mk`/`gen` output changes; the map fingerprint test in world.test.js fails when it does.
@@ -168,7 +168,9 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - Faction `-1` (hero, Independents) is everyone's rival; NPCs with relation ≤ −2 hunt the currently controlled character.
 - Custom characters sit in `state.view.npcs` after the generated ones (6, or 10 on streets) (`custom:1`, max 6). Hover/click finds only the first character on a tile.
 - Game keys pause while a dialog is open or a text field has focus (`isTyping` in ui/dom.js). Closing a panel must blur
-  focus inside it, or keys stay paused. Search covers only seen/made realms (the world is ~infinite); names repeat, so results show the tile.
+  focus inside it, or keys stay paused. Search covers only seen/made realms (the world is ~infinite); names repeat, so results show the tile. It also lists "Place"
+  results (interchanges, stations, landmarks on visited streets; bases and spaceports on visited planets) worked out per view in
+  idle time (`indexPlaces`, ~5 ms a street; a 992-view save indexes in ~10 s); opening one lands the hero on its tile (`goTo(…, tile)`).
 - **Real scale on the street:** 1 block = one 3 m storey; a street figure is 1.75 m (`STREET_FIGURE_SIZE` ≈ 0.39 of the planet-layer
   figure). Side streets are 6 m (two lanes), main roads 12 m (four, double yellow line in the middle), sidewalks 1 m × 15 cm,
   lamps 7.5 m. In a boat a figure sits (`SEAT`: hips on the bench, legs turned forward), in 3D and on neighbours' figures.
@@ -195,9 +197,12 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   roads via `roadAt`/`roadLane`/`roadStart(index, 'x'|'y')`: blocks of 16, 32 or 64 tiles in a seeded shuffle of 48 roads per
   1600 tiles, the same on every planet (since 2026-10-30, save v14); every 8th road is a 4-lane main road (one tile wider each
   side), the rest 2-lane side streets, so many streets have no road at all; noise wrapping east-west at 1600 tiles). Tests pick
-  streets by road with `streetThrough(i, j)` (game/testStreets.js), never fixed street keys. Highways run over every 16th road:
-  3 north-south round the planet but only 1 east-west (row 13: the y table spans 1600 rows, the planet 676), so only crossings on
-  row 13 near a city's edge become interchanges (~1 in 3 Type I planets; road/planet has none, tests use p181/p89/p0); coastlines come from the planet's ocean tiles (`seaField`).
+  streets by road with `streetThrough(i, j)` (game/testStreets.js), never fixed street keys. North-south highways run over every 16th
+  road (3 round the planet), east-west ones over every 8th (3: rows 147, 339, 643; the planet is 676 rows), and only crossings on
+  a city's edge become interchanges (~2 in 3 Type I planets, up to 4 each; road/planet has none, tests use p181/p89/p0).
+  Elevated lines: monorail on north-south roads 8 mod 16, suspended on east-west roads 4 mod 16 (`ELEVATED_AT`, in subway.js).
+  Rail lines at coasts: `game/coastalLine.js` `planLineSpan` (dry stretch planet-wide, terminals inland, crossovers, shuttles)
+  is shared by the monorail, suspended line and subway; subway tunnels run `startK`..`endK` with end walls and buffer stops; coastlines come from the planet's ocean tiles (`seaField`).
   Keys ending in '@gen' keep their own layout. The 3D street draws `neighbourStreets` round it: ring 1 in full (plain-block standing
   characters), ring 2 as one plain block per tile, all in one block set; the hills ring only fills gaps (poles, erased).
   Neighbour views are built but never stored in `state.views`. Camera max distance 90 keeps the world's edge inside the fog.
@@ -236,8 +241,11 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   (monorail on north-south roads 3 and 5 of every 8, suspended on east-west road 3 of every 6); the east-west subway moved to
   roads 1 of every 3. No on-ramps from the ground yet: highway cars come in at the street edges.
 - **Flying cars (2026-10-26):** `game/skyTraffic.js`, Type II+: lanes over the roads only (never over lots), north-south at 13.5
-  (40.5 m, over the top flyovers), east-west at 15.5, a second tier 4 higher from Type III; keep right, gaps, turn at crossings and climb/drop to the new
-  lane (1.5 blocks/s). Tallest structures are ~23 blocks, so lanes stay over roads. ADR [[0010-g-code-city-transport]].
+  (40.5 m, over the top flyovers), east-west at 15.5, a second tier 4 higher from Type III; keep right, gaps. Since 2026-10-30:
+  density 1/12; a turning car hovers over the crossing while it climbs/drops (3 blocks/s) and reserves a zone there (lane cars
+  stop before it; a car only turns when its zone is clear), because cars are longer than a road's lane gap. About 1 in 5 fly free
+  (`FREE_SHARE`): straight across on their own heading, each at its own height from 26 (`FREE_FROM`, over the tallest building,
+  23.25, and every lane), so they meet nothing. A test checks no two vehicles' boxes ever touch. ADR [[0010-g-code-city-transport]].
 - **Obstacles and trees (2026-10-26):** `game/obstacles.js`: trees, bushes, cacti and fountains are solid (`tileCost` Infinity,
   hero `move` refused, flyers pass); only dressed streets (`view.look`) have them, so bare test maps stay open. Bushes, cacti and
   fountains (`lowObstacles`) also keep the sidewalk crowd off; bushes/cacti never grow beside a road. `clearSpot` keeps the hero
