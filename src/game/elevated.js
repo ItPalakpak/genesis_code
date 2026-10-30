@@ -22,7 +22,14 @@ import {
   roadWidth,
 } from './world.js';
 import { roadKind } from './roads.js';
-import { stationCentres, trackAt, LINE_COLOURS, SUBWAY_PERIOD } from './subway.js';
+import {
+  stationCentres,
+  trackAt,
+  LINE_COLOURS,
+  SUBWAY_PERIOD,
+  ELEVATED_EVERY,
+  ELEVATED_AT,
+} from './subway.js';
 import { seaField, isPlanetSeaWater } from './streetLook.js';
 import { planetType, tintPlanet } from './planetTypes.js';
 
@@ -57,13 +64,13 @@ const mod = (v, n) => ((v % n) + n) % n;
 const isTrail = (g) => g.some((cell) => cell.n === NAMES.road && cell.label === 'trail');
 const isWaterStreet = (g) => g.filter((cell) => cell.n === NAMES.water).length > g.length * 0.45;
 
-// Which roads carry an elevated line: one road in every sixteen each way, halfway between two highways (which run
-// over roads 0, 16, 32 …), so the lines form their own 16-block square grid and never run through an interchange:
-// a monorail over north-south roads 8, 24, 40 …, and a suspended line over east-west roads 8, 24, 40 ….
-export const ELEVATED_EVERY = 16;
+// Which roads carry an elevated line: one road in every sixteen each way, halfway between two highways, so the lines
+// never run through an interchange: a monorail over north-south roads 8, 24, 40 … (highways on 0, 16, 32 …), and a
+// suspended line over east-west roads 4, 20, 36 … (highways on 0, 8, 16 …).
+export { ELEVATED_EVERY, ELEVATED_AT };
 const kindFor = (axis, start) => {
   const index = roadIndexOf(start, axis === 'ns' ? ROAD_EVERY_X : ROAD_EVERY_Y);
-  if (mod(index, ELEVATED_EVERY) !== ELEVATED_EVERY / 2) return null;
+  if (mod(index, ELEVATED_EVERY) !== ELEVATED_AT[axis]) return null;
   return axis === 'ns' ? 'monorail' : 'hanging';
 };
 

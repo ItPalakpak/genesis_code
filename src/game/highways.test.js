@@ -365,6 +365,12 @@ describe('drawing interchanges over several streets', () => {
 });
 
 describe('designated urban/city area interchanges', () => {
+  it('finds crossings on three east-west highways, not only the one on the equator', () => {
+    const rows = new Set();
+    for (let i = 0; i < 40; i++) for (const c of planetInterchanges(`p${i}/planet`, 1)) rows.add(c.py);
+    expect(rows.size).toBe(3); // planet rows 5, 13 and 24
+  });
+
   it('places exactly one interchange on the edge outside each city cluster', () => {
     const list = planetInterchanges(BASE, 1);
     const clusters = planetCityClusters(gen(1, BASE), BASE, 1);

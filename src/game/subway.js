@@ -42,11 +42,15 @@ const isTrail = (g) => g.some((cell) => cell.n === NAMES.road && cell.label === 
 const isWaterStreet = (g) => g.filter((cell) => cell.n === NAMES.water).length > g.length * 0.45;
 const mod = (v, n) => ((v % n) + n) % n;
 
-// Whether the road starting at planet-wide column/row `start` carries a subway line (never an elevated line's road:
-// those are 8, 24, 40 … in every sixteen, game/elevated.js).
+// The roads elevated lines take (game/elevated.js explains the choice); kept here so the subway can avoid them.
+export const ELEVATED_EVERY = 16;
+export const ELEVATED_AT = { ns: 8, ew: 4 };
+
+// Whether the road starting at planet-wide column/row `start` carries a subway line (never an elevated line's road,
+// game/elevated.js ELEVATED_AT).
 const hasLine = (axis, start) => {
   const index = roadIndexOf(start, axis === 'ns' ? ROAD_EVERY_X : ROAD_EVERY_Y);
-  if (mod(index, 16) === 8) return false;
+  if (mod(index, ELEVATED_EVERY) === ELEVATED_AT[axis]) return false;
   return axis === 'ns' ? mod(index, 2) === 0 : mod(index, 3) === 1;
 };
 

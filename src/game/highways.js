@@ -50,7 +50,9 @@ export const LEVEL = { ns: 6.6, ew: 8.4 };
 export const DECK = { slab: 0.2, asphalt: 0.04, parapet: 0.15, barrier: 0.25, lane: RAMP_W };
 export const ROAD_CLEAR = 23; // streets other than the two main roads are taken out this close to a crossing
 export const SPEED = { main: 7, ramp: 3.5 }; // tiles a second: about 75 and 40 km/h
-const EVERY = { ns: 16, ew: 16 }; // in roads: one highway each way per 16-block square
+// In roads: north-south highways every 16th road (3 round the planet), east-west ones every 8th (the planet is only
+// 676 rows tall against 1600 columns, so 3 of them too: rows 147, 339 and 643).
+const EVERY = { ns: 16, ew: 8 };
 const TAPER = 3; // tiles over which the deck widens from four lanes to six
 const PYLON = 0.16;
 const PYLON_EVERY = 3;
