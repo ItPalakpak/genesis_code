@@ -30,6 +30,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] Road-grid redesign committed (random 16/32/64-tile blocks, main road every 8th, city-edge interchanges, coastal highway ends) and its 31 failing tests migrated: streets picked by road (testStreets.js), highway tests on p181/p89/p0, save v14; 464 tests (2026-10-30)
 - [x] 3D is always on: the 2D map is an interactive minimap in the bottom-right (top-right on phones), V key and 3D button removed (retry button only if Three.js fails); block textures 64×64 (was 32) with finer detail (2026-10-30)
 - [x] Characters no longer walk through trees, bushes, cacti or fountains (routes, hero moves, arrival, NPC starts, sidewalk crowd); trees vary in size (0.8–1.3×), leaf shade and autumn colour; 445 tests (2026-10-26)
 - [x] F5 Horizon: the neighbours' elevated railways (moving trains) and highways + interchanges (cars on the main lanes) drawn over both rings, each interchange once; street build ~0.26 s, 292 meshes; 437 tests (2026-10-26)
