@@ -54,7 +54,7 @@ g_code/
 │  │  ├─ narrator.js       # beats → chapters + prose (trait voices, callbacks, pacing); book.js keeps the pages
 │  │  ├─ sim.js            # fight() and tick(): NPC movement, fights, flavour lines
 │  │  ├─ actions.js        # player actions (zoom, move, talk…, addCustom); each returns a story line
-│  │  ├─ save.js           # save format v13 (+ story): snapshot() / restore() with full validation (v1–v12 load)
+│  │  ├─ save.js           # save format v14 (+ story): snapshot() / restore() with full validation (v1–v13 load)
 │  │  ├─ custom.js         # player-made characters: checkCustom(), decorate(), esc()
 │  │  └─ *.test.js         # Vitest tests next to each module
 │  ├─ ui/                  # DOM only: reads `state`, calls game/ functions
@@ -94,7 +94,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider 0–3 (0 = paused). · 3D view (drag rotate, wheel zooms to the cursor, right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM). 307 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM). 464 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -154,7 +154,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - **Hybrid world:** generated realms need no storage; `state.realms[key]` only exists for a realm the player named, described,
   added on a tile (`kind`, `gen`) or erased (`deleted`). Erasing removes the realm's views and every record below it.
   The original multiverse keeps bare keys (`root`, `12,8`…) so old saves and the starting path stay identical.
-- **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** v13 = v12 fields, made after interchanges became stacks with cleared land; v12 = v11 fields, made after every second road became a 4-lane main road; v11 = v10 fields, made after lots round highway interchanges (Type I+) became park; v10 = v9 fields, made after streets got 10 NPCs (`npcCount`; a v9 street's 6 keep their state, the 4 new ones start fresh); v9 = v8 fields, made after natural planets' streets became wild land; v8 = v7 fields, made after roads became two lanes wide; v7 = v6 fields, made after streets became one seamless planet-wide layout (every street's ground changed); v6 = v5 fields, made after streets started following their planet (a v5 save's characters on an ocean-tile street may now stand on water); v5 = v4 fields, made after the 2026-10-26 terrain fix; v4 adds `story` (chronicle + pages); v3 adds `root`, `multiverses`, `realms`; v2 stores the path, hero x/y/tier/stats,
+- **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** v14 = v13 fields, made after road blocks became 16/32/64 tiles at random with every 8th road a main road; v13 = v12 fields, made after interchanges became stacks with cleared land; v12 = v11 fields, made after every second road became a 4-lane main road; v11 = v10 fields, made after lots round highway interchanges (Type I+) became park; v10 = v9 fields, made after streets got 10 NPCs (`npcCount`; a v9 street's 6 keep their state, the 4 new ones start fresh); v9 = v8 fields, made after natural planets' streets became wild land; v8 = v7 fields, made after roads became two lanes wide; v7 = v6 fields, made after streets became one seamless planet-wide layout (every street's ground changed); v6 = v5 fields, made after streets started following their planet (a v5 save's characters on an ocean-tile street may now stand on water); v5 = v4 fields, made after the 2026-10-26 terrain fix; v4 adds `story` (chronicle + pages); v3 adds `root`, `multiverses`, `realms`; v2 stores the path, hero x/y/tier/stats,
   per visited view each NPC's x/y/tier/stats/rel/move target (matched by list index), and a separate `custom` list per view
   (name, colour, faction + numbers). v1–v3 load (they begin a new Chapter I). Not saved: possession, `hurt`, notes.
 - **Changing world generation breaks old saves silently** (NPCs matched by index). Bump `SAVE_VERSION` when `mk`/`gen` output changes; the map fingerprint test in world.test.js fails when it does.
@@ -192,8 +192,12 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   Tile labels (`cell.label`, e.g. 'lava sea') show in the hint; `cell.n` stays the kind. Floating islands, clouds and sky islands carry
   no `pick`, so clicks pass through them. Building tiles are a stone plaza at `GROUND` with structure cubes on top; `stand()` uses `tops`.
 - **Seamless streets and horizon (2026-10-26):** a street is a 40×26 window onto one planet-wide layout (`streetFrame` in world.js:
-  roads every 10 columns / 8 rows via `roadAt`/`roadLane`: even stretches are 4-lane main roads (one tile wider each side), odd ones
-  2-lane side streets, so blocks are 7×5; noise wrapping east-west at 1600 tiles); coastlines come from the planet's ocean tiles (`seaField`).
+  roads via `roadAt`/`roadLane`/`roadStart(index, 'x'|'y')`: blocks of 16, 32 or 64 tiles in a seeded shuffle of 48 roads per
+  1600 tiles, the same on every planet (since 2026-10-30, save v14); every 8th road is a 4-lane main road (one tile wider each
+  side), the rest 2-lane side streets, so many streets have no road at all; noise wrapping east-west at 1600 tiles). Tests pick
+  streets by road with `streetThrough(i, j)` (game/testStreets.js), never fixed street keys. Highways run over every 16th road:
+  3 north-south round the planet but only 1 east-west (row 13: the y table spans 1600 rows, the planet 676), so only crossings on
+  row 13 near a city's edge become interchanges (~1 in 3 Type I planets; road/planet has none, tests use p181/p89/p0); coastlines come from the planet's ocean tiles (`seaField`).
   Keys ending in '@gen' keep their own layout. The 3D street draws `neighbourStreets` round it: ring 1 in full (plain-block standing
   characters), ring 2 as one plain block per tile, all in one block set; the hills ring only fills gaps (poles, erased).
   Neighbour views are built but never stored in `state.views`. Camera max distance 90 keeps the world's edge inside the fog.
