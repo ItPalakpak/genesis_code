@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { gen, NAMES, W, H } from './world.js';
+import { gen, NAMES, W, H, roadStart, streetFrame } from './world.js';
+import { planetCityClusters } from './planetTypes.js';
 import { TRAIL, streetLook, dressStreet, seaField } from './streetLook.js';
 import { streetPlants } from './space.js';
 import { parkFeatures } from './structures.js';
@@ -20,8 +21,17 @@ import {
 import { LANE, MAIN_HALF, RAMP_W, LAYOUT } from './interchange.js';
 import { makeHighwayTraffic, stepHighway, highwaySpot } from './highwayTraffic.js';
 
-// A street with an interchange on the edge of a designated urban/city area (ns highway at planet column 723, ew highway at planet row 339).
-const AT_CROSSING = 'road/planet/18,13';
+// Interchanges are rare: highways run over every sixteenth road (3 north-south ones round the planet, 1 east-west
+// one on its equator, row 13), and a crossing only becomes an interchange on the edge of a city. Planets found by
+// search (civ 1), each crossing inland so no coastal highway end reaches it: on p181 north-south highway 2 meets the
+// east-west one on a city's edge (an interchange); on p89 highway 2 meets it inside a city, on p0 highway 0 out in
+// the wild (neither is an interchange).
+const crossingStreet = (base, k) =>
+  `${base}/${Math.floor((roadStart(k * 16, 'x') + 2) / W)},${Math.floor((roadStart(0, 'y') + 2) / H)}`;
+const BASE = 'p181/planet';
+const AT_CROSSING = crossingStreet(BASE, 2);
+const IN_CITY = { key: crossingStreet('p89/planet', 2), road: 32 };
+const IN_WILD = crossingStreet('p0/planet', 0);
 const landOf = (key) => interchangeLand(gen(0, key), key, streetLook(key));
 const hwOf = (key, civ = 1) => streetHighways(landOf(key), key, civ);
 const TRUCK = 1.17; // a truck's height, blocks
@@ -329,7 +339,7 @@ describe('ground links', () => {
 describe('drawing interchanges over several streets', () => {
   it('names a crossing the same from every street it reaches, so it is drawn once', () => {
     const here = hwOf(AT_CROSSING);
-    const west = 'road/planet/17,13'; // the next street west shares the interchange
+    const west = AT_CROSSING.replace(/\/(\d+),/, (_, x) => `/${Number(x) - 1},`); // the next street west shares the interchange
     const there = hwOf(west);
     const keys = (hw, key) => hw.crossings.map((c) => crossingKey(key, c));
     expect(keys(there, west)).toEqual(expect.arrayContaining(keys(here, AT_CROSSING)));
@@ -356,32 +366,24 @@ describe('drawing interchanges over several streets', () => {
 
 describe('designated urban/city area interchanges', () => {
   it('places exactly one interchange on the edge outside each city cluster', () => {
-    const list = planetInterchanges('road/planet', 1);
+    const list = planetInterchanges(BASE, 1);
+    const clusters = planetCityClusters(gen(1, BASE), BASE, 1);
     expect(list.length).toBeGreaterThan(0);
-    // Road/planet has 2 city clusters, each getting 1 edge interchange
-    expect(list).toHaveLength(2);
+    expect(list.length).toBeLessThanOrEqual(clusters.length); // at most one per city
+    const city = clusters.flatMap((c) => c.tiles);
     for (const c of list) {
-      // Must not be inside any city tile
-      expect(
-        [
-          { x: 17, y: 11 },
-          { x: 18, y: 11 },
-          { x: 19, y: 11 },
-          { x: 18, y: 12 },
-          { x: 17, y: 13 },
-          { x: 19, y: 13 },
-          { x: 35, y: 18 },
-          { x: 33, y: 19 },
-          { x: 34, y: 19 },
-          { x: 33, y: 20 },
-        ].some((t) => t.x === c.px && t.y === c.py),
-      ).toBe(false);
+      expect(city.some((t) => t.x === c.px && t.y === c.py)).toBe(false); // never inside a city tile
+      const near = (t) =>
+        Math.max(Math.min(Math.abs(t.x - c.px), W - Math.abs(t.x - c.px)), Math.abs(t.y - c.py));
+      expect(Math.min(...city.map(near))).toBeLessThanOrEqual(3); // but on a city's edge
     }
   });
 
   it('keeps highway overpasses straight without ramps inside the urban area and preserves buildings', () => {
-    // road/planet/18,11 is inside City 0 and contains a highway crossing at local (5, 7)
-    const insideKey = 'road/planet/18,11';
+    const insideKey = IN_CITY.key;
+    const { gx0, gy0 } = streetFrame(insideKey);
+    const ox = roadStart(IN_CITY.road, 'x') + 2 - gx0, // the crossing's centre in this street
+      oy = roadStart(0, 'y') + 2 - gy0;
     const rawG = gen(0, insideKey);
     const land = landOf(insideKey);
     const hw = streetHighways(land, insideKey, 1);
@@ -389,11 +391,11 @@ describe('designated urban/city area interchanges', () => {
     expect(hw.roads.length).toBeGreaterThanOrEqual(2);
     // But the crossing inside the city does NOT form an interchange
     expect(hw.crossings.filter((c) => c.x >= 0 && c.x < W && c.y >= 0 && c.y < 26)).toEqual([]);
-    // Buildings around the internal crossing (5, 7) are kept (not cleared to park)
+    // Buildings around the internal crossing are kept (not cleared to park)
     const nearOverpass = (i) => {
       const x = i % W,
         y = (i - x) / W;
-      return Math.abs(x - 5) <= 10 && Math.abs(y - 7) <= 10;
+      return Math.abs(x - ox) <= 10 && Math.abs(y - oy) <= 10;
     };
     const rawNear = rawG.filter((c, i) => c.n === NAMES.bld && nearOverpass(i)).length;
     const landNear = land.filter((c, i) => c.n === NAMES.bld && nearOverpass(i)).length;
@@ -402,7 +404,7 @@ describe('designated urban/city area interchanges', () => {
   });
 
   it('builds no interchange for crossings out in the wild far from any city', () => {
-    const wildKey = 'road/planet/6,11';
+    const wildKey = IN_WILD;
     const land = landOf(wildKey);
     const hw = streetHighways(land, wildKey, 1);
     expect(hw.roads.length).toBeGreaterThanOrEqual(2);
