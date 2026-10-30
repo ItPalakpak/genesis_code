@@ -3,11 +3,13 @@
 // comes back only after most others have been used. A structure is a list of cubes: centre (x, z) in map-grid
 // units (tile (x, y) spans x…x+1, y…y+1), bottom level y above the street's ground, size s (1 = a block; 0.5 and
 // 0.25 for detail), and the material and colour it is drawn in. Pure data from the street's seed: street.js draws it.
-import { hs, rng, NAMES, P, W } from './world.js';
+import { hs, rng, NAMES, P, W, SIDE_WIDTH, streetFrame } from './world.js';
 import { BARK } from './pixelPatterns.js';
+import { ELEVATED_FROM, stationFootprints } from './elevated.js';
 
 const MAX_SIDE = 5; // no rectangle wider than this, so big lots hold several structures
 const EPS = 1e-6;
+export const SIDEWALK_W = SIDE_WIDTH * 0.25; // 25% of a 2-lane road (0.5 tiles) reserved for sidewalk on road edges
 
 const PALETTES = {
   wall: P.bld,
@@ -59,14 +61,15 @@ function builder(r) {
   };
   // Fills [x0,x1)×[y0,y1)×[z0,z1) with cubes of size s; `hollow` keeps only the shell nobody can see into.
   const box = (x0, x1, y0, y1, z0, z1, part, s = 1, hollow = true) => {
-    const nx = Math.round((x1 - x0) / s),
-      ny = Math.round((y1 - y0) / s),
-      nz = Math.round((z1 - z0) / s);
+    const step = s === 1 && [x0, x1, z0, z1].some((v) => Math.abs(v - Math.round(v)) > 1e-4) ? 0.5 : s;
+    const nx = Math.round((x1 - x0) / step),
+      ny = Math.round((y1 - y0) / step),
+      nz = Math.round((z1 - z0) / step);
     for (let j = 0; j < ny; j++)
       for (let i = 0; i < nx; i++)
         for (let k = 0; k < nz; k++) {
           const edge = i === 0 || i === nx - 1 || j === 0 || j === ny - 1 || k === 0 || k === nz - 1;
-          if (!hollow || edge) add(x0 + (i + 0.5) * s, y0 + j * s, z0 + (k + 0.5) * s, s, part);
+          if (!hollow || edge) add(x0 + (i + 0.5) * step, y0 + j * step, z0 + (k + 0.5) * step, step, part);
         }
   };
   // A cube column of size s standing at (x, z) from level y0 up to y1.
@@ -119,7 +122,7 @@ const T = {
       const top = between(r, 4, 9);
       b.box(x, x + w, 0, top, y, y + h, 'wall');
       b.box(x, x + w, top, top + 0.5, y, y + h, 'stone', 0.5);
-      if (w * h > 1) b.box(x + 0.5, x + 1, top + 0.5, top + 2, y + 0.5, y + 1, 'metal', 0.5); // roof hut
+      if (w >= 1.5 && h >= 1.5) b.box(x + 0.5, x + 1, top + 0.5, top + 2, y + 0.5, y + 1, 'metal', 0.5); // roof hut
     },
   },
   house: {
@@ -357,10 +360,10 @@ const T = {
     fits: (w, h) => w >= 2 && h >= 2,
     build(b, { x, y, w, h }, r) {
       b.box(x, x + w, 0, 2, y, y + h, 'wall');
-      for (let i = 0; i < w; i++) b.pitched(x + i, x + i + 1, y, y + h, 2, 'metal', 0.5); // sawtooth roof
+      for (let i = 0; i < w; i++) b.pitched(x + i, Math.min(x + w, x + i + 1), y, y + h, 2, 'metal', 0.5); // sawtooth roof
       const stacks = between(r, 1, 3);
       for (let i = 0; i < stacks; i++) {
-        const sx = x + 0.25 + ((i * 1.5) % (w - 0.5)),
+        const sx = x + 0.25 + ((i * 1.5) % Math.max(0.5, w - 0.5)),
           sz = y + h - 0.25;
         b.column(sx, sz, 0, between(r, 6, 9), 'wall', 0.5);
       }
@@ -397,8 +400,9 @@ const T = {
     build(b, { x, y, w, h }, r) {
       let top = between(r, 6, 9);
       for (let row = 0; row < h && top > 0; row++, top -= 2) {
-        b.box(x, x + w, 0, top, y + row, y + row + 1, 'plaster');
-        b.box(x, x + w, top, top + 0.5, y + row, y + row + 1, 'grass', 0.5, false);
+        const y1 = Math.min(y + h, y + row + 1);
+        b.box(x, x + w, 0, top, y + row, y1, 'plaster');
+        b.box(x, x + w, top, top + 0.5, y + row, y1, 'grass', 0.5, false);
       }
     },
   },
@@ -592,7 +596,8 @@ const ADVANCED = {
     build(b, { x, y, w, h }, r) {
       const lift = between(r, 4, 7),
         tall = between(r, 2, 4);
-      b.box(x + 0.75, x + w - 0.75, 0, 0.5, y + 0.75, y + h - 0.75, 'dark', 0.25); // its landing plinth
+      const pin = Math.min(0.75, Math.min(w, h) / 2 - 0.25);
+      b.box(x + pin, x + w - pin, 0, 0.5, y + pin, y + h - pin, 'dark', 0.25); // its landing plinth
       b.float(true);
       b.box(x + 0.25, x + w - 0.25, lift, lift + 0.25, y + 0.25, y + h - 0.25, 'glow', 0.25);
       const body = pick(r, ['glass', 'metal']);
@@ -638,12 +643,12 @@ export function structureTypesFor(civ) {
 }
 
 // Groups of touching building tiles (sharing an edge), each a list of tile indexes.
-export function buildingLots(g) {
+export function buildingLots(g, skip = null) {
   const h = g.length / W;
   const seen = new Set();
   const lots = [];
   g.forEach((cell, start) => {
-    if (cell.n !== NAMES.bld || seen.has(start)) return;
+    if (cell.n !== NAMES.bld || seen.has(start) || skip?.has(start)) return;
     const lot = [];
     const todo = [start];
     seen.add(start);
@@ -659,7 +664,8 @@ export function buildingLots(g) {
         [x, y - 1],
       ]) {
         const j = ny * W + nx;
-        if (nx < 0 || nx >= W || ny < 0 || ny >= h || seen.has(j) || g[j].n !== NAMES.bld) continue;
+        if (nx < 0 || nx >= W || ny < 0 || ny >= h || seen.has(j) || skip?.has(j) || g[j].n !== NAMES.bld)
+          continue;
         seen.add(j);
         todo.push(j);
       }
@@ -688,9 +694,9 @@ function biggestRect(free) {
 }
 
 // Every building tile, cut into rectangles: lot by lot, biggest rectangle first.
-export function lotRects(g) {
+export function lotRects(g, skip = null) {
   const rects = [];
-  for (const lot of buildingLots(g)) {
+  for (const lot of buildingLots(g, skip)) {
     const free = new Set(lot);
     while (free.size) {
       const rect = biggestRect(free);
@@ -716,10 +722,27 @@ function shuffled(list, r) {
 export function streetStructures(g, key, civ = 0) {
   const r = rng(hs(key + ':structures'));
   const kinds = structureTypesFor(civ);
+  const stations = civ !== null && civ >= ELEVATED_FROM ? stationFootprints(g, key, civ) : null;
+  const rows = g.length / W;
+  const frame = civ !== null && civ >= 1 ? streetFrame(key) : null;
+  const underHighwayDeck = (lx, lz, half = 0) => {
+    if (!frame) return false;
+    const gx = frame.gx0 + lx;
+    const gy = frame.gy0 + lz;
+    const nsCentre = Math.round((gx - 4) / 80) * 80 + 5;
+    const ewCentre = Math.round((gy - 4) / 48) * 48 + 5;
+    return Math.abs(gx - nsCentre) - half < 3.2 || Math.abs(gy - ewCentre) - half < 3.2;
+  };
+  const isRoad = (tx, ty) => tx >= 0 && ty >= 0 && tx < W && ty < rows && g[ty * W + tx]?.n === NAMES.road;
   let bag = [];
   const structures = [];
   const tops = new Map();
-  for (const rect of lotRects(g)) {
+  if (stations) {
+    for (const [i, roofH] of stations) {
+      if (g[i]?.n === NAMES.bld) tops.set(i, roofH);
+    }
+  }
+  for (const rect of lotRects(g, stations)) {
     if (!bag.length) bag = shuffled(kinds, r);
     const at = bag.findIndex((k) => TYPES[k].fits(rect.w, rect.h));
     let kind;
@@ -728,9 +751,35 @@ export function streetStructures(g, key, civ = 0) {
       const fitting = kinds.filter((k) => TYPES[k].fits(rect.w, rect.h));
       kind = pick(r, fitting);
     }
+    let leftRoad = false,
+      rightRoad = false,
+      topRoad = false,
+      bottomRoad = false;
+    for (let ty = rect.y; ty < rect.y + rect.h; ty++) {
+      if (isRoad(rect.x - 1, ty)) leftRoad = true;
+      if (isRoad(rect.x + rect.w, ty)) rightRoad = true;
+    }
+    for (let tx = rect.x; tx < rect.x + rect.w; tx++) {
+      if (isRoad(tx, rect.y - 1)) topRoad = true;
+      if (isRoad(tx, rect.y + rect.h)) bottomRoad = true;
+    }
+    const minX = rect.x + (leftRoad ? SIDEWALK_W : 0);
+    const maxX = Math.max(minX + 0.5, rect.x + rect.w - (rightRoad ? SIDEWALK_W : 0));
+    const minZ = rect.y + (topRoad ? SIDEWALK_W : 0);
+    const maxZ = Math.max(minZ + 0.5, rect.y + rect.h - (bottomRoad ? SIDEWALK_W : 0));
+    const buildRect = { x: minX, y: minZ, w: maxX - minX, h: maxZ - minZ };
     const b = builder(rng(hs(`${key}:${kind}:${rect.x},${rect.y}`)));
-    TYPES[kind].build(b, rect, rng(hs(`${key}:shape:${rect.x},${rect.y}`)));
+    TYPES[kind].build(b, buildRect, rng(hs(`${key}:shape:${rect.x},${rect.y}`)));
+    const keptCubes = [];
     for (const c of b.cubes) {
+      if (leftRoad && c.x - c.s / 2 < minX) c.x = minX + c.s / 2;
+      if (rightRoad && c.x + c.s / 2 > maxX) c.x = maxX - c.s / 2;
+      if (topRoad && c.z - c.s / 2 < minZ) c.z = minZ + c.s / 2;
+      if (bottomRoad && c.z + c.s / 2 > maxZ) c.z = maxZ - c.s / 2;
+      c.x = Math.max(rect.x - 0.75, Math.min(rect.x + rect.w + 0.75, c.x));
+      c.z = Math.max(rect.y - 0.75, Math.min(rect.y + rect.h + 0.75, c.z));
+      if (underHighwayDeck(c.x, c.z, c.s / 2) && c.y + c.s > 3.6) continue;
+      keptCubes.push(c);
       if (c.float) continue; // nobody stands on something hovering
       const tx = Math.floor(c.x),
         ty = Math.floor(c.z);
@@ -738,7 +787,23 @@ export function streetStructures(g, key, civ = 0) {
       const i = ty * W + tx;
       tops.set(i, Math.max(tops.get(i) ?? 0, c.y + c.s));
     }
-    structures.push({ kind, rect, cubes: b.cubes, movers: b.movers });
+    if (frame) {
+      for (let ty = rect.y; ty < rect.y + rect.h; ty++) {
+        for (let tx = rect.x; tx < rect.x + rect.w; tx++) {
+          const i = ty * W + tx;
+          if (g[i]?.n === NAMES.bld && !tops.has(i)) {
+            const cx = Math.min(maxX - 0.25, Math.max(minX + 0.25, tx + 0.5));
+            const cz = Math.min(maxZ - 0.25, Math.max(minZ + 0.25, ty + 0.5));
+            keptCubes.push({ x: cx, y: 0, z: cz, s: 0.5, c: PALETTES.plaster[0], mat: 'plaster' });
+            tops.set(i, 0.5);
+          }
+        }
+      }
+    }
+    const keptMovers = frame
+      ? b.movers.filter((m) => !underHighwayDeck(m.x, m.z, m.s / 2) || m.y + m.s <= 4.5)
+      : b.movers;
+    structures.push({ kind, rect, cubes: keptCubes, movers: keptMovers });
   }
   return { structures, tops };
 }
@@ -752,7 +817,7 @@ const FEATURES = [
 export function parkFeatures(g, key, planted) {
   const out = [];
   g.forEach((cell, i) => {
-    if (cell.n !== NAMES.grass || planted.has(i)) return;
+    if (cell.n !== NAMES.grass || planted.has(i) || cell.noFeature || cell.noPlant) return;
     const roll = (hs(key + ':feature:' + i) % 1000) / 1000;
     const hit = FEATURES.find(([, upTo]) => roll < upTo);
     if (hit) out.push({ x: i % W, y: Math.floor(i / W), kind: hit[0] });

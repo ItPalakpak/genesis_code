@@ -2,7 +2,7 @@
 // the beams and suspended cars hanging under theirs, both on the street's live clock (ui/traffic.js).
 // Above the street, so the underground view turns them see-through like the buildings.
 import * as THREE from 'three';
-import { elevatedBoxes, ELEVATED_TRAIN, LEVELS } from '../../game/elevated.js';
+import { elevatedBoxes, stationBuildingBoxes, ELEVATED_TRAIN, LEVELS } from '../../game/elevated.js';
 import { liveTraffic } from '../traffic.js';
 import { boxMeshes, railTrains } from './rails.js';
 
@@ -29,7 +29,7 @@ export const HANGING = [
 export function elevatedGroup(lines, rows, ground) {
   const group = new THREE.Group();
   if (!lines.length) return group;
-  boxMeshes(group, elevatedBoxes(lines, ground), rows);
+  boxMeshes(group, [...elevatedBoxes(lines, ground), ...stationBuildingBoxes(lines, ground)], rows);
   const base = (line) => ground + LEVELS[line.kind].floor;
   const runs = [
     railTrains(

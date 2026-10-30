@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { gen, NAMES, W, streetFrame } from './world.js';
+import { gen, NAMES, W, streetFrame, roadStart } from './world.js';
 import { streetRoads, roadKind, BRIDGE_DECK } from './roads.js';
 import { hasPattern, BARK } from './pixelPatterns.js';
 
@@ -9,15 +9,19 @@ const isPaint = (b) => b.c === '#f2f2ee';
 
 describe('roadKind', () => {
   it('finds lanes, road widths and junctions from planet-wide coordinates', () => {
-    // a main road (four lanes) in columns 3–6, a side street (two) in 14–15; rows: main 3–6, side 12–13
-    expect(roadKind(3, 0)).toEqual({ dir: 'ns', lane: 0, width: 4 });
-    expect(roadKind(6, 0)).toEqual({ dir: 'ns', lane: 3, width: 4 });
-    expect(roadKind(15, 0)).toEqual({ dir: 'ns', lane: 1, width: 2 });
-    expect(roadKind(0, 3)).toEqual({ dir: 'ew', lane: 0, width: 4 });
-    expect(roadKind(0, 12)).toEqual({ dir: 'ew', lane: 0, width: 2 });
-    expect(roadKind(4, 4)).toEqual({ dir: 'junction', lane: -1, width: 0 });
-    expect(roadKind(0, 0)).toBeNull();
-    expect(roadKind(10, 0)).toBeNull();
+    // road 0 on each axis is a main road (four lanes), road 1 a side street (two); see roadStart in world.js
+    const x0 = roadStart(0, 'x'),
+      x1 = roadStart(1, 'x'),
+      y0 = roadStart(0, 'y'),
+      y1 = roadStart(1, 'y');
+    expect(roadKind(x0, 0)).toEqual({ dir: 'ns', lane: 0, width: 4 });
+    expect(roadKind(x0 + 3, 0)).toEqual({ dir: 'ns', lane: 3, width: 4 });
+    expect(roadKind(x1 + 1, 0)).toEqual({ dir: 'ns', lane: 1, width: 2 });
+    expect(roadKind(0, y0)).toEqual({ dir: 'ew', lane: 0, width: 4 });
+    expect(roadKind(0, y1)).toEqual({ dir: 'ew', lane: 0, width: 2 });
+    expect(roadKind(x0 + 1, y0 + 1)).toEqual({ dir: 'junction', lane: -1, width: 0 });
+    expect(roadKind(x0 + 4, 0)).toBeNull(); // the first tile of the block after the main road
+    expect(roadKind(x1 - 1, 0)).toBeNull(); // the last tile before the side street
   });
 });
 
@@ -62,7 +66,7 @@ describe('streetRoads', () => {
       for (const b of kerbs) {
         const { x, y } = tileOf(b);
         expect([NAMES.road, NAMES.water]).not.toContain(g[y * W + x].n);
-        expect(Math.min(b.w, b.d)).toBeCloseTo(1 / 3, 5);
+        expect(Math.min(b.w, b.d)).toBeCloseTo(0.5, 5);
         expect(b.h).toBeCloseTo(0.05, 5);
       }
     }

@@ -14,7 +14,7 @@ import {
   streetLandscape,
 } from '../../game/space.js';
 import { streetStructures, parkFeatures, featureCubes } from '../../game/structures.js';
-import { streetRoads, BRIDGE_DECK } from '../../game/roads.js';
+import { streetRoads, BRIDGE_DECK, KERB_W, KERB_H } from '../../game/roads.js';
 import {
   onWater,
   FIGURE_PARTS,
@@ -26,9 +26,9 @@ import {
   figureColours,
   idleTurn,
 } from '../../game/figure.js';
-import { streetLook, streetBoats } from '../../game/streetLook.js';
+import { streetLook } from '../../game/streetLook.js';
 import { islandVoxels, skyIslands } from '../../game/islands.js';
-import { SOIL, BARK, tileVariant, lookOf } from '../../game/pixelPatterns.js';
+import { SOIL, tileVariant, lookOf } from '../../game/pixelPatterns.js';
 import { blockSet, addPlant } from './blocks.js';
 import { daylight } from './env.js';
 import { trafficGroup } from './traffic.js';
@@ -39,26 +39,13 @@ import { elevatedGroup } from './elevated.js';
 import { highwayGroup } from './highway.js';
 import { horizonGroup } from './horizon.js';
 import { skyGroup } from './sky.js';
-import { elevatedLines } from '../../game/elevated.js';
+import { elevatedLines, stationFootprints } from '../../game/elevated.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
 const PLANT_CUBE = 1 / 3; // plant cubes are a third of a tile, so a tree fits on its tile
-const WATER_TOP = 1; // canal and sea blocks end one block up
 const PLAZA = ['stone', '#8a8a90']; // the paving under every structure
 const DECK = { ...BRIDGE_DECK, thick: 0.2 }; // a bridge lane's concrete deck, 60 cm
-// A small boat in plant cubes: [x, y, z, part], hull along x, mast and sail amidships.
-const BOAT = [
-  [-1, 0, 0, 'hull'],
-  [0, 0, 0, 'hull'],
-  [1, 0, 0, 'hull'],
-  [0, 1, 0, 'mast'],
-  [0, 2, 0, 'mast'],
-  [0, 3, 0, 'mast'],
-  [-1, 2, 0, 'sail'],
-  [-1, 3, 0, 'sail'],
-];
-const BOAT_LOOK = { hull: [BARK, '#6b4a2b'], mast: [BARK, '#4a3426'], sail: [NAMES.ice, '#f4f1e8'] };
 
 // Trees, bushes and flowers on the park tiles, standing on top of each tile's column, each at its own size
 // (plantLook). Placed from the map's own seed, as game/obstacles.js does, so characters walk round exactly these.
@@ -68,6 +55,9 @@ function addPlants(blocks, view, seed, look, open) {
   const planted = new Set(open);
   for (const plant of streetPlants(view.g, view.seed, look)) {
     if (open.has(plant.y * W + plant.x)) continue;
+    const cell = view.g[plant.y * W + plant.x];
+    if (cell?.noPlant) continue;
+    if (cell?.noTree && plant.kind !== 'flowers') continue;
     planted.add(plant.y * W + plant.x);
     const p = tileToWorld(plant.x, plant.y);
     const ground = streetHeight(view.g[plant.y * W + plant.x], plant.x, plant.y, seed);
@@ -95,26 +85,6 @@ function addLandscape(blocks, seed, look, present) {
       const name = top ? cell.n : rocky ? NAMES.mtn : SOIL;
       const colour = top ? cell.c : rocky ? cell.rock : '';
       blocks.add(name, colour, variant, m.makeTranslation(x, level + 0.5, z), null);
-    }
-  }
-}
-
-// Boats on the open water, each turned its own way; clicking one picks the water tile under it.
-function addBoats(blocks, view, seed, look) {
-  const m = new THREE.Matrix4();
-  const turn = new THREE.Matrix4();
-  for (const boat of streetBoats(view.g, seed, look)) {
-    const p = tileToWorld(boat.x, boat.y);
-    turn.makeRotationY(boat.turn);
-    for (const [x, y, z, part] of BOAT) {
-      const [name, colour] = BOAT_LOOK[part];
-      m.makeScale(PLANT_CUBE, PLANT_CUBE, PLANT_CUBE).setPosition(
-        x * PLANT_CUBE,
-        WATER_TOP + (y + 0.5) * PLANT_CUBE,
-        z * PLANT_CUBE,
-      );
-      m.premultiply(turn).premultiply(new THREE.Matrix4().makeTranslation(p.x, 0, p.z));
-      blocks.add(name, colour, 0, m, { x: boat.x, y: boat.y });
     }
   }
 }
@@ -155,11 +125,14 @@ function skyIslandGroup(seed, look) {
 // Fountains, lamp posts and benches on park tiles without a plant.
 function addFeatures(blocks, view, seed, look, planted) {
   const m = new THREE.Matrix4();
-  for (const feature of parkFeatures(view.g, view.seed, planted))
+  for (const feature of parkFeatures(view.g, view.seed, planted)) {
+    const cell = view.g[feature.y * W + feature.x];
+    if (cell?.noFeature || cell?.noPlant) continue;
     for (const c of featureCubes(feature, look.water)) {
       m.makeScale(c.s, c.s, c.s).setPosition(c.x - W / 2, GROUND + c.y + c.s / 2, c.z - H / 2);
       blocks.add(c.mat, c.c, 0, m, { x: feature.x, y: feature.y });
     }
+  }
 }
 
 // The street's structures, cube by cube. Clicking a cube picks the map tile it stands over.
@@ -188,15 +161,115 @@ function offsetBlocks(blocks, dx, dy) {
 }
 
 // One street in full: ground columns, structures, parks, boats. Returns the standing height of building tiles.
-// Road furniture (game/roads.js): markings, kerbs, lamps, traffic lights, pier posts and railings.
 function addRoadBoxes(blocks, boxes, rows) {
-  const m = new THREE.Matrix4();
+  const m = new THREE.Matrix4(),
+    turn = new THREE.Matrix4(),
+    tilt = new THREE.Matrix4();
   for (const b of boxes) {
     const tx = Math.floor(b.x),
       ty = Math.floor(b.z);
     const tile = tx >= 0 && tx < W && ty >= 0 && ty < rows ? { x: tx, y: ty } : null;
-    m.makeScale(b.w, b.h, b.d).setPosition(b.x - W / 2, GROUND + b.y + b.h / 2, b.z - rows / 2);
+    m.makeTranslation(b.x - W / 2, GROUND + b.y + b.h / 2, b.z - rows / 2);
+    if (b.yaw !== undefined)
+      m.multiply(turn.makeRotationY(-b.yaw)).multiply(tilt.makeRotationZ(b.pitch ?? 0));
+    m.scale(new THREE.Vector3(b.w, b.h, b.d));
     blocks.add(b.mat, b.c, 0, m, tile);
+  }
+}
+
+// Smooth curved corner curb returns, asphalt fillets and painted turning guide lines at road intersections.
+// Only built on asphalt or concrete roads in civilized streets, never in rough/natural streets or dirt trails.
+function addIntersectionCurves(blocks, g, civ = 0) {
+  if (civ === null) return;
+  if (
+    g.some(
+      (c) =>
+        c.n === NAMES.road &&
+        (c.label === 'trail' || c.label === 'dirt' || c.label === 'wilds' || c.c === '#8a7350'),
+    )
+  )
+    return;
+  const rows = g.length / W;
+  const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= rows ? null : g[y * W + x]);
+  const isPavedRoad = (x, y) => {
+    const c = at(x, y);
+    return (
+      c &&
+      c.n === NAMES.road &&
+      c.label !== 'trail' &&
+      c.label !== 'dirt' &&
+      c.label !== 'wilds' &&
+      c.c !== '#8a7350'
+    );
+  };
+  const m = new THREE.Matrix4(),
+    turn = new THREE.Matrix4();
+  const R = KERB_W; // curb return radius matching the sidewalk width (25% of a 2-lane road)
+  const R_GUIDE = 0.85; // turn guide arc radius on the intersection asphalt
+  const SLICES = 8;
+
+  for (let y = 1; y < rows; y++) {
+    for (let x = 1; x < W; x++) {
+      // Check 4 corner quadrants meeting at grid vertex (x, y)
+      const quadrants = [
+        { dx: 1, dy: 1, wx: x - 1, wy: y - 1, rx: x, ry: y - 1, rz: x - 1, rzy: y },
+        { dx: -1, dy: 1, wx: x, wy: y - 1, rx: x - 1, ry: y - 1, rz: x, rzy: y },
+        { dx: 1, dy: -1, wx: x - 1, wy: y, rx: x, ry: y, rz: x - 1, rzy: y - 1 },
+        { dx: -1, dy: -1, wx: x, wy: y, rx: x - 1, ry: y, rz: x, rzy: y - 1 },
+      ];
+
+      for (const { dx, dy, wx, wy, rx, ry, rz, rzy } of quadrants) {
+        const walk = at(wx, wy);
+        if (!walk || walk.n === NAMES.road || walk.n === NAMES.water) continue;
+        if (!isPavedRoad(rx, ry) || !isPavedRoad(rz, rzy)) continue;
+
+        const tile = { x: wx, y: wy };
+        const curbW = KERB_W;
+        const curbH = KERB_H;
+        const centerR = R - curbW / 2;
+
+        // 1) Curved curb return arc in stone joining the two trimmed straight sidewalks tangentially
+        for (let s = 0; s < SLICES; s++) {
+          const th = ((s + 0.5) / SLICES) * (Math.PI / 2);
+          const cx = x - dx * R + dx * centerR * Math.cos(th);
+          const cz = y - dy * R + dy * centerR * Math.sin(th);
+          const yaw = Math.atan2(dy * Math.cos(th), -dx * Math.sin(th));
+          const arcLen = Math.max(0.08, centerR * (Math.PI / 2 / SLICES) + 0.04);
+
+          m.makeTranslation(cx - W / 2, GROUND + curbH / 2, cz - rows / 2)
+            .multiply(turn.makeRotationY(-yaw))
+            .scale(new THREE.Vector3(arcLen, curbH, curbW));
+          blocks.add('stone', '#b9b6ad', 0, m, tile);
+
+          // 2) Smooth asphalt fillet rounding the outer road corner up to the curved stone curb
+          const outerR = Math.max(0.02, R - curbW);
+          const px = x - dx * R + dx * outerR * Math.cos(th);
+          const pz = y - dy * R + dy * outerR * Math.sin(th);
+          const distToApex = Math.hypot(x - px, y - pz);
+          if (distToApex > 0.02) {
+            const midX = (px + x) / 2;
+            const midZ = (pz + y) / 2;
+            const filletYaw = Math.atan2(y - pz, x - px);
+            m.makeTranslation(midX - W / 2, GROUND + 0.008 / 2, midZ - rows / 2)
+              .multiply(turn.makeRotationY(-filletYaw))
+              .scale(new THREE.Vector3(distToApex + 0.02, 0.008, arcLen * 1.15));
+            blocks.add('plain', '#4a4a52', 0, m, tile);
+          }
+        }
+
+        // 3) Curved painted white turn guide dashes out on the road intersection
+        for (let s = 0; s < SLICES; s += 2) {
+          const th = ((s + 0.5) / SLICES) * (Math.PI / 2);
+          const gx = x - dx * R + dx * R_GUIDE * Math.cos(th);
+          const gz = y - dy * R + dy * R_GUIDE * Math.sin(th);
+          const yaw = Math.atan2(dy * Math.cos(th), -dx * Math.sin(th));
+          m.makeTranslation(gx - W / 2, GROUND + 0.01 / 2, gz - rows / 2)
+            .multiply(turn.makeRotationY(-yaw))
+            .scale(new THREE.Vector3(0.18, 0.01, 0.04));
+          blocks.add('plain', '#f2f2ee', 0, m, null);
+        }
+      }
+    }
   }
 }
 
@@ -213,20 +286,23 @@ function addPierTile(blocks, p, tile, water) {
 // a subway station (its stairs and skylights fill them).
 function addStreet(blocks, view, seed, civ, live = false, open = new Set()) {
   const look = view.look || streetLook(seed);
-  const { structures, tops } = streetStructures(view.g, seed, civ);
+  const mapSeed = view.seed || seed;
+  const { structures, tops } = streetStructures(view.g, mapSeed, civ);
+  const stations = stationFootprints(view.g, mapSeed, civ);
   const roads = streetRoads(view.g, seed, { live });
   const m = new THREE.Matrix4();
   for (const col of streetColumns(view.g, seed)) {
     const p = tileToWorld(col.x, col.y);
     const variant = tileVariant(col.x, col.y);
     const tile = { x: col.x, y: col.y };
-    if (open.has(col.y * W + col.x)) continue;
-    if (roads.piers.has(col.y * W + col.x)) {
+    const idx = col.y * W + col.x;
+    if (open.has(idx)) continue;
+    if (roads.piers.has(idx)) {
       addPierTile(blocks, p, tile, look.water);
       continue;
     }
-    const built = col.n === NAMES.bld;
-    const h = built ? GROUND : col.h; // structures stand on a plaza at ground level
+    const built = col.n === NAMES.bld || stations.has(idx);
+    const h = built ? GROUND : col.h; // structures and station buildings stand on a plaza at ground level
     for (let level = 0; level < h; level++) {
       const top = level === h - 1;
       const [name, colour] = !top ? [SOIL, ''] : built ? PLAZA : [col.n, col.c];
@@ -236,8 +312,9 @@ function addStreet(blocks, view, seed, civ, live = false, open = new Set()) {
   }
   addStructures(blocks, structures, view.g.length / W);
   addRoadBoxes(blocks, roads.boxes, view.g.length / W);
-  addFeatures(blocks, view, seed, look, addPlants(blocks, view, seed, look, open));
-  addBoats(blocks, view, seed, look);
+  addIntersectionCurves(blocks, view.g, civ);
+  const blockedPlants = stations.size ? new Set([...open, ...stations.keys()]) : open;
+  addFeatures(blocks, view, seed, look, addPlants(blocks, view, seed, look, blockedPlants));
   return { tops, movers: structures.flatMap((s) => s.movers), lights: roads.lights };
 }
 
@@ -373,6 +450,51 @@ function seeThrough(world, on) {
   });
 }
 
+// Translucent geodesic biodomes and subsea transit conduit tubes for underwater cities.
+function underwaterDomeGroup(rows) {
+  const group = new THREE.Group();
+  const domeMat = new THREE.MeshLambertMaterial({
+    color: 0x4fc3f7,
+    transparent: true,
+    opacity: 0.38,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const ringMat = new THREE.MeshLambertMaterial({ color: 0x0288d1 });
+  const centres = [
+    { x: 12, z: 12 },
+    { x: 28, z: 12 },
+  ];
+  for (const c of centres) {
+    const wx = c.x - W / 2 + 0.5;
+    const wz = c.z - rows / 2 + 0.5;
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(6, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      domeMat,
+    );
+    dome.position.set(wx, GROUND, wz);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(6, 0.15, 8, 32), ringMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(wx, GROUND + 0.1, wz);
+    const beacon = new THREE.PointLight(0x80d8ff, 1.4, 16);
+    beacon.position.set(wx, GROUND + 3, wz);
+    group.add(dome, ring, beacon);
+  }
+  const tubeMat = new THREE.MeshLambertMaterial({
+    color: 0x81d4fa,
+    transparent: true,
+    opacity: 0.35,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const tubeGeo = new THREE.CylinderGeometry(1.2, 1.2, 8, 16, 1, true, 0, Math.PI);
+  const tube = new THREE.Mesh(tubeGeo, tubeMat);
+  tube.rotation.z = Math.PI / 2;
+  tube.position.set(20 - W / 2 + 0.5, GROUND + 0.6, 11.5 - rows / 2 + 0.5);
+  group.add(tube);
+  return group;
+}
+
 // ctx.around(ring) lists the neighbouring streets; ctx.civ is the planet's civilization level (scene.js).
 export function buildStreet(view, seed, { around: listAround = () => [], civ = 0 } = {}) {
   const look = view.look || streetLook(seed);
@@ -396,6 +518,9 @@ export function buildStreet(view, seed, { around: listAround = () => [], civ = 0
     elevatedGroup(elevatedLines(view.g, view.seed, civ), rows, GROUND),
     skyGroup(rows, GROUND),
   );
+  if (look.oceanMode === 'underwater') {
+    world.add(underwaterDomeGroup(rows));
+  }
   // the current street's highways, then the neighbours' transport out to the horizon (each interchange drawn once);
   // with neighbours drawn, the current street's main decks stop at its edges and the neighbours carry them on
   const highways = highwayGroup(view, rows, GROUND, rings[1].length ? 0 : undefined);

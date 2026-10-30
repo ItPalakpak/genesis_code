@@ -1,12 +1,16 @@
 import { describe, it, expect } from 'vitest';
-import { gen, NAMES, streetFrame } from './world.js';
-import { TRAIL } from './streetLook.js';
+import { gen, NAMES, W, H, streetFrame } from './world.js';
+import { TRAIL, streetLook, dressStreet, seaField } from './streetLook.js';
 import { roadKind } from './roads.js';
 import { VEHICLES } from './traffic.js';
 import { streetSubway, trainsAt } from './subway.js';
+import { streetStructures } from './structures.js';
 import {
   elevatedLines,
   elevatedBoxes,
+  stationBuildingBoxes,
+  stationFootprints,
+  PLATFORM,
   LEVELS,
   PYLON,
   ELEVATED_TRAIN,
@@ -131,5 +135,76 @@ describe('layers that cross', () => {
     for (const [a, b] of crossings) expect(apart(a, b)).toBe(true);
     // a suspended car hangs clear under its own beam
     expect(LEVELS.hanging.floor + ELEVATED_TRAIN.height).toBeLessThanOrEqual(LEVELS.hanging.beam);
+  });
+});
+
+describe('ground-to-station buildings and coastal setbacks', () => {
+  it('builds ground-to-platform transit buildings for elevated stations and reserves their lots from random structures', () => {
+    let totalStationsWithWings = 0;
+    for (const key of KEYS) {
+      const g = gen(0, key);
+      const lines = elevatedLines(g, key, 1);
+      const bBoxes = stationBuildingBoxes(lines, GROUND);
+      const footprints = stationFootprints(g, key, 1);
+      if (lines.some((l) => l.stations.length > 0)) {
+        expect(footprints.size).toBeGreaterThan(0);
+        expect(bBoxes.length).toBeGreaterThan(0);
+        expect(bBoxes.some((b) => Math.abs(b.y - GROUND) < 1e-6)).toBe(true);
+      }
+      for (const line of lines) {
+        const expectedRoofTop = GROUND + LEVELS[line.kind].floor + PLATFORM.roof;
+        for (const s of line.stations) {
+          if (!s.wings?.length) continue;
+          totalStationsWithWings++;
+          const reachesRoof = bBoxes.some(
+            (b) => b.kind === 'roof' && Math.abs(b.y + b.h - (expectedRoofTop + 0.08)) < 0.15,
+          );
+          expect(reachesRoof).toBe(true);
+        }
+      }
+      // Random buildings never spawn on tiles reserved by station buildings
+      const { structures } = streetStructures(g, key, 1);
+      for (const st of structures) {
+        for (let y = st.rect.y; y < st.rect.y + st.rect.h; y++) {
+          for (let x = st.rect.x; x < st.rect.x + st.rect.w; x++) {
+            expect(footprints.has(y * W + x)).toBe(false);
+          }
+        }
+      }
+    }
+    expect(totalStationsWithWings).toBeGreaterThan(0);
+  });
+
+  it('sets coastal monorails and skytrains back cleanly onto dry land away from sea water', () => {
+    const planetKey = 'road/planet';
+    const planet = gen(1, planetKey);
+    const sea = seaField(planet);
+    let checked = 0;
+    for (let py = 1; py < H - 1 && checked < 6; py++) {
+      for (let px = 0; px < W - 1 && checked < 6; px++) {
+        if (planet[py * W + px].n === NAMES.ocean) continue;
+        const nearOcean =
+          planet[py * W + px + 1]?.n === NAMES.ocean ||
+          planet[(py + 1) * W + px]?.n === NAMES.ocean ||
+          (px > 0 && planet[py * W + px - 1]?.n === NAMES.ocean) ||
+          planet[(py - 1) * W + px]?.n === NAMES.ocean;
+        if (!nearOcean) continue;
+        const key = `${planetKey}/${px},${py}`;
+        const look = streetLook(key, 'earthlike', planet[py * W + px].n);
+        const dressed = dressStreet(gen(0, key), key, look, sea);
+        const lines = elevatedLines(dressed, key, 1);
+        for (const line of lines) {
+          for (const k of line.pylons) {
+            const tx = line.axis === 'ns' ? line.road : k;
+            const ty = line.axis === 'ns' ? k : line.road;
+            if (tx >= 0 && tx < W && ty >= 0 && ty < H) {
+              expect(dressed[ty * W + tx].n).toBe(NAMES.road);
+            }
+          }
+        }
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
   });
 });

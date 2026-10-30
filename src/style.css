@@ -9,10 +9,10 @@
 .crumbs {
   display: flex;
   align-items: baseline;
-  gap: 12px;
-  padding: 8px 18px;
+  gap: 8px;
+  padding: 6px 13px;
   border-bottom: 2px solid var(--ink);
-  font-size: 0.8rem;
+  font-size: 0.56rem;
   overflow-x: auto;
   white-space: nowrap;
 }
@@ -32,7 +32,7 @@
   cursor: pointer;
   text-decoration: underline;
   text-decoration-color: var(--muted);
-  text-underline-offset: 3px;
+  text-underline-offset: 2px;
 }
 .crumb:hover {
   color: var(--accent);
@@ -41,6 +41,9 @@
 .crumb:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
+}
+.strip > div {
+  padding: 7px 13px;
 }
 
 /* Full-window realm view. The page never scrolls: the map fills the window and every control floats on top of it
@@ -109,7 +112,7 @@
   min-height: 0;
   background: color-mix(in srgb, var(--paper) 90%, transparent);
   border: 2px solid var(--ink);
-  box-shadow: 6px 6px 0 var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
 }
 .hud.hud--top {
   top: 12px;
@@ -118,23 +121,26 @@
   z-index: 20; /* its Search and Theme pop-ups open over the other panels */
   background: var(--paper);
   border: 2px solid var(--ink);
-  box-shadow: 6px 6px 0 var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
 }
 .hud--top .crumbs {
   border-bottom: 0;
 }
+.hud--top .v {
+  font-size: 0.95rem;
+}
 .hud--story,
 .hud--side {
-  top: var(--hud-top, 150px);
-  bottom: var(--hud-bottom, 110px);
+  top: var(--hud-top, 105px);
+  bottom: var(--hud-bottom, 77px);
 }
 .hud--story {
   left: 12px;
-  width: min(340px, 30vw);
+  width: min(238px, 21vw);
 }
 .hud--side {
   right: 12px;
-  width: min(380px, 32vw);
+  width: min(266px, 22.4vw);
 }
 .panel[data-folded] {
   bottom: auto;
@@ -146,8 +152,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
+  gap: 6px;
+  padding: 6px 7px;
   border-bottom: 2px solid var(--ink);
 }
 .panel[data-folded] .panel__head {
@@ -160,9 +166,9 @@
 }
 .panel__fold {
   flex: none;
-  width: 30px;
-  height: 30px;
-  font: 600 0.95rem/1 var(--mono);
+  width: 21px;
+  height: 21px;
+  font: 600 0.66rem/1 var(--mono);
   border: 2px solid var(--ink);
   background: transparent;
   color: var(--ink);
@@ -181,7 +187,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 14px;
+  padding: 10px;
 }
 .panel__body.box {
   border: 0;
@@ -189,13 +195,13 @@
 .tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 3px;
 }
 .tab {
-  font: 600 0.7rem/1 var(--mono);
-  letter-spacing: 0.1em;
+  font: 600 0.49rem/1 var(--mono);
+  letter-spacing: 0.07em;
   text-transform: uppercase;
-  padding: 8px 10px;
+  padding: 6px 7px;
   border: 2px solid var(--ink);
   background: transparent;
   color: var(--ink);
@@ -210,9 +216,10 @@
   display: none; /* the Story tab only exists in the phone's bottom sheet */
 }
 .pane__k {
-  margin: 16px 0 10px;
+  margin: 11px 0 7px;
   font-family: var(--mono);
   font-weight: 400;
+  font-size: 0.48rem;
 }
 
 /* Control bar along the bottom, under the side panels, with the hover hint above it */
@@ -223,7 +230,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   pointer-events: none; /* the gaps round the bar let clicks through to the map */
 }
 .hud--controls > * {
@@ -232,7 +239,8 @@
 .play__hint {
   max-width: 100%;
   margin: 0;
-  padding: 4px 10px;
+  padding: 3px 7px;
+  font-size: 0.56rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -247,25 +255,26 @@
   flex-wrap: wrap;
   justify-content: center;
   align-items: center;
-  gap: 10px 16px;
-  padding: 10px 14px;
+  gap: 7px 11px;
+  padding: 7px 10px;
   background: color-mix(in srgb, var(--paper) 90%, transparent);
   border: 2px solid var(--ink);
-  box-shadow: 6px 6px 0 var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
 }
 .pad {
   display: grid;
-  grid-template-columns: repeat(3, 40px);
-  gap: 4px;
+  grid-template-columns: repeat(3, 28px);
+  gap: 3px;
 }
 .pad .btn {
-  padding: 8px 0;
+  padding: 5px 0;
 }
 .tempo {
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex: 1 1 180px;
+  gap: 7px;
+  flex: 1 1 126px;
+  font-size: 0.56rem;
 }
 .tempo input {
   flex: 1;
@@ -274,13 +283,33 @@
 }
 .tempo b {
   font-variant-numeric: tabular-nums;
+  font-size: 0.6rem;
+}
+
+/* Common HUD buttons and kit scaling (70% scale) */
+.btn,
+.toggle {
+  font: 600 0.52rem/1 var(--mono);
+  letter-spacing: 0.08em;
+  padding: 7px 8px;
+}
+.k {
+  font-size: 0.48rem;
+  letter-spacing: 0.11em;
+}
+.sel {
+  font: 500 0.59rem var(--mono);
+  padding: 6px 7px;
+}
+.small {
+  font-size: 0.56rem;
 }
 
 /* Buttons */
 .btnrow {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
 }
 .btn--primary {
   background: var(--accent);
@@ -324,7 +353,7 @@
     display: none;
   }
   .hud-page[data-sheet='story'] .hud--side {
-    bottom: calc(var(--hud-bottom, 110px) + 34dvh - 2px);
+    bottom: calc(var(--hud-bottom, 77px) + 34dvh - 2px);
     max-height: none;
   }
   .hud-page[data-sheet='story'] #side-body {
@@ -341,28 +370,28 @@
     grid-template-columns: auto 1fr;
     align-items: center;
     width: 100%;
-    padding: 8px;
-    gap: 8px;
+    padding: 6px;
+    gap: 6px;
   }
   .play__nav .btnrow {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 4px;
+    gap: 3px;
   }
   .play__nav .btn {
-    padding: 8px 6px;
-    font-size: 0.66rem;
-    letter-spacing: 0.06em;
+    padding: 6px 4px;
+    font-size: 0.46rem;
+    letter-spacing: 0.04em;
   }
   .pad {
-    grid-template-columns: repeat(3, 32px);
+    grid-template-columns: repeat(3, 22px);
   }
   .tempo {
     grid-column: 1 / -1;
   }
   .stage {
     place-items: start center; /* the 2D map sits just under the top bar, clear of the sheet */
-    padding-top: var(--hud-top, 140px);
+    padding-top: var(--hud-top, 98px);
   }
   /* the bottom sheet takes the bottom, so the minimap sits top-right under the top bar */
   .hud-page {
@@ -379,57 +408,59 @@
 }
 /* Dossier (side card and tooltip) */
 #card {
-  font-size: 0.86rem;
+  font-size: 0.6rem;
 }
 .dossier__name {
-  font: 800 1.15rem/1.15 var(--display);
+  font: 800 0.8rem/1.15 var(--display);
   font-stretch: 108%;
   text-transform: uppercase;
 }
 .dossier__swatch {
   display: inline-block;
-  width: 12px;
-  height: 12px;
+  width: 8px;
+  height: 8px;
   border: 2px solid var(--ink);
-  margin-right: 8px;
+  margin-right: 6px;
   vertical-align: -1px;
 }
 .dossier__meta {
   color: var(--muted);
+  font-size: 0.56rem;
 }
 .dossier__note {
   display: block;
-  margin-top: 10px;
+  margin-top: 7px;
   color: var(--muted);
+  font-size: 0.56rem;
 }
 .dossier__power {
   font-family: var(--mono);
-  font-size: 0.8rem;
+  font-size: 0.56rem;
 }
 .factions {
   list-style: none;
-  margin: 6px 0 0;
+  margin: 4px 0 0;
   padding: 0;
 }
 .factions__item + .factions__item {
-  margin-top: 8px;
+  margin-top: 6px;
 }
 .card__rule {
   border: 0;
   border-top: 2px solid var(--ink);
-  margin: 12px 0;
+  margin: 8px 0;
 }
 .bars--mini {
-  gap: 6px;
-  margin-top: 10px;
+  gap: 4px;
+  margin-top: 7px;
 }
 .bars--mini .row {
-  grid-template-columns: 84px 1fr 26px;
-  gap: 8px;
-  font-size: 0.74rem;
+  grid-template-columns: 59px 1fr 18px;
+  gap: 6px;
+  font-size: 0.52rem;
 }
 .bars--mini .track {
-  height: 10px;
+  height: 7px;
 }
 .bars--mini .row > span:last-child {
   text-align: right;
@@ -439,18 +470,27 @@
   color: var(--muted);
 }
 #tip {
-  width: 270px;
+  width: 190px;
+  padding: 6px 7px;
+  font: 500 0.56rem/1.45 var(--mono);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+#tip b {
+  font-size: 0.7rem;
+}
+#tip strong {
+  font-size: 0.62rem;
 }
 
 /* Story log (under the map) */
 .log {
-  padding: 14px 16px;
+  padding: 10px 11px;
 }
 
 /* The book: chapters, paragraphs and system notes (ui/log.js) */
 .book__chapter {
-  margin: 26px 0 14px;
-  padding-top: 14px;
+  margin: 18px 0 10px;
+  padding-top: 10px;
   border-top: 2px solid var(--ink);
 }
 .book__chapter:first-child {
@@ -459,30 +499,30 @@
   border-top: 0;
 }
 .book__chapter .k {
-  margin: 0 0 4px;
+  margin: 0 0 3px;
 }
 .book__title {
-  font-size: 1.25rem;
+  font-size: 0.88rem;
   font-stretch: 108%;
   line-height: 1.15;
   letter-spacing: -0.01em;
   margin: 0;
 }
 .book__p {
-  margin: 0 0 1em;
+  margin: 0 0 0.7em;
   max-width: 68ch;
-  font-size: 0.86rem;
-  line-height: 1.75;
+  font-size: 0.6rem;
+  line-height: 1.6;
 }
 /* the newest paragraph: a quiet accent rule instead of recolouring the text */
 .book__p:last-of-type {
-  border-left: 3px solid var(--accent);
-  padding-left: 12px;
-  margin-left: -15px;
+  border-left: 2px solid var(--accent);
+  padding-left: 8px;
+  margin-left: -11px;
 }
 .book__note {
-  margin: 0 0 1em;
-  font-size: 0.74rem;
+  margin: 0 0 0.7em;
+  font-size: 0.52rem;
   color: var(--muted);
   letter-spacing: 0.04em;
 }
@@ -492,31 +532,33 @@
 
 /* Add character dialog: the theme panel look (2px ink, offset shadow) */
 .dlg {
-  width: min(360px, calc(100vw - 32px));
+  width: min(280px, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
-  padding: 18px;
+  padding: 13px;
   background: var(--paper);
   color: var(--ink);
   border: 2px solid var(--ink);
-  box-shadow: 6px 6px 0 var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
+  font-size: 0.6rem;
 }
 .dlg::backdrop {
   background: rgba(10, 8, 6, 0.5);
 }
 .dlg__form {
   display: grid;
-  gap: 12px;
+  gap: 8px;
 }
 .dlg__title {
-  font-size: 1.3rem;
+  font-size: 0.95rem;
   font-stretch: 108%;
 }
 .dlg__note {
-  margin: -6px 0 0;
+  margin: -4px 0 0;
+  font-size: 0.56rem;
 }
 .dlg__field {
   display: grid;
-  gap: 6px;
+  gap: 4px;
 }
 .dlg__field--inline {
   grid-template-columns: auto 1fr;
@@ -525,29 +567,29 @@
 .dlg__stats {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px 14px;
+  gap: 4px 10px;
   margin: 0;
-  padding: 10px 12px 12px;
+  padding: 7px 8px 8px;
   border: 2px solid var(--ink);
 }
 .dlg__stats legend {
-  padding: 0 6px;
+  padding: 0 4px;
   margin: 0;
 }
 .dlg__stat {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 10px;
-  font-size: 0.84rem;
+  gap: 7px;
+  font-size: 0.59rem;
 }
 .dlg__stat .sel {
-  width: 58px;
-  padding: 5px 8px;
+  width: 44px;
+  padding: 4px 6px;
 }
 .dlg__colour {
-  width: 56px;
-  height: 32px;
+  width: 40px;
+  height: 24px;
   padding: 2px;
   border: 2px solid var(--ink);
   background: var(--paper);
@@ -556,7 +598,7 @@
   min-height: 1.2em;
   margin: 0;
   color: var(--bad);
-  font-size: 0.8rem;
+  font-size: 0.56rem;
 }
 .dlg__actions {
   justify-content: flex-end;
@@ -565,28 +607,28 @@
 /* Realm panel */
 .realm__mv {
   display: grid;
-  gap: 6px;
-  margin-bottom: 10px;
+  gap: 4px;
+  margin-bottom: 7px;
 }
 .realm__row {
-  margin-bottom: 14px;
+  margin-bottom: 10px;
 }
 .realm__card {
   display: grid;
-  gap: 4px;
-  font-size: 0.86rem;
+  gap: 3px;
+  font-size: 0.6rem;
 }
 .realm__card + .realm__card {
-  margin-top: 12px;
+  margin-top: 8px;
 }
 .realm__card .k {
   margin: 0;
 }
 .realm__card .btnrow {
-  margin-top: 8px;
+  margin-top: 6px;
 }
 .realm__desc {
-  margin: 4px 0 0;
+  margin: 3px 0 0;
   white-space: pre-line; /* keep line breaks from the description */
   overflow-wrap: anywhere;
 }
@@ -594,9 +636,9 @@
   display: none;
 }
 .realm__civ {
-  margin: 6px 0 0;
+  margin: 4px 0 0;
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.56rem;
 }
 .realm__civ:empty {
   display: none;
@@ -608,23 +650,76 @@
 
 /* Search panel (top strip, next to Theme) */
 .tcell {
-  gap: 8px;
+  gap: 6px;
+  position: relative;
+}
+.tpanel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 40;
+  width: min(calc(100vw - 40px), 308px);
+  background: var(--paper);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
+  padding: 10px;
+  font-size: 0.56rem;
+}
+.tpanel .k {
+  margin: 0 0 6px;
+}
+.tnote {
+  margin: 8px 0 0;
+  font-size: 0.56rem;
+}
+.tmode {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border: 2px solid var(--ink);
+  margin-bottom: 11px;
+}
+.tmode button {
+  font: 600 0.52rem var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+.tpal {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+.tp {
+  padding: 4px;
+  gap: 4px;
+}
+.tp b {
+  font-size: 0.46rem;
+}
+.pv i {
+  height: 24px;
 }
 .spanel__field {
   display: grid;
-  gap: 6px;
+  gap: 4px;
 }
 .spanel__field .sel {
   width: 100%;
 }
 .spanel__note {
-  margin: 8px 0;
+  margin: 6px 0;
+  font-size: 0.56rem;
 }
 .sres {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: min(360px, 60vh);
+  max-height: min(252px, 50vh);
   overflow-y: auto;
   border-top: 2px solid var(--ink);
 }
@@ -632,13 +727,13 @@
   display: grid;
   gap: 2px;
   width: 100%;
-  padding: 8px 10px;
+  padding: 6px 7px;
   border: 0;
   border-bottom: 1px solid var(--grid);
   background: none;
   color: var(--ink);
   font: inherit;
-  font-size: 0.82rem;
+  font-size: 0.57rem;
   text-align: left;
   cursor: pointer;
 }
@@ -653,7 +748,7 @@
   color: var(--paper);
 }
 .sres__item b {
-  font: 800 0.98rem/1.2 var(--display);
+  font: 800 0.69rem/1.2 var(--display);
   font-stretch: 108%;
   text-transform: uppercase;
 }

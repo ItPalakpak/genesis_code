@@ -9,7 +9,17 @@
 // bottom level y above the street ground, size w × h × d in blocks (1 block = 3 m), plus the set of pier tiles.
 // With `live`, traffic light bulbs are left out of the boxes and listed in `lights` instead, so a view can switch
 // them on and off with the signal cycle (game/traffic.js).
-import { hs, NAMES, W, streetFrame, roadAt, roadLane, ROAD_EVERY_X, ROAD_EVERY_Y } from './world.js';
+import {
+  hs,
+  NAMES,
+  W,
+  streetFrame,
+  roadAt,
+  roadLane,
+  ROAD_EVERY_X,
+  ROAD_EVERY_Y,
+  SIDE_WIDTH,
+} from './world.js';
 
 const PAINT = ['plain', '#f2f2ee'];
 const KERB = ['stone', '#b9b6ad'];
@@ -23,7 +33,7 @@ export const SIGNALS = ['#d23a2a', '#e8b030', '#3aa04a']; // red, amber, green: 
 
 const LINE = 0.04; // a 12 cm painted line
 const DASH = 0.3; // 0.9 m dashes, two to a tile
-const KERB_W = 1 / 3; // 1 m sidewalk
+export const KERB_W = SIDE_WIDTH * 0.25; // 25% of a 2-lane road (0.5 tiles) sidewalk on each side
 export const KERB_H = 0.05; // 15 cm kerb
 const LAMP_EVERY = 4; // tiles between street lamps (12 m)
 const LAMP_H = 2.5; // 7.5 m lamp post
@@ -56,15 +66,13 @@ export function roadKind(gx, gy) {
   return null;
 }
 
-// The step from an outer lane tile to the tile beside the road on its side, or null for an inner lane.
-const outward = ({ dir, lane, width }) => {
-  if (lane !== 0 && lane !== width - 1) return null;
-  const sign = lane === 0 ? -1 : 1;
-  return dir === 'ns' ? [sign, 0] : [0, sign];
-};
-
 export function streetRoads(g, seed, { live = false } = {}) {
-  if (g.some((cell) => cell.n === NAMES.road && cell.label === 'trail'))
+  if (
+    g.some(
+      (cell) =>
+        cell.n === NAMES.road && (cell.label === 'trail' || cell.label === 'dirt' || cell.c === '#8a7350'),
+    )
+  )
     return { boxes: [], piers: new Set(), lights: [] }; // trails: no markings
   const frame = streetFrame(seed);
   const h = g.length / W;
@@ -82,14 +90,24 @@ export function streetRoads(g, seed, { live = false } = {}) {
     const gx = frame.gx0 + x,
       gy = frame.gy0 + y;
     if (cell.n === NAMES.road) {
+      let hasWaterNeighbour = false;
+      for (const [dx, dy] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ]) {
+        if (isWater(x + dx, y + dy)) {
+          hasWaterNeighbour = true;
+          piers.add(i);
+          addPierEdge(boxes, x, y, dx, dy);
+        }
+      }
+      if (hasWaterNeighbour) {
+        box(boxes, CONCRETE, x + 0.5, -1, y + 0.5, 0.3, 1 - DECK_THICK, 0.3);
+      }
       const kind = roadKind(gx, gy);
       if (!kind || kind.dir === 'junction') return;
-      const out = outward(kind);
-      if (out && isWater(x + out[0], y + out[1])) {
-        piers.add(i);
-        addPier(boxes, x, y, kind, out);
-        return;
-      }
       const ns = kind.dir === 'ns';
       const [ax, ay] = ns ? [0, 1] : [1, 0]; // along the road
       const nearJunction = [1, -1].some((s) => kindAt(x + ax * s, y + ay * s)?.dir === 'junction');
@@ -107,9 +125,17 @@ export function streetRoads(g, seed, { live = false } = {}) {
       [0, 1],
       [0, -1],
     ]) {
+      const roadCell = at(x + dx, y + dy);
+      if (roadCell?.label === 'trail' || roadCell?.label === 'dirt' || roadCell?.c === '#8a7350') continue;
       const road = kindAt(x + dx, y + dy);
       if (!road) continue;
-      addSidewalk(boxes, x, y, dx, dy);
+      const trimStart = dx
+        ? Boolean(kindAt(x, y - 1) && kindAt(x + dx, y - 1))
+        : Boolean(kindAt(x - 1, y) && kindAt(x - 1, y + dy));
+      const trimEnd = dx
+        ? Boolean(kindAt(x, y + 1) && kindAt(x + dx, y + 1))
+        : Boolean(kindAt(x + 1, y) && kindAt(x + 1, y + dy));
+      addSidewalk(boxes, x, y, dx, dy, trimStart, trimEnd);
       const along = dx ? gy : gx;
       if (road.dir !== 'junction' && ((along % LAMP_EVERY) + LAMP_EVERY) % LAMP_EVERY === 0)
         addLamp(boxes, x, y, dx, dy);
@@ -148,11 +174,17 @@ function addCrossing(out, x, y, ns) {
     else box(out, PAINT, x + 0.5, 0, y + s, 0.8, 0.01, 0.16);
 }
 
-// A 1 m kerbed strip along the tile edge facing the road at (dx, dy).
-function addSidewalk(out, x, y, dx, dy) {
-  const cx = dx ? x + (dx > 0 ? 1 - KERB_W / 2 : KERB_W / 2) : x + 0.5;
-  const cz = dy ? y + (dy > 0 ? 1 - KERB_W / 2 : KERB_W / 2) : y + 0.5;
-  box(out, KERB, cx, 0, cz, dx ? KERB_W : 1, KERB_H, dy ? KERB_W : 1);
+// A kerbed strip (25% of a 2-lane road) along the tile edge facing the road at (dx, dy), inset at road-intersection
+// corners so curved stone curb returns join tangentially without straight corners poking through.
+const CORNER_TRIM = KERB_W - 0.02;
+function addSidewalk(out, x, y, dx, dy, trimStart = false, trimEnd = false) {
+  const s0 = trimStart ? CORNER_TRIM : 0;
+  const s1 = trimEnd ? 1 - CORNER_TRIM : 1;
+  const span = s1 - s0;
+  const mid = (s0 + s1) / 2;
+  const cx = dx ? x + (dx > 0 ? 1 - KERB_W / 2 : KERB_W / 2) : x + mid;
+  const cz = dy ? y + (dy > 0 ? 1 - KERB_W / 2 : KERB_W / 2) : y + mid;
+  box(out, KERB, cx, 0, cz, dx ? KERB_W : span, KERB_H, dy ? KERB_W : span);
 }
 
 // A street lamp at the kerb, its arm reaching out over the road.
@@ -180,24 +212,21 @@ function addTrafficLight(out, x, y, dx, dy, live) {
   else bulbs.forEach((b, k) => box(out, ['plain', SIGNALS[k]], b.x, b.y, b.z, 0.06, 0.06, 0.06));
 }
 
-// A bridge lane: concrete piers down into the water and a steel railing on a low concrete parapet along the open
-// side. The deck itself (BRIDGE_DECK) is drawn by the street builder in place of asphalt.
-function addPier(out, x, y, { dir }, [ox, oy]) {
-  const ns = dir === 'ns';
-  const edgeX = ox ? x + (ox > 0 ? 0.95 : 0.05) : null,
-    edgeZ = oy ? y + (oy > 0 ? 0.95 : 0.05) : null;
-  // a pier in the middle of the tile, from the bottom of the water up to the deck
-  box(out, CONCRETE, x + 0.5, -1, y + 0.5, 0.3, 1 - DECK_THICK, 0.3);
-  if (ns) {
+// A seawall barrier and railing along a road edge facing water: concrete parapet and steel railing
+function addPierEdge(out, x, y, dx, dy) {
+  const edgeX = dx ? x + (dx > 0 ? 0.95 : 0.05) : null,
+    edgeZ = dy ? y + (dy > 0 ? 0.95 : 0.05) : null;
+  if (dx !== 0) {
     box(out, CONCRETE, edgeX, 0, y + 0.5, 0.06, 0.1, 1); // parapet
-    box(out, STEEL, edgeX, RAIL_H - 0.03, y + 0.5, 0.04, 0.03, 1);
-  } else {
-    box(out, CONCRETE, x + 0.5, 0, edgeZ, 1, 0.1, 0.06);
-    box(out, STEEL, x + 0.5, RAIL_H - 0.03, edgeZ, 1, 0.03, 0.04);
-  }
-  for (const s of [0.1, 0.5, 0.9]) {
-    const px = edgeX ?? x + s,
-      pz = edgeZ ?? y + s;
-    box(out, STEEL, px, 0.1, pz, 0.03, RAIL_H - 0.1, 0.03); // railing posts
+    box(out, STEEL, edgeX, RAIL_H - 0.03, y + 0.5, 0.04, 0.03, 1); // railing
+    for (const s of [0.1, 0.5, 0.9]) {
+      box(out, STEEL, edgeX, 0.1, y + s, 0.03, RAIL_H - 0.1, 0.03); // posts
+    }
+  } else if (dy !== 0) {
+    box(out, CONCRETE, x + 0.5, 0, edgeZ, 1, 0.1, 0.06); // parapet
+    box(out, STEEL, x + 0.5, RAIL_H - 0.03, edgeZ, 1, 0.03, 0.04); // railing
+    for (const s of [0.1, 0.5, 0.9]) {
+      box(out, STEEL, x + s, 0.1, edgeZ, 0.03, RAIL_H - 0.1, 0.03); // posts
+    }
   }
 }

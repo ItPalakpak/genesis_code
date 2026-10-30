@@ -5,7 +5,13 @@
 // ring only the structure. Neighbouring cars drive straight through: ramp traffic runs on the current street only.
 import * as THREE from 'three';
 import { W, H } from '../../game/world.js';
-import { elevatedLines, elevatedBoxes, ELEVATED_TRAIN, LEVELS } from '../../game/elevated.js';
+import {
+  elevatedLines,
+  elevatedBoxes,
+  stationBuildingBoxes,
+  ELEVATED_TRAIN,
+  LEVELS,
+} from '../../game/elevated.js';
 import { streetHighways, highwayBoxes, crossingKey } from '../../game/highways.js';
 import { makeHighwayTraffic, stepHighway, highwaySpot } from '../../game/highwayTraffic.js';
 import { liveTraffic } from '../traffic.js';
@@ -28,7 +34,9 @@ export function horizonGroup(neighbours, civ, ground, rows, drawn = new Set()) {
       oz = n.dy * H;
     const { g, seed } = n.view;
     const rail = elevatedLines(g, seed, civ);
+    const movedWithoutTile = (list) => list.map((b) => ({ ...b, tile: undefined, x: b.x + ox, z: b.z + oz }));
     boxes.push(...moved(elevatedBoxes(rail, ground), ox, oz));
+    boxes.push(...movedWithoutTile(stationBuildingBoxes(rail, ground)));
     lines.push(...rail.map((l) => ({ ...l, offset: [ox, oz] })));
 
     const hw = streetHighways(g, seed, civ);
@@ -40,7 +48,7 @@ export function horizonGroup(neighbours, civ, ground, rows, drawn = new Set()) {
     });
     boxes.push(...moved(hwBoxes, ox, oz));
     for (const sign of signs) group.add(signMesh({ ...sign, x: sign.x + ox, z: sign.z + oz }, rows));
-    for (const c of hw.crossings) done.add(crossingKey(seed, c));
+    for (const c of [...hw.crossings, ...(hw.coastalNodes ?? [])]) done.add(crossingKey(seed, c));
     if (near && hw.lanes.length) {
       // straight through on the main lanes: no ramps, so no vehicle leaves this street's own simulation
       const lanes = hw.lanes.map((l) => ({ ...l, diverges: [] }));

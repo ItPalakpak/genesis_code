@@ -1,7 +1,30 @@
 import { describe, it, expect } from 'vitest';
-import { gen, NAMES, W, H, streetFrame, roadLane, roadAt, ROAD_EVERY_X, ROAD_EVERY_Y } from './world.js';
-import { streetLook, dressStreet, streetBoats, seaField, wildStreet } from './streetLook.js';
+import {
+  gen,
+  NAMES,
+  W,
+  H,
+  streetFrame,
+  roadLane,
+  roadAt,
+  roadStart,
+  ROAD_EVERY_X,
+  ROAD_EVERY_Y,
+} from './world.js';
+import {
+  streetLook,
+  dressStreet,
+  streetBoats,
+  seaField,
+  wildStreet,
+  openSeaStreet,
+  floatingOceanStreet,
+  underwaterOceanStreet,
+} from './streetLook.js';
 import { streetRoads } from './roads.js';
+import { streetHighways } from './highways.js';
+import { elevatedLines } from './elevated.js';
+import { streetSubway } from './subway.js';
 import { plainLook, streetLandscape } from './space.js';
 import { PLANET_TYPES, planetCities } from './planetTypes.js';
 
@@ -173,7 +196,18 @@ describe('road widths', () => {
   };
 
   it('runs main roads four tiles wide and side streets two, across and down, the same in every street', () => {
-    for (const key of ['seam/planet/3,5', 'seam/planet/17,20', 'seam/planet/39,0']) {
+    // streets picked where road i across and road j down run through them (blocks are 16–64 tiles, so many
+    // streets have no full road at all); 0 and 8 are main roads
+    const keys = [
+      [0, 0],
+      [8, 3],
+      [3, 8],
+      [16, 9],
+    ].map(
+      ([i, j]) =>
+        `seam/planet/${Math.floor((roadStart(i, 'x') + 1) / W)},${Math.floor((roadStart(j, 'y') + 1) / H)}`,
+    );
+    for (const key of keys) {
       const g = gen(0, key);
       const { gx0, gy0 } = streetFrame(key);
       const isRoad = (x, y) => g[y * W + x].n === NAMES.road;
@@ -189,7 +223,7 @@ describe('road widths', () => {
       for (const width of inside(roadCols, W).concat(inside(roadRows, H))) expect([2, 4]).toContain(width);
       for (const x of roadCols) {
         const road = roadAt(gx0 + x, ROAD_EVERY_X);
-        expect(road.width).toBe(road.index % 2 === 0 ? 4 : 2); // every second road is a main road
+        expect(road.width).toBe(road.index % 8 === 0 ? 4 : 2); // every eighth road is a main road
       }
       for (const x of roadCols) expect(roadLane(gx0 + x, ROAD_EVERY_X)).toBeGreaterThanOrEqual(0);
       for (const y of roadRows) expect(roadLane(gy0 + y, ROAD_EVERY_Y)).toBeGreaterThanOrEqual(0);
@@ -211,5 +245,108 @@ describe('streets on natural planets', () => {
 
   it('builds no cities on a planet with no civilization', () => {
     expect(planetCities(gen(1, 'wild/planet'), 'wild/planet', null)).toEqual([]);
+  });
+});
+
+describe('ocean street modes', () => {
+  const look = streetLook(KEY, 'earthlike', NAMES.ocean);
+
+  it('generates an empty ocean with tranquil open sea and excludes terrestrial transport', () => {
+    const seaLook = { ...look, oceanMode: 'open' };
+    const street = dressStreet(g, KEY, seaLook);
+    expect(share(street, NAMES.water)).toBeGreaterThanOrEqual(0.95);
+    expect(share(street, NAMES.bld)).toBe(0);
+    expect(share(street, NAMES.road)).toBe(0);
+    expect(streetHighways(street, KEY, 1).lanes).toEqual([]);
+    expect(elevatedLines(street, KEY, 1)).toEqual([]);
+    expect(streetSubway(street, KEY, 1).lines).toEqual([]);
+  });
+
+  it('generates a floating city on landmasses connected via bridges', () => {
+    const floatLook = { ...look, oceanMode: 'floating' };
+    const street = dressStreet(g, KEY, floatLook);
+    expect(share(street, NAMES.water)).toBeGreaterThan(0.5);
+    expect(share(street, NAMES.bld)).toBeGreaterThan(0);
+    expect(street.some((c) => c.label === 'bridge')).toBe(true);
+    // bridges cross open water cleanly
+    const bridgeCell = street.find((c) => c.label === 'bridge');
+    expect(bridgeCell.n).toBe(NAMES.road);
+    expect(streetHighways(street, KEY, 1).lanes).toEqual([]);
+    expect(elevatedLines(street, KEY, 1)).toEqual([]);
+  });
+
+  it('generates an underwater city with subaquatic biodomes and conduits', () => {
+    const underLook = { ...look, oceanMode: 'underwater' };
+    const street = dressStreet(g, KEY, underLook);
+    expect(share(street, NAMES.water)).toBeGreaterThan(0.5);
+    expect(street.some((c) => c.label === 'subsea habitat')).toBe(true);
+    expect(street.some((c) => c.label === 'subsea conduit')).toBe(true);
+    expect(street.some((c) => c.label === 'hydroponic dome')).toBe(true);
+    expect(streetHighways(street, KEY, 1).lanes).toEqual([]);
+    expect(elevatedLines(street, KEY, 1)).toEqual([]);
+  });
+
+  it('generates direct ocean street layouts', () => {
+    expect(share(openSeaStreet(KEY, look), NAMES.water)).toBeGreaterThanOrEqual(0.95);
+    expect(share(floatingOceanStreet(KEY, look), NAMES.water)).toBeGreaterThan(0.5);
+    expect(share(underwaterOceanStreet(KEY, look), NAMES.water)).toBeGreaterThan(0.5);
+  });
+});
+
+describe('organic coastlines and coastal ground road T-intersections', () => {
+  it('curves coastlines organically with multi-tile variation and trims jagged seaward road stubs', () => {
+    const planetKey = 'coast/planet';
+    const planet = gen(1, planetKey);
+    const sea = seaField(planet);
+    let varied = 0;
+    let checked = 0;
+    for (let py = 1; py < H - 1 && checked < 8; py++) {
+      for (let px = 0; px < W - 1 && checked < 8; px++) {
+        const here = planet[py * W + px];
+        const east = planet[py * W + px + 1];
+        if (here.n === NAMES.ocean || east.n !== NAMES.ocean) continue;
+        const key = `${planetKey}/${px},${py}`;
+        const look = streetLook(key, 'earthlike', here.n);
+        const dressed = dressStreet(gen(0, key), key, look, sea);
+        // Never creates jagged 1-tile coastal road pier strips
+        expect(dressed.some((c) => c.label === 'coastal road')).toBe(false);
+        // Measure shoreline x-position across rows: must vary organically rather than form a straight line
+        const shoreCols = [];
+        for (let y = 0; y < H; y++) {
+          let firstSea = W;
+          for (let x = 0; x < W; x++) {
+            const c = dressed[y * W + x];
+            if (c.label === look.seaLabel || c.label === 'beach') {
+              firstSea = x;
+              break;
+            }
+          }
+          shoreCols.push(firstSea);
+        }
+        const distinct = new Set(shoreCols);
+        if (distinct.size >= 4) varied++;
+        // No road tile sits directly adjacent to open sea water
+        for (let y = 0; y < H; y++) {
+          for (let x = 0; x < W; x++) {
+            if (dressed[y * W + x].n !== NAMES.road) continue;
+            for (const [dx, dy] of [
+              [1, 0],
+              [-1, 0],
+              [0, 1],
+              [0, -1],
+            ]) {
+              const nx = x + dx,
+                ny = y + dy;
+              if (nx >= 0 && nx < W && ny >= 0 && ny < H) {
+                expect(dressed[ny * W + nx].label).not.toBe(look.seaLabel);
+              }
+            }
+          }
+        }
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+    expect(varied).toBeGreaterThan(0);
   });
 });

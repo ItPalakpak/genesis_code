@@ -5,7 +5,7 @@ import { $ } from './dom.js';
 
 const KEYS = { tab: 'g_code-tab', fold: (name) => 'g_code-fold-' + name };
 const PHONE = matchMedia('(max-width: 760px)');
-const GAP = 12;
+const GAP = 8;
 const DEFAULT_TAB = 'card';
 
 const load = (key) => {

@@ -4,10 +4,10 @@
 // where two of them meet is a block corner. Walking straight on from a corner across a road is a crossing.
 // Units: map tiles and seconds. Like traffic, the crowd is animation state: built from the street, never saved.
 import { hs, rng, W, NAMES, streetFrame, roadAt, ROAD_EVERY_X, ROAD_EVERY_Y, MAIN_WIDTH } from './world.js';
-import { junctionOffset } from './roads.js';
+import { junctionOffset, KERB_W } from './roads.js';
 import { signalAt } from './traffic.js';
 
-const IN = 1 / 6; // a sidewalk line's distance in from the road's edge
+const IN = KERB_W / 2; // a sidewalk line's distance in from the road's edge (middle of the sidewalk strip)
 const BY_CIV = [24, 32, 40]; // passers-by for Type 0, Type I, Type II and up
 const PACE = [0.35, 0.55]; // walking speed range, tiles a second (about 1.0–1.65 m/s)
 const CROSS_NEEDS = 6; // seconds of red still to come before anyone steps off the kerb

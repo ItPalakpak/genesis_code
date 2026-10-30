@@ -18,11 +18,17 @@ export const REACH = 30; // the merging lanes and the land kept clear reach this
 export const LOW_REACH = 21; // anything that comes down near the ground stays this close (elevated lines run further out)
 const OFF_DECK = MAIN_HALF.zone + RAMP_W / 2 + 0.1; // a ramp this far from a highway's centre line is clear of its deck
 const STEP = 0.5; // tiles between sampled path points
+// Ramps climb at 160° and come down at 200°: 20° off level at their steepest.
+export const RAMP_ANGLE = (20 * Math.PI) / 180;
+const EASE = 0.1; // share of a height change spent easing in, and again easing out (ease below)
+
+// Tiles a ramp needs to change height by dh with withHeights' easing, so its steepest point is exactly RAMP_ANGLE.
+export const rampRun = (dh) => Math.abs(dh) / (1 - EASE) / Math.tan(RAMP_ANGLE);
 
 // --- path building: segments that keep the heading smooth -------------------------------------------------------
 
 // A pen in the (u, w) frame: heading th (0 = +u, turning right towards +w is positive).
-function pen(u, w, th = 0) {
+export function pen(u, w, th = 0) {
   const pts = [{ u, w, th }];
   const at = () => pts.at(-1);
   const api = {
@@ -75,7 +81,7 @@ const distances = (pts) => {
 const ease = (k) => {
   if (k <= 0) return 0;
   if (k >= 1) return 1;
-  const e = 0.1,
+  const e = EASE,
     v = 1 / (1 - e); // top speed, so the curve reaches 1
   if (k < e) return (v * k * k) / (2 * e);
   if (k > 1 - e) return 1 - (v * (1 - k) ** 2) / (2 * e);
@@ -83,7 +89,7 @@ const ease = (k) => {
 };
 
 // Heights along a path from keyframes [[s, h], …], eased between them. Returns points { u, w, th, h, s }.
-function withHeights(pts, keys) {
+export function withHeights(pts, keys) {
   const s = distances(pts);
   return pts.map((p, i) => {
     let h = keys[0][1];
@@ -138,23 +144,25 @@ export function stackRamps(levels) {
   const trunk = withHeights(trunkPen.pts, [[0, levels.from]]);
 
   // right turn: a quarter turn right onto the crossing highway's merging lane (at u = −merge), then its outer lane.
-  // Level while still on its own deck, at the new level before it reaches the other deck.
+  // Level while still on its own deck and through the branch split, then 20° (160°/200°) to the other deck's level.
   const r = L.right;
   const R = -LANE.merge - (split.u + r.straight);
   const rightPts = pen(split.u, split.w)
     .line(r.straight)
     .arc(R, Math.PI / 2)
     .line(r.after)
-    .shift(r.joinLen, LANE.merge - LANE.outer).pts;
+    .shift(r.joinLen, LANE.outer - LANE.merge).pts;
   const rLeave = firstWhere(rightPts, offOwn);
   const rJoin = lastWhere(rightPts, offCross);
+  const branchS = r.straight + R * r.branchAt;
+  const rStart = Math.max(rLeave, branchS + 1);
+  const rEnd = Math.min(rJoin, rStart + rampRun(levels.right - levels.from));
   const rightAll = withHeights(rightPts, [
     [0, levels.from],
-    [rLeave, levels.from],
-    [rJoin, levels.right],
+    [rStart, levels.from],
+    [rEnd, levels.right],
   ]);
   // split the right turn where the branch down leaves it (halfway round its curve)
-  const branchS = r.straight + R * r.branchAt;
   const cut = rightAll.findIndex((p) => p.s >= branchS);
   const branch = rightAll.slice(0, cut + 1);
   const right = rightAll.slice(cut).map((p) => ({ ...p, s: p.s - rightAll[cut].s }));
@@ -174,7 +182,8 @@ export function stackRamps(levels) {
   ]);
 
   // left turn: out to the right, then a left quarter turn ending outside the crossing deck at u = end, heading −w,
-  // then across the merging lane into the outer lane. Up on the flyover before it passes over either deck.
+  // then across the merging lane into the outer lane. Up on the flyover at 160° before passing over either deck,
+  // and down at 200° after clearing the middle.
   const l = L.left;
   const leftPen = pen(split.u, split.w).shift(l.outLen, l.out);
   const p1 = leftPen.pts.at(-1);
@@ -183,16 +192,23 @@ export function stackRamps(levels) {
     .line(l.after)
     .shift(l.joinLen, -(l.end - LANE.outer));
   const leftPts = leftPen.pts;
+  const lLeave = firstWhere(leftPts, offOwn);
   const overFrom = firstWhere(leftPts, (p) => !offOwn(p) || !offCross(p), l.outLen); // first over a deck
   const overTo = lastWhere(leftPts, (p) => !offOwn(p) && Math.abs(p.u) < LANE.merge - 0.6); // last over the middle
   const joinAt = lastWhere(leftPts, (p) => offCross(p) || p.u > OFF_DECK); // still off the far deck
-  const lLeave = firstWhere(leftPts, offOwn); // level until it is off its own deck
+  const overEnd = Math.max(overFrom, overTo);
+  const upRun = rampRun(levels.flyover - levels.from);
+  const downRun = rampRun(levels.flyover - levels.left);
+  const upStart = lLeave;
+  const upEnd = Math.min(overFrom, upStart + upRun);
+  const downEnd = Math.max(overTo + 1, joinAt);
+  const downStart = Math.max(overEnd, downEnd - downRun);
   const left = withHeights(leftPts, [
     [0, levels.from],
-    [lLeave, levels.from],
-    [overFrom, levels.flyover],
-    [Math.max(overFrom, overTo), levels.flyover],
-    [Math.max(overTo + 1, joinAt), levels.left],
+    [upStart, levels.from],
+    [upEnd, levels.flyover],
+    [downStart, levels.flyover],
+    [downEnd, levels.left],
   ]);
 
   return { trunk, branch, right, down, left };

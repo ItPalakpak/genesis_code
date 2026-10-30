@@ -1,5 +1,5 @@
-// Elevated highways over Type I and higher cities: one over every eighth north-south road (one every second street
-// across) and one over every sixth east-west road (about every second street down), each over a four-lane main
+// Elevated highways over Type I and higher cities: one over every sixteenth road each way (one per 16-block square
+// of the road grid, game/world.js), each over a four-lane main
 // road with two lanes each way. The north-south ones run lower (level 1), the east-west ones higher (level 2), so
 // where they cross one passes over the other; there a stack interchange (game/interchange.js) links them: merging
 // lanes widen the highway to six lanes, ramps leave and join tangentially, left turns fly over the middle, and
@@ -10,18 +10,38 @@
 // ground. Nothing here is saved.
 import {
   W,
+  H,
   NAMES,
+  P,
+  noise,
   streetFrame,
   roadLane,
   ROAD_EVERY_X,
   ROAD_EVERY_Y,
-  ROAD_AT,
+  ROAD_PERIOD,
   MAIN_WIDTH,
+  SIDE_WIDTH,
   roadIndexOf,
+  roadFloor,
   roadStart,
+  roadWidth,
+  gen,
 } from './world.js';
 import { roadKind } from './roads.js';
-import { stackRamps, FLYOVER, LANE, MAIN_HALF, RAMP_W, REACH } from './interchange.js';
+import {
+  stackRamps,
+  pen,
+  withHeights,
+  rampRun,
+  LAYOUT,
+  FLYOVER,
+  LANE,
+  MAIN_HALF,
+  RAMP_W,
+  REACH,
+} from './interchange.js';
+import { planetType, tintPlanet, planetCityClusters } from './planetTypes.js';
+import { seaField, isPlanetSeaWater } from './streetLook.js';
 
 export { FLYOVER, REACH };
 export const HIGHWAY_FROM = 1;
@@ -30,7 +50,7 @@ export const LEVEL = { ns: 6.6, ew: 8.4 };
 export const DECK = { slab: 0.2, asphalt: 0.04, parapet: 0.15, barrier: 0.25, lane: RAMP_W };
 export const ROAD_CLEAR = 23; // streets other than the two main roads are taken out this close to a crossing
 export const SPEED = { main: 7, ramp: 3.5 }; // tiles a second: about 75 and 40 km/h
-const EVERY = { ns: 8, ew: 6 }; // in roads
+const EVERY = { ns: 16, ew: 16 }; // in roads: one highway each way per 16-block square
 const TAPER = 3; // tiles over which the deck widens from four lanes to six
 const PYLON = 0.16;
 const PYLON_EVERY = 3;
@@ -40,10 +60,11 @@ const GANTRY_AT = REACH + 4; // the exit's sign gantry stands this far before th
 
 const mod = (v, n) => ((v % n) + n) % n;
 const isTrail = (g) => g.some((cell) => cell.n === NAMES.road && cell.label === 'trail');
-const EVERY_TILES = { ns: ROAD_EVERY_X, ew: ROAD_EVERY_Y };
-const roadIndex = (axis, start) => roadIndexOf(start, EVERY_TILES[axis]);
+const isWaterStreet = (g) => g.filter((cell) => cell.n === NAMES.water).length > g.length * 0.45;
+const AXIS_KEY = { ns: ROAD_EVERY_X, ew: ROAD_EVERY_Y };
+const roadIndex = (axis, start) => roadIndexOf(start, AXIS_KEY[axis]);
 const hasHighway = (axis, start) => mod(roadIndex(axis, start), EVERY[axis]) === 0;
-const PERIOD = { ns: EVERY.ns * ROAD_EVERY_X, ew: EVERY.ew * ROAD_EVERY_Y }; // planet tiles between highways
+const HIGHWAYS_PER_WRAP = ROAD_PERIOD / EVERY.ns; // north-south highways round the globe
 
 // The four ways to drive, in map tiles (y grows south). Right-hand traffic: your right of heading d is right(d).
 export const DIRS = { S: [0, 1], N: [0, -1], E: [1, 0], W: [-1, 0] };
@@ -51,34 +72,1552 @@ const right = ([dx, dy]) => [-dy, dx];
 const axisOf = ([dx]) => (dx === 0 ? 'ns' : 'ew');
 const nameOf = ([dx, dy]) => Object.keys(DIRS).find((k) => DIRS[k][0] === dx && DIRS[k][1] === dy);
 
-// The planet-wide road start (first lane) of the highway nearest planet coordinate v on `axis`. Highways run over
-// main roads (an even road index), so their roads are MAIN_WIDTH lanes wide.
-const nearestHighway = (axis, v) => {
-  const index = EVERY[axis] * Math.round((v - ROAD_AT) / PERIOD[axis]);
-  return roadStart(index, EVERY_TILES[axis]);
+// Highway number k on `axis` runs over road k × EVERY, a four-lane main corridor (MAIN_WIDTH lanes wide): its
+// planet-wide road start (first lane), the number of the highway nearest planet coordinate v, and the road starts
+// of every highway starting within [from, to].
+const highwayStart = (axis, k) => roadStart(k * EVERY[axis], AXIS_KEY[axis]);
+const nearestHighwayK = (axis, v) => {
+  const k = Math.floor(roadIndexOf(v, AXIS_KEY[axis]) / EVERY[axis]);
+  return Math.abs(highwayStart(axis, k + 1) - v) < Math.abs(highwayStart(axis, k) - v) ? k + 1 : k;
+};
+const highwaysBetween = (axis, from, to) => {
+  const starts = [];
+  for (let k = nearestHighwayK(axis, from) - 1; k <= nearestHighwayK(axis, to) + 1; k++) {
+    const s = highwayStart(axis, k);
+    if (s >= from && s <= to) starts.push(s);
+  }
+  return starts;
 };
 const HALF = MAIN_WIDTH / 2; // from a highway's road start to its centre line
 
-// The interchange centre (planet-wide, the middle of the junction) nearest planet tile (gx, gy), and how far the
-// tile's centre is from it on each axis.
-function crossingNear(gx, gy) {
-  const cx = nearestHighway('ns', gx) + HALF,
-    cy = nearestHighway('ew', gy) + HALF;
-  return { cx, cy, dx: Math.abs(gx + 0.5 - cx), dy: Math.abs(gy + 0.5 - cy) };
+const interchangeCache = new Map();
+
+// Crossings that form an interchange on the planet: exactly one per designated urban/city area,
+// placed outside the city cluster on its edge.
+export function planetInterchanges(base, civ = 1) {
+  if (civ === null || civ === undefined || civ < HIGHWAY_FROM) return [];
+  const cacheKey = `${base}:${civ}`;
+  if (interchangeCache.has(cacheKey)) return interchangeCache.get(cacheKey);
+
+  const planetG = gen(1, base);
+  const clusters = planetCityClusters(planetG, base, civ);
+  if (!clusters.length) {
+    interchangeCache.set(cacheKey, []);
+    return [];
+  }
+
+  const allCitySet = new Set(clusters.flatMap((c) => c.tiles.map((t) => t.y * W + t.x)));
+
+  // All highway crossings on the planet grid
+  const crossings = [];
+  const maxGx = W * W;
+  const maxGy = H * H;
+  for (const roadX of highwaysBetween('ns', 0, maxGx - 1)) {
+    const cx = roadX + HALF;
+    for (const roadY of highwaysBetween('ew', 0, maxGy - MAIN_WIDTH)) {
+      const cy = roadY + HALF;
+      const px = Math.floor(cx / W);
+      const py = Math.floor(cy / H);
+      crossings.push({ cx, cy, px, py, nsRoad: roadX, ewRoad: roadY });
+    }
+  }
+
+  const countOceanNeighbours = (px, py) => {
+    let count = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = (((px + dx) % W) + W) % W;
+        const ny = py + dy;
+        if (ny < 0 || ny >= H) {
+          count += 2;
+          continue;
+        }
+        const tile = planetG[ny * W + nx];
+        if (tile && (tile.n === NAMES.ocean || tile.n === NAMES.sand)) count++;
+      }
+    }
+    return count;
+  };
+
+  const result = [];
+  for (const cluster of clusters) {
+    // Crossings strictly outside the designated urban/city area, on its edge and on solid land:
+    let candidates = [];
+    for (let dist = 1; dist <= 3; dist++) {
+      candidates = crossings.filter((c) => {
+        if (allCitySet.has(c.py * W + c.px)) return false; // outside urban area
+        const tile = planetG[c.py * W + c.px];
+        if (tile && (tile.n === NAMES.ocean || tile.n === NAMES.sand)) return false; // solid land only
+        return cluster.tiles.some((t) => {
+          const dx = Math.min(Math.abs(t.x - c.px), W - Math.abs(t.x - c.px));
+          const dy = Math.abs(t.y - c.py);
+          return Math.max(dx, dy) <= dist;
+        });
+      });
+      if (candidates.length) break;
+    }
+    // Highways are 16 blocks apart, so a city with no crossing near its edge gets no interchange.
+    if (!candidates.length) continue;
+
+    // Pick exactly one interchange for this city cluster on its edge:
+    // Prioritize inland crossings with fewest ocean neighbours, then closest to city center
+    const centerGx = cluster.centre.x * W + W / 2;
+    const centerGy = cluster.centre.y * H + H / 2;
+    candidates.sort((a, b) => {
+      const penA = countOceanNeighbours(a.px, a.py);
+      const penB = countOceanNeighbours(b.px, b.py);
+      if (penA !== penB) return penA - penB;
+      const da = Math.hypot(
+        Math.min(Math.abs(a.cx - centerGx), maxGx - Math.abs(a.cx - centerGx)),
+        a.cy - centerGy,
+      );
+      const db = Math.hypot(
+        Math.min(Math.abs(b.cx - centerGx), maxGx - Math.abs(b.cx - centerGx)),
+        b.cy - centerGy,
+      );
+      return da - db || a.cx - b.cx || a.cy - b.cy;
+    });
+
+    const chosen = candidates[0];
+    if (!result.some((c) => c.cx === chosen.cx && c.cy === chosen.cy)) {
+      result.push(chosen);
+    }
+  }
+
+  interchangeCache.set(cacheKey, result);
+  return result;
+}
+
+// Every interchange that reaches into this street, as local centres.
+export function interchangeCentres(frame, rows, civ = 1) {
+  if (civ === null || civ === undefined || civ < HIGHWAY_FROM) return [];
+  if (frame.wrap === 0) {
+    const crossings = [];
+    for (const gx of highwaysBetween('ns', frame.gx0 - REACH - HALF, frame.gx0 + W + REACH))
+      for (const gy of highwaysBetween('ew', frame.gy0 - REACH - HALF, frame.gy0 + rows + REACH)) {
+        const x = gx + HALF - frame.gx0,
+          y = gy + HALF - frame.gy0;
+        if (x + REACH < 0 || x - REACH > W || y + REACH < 0 || y - REACH > rows) continue;
+        crossings.push({
+          x,
+          y,
+          nsRoad: gx - frame.gx0,
+          ewRoad: gy - frame.gy0,
+          cx: gx + HALF,
+          cy: gy + HALF,
+        });
+      }
+    return crossings;
+  }
+  const list = planetInterchanges(frame.base, civ);
+  const crossings = [];
+  for (const c of list) {
+    let dx = c.cx - frame.gx0;
+    if (frame.wrap) {
+      if (dx > frame.wrap / 2) dx -= frame.wrap;
+      else if (dx < -frame.wrap / 2) dx += frame.wrap;
+    }
+    const dy = c.cy - frame.gy0;
+    if (dx + REACH < 0 || dx - REACH > W || dy + REACH < 0 || dy - REACH > rows) continue;
+    let nsRoad = c.nsRoad - frame.gx0;
+    if (frame.wrap) {
+      if (nsRoad > frame.wrap / 2) nsRoad -= frame.wrap;
+      else if (nsRoad < -frame.wrap / 2) nsRoad += frame.wrap;
+    }
+    const ewRoad = c.ewRoad - frame.gy0;
+    crossings.push({ x: dx, y: dy, nsRoad, ewRoad, cx: c.cx, cy: c.cy });
+  }
+  return crossings;
+}
+
+const isSeaWaterCell = (cell) =>
+  Boolean(cell && cell.n === NAMES.water && cell.label && cell.label !== 'canal');
+
+const distSeg2D = (px, py, ax, ay, bx, by) => {
+  const dx = bx - ax,
+    dy = by - ay;
+  const l2 = dx * dx + dy * dy;
+  if (l2 < 1e-9) return Math.hypot(px - ax, py - ay);
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+};
+
+const wrapShiftX = (gx, frame) => {
+  if (!frame.wrap) return 0;
+  let shift = 0;
+  const lx = gx - frame.gx0;
+  while (lx + shift > frame.wrap / 2 + W / 2) shift -= frame.wrap;
+  while (lx + shift < -frame.wrap / 2 + W / 2) shift += frame.wrap;
+  return shift;
+};
+
+const localXOf = (gx, frame) => gx + wrapShiftX(gx, frame) - frame.gx0;
+
+const COASTAL_REACH = 15;
+// Coastal interchanges this far from a street still reach it when a curved boulevard ramp extends across a street seam.
+const NODE_REACH = 56;
+// A coastal T's left turns: their flyovers pass this far over the deck below (the second over the first), turning on
+// this radius. The stem reach leaves room for the higher one to come down at 20° after it clears the parkway.
+const T_FLY = 1.65;
+const T_TURN = 3.2;
+const T_STEM = 4.7 + rampRun(2 * T_FLY);
+const coastalNetworkCache = new Map();
+
+function buildSCurveSamples(cAxis, v0, v1, cA, cB, level) {
+  const span = v1 - v0;
+  const dc = cB - cA;
+  const n = Math.max(10, Math.ceil(span / 0.5));
+  const pts = [];
+  for (let i = 0; i <= n; i++) {
+    const k = i / n;
+    const v = v0 + span * k;
+    const c = cA + (dc * (1 - Math.cos(Math.PI * k))) / 2;
+    const dcdv = (dc * Math.PI * Math.sin(Math.PI * k)) / (2 * Math.max(1e-4, span));
+    const gx = cAxis === 'ew' ? v : c;
+    const gy = cAxis === 'ew' ? c : v;
+    const tx = cAxis === 'ew' ? 1 : dcdv;
+    const ty = cAxis === 'ew' ? dcdv : 1;
+    const tl = Math.hypot(tx, ty) || 1;
+    pts.push({ gx, gy, h: level, rx: -ty / tl, ry: tx / tl });
+  }
+  return pts;
+}
+
+// Planet-wide connected coastal highway network: pairs neighbouring highway terminations along every
+// shoreline into continuous 4-lane Coastal Parkways (straight over ground streets or smooth S-curves
+// following diagonal coasts) linking 3-way T-interchanges and 90-degree coastal corner curves across streets.
+export function planetCoastalNetwork(base, civ, isOcean) {
+  const cacheKey = `${base}:${isOcean ? 'ocean' : 'land'}:${civ}`;
+  if (coastalNetworkCache.has(cacheKey)) return coastalNetworkCache.get(cacheKey);
+
+  const rawPlanet = gen(1, base);
+  const planetG = isOcean ? tintPlanet(rawPlanet, 'ocean') : rawPlanet;
+  const wrap = W * W;
+  const maxGy = H * H;
+  const sea = seaField(planetG, wrap);
+  const seaFrame = { base, wrap };
+  const seaGrid = new Uint8Array(wrap * maxGy);
+
+  const isSeaAt = (gx, gy) => {
+    if (gy < 0 || gy >= maxGy) return true;
+    const wx = mod(gx, wrap);
+    const idx = gy * wrap + wx;
+    let v = seaGrid[idx];
+    if (v === 0) {
+      v = isPlanetSeaWater(sea, wx, gy, seaFrame) ? 2 : 1;
+      seaGrid[idx] = v;
+    }
+    return v === 2;
+  };
+
+  const nearSeaAt = (gx, gy, rad) => {
+    const x0 = Math.floor(gx - rad),
+      x1 = Math.floor(gx + rad);
+    const y0 = Math.floor(gy - rad),
+      y1 = Math.floor(gy + rad);
+    for (let ty = y0; ty <= y1; ty++) {
+      for (let tx = x0; tx <= x1; tx++) {
+        if (isSeaAt(tx, ty)) return true;
+      }
+    }
+    return false;
+  };
+
+  const stackList = planetInterchanges(base, civ);
+  const stems = [];
+
+  // 1. Scan all 20 NS highway lines (gy = 0 .. H*H - 1)
+  for (const roadX of highwaysBetween('ns', 0, wrap - 1)) {
+    const isDryK = (gy) => {
+      for (let off = 0; off < MAIN_WIDTH; off++) {
+        const gx = roadX + 1 + off;
+        if (
+          isSeaAt(gx, gy) ||
+          isSeaAt(gx + 1, gy) ||
+          isSeaAt(gx - 1, gy) ||
+          isSeaAt(gx, gy + 1) ||
+          isSeaAt(gx, gy - 1)
+        ) {
+          return false;
+        }
+      }
+      return true;
+    };
+    let cur = 0;
+    for (let gy = 0; gy <= maxGy; gy++) {
+      if (gy < maxGy && isDryK(gy)) continue;
+      if (gy - cur >= 16) {
+        stems.push({
+          id: `ns:${roadX}:${cur}`,
+          axis: 'ns',
+          roadGlobal: roadX,
+          centreGlobal: roadX + HALF,
+          gStart: cur,
+          gEnd: gy,
+          terminatesStart: cur > 0,
+          terminatesEnd: gy < maxGy,
+          fullRing: false,
+          startTerm: null,
+          endTerm: null,
+        });
+      }
+      cur = gy + 1;
+    }
+  }
+
+  // 2. Scan all 14 EW highway lines (gx = 0 .. W*W - 1, circularly wrapped)
+  for (const roadY of highwaysBetween('ew', 0, maxGy - MAIN_WIDTH)) {
+    const isDryK = (gx) => {
+      for (let off = 0; off < MAIN_WIDTH; off++) {
+        const gy = roadY + 1 + off;
+        if (
+          isSeaAt(gx, gy) ||
+          isSeaAt(gx + 1, gy) ||
+          isSeaAt(gx - 1, gy) ||
+          isSeaAt(gx, gy + 1) ||
+          isSeaAt(gx, gy - 1)
+        ) {
+          return false;
+        }
+      }
+      return true;
+    };
+    let firstSea = -1;
+    for (let gx = 0; gx < wrap; gx++) {
+      if (!isDryK(gx)) {
+        firstSea = gx;
+        break;
+      }
+    }
+    if (firstSea < 0) {
+      stems.push({
+        id: `ew:${roadY}:ring`,
+        axis: 'ew',
+        roadGlobal: roadY,
+        centreGlobal: roadY + HALF,
+        gStart: 0,
+        gEnd: wrap,
+        terminatesStart: false,
+        terminatesEnd: false,
+        fullRing: true,
+        startTerm: null,
+        endTerm: null,
+      });
+      continue;
+    }
+    let runStart = null;
+    for (let step = 1; step <= wrap; step++) {
+      const k = firstSea + step;
+      const dry = step < wrap && isDryK(k);
+      if (dry) {
+        if (runStart === null) runStart = k;
+      } else if (runStart !== null) {
+        const len = k - runStart;
+        if (len >= 16) {
+          const normStart = mod(runStart, wrap);
+          stems.push({
+            id: `ew:${roadY}:${normStart}`,
+            axis: 'ew',
+            roadGlobal: roadY,
+            centreGlobal: roadY + HALF,
+            gStart: normStart,
+            gEnd: normStart + len,
+            terminatesStart: true,
+            terminatesEnd: true,
+            fullRing: false,
+            startTerm: null,
+            endTerm: null,
+          });
+        }
+        runStart = null;
+      }
+    }
+  }
+
+  // 3. Build coastal termination descriptors and candidate perpendicular ground-road alignments
+  const terms = [];
+  const makeTerm = (stem, isEnd) => {
+    const ns = stem.axis === 'ns';
+    const d = isEnd ? (ns ? DIRS.S : DIRS.E) : ns ? DIRS.N : DIRS.W;
+    const r = right(d);
+    const shore = nameOf(d);
+    const sign = isEnd ? 1 : -1;
+    const coastEdge = isEnd ? stem.gEnd : stem.gStart;
+    const spanLen = stem.gEnd - stem.gStart;
+    const otherTerminates = isEnd ? stem.terminatesStart : stem.terminatesEnd;
+    let inlandLimit = otherTerminates ? spanLen / 2 - 1 : spanLen - 2;
+
+    for (const c of stackList) {
+      if (ns && c.nsRoad === stem.roadGlobal) {
+        const dist = isEnd ? coastEdge - c.cy : c.cy - coastEdge;
+        if (dist > 0) inlandLimit = Math.min(inlandLimit, dist - REACH - 2);
+      } else if (!ns && c.ewRoad === stem.roadGlobal) {
+        let cAlong = c.cx;
+        while (cAlong < stem.gStart - wrap / 2) cAlong += wrap;
+        while (cAlong > stem.gEnd + wrap / 2) cAlong -= wrap;
+        const dist = isEnd ? coastEdge - cAlong : cAlong - coastEdge;
+        if (dist > 0) inlandLimit = Math.min(inlandLimit, dist - REACH - 2);
+      }
+    }
+
+    const perpEvery = ns ? ROAD_EVERY_Y : ROAD_EVERY_X;
+    const maxInset = Math.min(20, inlandLimit - 4.5);
+    const validCands = [];
+    if (maxInset >= 3.3) {
+      const cFrom = Math.min(coastEdge - sign * 3.3, coastEdge - sign * maxInset);
+      const cTo = Math.max(coastEdge - sign * 3.3, coastEdge - sign * maxInset);
+      const rIdx0 = roadFloor(cFrom, perpEvery) - 1;
+      const rIdx1 = roadFloor(cTo, perpEvery) + 1;
+      const roadCands = [];
+      for (let rIdx = rIdx0; rIdx <= rIdx1; rIdx++) {
+        const cRoad = roadStart(rIdx, perpEvery) + roadWidth(rIdx) / 2;
+        const inset = sign * (coastEdge - cRoad);
+        if (inset < 3.3 || inset > maxInset) continue;
+        const ox = ns ? stem.centreGlobal : cRoad;
+        const oy = ns ? cRoad : stem.centreGlobal;
+        if (!nearSeaAt(ox, oy, 2.6)) roadCands.push({ c: cRoad, inset });
+      }
+      roadCands.sort((a, b) => a.inset - b.inset);
+      for (const rc of roadCands) validCands.push(rc.c);
+
+      if (!validCands.length) {
+        for (let inset = 3.5; inset <= maxInset; inset += 1.0) {
+          const cPos = coastEdge - sign * inset;
+          const ox = ns ? stem.centreGlobal : cPos;
+          const oy = ns ? cPos : stem.centreGlobal;
+          if (!nearSeaAt(ox, oy, 2.3)) validCands.push(cPos);
+        }
+      }
+    }
+
+    const fallbackInset = Math.min(1.8, Math.max(0.6, Math.max(2, inlandLimit) * 0.2));
+    const defaultCoast = validCands[0] ?? coastEdge - sign * fallbackInset;
+    const term = {
+      stem,
+      isEnd,
+      ns,
+      d,
+      r,
+      shore,
+      sign,
+      coastEdge,
+      posCoord: stem.centreGlobal,
+      inlandLimit,
+      validCands,
+      coastGlobal: defaultCoast,
+      lockedCoast: null,
+      canConnect: validCands.length > 0 && inlandLimit >= 6.5,
+      mode: 'boulevard',
+      parkwayRoadId: null,
+    };
+    terms.push(term);
+    return term;
+  };
+
+  for (const stem of stems) {
+    if (stem.terminatesStart) stem.startTerm = makeTerm(stem, false);
+    if (stem.terminatesEnd) stem.endTerm = makeTerm(stem, true);
+  }
+
+  // Helper: check if another parallel stem blocks a 2-period coastal bridge at perp coordinate cMid
+  const blockedByIntermediateStem = (ns, midPos, cMid) => {
+    const normMid = ns ? mod(midPos, wrap) : midPos;
+    return stems.some((s) => {
+      if ((s.axis === 'ns') !== ns || Math.abs(s.centreGlobal - normMid) > 1) return false;
+      if (s.fullRing) return true;
+      let cm = cMid;
+      if (!ns) {
+        while (cm < s.gStart - wrap / 2) cm += wrap;
+        while (cm > s.gEnd + wrap / 2) cm -= wrap;
+      }
+      return cm >= s.gStart - 4 && cm <= s.gEnd + 4;
+    });
+  };
+
+  const blockedByStack = (ns, pos0, pos1, c0, c1) => {
+    const cMin = Math.min(c0, c1) - REACH,
+      cMax = Math.max(c0, c1) + REACH;
+    return stackList.some((st) => {
+      if (ns) {
+        if (st.cy < cMin || st.cy > cMax) return false;
+        let sx = st.cx;
+        while (sx < pos0 - wrap / 2) sx += wrap;
+        while (sx > pos1 + wrap / 2) sx -= wrap;
+        return sx >= pos0 - REACH && sx <= pos1 + REACH;
+      }
+      if (st.cy < pos0 - REACH || st.cy > pos1 + REACH) return false;
+      let sx = st.cx;
+      while (sx < cMin - wrap / 2) sx += wrap;
+      while (sx > cMax + wrap / 2) sx -= wrap;
+      return sx >= cMin && sx <= cMax;
+    });
+  };
+
+  // 4. Pair consecutive terminations along each of the 4 shore orientations ('S', 'N', 'E', 'W')
+  const links = [];
+  for (const shore of ['S', 'N', 'E', 'W']) {
+    const ns = shore === 'S' || shore === 'N';
+    const hwAxis = ns ? 'ns' : 'ew';
+    const kOf = (pos) => nearestHighwayK(hwAxis, pos - HALF);
+    // Deduplicate at most one termination per posCoord closest to the open coast, sorted along posCoord
+    const byPos = new Map();
+    for (const t of terms) {
+      if (t.shore !== shore || !t.canConnect) continue;
+      const prev = byPos.get(t.posCoord);
+      if (!prev || t.sign * (t.coastEdge - prev.coastEdge) > 0) byPos.set(t.posCoord, t);
+    }
+    const list = [...byPos.values()].sort((a, b) => a.posCoord - b.posCoord);
+    if (list.length < 2) continue;
+
+    const pairCount = ns ? list.length : list.length - 1;
+    for (let idx = 0; idx < pairCount; idx++) {
+      const A = list[idx];
+      const B = list[(idx + 1) % list.length];
+      if (A === B) continue;
+      const wrapped = idx + 1 >= list.length;
+      const posA = A.posCoord;
+      const posB = wrapped ? B.posCoord + wrap : B.posCoord;
+      // neighbouring highways, or one apart with nothing in between
+      const kA = kOf(posA);
+      const dk = kOf(B.posCoord) + (wrapped ? HIGHWAYS_PER_WRAP : 0) - kA;
+      if (dk !== 1 && dk !== 2) continue;
+      if (
+        dk === 2 &&
+        blockedByIntermediateStem(
+          ns,
+          highwayStart(hwAxis, kA + 1) + HALF,
+          (A.coastGlobal + B.coastGlobal) / 2,
+        )
+      )
+        continue;
+
+      const isCandValidFor = (T, cVal) => {
+        const inset = T.sign * (T.coastEdge - cVal);
+        return inset >= 3.2 && inset <= Math.min(22, T.inlandLimit - 4.5);
+      };
+
+      // Option 1: Try straight shared Coastal Parkway coordinate cCommon
+      const poolA = A.lockedCoast !== null ? [A.lockedCoast] : A.validCands;
+      const poolB = B.lockedCoast !== null ? [B.lockedCoast] : B.validCands;
+      const sharedSet = new Set();
+      for (const c of poolA) if (isCandValidFor(B, c)) sharedSet.add(c);
+      for (const c of poolB) if (A.lockedCoast === null && isCandValidFor(A, c)) sharedSet.add(c);
+      const targetMid = (A.coastGlobal + B.coastGlobal) / 2;
+      const sharedCands = [...sharedSet].sort((x, y) => Math.abs(x - targetMid) - Math.abs(y - targetMid));
+
+      let connected = false;
+      for (const cCommon of sharedCands) {
+        if (B.lockedCoast !== null && Math.abs(B.lockedCoast - cCommon) > 1e-4) continue;
+        if (blockedByStack(ns, posA, posB, cCommon, cCommon)) continue;
+        let dryAll = true;
+        for (let v = posA; v <= posB; v += 1.5) {
+          if (nearSeaAt(ns ? v : cCommon, ns ? cCommon : v, 2.4)) {
+            dryAll = false;
+            break;
+          }
+        }
+        if (dryAll) {
+          A.coastGlobal = cCommon;
+          A.lockedCoast = cCommon;
+          B.coastGlobal = cCommon;
+          B.lockedCoast = cCommon;
+          links.push({ A, B, ns, posA, posB, kind: 'straight', cA: cCommon, cB: cCommon });
+          connected = true;
+          break;
+        }
+      }
+      if (connected) continue;
+
+      // Option 2: Try smooth 4-lane S-curve Coastal Parkway across diagonal shoreline
+      const cA = A.lockedCoast ?? A.coastGlobal;
+      const cB = B.lockedCoast ?? B.coastGlobal;
+      if (Math.abs(cA - cB) > 34 || blockedByStack(ns, posA, posB, cA, cB)) continue;
+      const throat = 11.5;
+      const v0 = posA + throat;
+      const v1 = posB - throat;
+      if (v1 - v0 < 14) continue;
+
+      let dryCurve = true;
+      for (let v = posA; v <= v0 && dryCurve; v += 1.5) {
+        if (nearSeaAt(ns ? v : cA, ns ? cA : v, 2.4)) dryCurve = false;
+      }
+      for (let v = v1; v <= posB && dryCurve; v += 1.5) {
+        if (nearSeaAt(ns ? v : cB, ns ? cB : v, 2.4)) dryCurve = false;
+      }
+      const cAxis = ns ? 'ew' : 'ns';
+      const samples = dryCurve ? buildSCurveSamples(cAxis, v0, v1, cA, cB, LEVEL[ns ? 'ns' : 'ew']) : [];
+      for (const sp of samples) {
+        if (nearSeaAt(sp.gx, sp.gy, 2.4)) {
+          dryCurve = false;
+          break;
+        }
+      }
+      if (dryCurve) {
+        A.coastGlobal = cA;
+        A.lockedCoast = cA;
+        B.coastGlobal = cB;
+        B.lockedCoast = cB;
+        links.push({ A, B, ns, posA, posB, kind: 'sCurve', cA, cB, v0, v1, samples });
+      }
+    }
+  }
+
+  // The outermost crossing on a stem's ground road that its waterfront street keeps, either curving 90° at elevated
+  // height onto the coastal cross-road (followed by a straight 4-lane 20° flyover approach) or descending straight
+  // along the 4-lane boulevard into the coastal ground road intersection.
+  const dryTile = (gx, gy) =>
+    !isSeaAt(gx, gy) &&
+    !isSeaAt(gx + 1, gy) &&
+    !isSeaAt(gx - 1, gy) &&
+    !isSeaAt(gx, gy + 1) &&
+    !isSeaAt(gx, gy - 1);
+  const boulevardPlan = (T) => {
+    const { stem, ns, sign, coastEdge, posCoord, rampLen } = T;
+    const alongEvery = ns ? ROAD_EVERY_Y : ROAD_EVERY_X;
+    const acrossEvery = ns ? ROAD_EVERY_X : ROAD_EVERY_Y;
+    const dryBox = (a0, a1, c0, c1) => {
+      for (let a = Math.floor(a0); a < Math.ceil(a1); a++)
+        for (let c = Math.floor(c0); c < Math.ceil(c1); c++)
+          if (!(ns ? dryTile(c, a) : dryTile(a, c))) return false;
+      return true;
+    };
+    const seaScoreNear = (alongC, acrossC) => {
+      const gx = ns ? acrossC : alongC;
+      const gy = ns ? alongC : acrossC;
+      let count = 0;
+      for (let dAlong = -16; dAlong <= 16; dAlong += 4) {
+        for (let dAcross = -16; dAcross <= 16; dAcross += 4) {
+          if (isSeaAt(gx + (ns ? dAcross : dAlong), gy + (ns ? dAlong : dAcross))) count++;
+        }
+      }
+      return count;
+    };
+    const nearStack = (gx, gy, margin) =>
+      stackList.some((c) => {
+        let dx = Math.abs(gx - c.cx);
+        if (dx > wrap / 2) dx = wrap - dx;
+        const dy = Math.abs(gy - c.cy);
+        return dx <= margin && dy <= margin;
+      });
+
+    const road = stem.roadGlobal;
+    const sIdx = roadIndexOf(road, acrossEvery);
+    const rSign = T.r[0] + T.r[1];
+    const R_mid = 4.2;
+    const minArc = (Math.PI / 2) * (R_mid - LANE.outer);
+
+    const tryCurvedTo4Lane = (requireFlatCurve) => {
+      let idx = roadIndexOf(coastEdge, alongEvery) + sign;
+      for (let n = 0; n < 8; n++, idx -= sign) {
+        const a0 = roadStart(idx, alongEvery),
+          a1 = a0 + roadWidth(idx);
+        if (sign > 0 ? a1 > coastEdge : a0 < coastEdge) continue;
+        const cCross = (a0 + a1) / 2;
+        const validSides = [];
+        for (const turnSign of [-1, 1]) {
+          const wStep = turnSign * rSign;
+          for (let stepBlocks = 1; stepBlocks <= 4; stepBlocks++) {
+            const pIdx = sIdx + wStep * stepBlocks;
+            if (roadWidth(pIdx) !== MAIN_WIDTH) continue;
+            const pStart = roadStart(pIdx, acrossEvery);
+            const pEdge = wStep > 0 ? pStart + 0.5 : pStart + roadWidth(pIdx) - 0.5;
+            const wFoot = Math.abs(pEdge - posCoord);
+            const wLine = Math.max(2.0, wFoot - R_mid);
+            if (requireFlatCurve && wLine < rampLen - 0.1) continue;
+            const uPre = requireFlatCurve ? 0 : Math.max(0, Math.ceil(rampLen - (wLine + minArc) + 0.5));
+            const L_stem = R_mid + uPre;
+            if (T.sign * (T.coastEdge - cCross) + L_stem + 1 > T.inlandLimit) continue;
+            const stemA0 = Math.min(a0, cCross - sign * (L_stem + 1));
+            const stemA1 = Math.max(a1, cCross - sign * (L_stem + 1));
+            if (!dryBox(stemA0, stemA1, road, road + MAIN_WIDTH)) continue;
+            const endAcross = posCoord + wStep * (wFoot + MAIN_WIDTH);
+            const c0 = Math.min(road, endAcross);
+            const c1 = Math.max(road + MAIN_WIDTH, endAcross);
+            if (!dryBox(cCross - HALF, cCross + HALF, c0, c1)) continue;
+            const footGx = ns ? posCoord + wStep * wFoot : cCross;
+            const footGy = ns ? cCross : posCoord + wStep * wFoot;
+            const cornerGx = ns ? posCoord : cCross;
+            const cornerGy = ns ? cCross : posCoord;
+            if (nearStack(footGx, footGy, REACH + 10) || nearStack(cornerGx, cornerGy, REACH + 10)) continue;
+            const seaScore = seaScoreNear(cCross, posCoord + wStep * wFoot);
+            validSides.push({ turnSign, wFoot, uPre, L_stem, seaScore });
+            break;
+          }
+        }
+        if (validSides.length) {
+          validSides.sort((a, b) => a.uPre - b.uPre || b.seaScore - a.seaScore || b.turnSign - a.turnSign);
+          return {
+            curved: true,
+            foot: cCross,
+            turnSign: validSides[0].turnSign,
+            wFoot: validSides[0].wFoot,
+            uPre: validSides[0].uPre,
+            L_stem: validSides[0].L_stem,
+          };
+        }
+      }
+      return null;
+    };
+
+    // 1A. Try a level 90° elevated curve onto a coastal corridor followed by a 100% straight 4-lane 20° flyover
+    // approach connecting to the empty 4th side of a T-intersection on the nearest 4-lane ground road.
+    const flatCurved = tryCurvedTo4Lane(true);
+    if (flatCurved) return flatCurved;
+
+    // 2A. Try a straight 4-lane 20° flyover approach connecting directly to the nearest 4-lane cross-road
+    let idx = roadIndexOf(coastEdge, alongEvery) + sign;
+    for (let n = 0; n < 12; n++, idx -= sign) {
+      if (roadWidth(idx) !== MAIN_WIDTH) continue;
+      const a0 = roadStart(idx, alongEvery),
+        a1 = a0 + roadWidth(idx);
+      if (sign > 0 ? a1 > coastEdge : a0 < coastEdge) continue;
+      if (!dryBox(a0, a1, road, road + MAIN_WIDTH)) continue;
+      const prevEnd = roadStart(sIdx - 1, acrossEvery) + roadWidth(sIdx - 1);
+      const nextStart = roadStart(sIdx + 1, acrossEvery);
+      if (!dryBox(a0, a1, prevEnd, road) && !dryBox(a0, a1, road + MAIN_WIDTH, nextStart)) continue;
+      const foot = sign > 0 ? a0 + 0.5 : a1 - 0.5;
+      const footGx = ns ? posCoord : foot;
+      const footGy = ns ? foot : posCoord;
+      if (nearStack(footGx, footGy, REACH + 10)) continue;
+      if (T.sign * (T.coastEdge - foot) + rampLen + 1 <= T.inlandLimit) {
+        return { curved: false, foot, turnSign: 1, wFoot: 0, uPre: 0, L_stem: rampLen };
+      }
+    }
+
+    // 1B. Try a 90° curve connecting to a closer 4-lane ground road (2 blocks away) with pre-curve 20° ramp run
+    const slopedCurved = tryCurvedTo4Lane(false);
+    if (slopedCurved) return slopedCurved;
+
+    // 2B. Fallback: straight 4-lane 20° flyover approach to the nearest dry cross-road (widened to 4 lanes)
+    idx = roadIndexOf(coastEdge, alongEvery) + sign;
+    for (let n = 0; n < 16; n++, idx -= sign) {
+      const a0 = roadStart(idx, alongEvery),
+        a1 = a0 + roadWidth(idx);
+      if (sign > 0 ? a1 > coastEdge : a0 < coastEdge) continue;
+      if (!dryBox(a0, a1, road, road + MAIN_WIDTH)) continue;
+      const prevEnd = roadStart(sIdx - 1, acrossEvery) + roadWidth(sIdx - 1);
+      const nextStart = roadStart(sIdx + 1, acrossEvery);
+      if (!dryBox(a0, a1, prevEnd, road) && !dryBox(a0, a1, road + MAIN_WIDTH, nextStart)) continue;
+      const foot = sign > 0 ? a0 + 0.5 : a1 - 0.5;
+      if (T.sign * (T.coastEdge - foot) + rampLen + 1 <= T.inlandLimit) {
+        return { curved: false, foot, turnSign: 1, wFoot: 0, uPre: 0, L_stem: rampLen };
+      }
+    }
+
+    if (T.inlandLimit >= rampLen + 2) {
+      return { curved: false, foot: coastEdge - sign * 1.5, turnSign: 1, wFoot: 0, uPre: 0, L_stem: rampLen };
+    }
+    return null;
+  };
+
+  // 5. Assign exact intersection mode ('T', 'compactT', 'corner', or 'boulevard') to every termination
+  for (const T of terms) {
+    const hasPos = links.some((l) => l.A === T);
+    const hasNeg = links.some((l) => l.B === T);
+    const rSign = T.r[0] + T.r[1];
+    const connRight = rSign > 0 ? hasPos : hasNeg;
+    const connLeft = rSign > 0 ? hasNeg : hasPos;
+    const inset = T.sign * (T.coastEdge - T.coastGlobal);
+    const availInland = T.inlandLimit - inset;
+
+    if (connRight && connLeft) {
+      if (availInland >= T_STEM + 1) {
+        T.mode = 'T';
+        T.R_R = Math.min(5.0, Math.max(3.5, availInland - 4.5));
+        T.L_stem = T_STEM; // room for the left turns' flyover ramps at 20°
+      } else {
+        T.mode = 'compactT';
+        T.R = Math.min(4.0, Math.max(3.0, Math.max(3.0, availInland - 2.0)));
+        T.L_stem = T.R + 1.5;
+      }
+    } else if (connRight || connLeft) {
+      T.mode = 'corner';
+      T.turnSign = connRight ? 1 : -1;
+      T.R_mid = Math.min(5.0, Math.max(4.0, Math.max(4.0, availInland - 1.5)));
+      T.L_stem = T.R_mid;
+    } else {
+      // Either curves 90° at elevated height onto the coastal cross-road and descends at 20° as a straight 4-lane
+      // flyover approach, or descends straight along the 4-lane boulevard into the coastal ground road intersection.
+      T.mode = 'boulevard';
+      T.rampLen = rampRun(LEVEL[T.ns ? 'ns' : 'ew']);
+      const plan = boulevardPlan(T);
+      if (!plan) {
+        T.noRoom = true;
+        T.curvedBoulevard = false;
+        T.turnSign = 1;
+        T.wFoot = 0;
+        T.uPre = 0;
+        T.L_stem = T.rampLen;
+      } else {
+        T.coastGlobal = plan.foot;
+        T.curvedBoulevard = plan.curved;
+        T.turnSign = plan.turnSign;
+        T.wFoot = plan.wFoot;
+        T.uPre = plan.uPre ?? 0;
+        T.L_stem = plan.L_stem;
+        T.noRoom = T.sign * (T.coastEdge - plan.foot) + T.L_stem + 1 > T.inlandLimit;
+      }
+    }
+    T.Ox = T.ns ? T.posCoord : T.coastGlobal;
+    T.Oy = T.ns ? T.coastGlobal : T.posCoord;
+    T.stemCut = T.coastGlobal - T.sign * T.L_stem;
+  }
+
+  // A short coastal stem that has no room on either end to come down at 20° is left as a plain ground road.
+  for (const stem of stems) {
+    const ends = [stem.startTerm, stem.endTerm].filter(Boolean);
+    stem.grounded =
+      ends.length > 0 &&
+      ends.every((t) => t.mode === 'boulevard' && t.noRoom) &&
+      !stackList.some((c) => (stem.axis === 'ns' ? c.nsRoad : c.ewRoad) === stem.roadGlobal);
+  }
+
+  for (const stem of stems) {
+    stem.stemStart = stem.startTerm ? stem.startTerm.stemCut : stem.gStart;
+    stem.stemEnd = stem.endTerm ? stem.endTerm.stemCut : stem.gEnd;
+    if (stem.stemEnd < stem.stemStart + 1) {
+      const mid = (stem.stemStart + stem.stemEnd) / 2;
+      stem.stemStart = mid - 0.5;
+      stem.stemEnd = mid + 0.5;
+    }
+  }
+
+  // 6. Emit straight Coastal Parkway segments (merging co-linear runs across T-interchanges) & 4-lane S-curves
+  const rawParkways = [];
+  const sCurves = [];
+  for (const l of links) {
+    const cAxis = l.ns ? 'ew' : 'ns';
+    const level = LEVEL[l.ns ? 'ns' : 'ew'];
+    const pStart = l.A.mode === 'corner' ? l.posA + l.A.R_mid : l.posA;
+    const pEnd = l.B.mode === 'corner' ? l.posB - l.B.R_mid : l.posB;
+    if (l.kind === 'straight') {
+      rawParkways.push({ cAxis, level, centreGlobal: l.cA, gMin: pStart, gMax: pEnd, terms: [l.A, l.B] });
+    } else {
+      const pwA = { cAxis, level, centreGlobal: l.cA, gMin: pStart, gMax: l.v0, terms: [l.A] };
+      const pwB = { cAxis, level, centreGlobal: l.cB, gMin: l.v1, gMax: pEnd, terms: [l.B] };
+      rawParkways.push(pwA, pwB);
+      sCurves.push({
+        id: `scurve:${cAxis}:${l.posA}:${l.cA}`,
+        cAxis,
+        level,
+        v0: l.v0,
+        v1: l.v1,
+        cA: l.cA,
+        cB: l.cB,
+        samples: l.samples,
+        pwA,
+        pwB,
+        nodeGlobal: {
+          gx: cAxis === 'ew' ? (l.v0 + l.v1) / 2 : (l.cA + l.cB) / 2,
+          gy: cAxis === 'ew' ? (l.cA + l.cB) / 2 : (l.v0 + l.v1) / 2,
+        },
+      });
+    }
+  }
+
+  // Merge adjacent co-linear straight Coastal Parkway pieces so through-lanes run unbroken across T-interchanges
+  rawParkways.sort(
+    (a, b) => a.cAxis.localeCompare(b.cAxis) || a.centreGlobal - b.centreGlobal || a.gMin - b.gMin,
+  );
+  const parkways = [];
+  for (const seg of rawParkways) {
+    if (seg.gMax - seg.gMin < 0.05) continue;
+    const prev = parkways.at(-1);
+    if (
+      prev &&
+      prev.cAxis === seg.cAxis &&
+      Math.abs(prev.centreGlobal - seg.centreGlobal) < 1e-4 &&
+      Math.abs(prev.gMax - seg.gMin) < 1e-3 &&
+      seg.gMax - prev.gMin < wrap - 4
+    ) {
+      prev.gMax = seg.gMax;
+      prev.terms.push(...seg.terms);
+      seg.mergedInto = prev;
+    } else {
+      parkways.push(seg);
+    }
+  }
+
+  parkways.forEach((pw, idx) => {
+    pw.roadId = -100 - idx;
+    for (const t of pw.terms) t.parkwayRoadId = pw.roadId;
+  });
+  for (const sc of sCurves) {
+    sc.roadIdA = (sc.pwA.mergedInto ?? sc.pwA).roadId;
+    sc.roadIdB = (sc.pwB.mergedInto ?? sc.pwB).roadId;
+  }
+
+  const hasSeaInBox = (gx0, gy0, rows) => {
+    for (let y = 0; y < rows; y += 2) {
+      for (let x = 0; x < W; x += 2) {
+        if (isSeaAt(gx0 + x, gy0 + y)) return true;
+      }
+    }
+    return false;
+  };
+
+  const net = { stems, terms, parkways, sCurves, isSeaAt, hasSeaInBox };
+  coastalNetworkCache.set(cacheKey, net);
+  return net;
+}
+
+function getCoastalNetForGrid(g, frame, rows, civ, look = null) {
+  if (!frame.base || !frame.wrap || civ === null || civ === undefined || civ < HIGHWAY_FROM) return null;
+  const realmBase = frame.base.replace(/@[^/:]+/g, '');
+  let pType = look?.typeName || planetType(realmBase);
+  if (pType === 'ocean' && !look?.typeName && g.some((c) => c.label === 'open sea')) {
+    pType = 'earthlike';
+  }
+  const net = planetCoastalNetwork(frame.base, civ, pType === 'ocean');
+  // Detect raw undressed gen(0) test grids where sea water was never applied by dressStreet
+  if (!g.some((c) => isSeaWaterCell(c) || c.label === 'beach') && net.hasSeaInBox(frame.gx0, frame.gy0, rows))
+    return null;
+  return net;
+}
+
+// Localize all ramp polylines { pts, lowOnly } of a coastal node T for both interchangeLand and streetHighways
+function coastalNodeGeometries(T, Ox, Oy) {
+  const { d, r } = T;
+  const baseH = LEVEL[T.ns ? 'ns' : 'ew'];
+  const toMap = (pts) =>
+    pts.map((p) => ({
+      x: Ox + p.u * d[0] + p.w * r[0],
+      y: Oy + p.u * d[1] + p.w * r[1],
+      h: p.h,
+    }));
+
+  if (T.mode === 'boulevard') {
+    const L = T.rampLen;
+    const cityDir = [-d[0], -d[1]];
+    if (T.curvedBoulevard) {
+      const turnSign = T.turnSign ?? 1;
+      const R = 4.2;
+      const uPre = T.uPre ?? 0;
+      const wFoot = T.wFoot ?? R + L;
+      const wLine = Math.max(2.0, wFoot - R);
+      const rDir = turnSign > 0 ? r : [-r[0], -r[1]];
+      const oppRDir = turnSign > 0 ? [-r[0], -r[1]] : r;
+      const rOut = turnSign > 0 ? R - LANE.outer : R + LANE.outer;
+      const rIn = turnSign > 0 ? R - LANE.inner : R + LANE.inner;
+      const rOnIn = turnSign > 0 ? R + LANE.inner : R - LANE.inner;
+      const rOnOut = turnSign > 0 ? R + LANE.outer : R - LANE.outer;
+      const lenOf = (pts) =>
+        pts.reduce((s, p, i) => (i ? s + Math.hypot(p.u - pts[i - 1].u, p.w - pts[i - 1].w) : 0), 0);
+
+      const outRaw = pen(-(R + uPre), LANE.outer, 0)
+        .line(uPre)
+        .arc(rOut, turnSign * (Math.PI / 2))
+        .line(wLine).pts;
+      const inRaw = pen(-(R + uPre), LANE.inner, 0)
+        .line(uPre)
+        .arc(rIn, turnSign * (Math.PI / 2))
+        .line(wLine).pts;
+      const onInRaw = pen(turnSign * LANE.inner, turnSign * wFoot, -turnSign * (Math.PI / 2))
+        .line(wLine)
+        .arc(rOnIn, -turnSign * (Math.PI / 2))
+        .line(uPre).pts;
+      const onOutRaw = pen(turnSign * LANE.outer, turnSign * wFoot, -turnSign * (Math.PI / 2))
+        .line(wLine)
+        .arc(rOnOut, -turnSign * (Math.PI / 2))
+        .line(uPre).pts;
+
+      const totOut = lenOf(outRaw);
+      const totIn = lenOf(inRaw);
+      const totOnIn = lenOf(onInRaw);
+      const totOnOut = lenOf(onOutRaw);
+
+      return [
+        {
+          suffix: 'offOuter',
+          dir: rDir,
+          part: 'down',
+          isDownGround: true,
+          fromStem: 'oceanOuter',
+          pts: toMap(
+            withHeights(outRaw, [
+              [0, baseH],
+              [Math.max(0, totOut - L), baseH],
+              [totOut, 0],
+            ]),
+          ),
+        },
+        {
+          suffix: 'offInner',
+          dir: rDir,
+          part: 'down',
+          isDownGround: true,
+          fromStem: 'oceanInner',
+          pts: toMap(
+            withHeights(inRaw, [
+              [0, baseH],
+              [Math.max(0, totIn - L), baseH],
+              [totIn, 0],
+            ]),
+          ),
+        },
+        {
+          suffix: 'onInner',
+          dir: cityDir,
+          startDir: oppRDir,
+          part: 'right',
+          isUpGround: true,
+          toStem: 'cityInner',
+          pts: toMap(
+            withHeights(onInRaw, [
+              [0, 0],
+              [L, baseH],
+              [totOnIn, baseH],
+            ]),
+          ),
+        },
+        {
+          suffix: 'onOuter',
+          dir: cityDir,
+          startDir: oppRDir,
+          part: 'right',
+          isUpGround: true,
+          toStem: 'cityOuter',
+          pts: toMap(
+            withHeights(onOutRaw, [
+              [0, 0],
+              [L, baseH],
+              [totOnOut, baseH],
+            ]),
+          ),
+        },
+      ];
+    }
+
+    return [
+      {
+        suffix: 'offOuter',
+        dir: d,
+        part: 'down',
+        isDownGround: true,
+        fromStem: 'oceanOuter',
+        pts: toMap(
+          withHeights(pen(-L, LANE.outer, 0).line(L).pts, [
+            [0, baseH],
+            [L, 0],
+          ]),
+        ),
+      },
+      {
+        suffix: 'offInner',
+        dir: d,
+        part: 'down',
+        isDownGround: true,
+        fromStem: 'oceanInner',
+        pts: toMap(
+          withHeights(pen(-L, LANE.inner, 0).line(L).pts, [
+            [0, baseH],
+            [L, 0],
+          ]),
+        ),
+      },
+      {
+        suffix: 'onInner',
+        dir: cityDir,
+        startDir: cityDir,
+        part: 'right',
+        isUpGround: true,
+        toStem: 'cityInner',
+        pts: toMap(
+          withHeights(pen(0, -LANE.inner, Math.PI).line(L).pts, [
+            [0, 0],
+            [L, baseH],
+          ]),
+        ),
+      },
+      {
+        suffix: 'onOuter',
+        dir: cityDir,
+        startDir: cityDir,
+        part: 'right',
+        isUpGround: true,
+        toStem: 'cityOuter',
+        pts: toMap(
+          withHeights(pen(0, -LANE.outer, Math.PI).line(L).pts, [
+            [0, 0],
+            [L, baseH],
+          ]),
+        ),
+      },
+    ];
+  }
+
+  if (T.mode === 'corner') {
+    const R = T.R_mid;
+    const rMinus = [-r[0], -r[1]];
+    if (T.turnSign > 0) {
+      return [
+        {
+          suffix: 'arcOut',
+          dir: d,
+          part: 'right',
+          fromStem: 'oceanOuter',
+          toParkway: 'cPlusOuter',
+          pts: toMap(withHeights(pen(-R, LANE.outer, 0).arc(R - LANE.outer, Math.PI / 2).pts, [[0, baseH]])),
+        },
+        {
+          suffix: 'arcIn',
+          dir: d,
+          part: 'right',
+          fromStem: 'oceanInner',
+          toParkway: 'cPlusInner',
+          pts: toMap(withHeights(pen(-R, LANE.inner, 0).arc(R - LANE.inner, Math.PI / 2).pts, [[0, baseH]])),
+        },
+        {
+          suffix: 'retIn',
+          dir: rMinus,
+          part: 'right',
+          fromParkway: 'cMinusInner',
+          toStem: 'cityInner',
+          pts: toMap(
+            withHeights(pen(LANE.inner, R, -Math.PI / 2).arc(R + LANE.inner, -Math.PI / 2).pts, [[0, baseH]]),
+          ),
+        },
+        {
+          suffix: 'retOut',
+          dir: rMinus,
+          part: 'right',
+          fromParkway: 'cMinusOuter',
+          toStem: 'cityOuter',
+          pts: toMap(
+            withHeights(pen(LANE.outer, R, -Math.PI / 2).arc(R + LANE.outer, -Math.PI / 2).pts, [[0, baseH]]),
+          ),
+        },
+      ];
+    }
+    return [
+      {
+        suffix: 'arcIn',
+        dir: d,
+        part: 'left',
+        fromStem: 'oceanInner',
+        toParkway: 'cMinusInner',
+        pts: toMap(withHeights(pen(-R, LANE.inner, 0).arc(R + LANE.inner, -Math.PI / 2).pts, [[0, baseH]])),
+      },
+      {
+        suffix: 'arcOut',
+        dir: d,
+        part: 'left',
+        fromStem: 'oceanOuter',
+        toParkway: 'cMinusOuter',
+        pts: toMap(withHeights(pen(-R, LANE.outer, 0).arc(R + LANE.outer, -Math.PI / 2).pts, [[0, baseH]])),
+      },
+      {
+        suffix: 'retIn',
+        dir: r,
+        part: 'left',
+        fromParkway: 'cPlusInner',
+        toStem: 'cityInner',
+        pts: toMap(
+          withHeights(pen(-LANE.inner, -R, Math.PI / 2).arc(R - LANE.inner, Math.PI / 2).pts, [[0, baseH]]),
+        ),
+      },
+      {
+        suffix: 'retOut',
+        dir: r,
+        part: 'left',
+        fromParkway: 'cPlusOuter',
+        toStem: 'cityOuter',
+        pts: toMap(
+          withHeights(pen(-LANE.outer, -R, Math.PI / 2).arc(R - LANE.outer, Math.PI / 2).pts, [[0, baseH]]),
+        ),
+      },
+    ];
+  }
+
+  if (T.mode === 'compactT') {
+    const { R, L_stem } = T;
+    return [
+      {
+        suffix: 'stemRight',
+        dir: d,
+        part: 'right',
+        fromStem: 'oceanOuter',
+        mergeParkway: 'cPlusOuter',
+        pts: toMap(withHeights(pen(-L_stem, LANE.outer, 0).arc(R, Math.PI / 2).pts, [[0, baseH]])),
+      },
+      {
+        suffix: 'stemInner',
+        dir: d,
+        part: 'right',
+        fromStem: 'oceanInner',
+        mergeParkway: 'cPlusInner',
+        pts: toMap(withHeights(pen(-L_stem, LANE.inner, 0).arc(R + 1, Math.PI / 2).pts, [[0, baseH]])),
+      },
+      {
+        suffix: 'coastRight',
+        dir: r,
+        part: 'right',
+        divergeParkway: 'cPlusOuter',
+        toStem: 'cityOuter',
+        pts: toMap(withHeights(pen(-LANE.outer, -L_stem, Math.PI / 2).arc(R, Math.PI / 2).pts, [[0, baseH]])),
+      },
+    ];
+  }
+
+  // Mode 'T': Full 3-Way Directional Coastal T-Interchange
+  const { R_R, L_stem } = T;
+  const rMinus = [-r[0], -r[1]];
+  const R_L = T_TURN;
+  const flyLow = baseH + T_FLY;
+  const flyHigh = flyLow + T_FLY;
+  const lowRun = rampRun(T_FLY); // 20° up to the lower flyover and down from it
+  const highRun = rampRun(2 * T_FLY); // the same for the higher one
+  const straightR = Math.max(0, L_stem - (R_R + 1.5) - 2.0);
+  const climbLineLen = L_stem - 2.4;
+  const lenOf = (pts) =>
+    pts.reduce((s, p, i) => (i ? s + Math.hypot(p.u - pts[i - 1].u, p.w - pts[i - 1].w) : 0), 0);
+
+  // left off the stem: up to the lower flyover on the stem's own line, round over the parkway, down beside it
+  const stemLeftPen = pen(-L_stem, LANE.inner, 0).shift(1.8, 0.25);
+  const sClimb = lenOf(stemLeftPen.pts);
+  stemLeftPen.line(climbLineLen).arc(R_L, -Math.PI / 2);
+  const sArcEnd = lenOf(stemLeftPen.pts);
+  const stemLeftRaw = stemLeftPen.line(lowRun).shift(2.0, -1.1).pts;
+  const sUp = sClimb + lowRun;
+
+  // left off the parkway: out beside it and up to the higher flyover, round over everything, down onto the stem
+  const coastLeftPen = pen(LANE.outer, R_L - 0.75 + highRun + 2.0, -Math.PI / 2).shift(2.0, 1.1);
+  const cClimb = lenOf(coastLeftPen.pts);
+  coastLeftPen.line(highRun).arc(R_L, -Math.PI / 2);
+  const cOverEnd = lenOf(coastLeftPen.pts) + 2.3; // clear of the parkway's far side
+  const coastLeftRaw = coastLeftPen.line(climbLineLen).shift(1.8, -0.25).pts;
+  const cDownEnd = cOverEnd + highRun;
+
+  return [
+    {
+      suffix: 'stemRight',
+      dir: d,
+      part: 'right',
+      fromStem: 'oceanOuter',
+      mergeParkway: 'cPlusOuter',
+      pts: toMap(
+        withHeights(
+          pen(-L_stem, LANE.outer, 0)
+            .shift(2.0, 0.55)
+            .line(straightR)
+            .arc(R_R, Math.PI / 2).pts,
+          [[0, baseH]],
+        ),
+      ),
+    },
+    {
+      suffix: 'coastRight',
+      dir: r,
+      part: 'right',
+      divergeParkway: 'cPlusOuter',
+      toStem: 'cityOuter',
+      pts: toMap(
+        withHeights(
+          pen(-LANE.outer, -(2.05 + R_R), Math.PI / 2)
+            .arc(R_R, Math.PI / 2)
+            .line(straightR)
+            .shift(2.0, -0.55).pts,
+          [[0, baseH]],
+        ),
+      ),
+    },
+    {
+      suffix: 'stemLeft',
+      dir: d,
+      part: 'left',
+      fromStem: 'oceanInner',
+      mergeParkway: 'cMinusOuter',
+      pts: toMap(
+        withHeights(stemLeftRaw, [
+          [0, baseH],
+          [sClimb, baseH],
+          [sUp, flyLow],
+          [sArcEnd, flyLow],
+          [sArcEnd + lowRun, baseH],
+        ]),
+      ),
+    },
+    {
+      suffix: 'coastLeft',
+      dir: rMinus,
+      part: 'left',
+      divergeParkway: 'cMinusOuter',
+      toStem: 'cityInner',
+      pts: toMap(
+        withHeights(coastLeftRaw, [
+          [0, baseH],
+          [cClimb, baseH],
+          [cClimb + highRun, flyHigh],
+          [cOverEnd, flyHigh],
+          [cDownEnd, baseH],
+        ]),
+      ),
+    },
+  ];
 }
 
 // A street map with the land round an interchange cleared: building lots become park, and so does every road but
 // the two main roads under the highways, close to the crossing (so the helix ramps come down onto open ground).
-export function interchangeLand(g, seed, look) {
+// Also grades small non-sea park ponds under spiral touchdowns and clears buildings under elevated Coastal Parkways.
+export function interchangeLand(g, seed, look, civ = 1) {
+  if (civ === null || civ === undefined || civ < HIGHWAY_FROM || isWaterStreet(g)) return g;
   const frame = streetFrame(seed);
+  const rows = g.length / W;
+  const centres = interchangeCentres(frame, rows, civ);
+  const net = getCoastalNetForGrid(g, frame, rows, civ, look);
+
+  // Gather Coastal Parkway footprints and coastal ramp points reaching this street so buildings never clip through decks
+  const coastalDeckSegs = [];
+  const coastalRampPts = [];
+  const boulevardCorridors = [];
+  const rampUnderClear = [];
+  if (net) {
+    for (const pw of net.parkways) {
+      if (pw.cAxis === 'ew') {
+        const cy = pw.centreGlobal - frame.gy0;
+        if (cy < -5 || cy > rows + 5) continue;
+        const shift = wrapShiftX((pw.gMin + pw.gMax) / 2, frame);
+        const x0 = pw.gMin + shift - frame.gx0;
+        const x1 = pw.gMax + shift - frame.gx0;
+        if (x1 < -4 || x0 > W + 4) continue;
+        coastalDeckSegs.push({ ax: x0, ay: cy, bx: x1, by: cy, rad: MAIN_HALF.plain + 1.35 });
+      } else {
+        const cx = localXOf(pw.centreGlobal, frame);
+        if (cx < -5 || cx > W + 5) continue;
+        const y0 = pw.gMin - frame.gy0;
+        const y1 = pw.gMax - frame.gy0;
+        if (y1 < -4 || y0 > rows + 4) continue;
+        coastalDeckSegs.push({ ax: cx, ay: y0, bx: cx, by: y1, rad: MAIN_HALF.plain + 1.35 });
+      }
+    }
+    for (const sc of net.sCurves) {
+      const shift = sc.cAxis === 'ew' ? wrapShiftX((sc.v0 + sc.v1) / 2, frame) : 0;
+      const pts = sc.samples.map((p) => ({
+        x: sc.cAxis === 'ew' ? p.gx + shift - frame.gx0 : localXOf(p.gx, frame),
+        y: p.gy - frame.gy0,
+      }));
+      const overlaps = pts.some((p) => p.x >= -5 && p.x <= W + 5 && p.y >= -5 && p.y <= rows + 5);
+      if (!overlaps) continue;
+      for (let i = 1; i < pts.length; i++) {
+        coastalDeckSegs.push({
+          ax: pts[i - 1].x,
+          ay: pts[i - 1].y,
+          bx: pts[i].x,
+          by: pts[i].y,
+          rad: MAIN_HALF.plain + 1.35,
+        });
+      }
+    }
+    for (const T of net.terms) {
+      if (T.stem.grounded || T.noRoom) continue;
+      const Ox = localXOf(T.Ox, frame);
+      const Oy = T.Oy - frame.gy0;
+      if (Ox < -NODE_REACH || Ox > W + NODE_REACH || Oy < -NODE_REACH || Oy > rows + NODE_REACH) continue;
+      if (T.mode === 'boulevard') {
+        const alongFoot = T.ns ? Oy : Ox;
+        const alongCut = alongFoot - T.sign * (T.L_stem ?? T.rampLen);
+        if (T.curvedBoulevard) {
+          const turnSign = T.turnSign ?? 1;
+          const rSign = T.r[0] + T.r[1];
+          const wStep = turnSign * rSign;
+          const crossCentre = T.ns ? Ox : Oy;
+          const wFoot = T.wFoot ?? 4.2 + T.rampLen;
+          // Clear any existing ground road underneath the sloping ramp (so the ramp is not on top of an existing road
+          // and connects into the empty 4th arm of the T-intersection to form a 4-way cross intersection).
+          const clearStart = crossCentre + wStep * HALF;
+          const clearEnd = crossCentre + wStep * (wFoot - 0.8);
+          rampUnderClear.push({
+            ns: !T.ns,
+            centre: T.ns ? Oy : Ox,
+            from: Math.min(clearStart, clearEnd),
+            to: Math.max(clearStart, clearEnd),
+          });
+          // Pave the 4-lane ground road intersection at the ramp touchdown (the 3 ground arms of the cross intersection)
+          const juncCentre = crossCentre + wStep * (wFoot + 1.5);
+          boulevardCorridors.push({
+            ns: !T.ns,
+            centre: T.ns ? Oy : Ox,
+            from: Math.min(crossCentre + wStep * (wFoot - 0.8), juncCentre + wStep * (HALF + 2)),
+            to: Math.max(crossCentre + wStep * (wFoot - 0.8), juncCentre + wStep * (HALF + 2)),
+          });
+          boulevardCorridors.push({
+            ns: T.ns,
+            centre: juncCentre,
+            from: (T.ns ? Oy : Ox) - 8,
+            to: (T.ns ? Oy : Ox) + 8,
+          });
+        } else {
+          // Straight flyover approach: clear ground road underneath the sloping ramp and pave the 4-lane cross-road at touchdown
+          const clearFrom = alongFoot - T.sign * 0.8;
+          const clearTo = alongCut + T.sign * 0.5;
+          rampUnderClear.push({
+            ns: T.ns,
+            centre: T.ns ? Ox : Oy,
+            from: Math.min(clearFrom, clearTo),
+            to: Math.max(clearFrom, clearTo),
+          });
+          boulevardCorridors.push({
+            ns: T.ns,
+            centre: T.ns ? Ox : Oy,
+            from: Math.min(alongFoot - T.sign * 0.8, alongFoot + T.sign * (MAIN_WIDTH + 1)),
+            to: Math.max(alongFoot - T.sign * 0.8, alongFoot + T.sign * (MAIN_WIDTH + 1)),
+          });
+          boulevardCorridors.push({
+            ns: !T.ns,
+            centre: alongFoot + T.sign * 1.5,
+            from: (T.ns ? Ox : Oy) - 8,
+            to: (T.ns ? Ox : Oy) + 8,
+          });
+        }
+      }
+      for (const spec of coastalNodeGeometries(T, Ox, Oy)) {
+        for (let i = 1; i < spec.pts.length; i++) {
+          coastalDeckSegs.push({
+            ax: spec.pts[i - 1].x,
+            ay: spec.pts[i - 1].y,
+            bx: spec.pts[i].x,
+            by: spec.pts[i].y,
+            rad: RAMP_W / 2 + (T.mode === 'boulevard' ? 2.4 : 1.35),
+          });
+        }
+        for (const p of spec.pts) coastalRampPts.push(p);
+      }
+    }
+  }
+
+  if (!centres.length && !coastalDeckSegs.length) return g;
+
+  // Gather stack ramp points to prevent trees, park clutter, and ponds from clipping through road decks
+  const spiralPoints = [];
+  const lowRampPoints = [];
+  for (const c of centres) {
+    for (const d of Object.values(DIRS)) {
+      const r = right(d);
+      const l = [-r[0], -r[1]];
+      const set = stackRamps({
+        from: LEVEL[axisOf(d)],
+        right: LEVEL[axisOf(r)],
+        left: LEVEL[axisOf(l)],
+        flyover: FLYOVER[axisOf(d)],
+      });
+      const toMap = (pts) =>
+        pts.map((p) => ({ x: c.x + p.u * d[0] + p.w * r[0], y: c.y + p.u * d[1] + p.w * r[1], h: p.h }));
+      for (const p of toMap(set.down)) spiralPoints.push(p);
+      for (const ramp of [set.branch, set.right, set.left]) {
+        for (const p of toMap(ramp)) {
+          if (p.h < 6.5) lowRampPoints.push(p);
+        }
+      }
+    }
+  }
+  const allRampPoints = [...spiralPoints, ...lowRampPoints];
+
   return g.map((cell, i) => {
     const x = i % W,
       y = (i - x) / W;
-    const { dx, dy } = crossingNear(frame.gx0 + x, frame.gy0 + y);
+    const cellX = x + 0.5;
+    const cellY = y + 0.5;
     const park = { n: NAMES.grass, c: look.park[i % look.park.length], label: 'interchange green' };
-    if (cell.n === NAMES.bld && dx <= REACH && dy <= REACH) return park;
-    if (cell.n !== NAMES.road || dx > ROAD_CLEAR || dy > ROAD_CLEAR) return cell;
-    return dx < HALF || dy < HALF ? cell : park; // the highways' own main roads stay
+    const near = centres.find((c) => Math.abs(cellX - c.x) <= REACH && Math.abs(cellY - c.y) <= REACH);
+
+    if (near) {
+      const dx = Math.abs(cellX - near.x);
+      const dy = Math.abs(cellY - near.y);
+      let res;
+      if ((dx < HALF || dy < HALF) && !isSeaWaterCell(cell)) {
+        // Ensure the 4-lane main road corridor under both highways inside the interchange is paved for slip-road merges
+        res = cell.n === NAMES.road ? cell : { n: NAMES.road, c: P.road[i % P.road.length] };
+      } else if (cell.n === NAMES.bld) res = park;
+      else if (
+        cell.n === NAMES.water &&
+        !isSeaWaterCell(cell) &&
+        allRampPoints.some((p) => p.h < 2.4 && Math.hypot(cellX - p.x, cellY - p.y) < 2.4)
+      ) {
+        // Culvert/grade non-sea park ponds directly under descending spiral touchdowns and ground slip roads
+        res = park;
+      } else if (cell.n !== NAMES.road || dx > ROAD_CLEAR || dy > ROAD_CLEAR) res = cell;
+      else res = dx < HALF || dy < HALF ? cell : park; // the highways' own main roads stay
+
+      if (res.n === NAMES.grass) {
+        const isUnderLowDeck = allRampPoints.some(
+          (p) => p.h < 3.8 && Math.hypot(cellX - p.x, cellY - p.y) < 2.8,
+        );
+        if (isUnderLowDeck) {
+          return { ...res, noTree: true, noPlant: true, noFeature: true };
+        }
+        const isNearSpiral = spiralPoints.some((p) => Math.hypot(cellX - p.x, cellY - p.y) < 4.2);
+        const isNearLowRamp = lowRampPoints.some((p) => Math.hypot(cellX - p.x, cellY - p.y) < 3.5);
+        if (isNearSpiral || isNearLowRamp) {
+          const isUnderMidDeck = allRampPoints.some(
+            (p) => p.h < 5.2 && Math.hypot(cellX - p.x, cellY - p.y) < 2.2,
+          );
+          return { ...res, noTree: true, ...(isUnderMidDeck ? { noFeature: true } : {}) };
+        }
+      }
+      return res;
+    }
+
+    if (
+      boulevardCorridors.length &&
+      !isSeaWaterCell(cell) &&
+      cell.n !== NAMES.water &&
+      boulevardCorridors.some((b) => {
+        const across = b.ns ? cellX : cellY;
+        const along = b.ns ? cellY : cellX;
+        return Math.abs(across - b.centre) < HALF && along >= b.from && along <= b.to;
+      })
+    ) {
+      return cell.n === NAMES.road ? cell : { n: NAMES.road, c: P.road[i % P.road.length] };
+    }
+
+    if (
+      rampUnderClear.length &&
+      !isSeaWaterCell(cell) &&
+      rampUnderClear.some((rc) => {
+        const across = rc.ns ? cellX : cellY;
+        const along = rc.ns ? cellY : cellX;
+        if (along < rc.from || along > rc.to) return false;
+        const off = Math.abs(across - rc.centre);
+        // the ramp's own footprint, and any tall building lot right beside it
+        return off < HALF + 0.5 || (cell.n === NAMES.bld && off < HALF + 3.2);
+      })
+    ) {
+      return { ...park, noTree: true, noPlant: true, noFeature: true };
+    }
+
+    if (coastalDeckSegs.length) {
+      const underCoastal = coastalDeckSegs.some(
+        (s) => distSeg2D(cellX, cellY, s.ax, s.ay, s.bx, s.by) <= s.rad,
+      );
+      if (underCoastal) {
+        const underLowCoastal = coastalRampPts.some(
+          (p) => p.h < 3.8 && Math.hypot(cellX - p.x, cellY - p.y) < 2.3,
+        );
+        if (cell.n === NAMES.bld) {
+          return {
+            ...park,
+            noTree: true,
+            ...(underLowCoastal ? { noPlant: true, noFeature: true } : {}),
+          };
+        }
+        if (
+          cell.n === NAMES.water &&
+          !isSeaWaterCell(cell) &&
+          coastalRampPts.some((p) => p.h < 2.4 && Math.hypot(cellX - p.x, cellY - p.y) < 2.2)
+        ) {
+          return { ...park, noTree: true, noPlant: true, noFeature: true };
+        }
+        if (cell.n === NAMES.grass) {
+          return {
+            ...cell,
+            noTree: true,
+            ...(underLowCoastal ? { noPlant: true, noFeature: true } : {}),
+          };
+        }
+      }
+    }
+
+    return cell;
   });
 }
 
@@ -127,58 +1666,470 @@ function makePath(id, kind, pts, extra = {}) {
 const laneS = (lane, p) =>
   lane.dir[0] === 0 ? (p.y - lane.pts[0].y) * lane.dir[1] : (p.x - lane.pts[0].x) * lane.dir[0];
 
-// A street's highways: main lanes through the street (two each way per highway) and the ramps of every interchange
-// that reaches into it, linked where they meet lanes on the street. Empty below Type I.
+// Standalone non-planet fallback coastal planner (when frame.wrap === 0): descends cleanly to boulevard ground road.
+function planStandaloneHighway(g, axis, road, crossings, rows) {
+  const ns = axis === 'ns';
+  const len = ns ? rows : W;
+  const centre = road + HALF;
+  const cellAt = (x, y) => {
+    const tx = Math.floor(x),
+      ty = Math.floor(y);
+    return tx < 0 || ty < 0 || tx >= W || ty >= rows ? null : g[ty * W + tx];
+  };
+  const isDryTile = (k) => {
+    for (let off = 0; off < SIDE_WIDTH; off++) {
+      const tx = ns ? road + off : k;
+      const ty = ns ? k : road + off;
+      if (tx < 0 || tx >= W || ty < 0 || ty >= rows) continue;
+      const cell = cellAt(tx, ty);
+      if (!cell || cell.n !== NAMES.road) return false;
+      if (
+        isSeaWaterCell(cellAt(tx + 1, ty)) ||
+        isSeaWaterCell(cellAt(tx - 1, ty)) ||
+        isSeaWaterCell(cellAt(tx, ty + 1)) ||
+        isSeaWaterCell(cellAt(tx, ty - 1))
+      ) {
+        return false;
+      }
+    }
+    return true;
+  };
+  let landStart = 0,
+    landEnd = 0,
+    curStart = 0;
+  for (let k = 0; k <= len; k++) {
+    if (k < len && isDryTile(k)) continue;
+    if (k - curStart > landEnd - landStart) {
+      landStart = curStart;
+      landEnd = k;
+    }
+    curStart = k + 1;
+  }
+  const terminatesStart = landStart > 0;
+  const terminatesEnd = landEnd < len;
+  if ((terminatesStart || terminatesEnd) && landEnd - landStart < 5) return { skipHighway: true };
+
+  const roadCrossings = crossings
+    .filter((c) => (ns ? c.nsRoad : c.ewRoad) === road)
+    .map((c) => (ns ? c.y : c.x));
+  const midLand = (landStart + landEnd) / 2;
+
+  const makeBoulevard = (isEnd) => {
+    const d = isEnd ? (ns ? DIRS.S : DIRS.E) : ns ? DIRS.N : DIRS.W;
+    const r = right(d);
+    const coastEdge = isEnd ? landEnd : landStart;
+    const sign = isEnd ? 1 : -1;
+    let inlandLimit = isEnd
+      ? terminatesStart
+        ? coastEdge - midLand - 0.5
+        : coastEdge - landStart
+      : terminatesEnd
+        ? midLand - coastEdge - 0.5
+        : landEnd - coastEdge;
+    for (const cAt of roadCrossings) {
+      const dist = isEnd ? coastEdge - (cAt + REACH + 1) : cAt - REACH - 1 - coastEdge;
+      if (dist < inlandLimit) inlandLimit = dist;
+    }
+    const insetC = Math.min(1.5, Math.max(0.5, inlandLimit * 0.2));
+    const coastAlong = coastEdge - sign * insetC;
+    const rampLen = rampRun(LEVEL[axis]);
+    const L_stem = rampLen;
+    return {
+      mode: 'boulevard',
+      curvedBoulevard: false,
+      ns,
+      isEnd,
+      d,
+      r,
+      rampLen,
+      turnSign: 1,
+      wFoot: 0,
+      L_stem,
+      Ox: ns ? centre : coastAlong,
+      Oy: ns ? coastAlong : centre,
+      stemCut: coastAlong - sign * L_stem,
+    };
+  };
+
+  const startTerm = terminatesStart ? makeBoulevard(false) : null;
+  const endTerm = terminatesEnd ? makeBoulevard(true) : null;
+  let kMin = startTerm ? startTerm.stemCut : 0;
+  let kMax = endTerm ? endTerm.stemCut : len;
+  if (kMax < kMin + 1) {
+    const mid = (kMin + kMax) / 2;
+    kMin = mid - 0.5;
+    kMax = mid + 0.5;
+  }
+  return { skipHighway: false, kMin, kMax, terminatesStart, terminatesEnd, startTerm, endTerm };
+}
+
+// A street's highways: main lanes through the street (two each way per highway), connected Coastal Parkways
+// running parallel to coastlines across streets, and the ramps of every stack or coastal interchange reaching it.
 export function streetHighways(g, seed, civ) {
-  const none = { lanes: [], ramps: [], crossings: [], roads: [] };
-  if (civ === null || civ === undefined || civ < HIGHWAY_FROM || isTrail(g)) return none;
+  const none = {
+    lanes: [],
+    ramps: [],
+    crossings: [],
+    roads: [],
+    coastalRoads: [],
+    coastalCurves: [],
+    coastalNodes: [],
+  };
+  if (civ === null || civ === undefined || civ < HIGHWAY_FROM || isTrail(g) || isWaterStreet(g)) return none;
   const rows = g.length / W;
   const frame = streetFrame(seed);
   const lanes = [];
-  const roads = []; // { axis, road, centre } of every highway on the street, for decks and pylons
-  const addLanes = (axis, road) => {
-    const centre = road + HALF;
-    roads.push({ axis, road, centre });
+  const ramps = [];
+  const roads = [];
+  const coastalRoads = [];
+  const coastalCurves = [];
+  const coastalNodes = [];
+
+  const cellAt = (x, y) => {
+    const tx = Math.floor(x),
+      ty = Math.floor(y);
+    return tx < 0 || ty < 0 || tx >= W || ty >= rows ? null : g[ty * W + tx];
+  };
+  const groundLinkFor = (endPt, dirVec) => {
+    const cell = cellAt(endPt.x, endPt.y);
+    if (cell && cell.n !== NAMES.road) return null;
+    const gAxis = axisOf(dirVec);
+    return {
+      axis: gAxis,
+      dir: dirVec[0] + dirVec[1],
+      across: gAxis === 'ns' ? endPt.x : endPt.y,
+      along: gAxis === 'ns' ? endPt.y : endPt.x,
+    };
+  };
+
+  const pushMainLanes = (axis, roadId, centre, kMin, kMax, level) => {
     const names = axis === 'ns' ? ['S', 'N'] : ['E', 'W'];
     for (const name of names) {
       const d = DIRS[name];
       const r = right(d);
       for (const which of ['inner', 'outer']) {
         const off = LANE[which];
-        // a lane's line: the centre line, moved to the right of its heading
         const across = centre + off * (axis === 'ns' ? r[0] : r[1]);
-        const len = axis === 'ns' ? rows : W;
-        const from = d[0] + d[1] > 0 ? 0 : len;
+        const isForward = d[0] + d[1] > 0;
+        const from = isForward ? kMin : kMax;
+        const to = isForward ? kMax : kMin;
         const a = axis === 'ns' ? { x: across, y: from } : { x: from, y: across };
-        const b = axis === 'ns' ? { x: across, y: len - from } : { x: len - from, y: across };
+        const b = axis === 'ns' ? { x: across, y: to } : { x: to, y: across };
         lanes.push(
           makePath(
-            `${axis}:${road}:${name}:${which}`,
+            `${axis}:${roadId}:${name}:${which}`,
             'main',
             [
-              { ...a, h: LEVEL[axis] },
-              { ...b, h: LEVEL[axis] },
+              { ...a, h: level },
+              { ...b, h: level },
             ],
-            { dir: d, road, which },
+            { dir: d, road: roadId, which },
           ),
         );
       }
     }
   };
-  for (let c = 1 - MAIN_WIDTH; c < W; c++)
-    if (roadLane(frame.gx0 + c, ROAD_EVERY_X) === 0 && hasHighway('ns', frame.gx0 + c)) addLanes('ns', c);
-  for (let r = 1 - MAIN_WIDTH; r < rows; r++)
-    if (roadLane(frame.gy0 + r, ROAD_EVERY_Y) === 0 && hasHighway('ew', frame.gy0 + r)) addLanes('ew', r);
 
-  // Every interchange that reaches into the street, as local centres.
-  const crossings = [];
-  for (let gx = nearestHighway('ns', frame.gx0 - REACH); gx <= frame.gx0 + W + REACH; gx += PERIOD.ns)
-    for (let gy = nearestHighway('ew', frame.gy0 - REACH); gy <= frame.gy0 + rows + REACH; gy += PERIOD.ew) {
-      const x = gx + HALF - frame.gx0,
-        y = gy + HALF - frame.gy0;
-      if (x + REACH < 0 || x - REACH > W || y + REACH < 0 || y - REACH > rows) continue;
-      crossings.push({ x, y, nsRoad: gx - frame.gx0, ewRoad: gy - frame.gy0 });
+  const crossings = interchangeCentres(frame, rows, civ);
+  const net = getCoastalNetForGrid(g, frame, rows, civ);
+
+  const attachCoastalNode = (T, Ox, Oy, stemRoadId, tagPrefix) => {
+    const node = { x: Ox, y: Oy };
+    coastalNodes.push(node);
+    const { d, r } = T;
+    const rMinus = [-r[0], -r[1]];
+    const cityDir = [-d[0], -d[1]];
+    const findLane = (roadId, dirVec, which) =>
+      roadId === null || roadId === undefined
+        ? null
+        : lanes.find((l) => l.road === roadId && nameOf(l.dir) === nameOf(dirVec) && l.which === which);
+
+    const stemMap = {
+      oceanOuter: findLane(stemRoadId, d, 'outer'),
+      oceanInner: findLane(stemRoadId, d, 'inner'),
+      cityOuter: findLane(stemRoadId, cityDir, 'outer'),
+      cityInner: findLane(stemRoadId, cityDir, 'inner'),
+    };
+    const pwMap = {
+      cPlusOuter: findLane(T.parkwayRoadId, r, 'outer'),
+      cPlusInner: findLane(T.parkwayRoadId, r, 'inner'),
+      cMinusOuter: findLane(T.parkwayRoadId, rMinus, 'outer'),
+      cMinusInner: findLane(T.parkwayRoadId, rMinus, 'inner'),
+    };
+
+    for (const spec of coastalNodeGeometries(T, Ox, Oy)) {
+      const ramp = makePath(`${tagPrefix}:${spec.suffix}`, 'ramp', spec.pts, {
+        dir: spec.dir,
+        part: spec.part,
+        coastalNode: node,
+        ...(spec.isDownGround ? { ground: groundLinkFor(spec.pts.at(-1), spec.dir) } : {}),
+        ...(spec.isUpGround ? { fromGround: groundLinkFor(spec.pts[0], spec.startDir ?? spec.dir) } : {}),
+      });
+      if (spec.fromStem && stemMap[spec.fromStem]) {
+        const fl = stemMap[spec.fromStem];
+        if (Math.hypot(fl.pts.at(-1).x - ramp.pts[0].x, fl.pts.at(-1).y - ramp.pts[0].y) < 0.35) {
+          fl.next = [ramp];
+        }
+      }
+      if (spec.fromParkway && pwMap[spec.fromParkway]) {
+        const fl = pwMap[spec.fromParkway];
+        if (Math.hypot(fl.pts.at(-1).x - ramp.pts[0].x, fl.pts.at(-1).y - ramp.pts[0].y) < 0.35) {
+          fl.next = [ramp];
+        }
+      }
+      if (spec.divergeParkway && pwMap[spec.divergeParkway]) {
+        const dl = pwMap[spec.divergeParkway];
+        const at = laneS(dl, ramp.pts[0]);
+        if (at >= 0 && at <= dl.length) dl.diverges.push({ at, ramp });
+      }
+      if (spec.toParkway && pwMap[spec.toParkway]) {
+        const tl = pwMap[spec.toParkway];
+        const at = laneS(tl, ramp.pts.at(-1));
+        if (at >= -0.25 && at <= tl.length + 0.25) {
+          ramp.merge = { lane: tl, at: Math.max(0, Math.min(tl.length, at)) };
+        }
+      }
+      if (spec.mergeParkway && pwMap[spec.mergeParkway]) {
+        const ml = pwMap[spec.mergeParkway];
+        const at = laneS(ml, ramp.pts.at(-1));
+        if (at >= 0 && at <= ml.length) ramp.merge = { lane: ml, at };
+      }
+      if (spec.toStem && stemMap[spec.toStem]) {
+        const tl = stemMap[spec.toStem];
+        const at = laneS(tl, ramp.pts.at(-1));
+        if (at >= -0.25 && at <= tl.length + 0.25) {
+          ramp.merge = { lane: tl, at: Math.max(0, Math.min(tl.length, at)) };
+        }
+      }
+      ramps.push(ramp);
     }
+  };
+
+  if (net) {
+    // 1. Project planet-wide highway stems onto this street
+    const stemRoadMap = new Map();
+    for (const stem of net.stems) {
+      if (stem.grounded) continue;
+      const ns = stem.axis === 'ns';
+      const len = ns ? rows : W;
+      const centre = ns ? localXOf(stem.centreGlobal, frame) : stem.centreGlobal - frame.gy0;
+      const road = centre - HALF;
+      if (road <= -MAIN_WIDTH || road >= (ns ? W : rows)) continue;
+
+      let rawMin, rawMax;
+      if (ns) {
+        rawMin = stem.stemStart - frame.gy0;
+        rawMax = stem.stemEnd - frame.gy0;
+      } else if (stem.fullRing) {
+        rawMin = -Infinity;
+        rawMax = Infinity;
+      } else {
+        const shift = wrapShiftX((stem.stemStart + stem.stemEnd) / 2, frame);
+        rawMin = stem.stemStart + shift - frame.gx0;
+        rawMax = stem.stemEnd + shift - frame.gx0;
+      }
+
+      if (rawMax < -NODE_REACH || rawMin > len + NODE_REACH) continue;
+      const kMin = Math.max(0, rawMin);
+      const kMax = Math.min(len, rawMax);
+      if (kMax - kMin >= 0.4) {
+        stemRoadMap.set(stem, road);
+        roads.push({
+          axis: stem.axis,
+          road,
+          centre,
+          kMin,
+          kMax,
+          rawMin,
+          rawMax,
+          terminatesStart: rawMin >= 0,
+          terminatesEnd: rawMax <= len,
+        });
+        const laneMin = rawMin < 0 && rawMax < 8 ? Math.min(kMin, rawMax - 8) : kMin;
+        const laneMax = rawMax > len && rawMin > len - 8 ? Math.max(kMax, rawMin + 8) : kMax;
+        pushMainLanes(stem.axis, road, centre, laneMin, laneMax, LEVEL[stem.axis]);
+      } else if (rawMax > -NODE_REACH && rawMin < len + NODE_REACH) {
+        // Stem ended just across the street seam; keep deck overhang info in coastalRoads so past > 0 draws seamlessly
+        stemRoadMap.set(stem, road);
+        if (rawMax > -DRAWN_PAST && rawMin < len + DRAWN_PAST) {
+          coastalRoads.push({
+            axis: stem.axis,
+            road: -5000 - roads.length - coastalRoads.length,
+            centre,
+            kMin: Math.max(0, rawMin),
+            kMax: Math.max(0, Math.min(len, rawMax)),
+            rawMin,
+            rawMax,
+            terminatesStart: true,
+            terminatesEnd: true,
+            level: LEVEL[stem.axis],
+          });
+        }
+        const laneMin = rawMax <= 0.4 ? rawMax - 8 : rawMin;
+        const laneMax = rawMax <= 0.4 ? rawMax : rawMin + 8;
+        pushMainLanes(stem.axis, road, centre, laneMin, laneMax, LEVEL[stem.axis]);
+      }
+    }
+
+    // 2. Project continuous straight Coastal Parkways across all intermediate and terminal coastal streets
+    for (const pw of net.parkways) {
+      const ns = pw.cAxis === 'ns';
+      const len = ns ? rows : W;
+      const crossLen = ns ? W : rows;
+      const centre = ns ? localXOf(pw.centreGlobal, frame) : pw.centreGlobal - frame.gy0;
+      if (centre < -COASTAL_REACH || centre > crossLen + COASTAL_REACH) continue;
+
+      let rawMin, rawMax;
+      if (ns) {
+        rawMin = pw.gMin - frame.gy0;
+        rawMax = pw.gMax - frame.gy0;
+      } else {
+        const shift = wrapShiftX((pw.gMin + pw.gMax) / 2, frame);
+        rawMin = pw.gMin + shift - frame.gx0;
+        rawMax = pw.gMax + shift - frame.gx0;
+      }
+      if (rawMax < -DRAWN_PAST || rawMin > len + DRAWN_PAST) continue;
+
+      const kMin = Math.max(0, rawMin);
+      const kMax = Math.min(len, rawMax);
+      coastalRoads.push({
+        axis: pw.cAxis,
+        road: pw.roadId,
+        centre,
+        kMin,
+        kMax,
+        rawMin,
+        rawMax,
+        terminatesStart: rawMin >= 0,
+        terminatesEnd: rawMax <= len,
+        level: pw.level,
+      });
+      if (kMax - kMin >= 0.4 && centre >= -MAIN_HALF.plain - 1 && centre <= crossLen + MAIN_HALF.plain + 1) {
+        pushMainLanes(pw.cAxis, pw.roadId, centre, kMin, kMax, pw.level);
+      }
+    }
+
+    // 3. Project 4-lane curved Coastal Parkway S-bends connecting diagonally offset coastal stems
+    for (const sc of net.sCurves) {
+      const ew = sc.cAxis === 'ew';
+      const shift = ew ? wrapShiftX((sc.v0 + sc.v1) / 2, frame) : 0;
+      const node = {
+        x: ew ? sc.nodeGlobal.gx + shift - frame.gx0 : localXOf(sc.nodeGlobal.gx, frame),
+        y: sc.nodeGlobal.gy - frame.gy0,
+      };
+      const localSamples = sc.samples.map((p) => ({
+        x: ew ? p.gx + shift - frame.gx0 : localXOf(p.gx, frame),
+        y: p.gy - frame.gy0,
+        h: p.h,
+        rx: p.rx,
+        ry: p.ry,
+      }));
+      const inRange = localSamples.some(
+        (p) => p.x >= -DRAWN_PAST && p.x <= W + DRAWN_PAST && p.y >= -DRAWN_PAST && p.y <= rows + DRAWN_PAST,
+      );
+      if (!inRange) continue;
+
+      coastalNodes.push(node);
+      coastalCurves.push({ id: sc.id, pts: localSamples, level: sc.level, coastalNode: node });
+
+      const posDir = ew ? DIRS.E : DIRS.S;
+      const negDir = ew ? DIRS.W : DIRS.N;
+      for (const [dirVec, signSide, roadFrom, roadTo, tag] of [
+        [posDir, 1, sc.roadIdA, sc.roadIdB, 'pos'],
+        [negDir, -1, sc.roadIdB, sc.roadIdA, 'neg'],
+      ]) {
+        const ordered = signSide > 0 ? localSamples : [...localSamples].reverse();
+        for (const which of ['inner', 'outer']) {
+          const off = signSide * LANE[which];
+          const lanePts = ordered.map((p) => ({
+            x: p.x + p.rx * off,
+            y: p.y + p.ry * off,
+            h: p.h,
+          }));
+          const sRamp = makePath(`${sc.id}:${tag}:${which}`, 'main', lanePts, {
+            dir: dirVec,
+            part: 'parkwayCurve',
+            inCoastalCurve: true,
+            coastalNode: node,
+          });
+          const fromLane = lanes.find(
+            (l) => l.road === roadFrom && nameOf(l.dir) === nameOf(dirVec) && l.which === which,
+          );
+          if (
+            fromLane &&
+            Math.hypot(fromLane.pts.at(-1).x - lanePts[0].x, fromLane.pts.at(-1).y - lanePts[0].y) < 0.35
+          ) {
+            fromLane.next = [sRamp];
+          }
+          const toLane = lanes.find(
+            (l) => l.road === roadTo && nameOf(l.dir) === nameOf(dirVec) && l.which === which,
+          );
+          if (
+            toLane &&
+            Math.hypot(toLane.pts[0].x - lanePts.at(-1).x, toLane.pts[0].y - lanePts.at(-1).y) < 0.35
+          ) {
+            sRamp.merge = { lane: toLane, at: 0 };
+          }
+          ramps.push(sRamp);
+        }
+      }
+    }
+
+    // 4. Project coastal intersection nodes (T-interchanges, 90° corner curves, and boulevard transitions)
+    for (const T of net.terms) {
+      if (T.stem.grounded || T.noRoom) continue;
+      const Ox = localXOf(T.Ox, frame);
+      const Oy = T.Oy - frame.gy0;
+      if (Ox < -NODE_REACH || Ox > W + NODE_REACH || Oy < -NODE_REACH || Oy > rows + NODE_REACH) continue;
+      // only nodes whose ramps actually reach over this street (a long curved boulevard ramp can cross a seam)
+      const reaches =
+        Math.abs(Ox - W / 2) <= W / 2 + 18 && Math.abs(Oy - rows / 2) <= rows / 2 + 18
+          ? true
+          : coastalNodeGeometries(T, Ox, Oy).some((spec) =>
+              spec.pts.some((p) => p.x >= -2 && p.x <= W + 2 && p.y >= -2 && p.y <= rows + 2),
+            );
+      if (!reaches) continue;
+      const stemRoadId = stemRoadMap.get(T.stem) ?? null;
+      attachCoastalNode(T, Ox, Oy, stemRoadId, `${T.stem.id}:coastal:${T.isEnd ? 'end' : 'start'}`);
+    }
+  } else {
+    // Non-planet standalone street fallback
+    const addStandalone = (axis, road) => {
+      const plan = planStandaloneHighway(g, axis, road, crossings, rows);
+      if (plan.skipHighway) return;
+      const centre = road + HALF;
+      roads.push({
+        axis,
+        road,
+        centre,
+        kMin: plan.kMin,
+        kMax: plan.kMax,
+        rawMin: plan.terminatesStart ? plan.kMin : -Infinity,
+        rawMax: plan.terminatesEnd ? plan.kMax : Infinity,
+        terminatesStart: plan.terminatesStart,
+        terminatesEnd: plan.terminatesEnd,
+      });
+      pushMainLanes(axis, road, centre, plan.kMin, plan.kMax, LEVEL[axis]);
+      if (plan.startTerm) {
+        attachCoastalNode(
+          plan.startTerm,
+          plan.startTerm.Ox,
+          plan.startTerm.Oy,
+          road,
+          `${axis}:${road}:start`,
+        );
+      }
+      if (plan.endTerm) {
+        attachCoastalNode(plan.endTerm, plan.endTerm.Ox, plan.endTerm.Oy, road, `${axis}:${road}:end`);
+      }
+    };
+    for (let c = 1 - MAIN_WIDTH; c < W; c++)
+      if (roadLane(frame.gx0 + c, ROAD_EVERY_X) === 0 && hasHighway('ns', frame.gx0 + c))
+        addStandalone('ns', c);
+    for (let r = 1 - MAIN_WIDTH; r < rows; r++)
+      if (roadLane(frame.gy0 + r, ROAD_EVERY_Y) === 0 && hasHighway('ew', frame.gy0 + r))
+        addStandalone('ew', r);
+  }
 
   const outerLane = (c, d) =>
     lanes.find(
@@ -187,7 +2138,6 @@ export function streetHighways(g, seed, civ) {
         nameOf(l.dir) === nameOf(d) &&
         l.road === (axisOf(d) === 'ns' ? c.nsRoad : c.ewRoad),
     );
-  const ramps = [];
   for (const c of crossings)
     for (const d of Object.values(DIRS)) {
       const r = right(d),
@@ -234,7 +2184,7 @@ export function streetHighways(g, seed, civ) {
       ramps.push(trunk, branch, rightTurn, down, leftTurn);
     }
   for (const lane of lanes) lane.diverges.sort((a, b) => a.at - b.at);
-  return { lanes, ramps, crossings, roads };
+  return { lanes, ramps, crossings, roads, coastalRoads, coastalCurves, coastalNodes };
 }
 
 export const HIGHWAY_COLOURS = {
@@ -258,10 +2208,31 @@ const halfAt = (dist) => {
   return MAIN_HALF.zone + ((MAIN_HALF.plain - MAIN_HALF.zone) * (dist - REACH)) / TAPER;
 };
 
+// Realistic directional carriageway half-width at signed distance `u` from crossing centre along traffic heading:
+// widens to 3 lanes for the exit deceleration lane (u: -33..-25.8), tapers back to 2 lanes across the bridge throat
+// (u: -21..+13.5), widens to 3 lanes for the incoming flyover & right-turn auxiliary merge lane (u: +13.5..+28),
+// and tapers smoothly back to 2 lanes (u: +28..+32).
+const directionalHalfForU = (u) => {
+  const plain = MAIN_HALF.plain;
+  const zone = MAIN_HALF.zone;
+  if (u <= -REACH - TAPER || u >= 32) return plain;
+  if (u < -REACH) return plain + ((zone - plain) * (u - (-REACH - TAPER))) / TAPER;
+  if (u <= -25.8) return zone;
+  if (u < -21.0) return zone - ((zone - plain) * (u - -25.8)) / 4.8;
+  if (u <= 13.5) return plain;
+  if (u < 16.5) return plain + ((zone - plain) * (u - 13.5)) / 3.0;
+  if (u <= 28.0) return zone;
+  return zone - ((zone - plain) * (u - 28.0)) / 4.0;
+};
+
 // A crossing's planet-wide name, so a view drawing several streets draws each interchange once.
 export const crossingKey = (seed, c) => {
+  if (!c) return '';
   const frame = streetFrame(seed);
-  return `${frame.gx0 + c.x},${frame.gy0 + c.y}`;
+  const rawGx = Math.round((frame.gx0 + c.x) * 100) / 100;
+  const gx = frame.wrap ? mod(rawGx, frame.wrap) : rawGx;
+  const gy = Math.round((frame.gy0 + c.y) * 100) / 100;
+  return `${gx},${gy}`;
 };
 
 // Decks, barriers, markings, pylons, noise barriers, gantries and retaining walls as boxes
@@ -281,67 +2252,342 @@ export function highwayBoxes(
   const boxes = [];
   const signs = [];
   const push = (b) => boxes.push({ c: HIGHWAY_COLOURS[b.kind], ...b });
-  for (const { axis, road, centre } of hw.roads) {
-    const ns = axis === 'ns';
-    const top = ground + LEVEL[axis];
-    const len = ns ? rows : W;
+
+  const cellAt = (x, y) => {
+    const tx = Math.floor(x),
+      ty = Math.floor(y);
+    return tx < 0 || ty < 0 || tx >= W || ty >= rows ? null : g[ty * W + tx];
+  };
+
+  const planetG = frame.base ? gen(1, frame.base) : null;
+  const coastalNet = getCoastalNetForGrid(g, frame, rows, HIGHWAY_FROM);
+  const lowTouchdownPts = hw.ramps.flatMap((r) => r.pts.filter((p) => p.h < 2.4));
+
+  const isPlanetRoadTile = (tx, ty) => {
+    if (tx >= 0 && ty >= 0 && tx < W && ty < rows) return g[ty * W + tx].n === NAMES.road;
+    const cx = tx + 0.5,
+      cy = ty + 0.5;
+    const near = hw.crossings.find(
+      (c) => Math.abs(cx - c.x) <= ROAD_CLEAR && Math.abs(cy - c.y) <= ROAD_CLEAR,
+    );
+    if (near) return Math.abs(cx - near.x) < HALF || Math.abs(cy - near.y) < HALF;
+    const gx = frame.gx0 + tx,
+      gy = frame.gy0 + ty;
+    return roadLane(gx, ROAD_EVERY_X) >= 0 || roadLane(gy, ROAD_EVERY_Y) >= 0;
+  };
+
+  const isPlanetWaterTile = (tx, ty) => {
+    if (tx >= 0 && ty >= 0 && tx < W && ty < rows) return g[ty * W + tx].n === NAMES.water;
+    if (isPlanetRoadTile(tx, ty)) return false;
+    const gx = frame.gx0 + tx,
+      gy = frame.gy0 + ty;
+    if (coastalNet && coastalNet.isSeaAt(gx, gy)) return true;
+    if (planetG) {
+      const px = ((Math.floor(gx / W) % W) + W) % W,
+        py = Math.floor(gy / H);
+      if (py < 0 || py >= H || planetG[py * W + px]?.n === NAMES.ocean) return true;
+    }
+    const cx = tx + 0.5,
+      cy = ty + 0.5;
+    // Neighbouring streets culvert/grade non-sea park ponds under low ramp touchdowns in interchangeLand
+    if (lowTouchdownPts.some((p) => Math.hypot(cx - p.x, cy - p.y) < 2.4)) return false;
+    return frame.base ? noise(frame.base + ':streets', gx, gy, 5, frame.wrap) < 0.3 : false;
+  };
+
+  const isNearRoad = (x, y, rad = 0.8) => {
+    for (const dx of [-rad, 0, rad]) {
+      for (const dy of [-rad, 0, rad]) {
+        if (isPlanetRoadTile(Math.floor(x + dx), Math.floor(y + dy))) return true;
+      }
+    }
+    return false;
+  };
+  const isNearWater = (x, y, rad = 0.5) => {
+    for (const dx of [-rad, 0, rad]) {
+      for (const dy of [-rad, 0, rad]) {
+        if (isPlanetWaterTile(Math.floor(x + dx), Math.floor(y + dy))) return true;
+      }
+    }
+    return false;
+  };
+
+  const wrapAngle = (a) => {
+    let t = a;
+    while (t > Math.PI) t -= 2 * Math.PI;
+    while (t < -Math.PI) t += 2 * Math.PI;
+    return t;
+  };
+
+  const distToSeg2D = (px, py, ax, ay, bx, by) => {
+    const dx = bx - ax,
+      dy = by - ay;
+    const l2 = dx * dx + dy * dy;
+    if (l2 < 1e-9) return Math.hypot(px - ax, py - ay);
+    const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2));
+    return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+  };
+
+  const ramps = hw.ramps.filter(
+    (ramp) =>
+      (!ramp.crossing || !skip.has(crossingKey(seed, ramp.crossing))) &&
+      (!ramp.coastalNode || !skip.has(crossingKey(seed, ramp.coastalNode))),
+  );
+  const coastalCurves = (hw.coastalCurves ?? []).filter(
+    (sc) => !sc.coastalNode || !skip.has(crossingKey(seed, sc.coastalNode)),
+  );
+
+  // Precompute ramp segment geometry and smooth vertex normals for gap-free curved decks and parapets.
+  const rampSegsByRamp = new Map();
+  const allRampSegs = [];
+  for (const ramp of ramps) {
+    if (ramp.part === 'trunk' || ramp.inCoastalCurve) continue;
+    const { pts } = ramp;
+    if (pts.length < 2) continue;
+    const segYaws = [];
+    const segNorms = [];
+    for (let i = 1; i < pts.length; i++) {
+      const yaw = Math.atan2(pts[i].y - pts[i - 1].y, pts[i].x - pts[i - 1].x);
+      segYaws.push(yaw);
+      segNorms.push([-Math.sin(yaw), Math.cos(yaw)]);
+    }
+    const vNorms = pts.map((_, idx) => {
+      if (idx === 0) return segNorms[0];
+      if (idx === pts.length - 1) return segNorms.at(-1);
+      const [n0x, n0y] = segNorms[idx - 1];
+      const [n1x, n1y] = segNorms[idx];
+      let vx = n0x + n1x,
+        vy = n0y + n1y;
+      const vl = Math.hypot(vx, vy);
+      if (vl < 1e-4) return [n1x, n1y];
+      vx /= vl;
+      vy /= vl;
+      const scale = 1 / Math.max(0.78, vx * n1x + vy * n1y);
+      return [vx * scale, vy * scale];
+    });
+    const list = [];
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1],
+        b = pts[i];
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      const yaw = segYaws[i - 1];
+      const pitch = Math.atan2(b.h - a.h, Math.max(1e-4, len));
+      const prevYaw = i > 1 ? Math.abs(wrapAngle(yaw - segYaws[i - 2])) : 0;
+      const nextYaw = i < segYaws.length ? Math.abs(wrapAngle(segYaws[i] - yaw)) : 0;
+      const dYaw = Math.max(prevYaw, nextYaw);
+      const segLen = len + Math.min(0.26, 0.06 + (RAMP_W / 2 + 0.08) * Math.sin(Math.min(0.6, dYaw)));
+      const avgH = (a.h + b.h) / 2;
+      const seg = {
+        ramp,
+        i,
+        a,
+        b,
+        len,
+        segLen,
+        yaw,
+        pitch,
+        mx: (a.x + b.x) / 2,
+        my: (a.y + b.y) / 2,
+        avgH,
+        mh: ground + avgH,
+        nx: segNorms[i - 1][0],
+        ny: segNorms[i - 1][1],
+        nA: vNorms[i - 1],
+        nB: vNorms[i],
+      };
+      list.push(seg);
+      allRampSegs.push(seg);
+    }
+    rampSegsByRamp.set(ramp, list);
+  }
+
+  // Unified main decks across straight highways and perpendicular coastal parkways.
+  const mainDecks = [...hw.roads, ...(hw.coastalRoads ?? [])]
+    .map((rd) => {
+      const isCoastal = rd.road < 0;
+      const ns = rd.axis === 'ns';
+      const level = rd.level ?? LEVEL[rd.axis];
+      const top = ground + level;
+      const len = ns ? rows : W;
+      const kStart =
+        rd.rawMin !== undefined
+          ? Math.max(-past, rd.rawMin)
+          : rd.terminatesStart && rd.kMin !== undefined
+            ? rd.kMin
+            : -past;
+      const kEnd =
+        rd.rawMax !== undefined
+          ? Math.min(len + past, rd.rawMax)
+          : rd.terminatesEnd && rd.kMax !== undefined
+            ? rd.kMax
+            : len + past;
+      const crossAt = isCoastal
+        ? []
+        : hw.crossings
+            .map((c) => (ns ? c.y : c.x))
+            .filter((_, idx) => (ns ? hw.crossings[idx].nsRoad : hw.crossings[idx].ewRoad) === rd.road);
+      const distTo = (a) => Math.min(Infinity, ...crossAt.map((c) => Math.abs(a - c)));
+      const halfAtAlong = (a) => (isCoastal ? MAIN_HALF.plain : halfAt(distTo(a)));
+      const sideHalfAt = (a, side) => {
+        if (isCoastal || !crossAt.length) return MAIN_HALF.plain;
+        if (!detail) return halfAt(distTo(a));
+        const alongSign = ns ? -side : side;
+        let h = MAIN_HALF.plain;
+        for (const cPos of crossAt) {
+          h = Math.max(h, directionalHalfForU((a - cPos) * alongSign));
+        }
+        return h;
+      };
+      return { ...rd, isCoastal, ns, level, top, len, kStart, kEnd, distTo, halfAtAlong, sideHalfAt };
+    })
+    .filter((d) => d.kEnd - d.kStart >= 0.04);
+
+  for (const deck of mainDecks) {
+    const { road, centre, isCoastal, ns, level, top, kStart, kEnd, distTo, halfAtAlong, sideHalfAt } = deck;
     const along = (a, across, y, l, h, wide, kind) =>
       push(
         ns ? { x: across, z: a, y, w: wide, h, d: l, kind } : { x: a, z: across, y, w: l, h, d: wide, kind },
       );
-    // the nearest crossing on this highway, for the deck's width and the gaps the ramps leave
-    const crossAt = hw.crossings
-      .map((c) => (ns ? c.y : c.x))
-      .filter((v, i) => (ns ? hw.crossings[i].nsRoad : hw.crossings[i].ewRoad) === road);
-    const distTo = (a) => Math.min(Infinity, ...crossAt.map((c) => Math.abs(a - c)));
-    for (let k = -past; k < len + past; k++) {
-      const mid = k + 0.5;
-      const half = halfAt(distTo(mid));
-      along(mid, centre, top - DECK.slab, 1, DECK.slab - DECK.asphalt, 2 * half + 0.1, 'deck');
-      along(mid, centre, top - DECK.asphalt, 1, DECK.asphalt, 2 * half - 0.1, 'asphalt');
-      along(mid, centre, top, 1, DECK.barrier, 0.12, 'barrier'); // median barrier
-      for (const side of detail ? [-1, 1] : []) {
-        along(mid, centre + side * 0.1, top, 1, 0.005, 0.03, 'edge');
-        along(mid, centre + side * (half - 0.12), top, 1, 0.005, 0.04, 'line'); // edge line
-        // dashed lines between the lanes: two dashes a tile
-        for (const off of half > MAIN_HALF.plain + 0.05 ? [1, 2] : [1])
-          along(k + (mod(k, 2) ? 0.25 : 0.75), centre + side * off, top, 0.4, 0.005, 0.04, 'line');
-        // parapets, with a gap where a ramp leaves or joins this side
-        const outer = centre + side * (half + 0.03);
-        const gap = hw.ramps.some((ramp) =>
-          ramp.pts.some(
-            (p) =>
-              Math.abs((ns ? p.y : p.x) - mid) < 0.75 &&
-              Math.abs((ns ? p.x : p.y) - outer) < RAMP_W &&
-              Math.abs(p.h - LEVEL[axis]) < 0.3,
-          ),
-        );
-        if (!gap) along(mid, outer, top, 1, DECK.parapet, 0.06, 'parapet');
-        const dist = distTo(mid);
-        if (!gap && dist >= NOISE.from && dist <= NOISE.to)
-          along(mid, outer, top + DECK.parapet, 1, NOISE.h, 0.04, 'noise');
+
+    const kFloor = Math.floor(kStart);
+    const kCeil = Math.ceil(kEnd);
+    for (let k = kFloor; k < kCeil; k++) {
+      const a0 = Math.max(kStart, k);
+      const a1 = Math.min(kEnd, k + 1);
+      const span = a1 - a0;
+      if (span < 0.02) continue;
+      const mid = (a0 + a1) / 2;
+      const tapering =
+        detail &&
+        !isCoastal &&
+        (Math.abs(sideHalfAt(a0, -1) - sideHalfAt(a1, -1)) > 1e-4 ||
+          Math.abs(sideHalfAt(a0, 1) - sideHalfAt(a1, 1)) > 1e-4);
+      const deckSlices = tapering ? 4 : 1;
+
+      for (let sIdx = 0; sIdx < deckSlices; sIdx++) {
+        const s0 = a0 + (span * sIdx) / deckSlices;
+        const s1 = a0 + (span * (sIdx + 1)) / deckSlices;
+        const sMid = (s0 + s1) / 2;
+        const sLen = s1 - s0;
+        const hNeg = sideHalfAt(sMid, -1);
+        const hPos = sideHalfAt(sMid, 1);
+        const deckCenter = centre + (hPos - hNeg) / 2;
+        const totalW = hNeg + hPos;
+        along(sMid, deckCenter, top - DECK.slab, sLen, DECK.slab - DECK.asphalt, totalW + 0.1, 'deck');
+        along(sMid, deckCenter, top - DECK.asphalt, sLen, DECK.asphalt, totalW - 0.1, 'asphalt');
       }
-      // hammerhead piers on the centre line, never in a junction or on a crossing below
+
+      along(mid, centre, top, span, DECK.barrier, 0.12, 'barrier'); // median barrier
+
+      for (const side of detail ? [-1, 1] : []) {
+        const sHalf = sideHalfAt(mid, side);
+        along(mid, centre + side * 0.1, top, span, 0.005, 0.03, 'edge');
+        if (span > 0.6) {
+          for (const off of sHalf > MAIN_HALF.plain + 0.45 ? [1, 2] : [1]) {
+            const dashAt = k + (mod(k, 2) ? 0.25 : 0.75);
+            if (dashAt - 0.2 >= a0 && dashAt + 0.2 <= a1) {
+              along(dashAt, centre + side * off, top, 0.4, 0.005, 0.04, 'line');
+            }
+          }
+        }
+      }
+
+      // Outer parapets and outer white edge lines (opened cleanly across exit/entrance ramp mouths)
+      const pSlices = detail ? 4 : 1;
+      for (const side of [-1, 1]) {
+        for (let pIdx = 0; pIdx < pSlices; pIdx++) {
+          const p0 = a0 + (span * pIdx) / pSlices;
+          const p1 = a0 + (span * (pIdx + 1)) / pSlices;
+          const pMid = (p0 + p1) / 2;
+          const pLen = p1 - p0;
+          const pHalf = sideHalfAt(pMid, side);
+          const outer = centre + side * (pHalf + 0.03);
+          const px = ns ? outer : pMid;
+          const pz = ns ? pMid : outer;
+          const gap = allRampSegs.some(
+            (seg) =>
+              Math.abs(seg.avgH - level) < 0.28 &&
+              (ns ? seg.mx - centre : seg.my - centre) * side > pHalf - RAMP_W - 0.35 &&
+              distToSeg2D(px, pz, seg.a.x, seg.a.y, seg.b.x, seg.b.y) < RAMP_W / 2 + 0.18,
+          );
+          if (!gap) {
+            along(pMid, outer, top, pLen, DECK.parapet, 0.06, 'parapet');
+            if (detail) {
+              along(pMid, centre + side * (pHalf - 0.12), top, pLen, 0.005, 0.04, 'line');
+            }
+            const dist = distTo(pMid);
+            if (detail && !isCoastal && dist >= NOISE.from && dist <= NOISE.to) {
+              along(pMid, outer, top + DECK.parapet, pLen, NOISE.h, 0.04, 'noise');
+            }
+          } else if (detail && pIdx % 2 === 0 && pLen >= 0.16) {
+            // Dotted white highway continuity guide dashes across ramp exit/entrance throats
+            along(pMid, centre + side * (MAIN_HALF.plain - 0.06), top, pLen * 0.58, 0.005, 0.04, 'line');
+          }
+        }
+      }
+
+      // Piers: twin portal columns outside road lanes on sidewalks, or single central hammerhead pier on open land.
+      if (span < 0.5) continue;
       const gAlong = (ns ? frame.gy0 : frame.gx0) + k;
       if (mod(gAlong, PYLON_EVERY) !== 1) continue;
-      const kindAt = (j) =>
-        ns ? roadKind(frame.gx0 + road, frame.gy0 + j)?.dir : roadKind(frame.gx0 + j, frame.gy0 + road)?.dir;
-      if ([k - 1, k, k + 1].some((j) => kindAt(j) === 'junction')) continue;
-      along(mid, centre, 0, PYLON, top - DECK.slab, PYLON, 'pylon');
-      along(mid, centre, top - DECK.slab - 0.25, 0.35, 0.25, 2 * half, 'pylon');
+      if (!isCoastal) {
+        const kindAt = (j) =>
+          ns
+            ? roadKind(frame.gx0 + road, frame.gy0 + j)?.dir
+            : roadKind(frame.gx0 + j, frame.gy0 + road)?.dir;
+        if ([k - 1, k, k + 1].some((j) => kindAt(j) === 'junction')) continue;
+      }
+
+      const hNegMid = sideHalfAt(mid, -1);
+      const hPosMid = sideHalfAt(mid, 1);
+      const maxSideHalf = Math.max(hNegMid, hPosMid, halfAtAlong(mid));
+      const midX = ns ? centre : mid;
+      const midY = ns ? mid : centre;
+      const roadBelow = isNearRoad(midX, midY, 1.2);
+
+      if (roadBelow) {
+        const colSpan = Math.max(maxSideHalf + 0.35, MAIN_WIDTH / 2 + 0.45);
+        const leftX = ns ? centre - colSpan : mid;
+        const leftY = ns ? mid : centre - colSpan;
+        const rightX = ns ? centre + colSpan : mid;
+        const rightY = ns ? mid : centre + colSpan;
+        if (
+          isNearRoad(leftX, leftY, 0.35) ||
+          isNearRoad(rightX, rightY, 0.35) ||
+          cellAt(leftX, leftY)?.n === NAMES.road ||
+          cellAt(rightX, rightY)?.n === NAMES.road ||
+          isNearWater(leftX, leftY, 0.4) ||
+          isNearWater(rightX, rightY, 0.4)
+        ) {
+          continue;
+        }
+        along(mid, centre - colSpan, 0, PYLON, top - DECK.slab, PYLON, 'pylon');
+        along(mid, centre + colSpan, 0, PYLON, top - DECK.slab, PYLON, 'pylon');
+        along(mid, centre, top - DECK.slab - 0.25, 0.35, 0.25, 2 * colSpan + PYLON, 'pylon');
+      } else {
+        if (
+          isNearRoad(midX, midY, 0.75) ||
+          cellAt(midX, midY)?.n === NAMES.road ||
+          isNearWater(midX, midY, 0.5)
+        )
+          continue;
+        along(mid, centre, 0, PYLON, top - DECK.slab, PYLON, 'pylon');
+        along(mid, centre, top - DECK.slab - 0.25, 0.35, 0.25, hNegMid + hPosMid, 'pylon');
+      }
     }
-    // a sign gantry before each exit: posts at the median and the outer edge, a beam, and the signs
-    for (const c of detail ? hw.crossings : []) {
+
+    // Sign gantries before each stack interchange exit
+    for (const c of detail && !isCoastal ? hw.crossings : []) {
       if ((ns ? c.nsRoad : c.ewRoad) !== road || skip.has(crossingKey(seed, c))) continue;
       for (const name of ns ? ['S', 'N'] : ['E', 'W']) {
         const d = DIRS[name];
         const sign = ns ? d[1] : d[0];
         const a = (ns ? c.y : c.x) - sign * GANTRY_AT;
+        if (a < kStart + 0.5 || a > kEnd - 0.5) continue;
         const side = ns ? right(d)[0] : right(d)[1];
-        const half = halfAt(GANTRY_AT);
+        const half = sideHalfAt(a, side);
         for (const off of [0.25, half - 0.1]) along(a, centre + side * off, top, 0.08, 1.7, 0.08, 'gantry');
         along(a, centre + side * (half / 2 + 0.07), top + 1.6, 0.1, 0.12, half - 0.1, 'gantry');
-        const facing = Math.atan2(-d[1], -d[0]); // signs face the traffic coming towards them
+        const facing = Math.atan2(-d[1], -d[0]);
         const at = (off) =>
           ns
             ? { x: centre + side * off, z: a + sign * -0.06 }
@@ -364,13 +2610,15 @@ export function highwayBoxes(
           text: ['EXIT', '↗ RAMPS'],
           bg: '#1f6b3a',
         });
-        // a variable message sign on the next gantry span, nearer the crossing
         const vms = (ns ? c.y : c.x) - sign * (GANTRY_AT - 6);
-        for (const off of [0.25, half - 0.1]) along(vms, centre + side * off, top, 0.08, 1.7, 0.08, 'gantry');
-        along(vms, centre + side * (half / 2 + 0.07), top + 1.6, 0.1, 0.12, half - 0.1, 'gantry');
+        if (vms < kStart + 0.5 || vms > kEnd - 0.5) continue;
+        const vHalf = sideHalfAt(vms, side);
+        for (const off of [0.25, vHalf - 0.1])
+          along(vms, centre + side * off, top, 0.08, 1.7, 0.08, 'gantry');
+        along(vms, centre + side * (vHalf / 2 + 0.07), top + 1.6, 0.1, 0.12, vHalf - 0.1, 'gantry');
         const vAt = ns
-          ? { x: centre + side * (half / 2), z: vms - sign * 0.06 }
-          : { x: vms - sign * 0.06, z: centre + side * (half / 2) };
+          ? { x: centre + side * (vHalf / 2), z: vms - sign * 0.06 }
+          : { x: vms - sign * 0.06, z: centre + side * (vHalf / 2) };
         signs.push({
           ...vAt,
           y: top + 1.15,
@@ -385,37 +2633,373 @@ export function highwayBoxes(
     }
   }
 
-  const cellAt = (x, y) =>
-    x < 0 || y < 0 || x >= W || y >= rows ? null : g[Math.floor(y) * W + Math.floor(x)];
-  const onMainDeck = (p) =>
-    hw.roads.some(
-      (r) =>
-        Math.abs((r.axis === 'ns' ? p.x : p.y) - r.centre) < MAIN_HALF.zone + 0.1 &&
-        Math.abs(p.h - LEVEL[r.axis]) < 0.05,
-    );
-  const ramps = hw.ramps.filter((ramp) => !skip.has(crossingKey(seed, ramp.crossing)));
-  for (const ramp of ramps) {
-    const { pts } = ramp;
+  // Render 4-lane curved Coastal Parkway S-bends connecting diagonally offset coastal highway intersections
+  for (const sc of coastalCurves) {
+    const { pts, level } = sc;
+    const top = ground + level;
+    const half = MAIN_HALF.plain;
     for (let i = 1; i < pts.length; i++) {
       const a = pts[i - 1],
         b = pts[i];
+      const mx = (a.x + b.x) / 2,
+        my = (a.y + b.y) / 2;
       const len = Math.hypot(b.x - a.x, b.y - a.y);
       const yaw = Math.atan2(b.y - a.y, b.x - a.x);
-      const pitch = Math.atan2(b.h - a.h, len);
-      const mx = (a.x + b.x) / 2,
-        my = (a.y + b.y) / 2,
-        mh = ground + (a.h + b.h) / 2;
-      const attached = onMainDeck({ x: mx, y: my, h: (a.h + b.h) / 2 }); // still part of the main deck
-      const atGround = (a.h + b.h) / 2 < 0.02;
+      const segLen = len + 0.14;
+      push({
+        x: mx,
+        z: my,
+        y: top - DECK.slab,
+        w: segLen,
+        h: DECK.slab - DECK.asphalt,
+        d: 2 * half + 0.1,
+        kind: 'deck',
+        yaw,
+        pitch: 0,
+      });
+      push({
+        x: mx,
+        z: my,
+        y: top - DECK.asphalt,
+        w: segLen,
+        h: DECK.asphalt,
+        d: 2 * half - 0.1,
+        kind: 'asphalt',
+        yaw,
+        pitch: 0,
+      });
+      push({
+        x: mx,
+        z: my,
+        y: top,
+        w: len + 0.05,
+        h: DECK.barrier,
+        d: 0.12,
+        kind: 'barrier',
+        yaw,
+        pitch: 0,
+      });
+      const rmx = (a.rx + b.rx) / 2,
+        rmy = (a.ry + b.ry) / 2;
+      for (const s of [-1, 1]) {
+        const ax = a.x + a.rx * s * (half + 0.03),
+          ay = a.y + a.ry * s * (half + 0.03);
+        const bx = b.x + b.rx * s * (half + 0.03),
+          by = b.y + b.ry * s * (half + 0.03);
+        const eLen = Math.hypot(bx - ax, by - ay);
+        const eYaw = Math.atan2(by - ay, bx - ax);
+        push({
+          x: (ax + bx) / 2,
+          z: (ay + by) / 2,
+          y: top,
+          w: eLen + 0.05,
+          h: DECK.parapet,
+          d: 0.06,
+          kind: 'parapet',
+          yaw: eYaw,
+          pitch: 0,
+        });
+        if (detail) {
+          push({
+            x: mx + rmx * s * 0.1,
+            z: my + rmy * s * 0.1,
+            y: top,
+            w: len + 0.03,
+            h: 0.005,
+            d: 0.03,
+            kind: 'edge',
+            yaw,
+            pitch: 0,
+          });
+          push({
+            x: mx + rmx * s * (half - 0.12),
+            z: my + rmy * s * (half - 0.12),
+            y: top,
+            w: len + 0.03,
+            h: 0.005,
+            d: 0.04,
+            kind: 'line',
+            yaw,
+            pitch: 0,
+          });
+          if (i % 2 === 0) {
+            push({
+              x: mx + rmx * s * 1.0,
+              z: my + rmy * s * 1.0,
+              y: top,
+              w: Math.min(len * 0.8, 0.38),
+              h: 0.005,
+              d: 0.04,
+              kind: 'line',
+              yaw,
+              pitch: 0,
+            });
+          }
+        }
+      }
+      if (i % 6 === 3) {
+        const roadBelow = isNearRoad(mx, my, 1.1);
+        if (roadBelow) {
+          const colSpan = half + 0.4;
+          const lx = mx - rmx * colSpan,
+            ly = my - rmy * colSpan;
+          const rx = mx + rmx * colSpan,
+            ry = my + rmy * colSpan;
+          if (
+            !isNearRoad(lx, ly, 0.35) &&
+            !isNearRoad(rx, ry, 0.35) &&
+            cellAt(lx, ly)?.n !== NAMES.road &&
+            cellAt(rx, ry)?.n !== NAMES.road &&
+            !isNearWater(lx, ly, 0.4) &&
+            !isNearWater(rx, ry, 0.4)
+          ) {
+            push({ x: lx, z: ly, y: 0, w: PYLON, h: top - DECK.slab, d: PYLON, kind: 'pylon' });
+            push({ x: rx, z: ry, y: 0, w: PYLON, h: top - DECK.slab, d: PYLON, kind: 'pylon' });
+            push({
+              x: mx,
+              z: my,
+              y: top - DECK.slab - 0.25,
+              w: 0.35,
+              h: 0.25,
+              d: 2 * colSpan + PYLON,
+              kind: 'pylon',
+              yaw,
+              pitch: 0,
+            });
+          }
+        } else if (
+          !isNearRoad(mx, my, 0.75) &&
+          cellAt(mx, my)?.n !== NAMES.road &&
+          !isNearWater(mx, my, 0.5)
+        ) {
+          push({ x: mx, z: my, y: 0, w: PYLON, h: top - DECK.slab, d: PYLON, kind: 'pylon' });
+          push({
+            x: mx,
+            z: my,
+            y: top - DECK.slab - 0.25,
+            w: 0.35,
+            h: 0.25,
+            d: 2 * half,
+            kind: 'pylon',
+            yaw,
+            pitch: 0,
+          });
+        }
+      }
+    }
+  }
+
+  // Push sub-stepped vertex-aligned parapet ribbons (and white ramp edge markings) along side s (+1 or -1) of a ramp.
+  const pushEdgeParapet = (seg, s, nearMain = null) => {
+    const { a, b, nA, nB } = seg;
+    const ax0 = a.x + nA[0] * s * (RAMP_W / 2),
+      ay0 = a.y + nA[1] * s * (RAMP_W / 2);
+    const bx0 = b.x + nB[0] * s * (RAMP_W / 2),
+      by0 = b.y + nB[1] * s * (RAMP_W / 2);
+    const subCount = detail ? 3 : 1;
+
+    for (let u = 0; u < subCount; u++) {
+      const t0 = u / subCount;
+      const t1 = (u + 1) / subCount;
+      const tMid = (t0 + t1) / 2;
+      const sx0 = ax0 + (bx0 - ax0) * t0,
+        sy0 = ay0 + (by0 - ay0) * t0;
+      const sx1 = ax0 + (bx0 - ax0) * t1,
+        sy1 = ay0 + (by0 - ay0) * t1;
+      const ex = (sx0 + sx1) / 2,
+        ey = (sy0 + sy1) / 2;
+      const eh = a.h + (b.h - a.h) * tMid;
+
+      // Suppress sub-piece if inside adjacent main carriageway deck
+      if (nearMain) {
+        const eAlong = nearMain.ns ? ey : ex;
+        const eAcross = nearMain.ns ? ex : ey;
+        if (eAlong >= nearMain.kStart + 0.08 && eAlong <= nearMain.kEnd - 0.08) {
+          const eSide = Math.sign(eAcross - nearMain.centre) || 1;
+          const mHalf = nearMain.sideHalfAt(eAlong, eSide);
+          if (Math.abs(eAcross - nearMain.centre) <= mHalf + 0.05) continue;
+        }
+      }
+
+      // Suppress sub-piece where this edge lies inside a coplanar sister ramp in a Y-split, merge, or concentric curve
+      const sharedWithSister = allRampSegs.some(
+        (other) =>
+          other.ramp !== seg.ramp &&
+          Math.abs(other.avgH - eh) < 0.24 &&
+          distToSeg2D(ex, ey, other.a.x, other.a.y, other.b.x, other.b.y) < RAMP_W / 2 + 0.04,
+      );
+      if (sharedWithSister) continue;
+
+      const eLen = Math.hypot(sx1 - sx0, sy1 - sy0);
+      const eYaw = Math.atan2(sy1 - sy0, sx1 - sx0);
+      const ePitch = Math.atan2((b.h - a.h) / subCount, Math.max(1e-4, eLen));
+      push({
+        x: ex,
+        z: ey,
+        y: ground + eh,
+        w: eLen + 0.04,
+        h: DECK.parapet,
+        d: 0.06,
+        kind: 'parapet',
+        yaw: eYaw,
+        pitch: ePitch,
+      });
+      if (detail) {
+        const inNormX = -(nA[0] + (nB[0] - nA[0]) * tMid) * s;
+        const inNormY = -(nA[1] + (nB[1] - nA[1]) * tMid) * s;
+        const nLen = Math.hypot(inNormX, inNormY) || 1;
+        push({
+          x: ex + (inNormX / nLen) * 0.09,
+          z: ey + (inNormY / nLen) * 0.09,
+          y: ground + eh,
+          w: eLen + 0.02,
+          h: 0.005,
+          d: 0.035,
+          kind: 'line',
+          yaw: eYaw,
+          pitch: ePitch,
+        });
+      }
+    }
+  };
+
+  const downRamps = ramps.filter((r) => r.part === 'down');
+  const clearOfDownDecks = (colX, colY) =>
+    !downRamps.some((dr) =>
+      dr.pts.some((q) => q.h > 0.5 && Math.hypot(colX - q.x, colY - q.y) < RAMP_W / 2 + 0.16),
+    );
+  const clearOfMainDecks = (colX, colY) =>
+    !mainDecks.some((d) => {
+      const along = d.ns ? colY : colX;
+      const across = d.ns ? colX : colY;
+      const dSide = Math.sign(across - d.centre) || 1;
+      return (
+        along >= d.kStart - 0.7 &&
+        along <= d.kEnd + 0.7 &&
+        Math.abs(across - d.centre) < d.sideHalfAt(along, dSide) + 0.65
+      );
+    });
+
+  for (const ramp of ramps) {
+    if (ramp.part === 'trunk' || ramp.inCoastalCurve) continue;
+    const segs = rampSegsByRamp.get(ramp) ?? [];
+    for (const seg of segs) {
+      const { a, b, len, segLen, yaw, pitch, mx, my, avgH, mh, nx, ny } = seg;
+      const atGround = avgH < 0.04;
+
       if (atGround) {
-        // the slip road at ground level: asphalt on the park, with retaining walls along both sides
-        push({ x: mx, z: my, y: ground, w: len + 0.06, h: 0.03, d: RAMP_W, kind: 'asphalt', yaw, pitch: 0 });
-      } else {
+        const midCell = cellAt(mx, my);
+        const onWater = Boolean(midCell && midCell.n === NAMES.water);
+        const onRoad = Boolean(midCell && midCell.n === NAMES.road);
+
+        if (onWater) {
+          // Low culvert slab so slip roads never suffer missing chunks over canals or ungraded water edges
+          push({
+            x: mx,
+            z: my,
+            y: ground - DECK.slab,
+            w: len + 0.1,
+            h: DECK.slab,
+            d: RAMP_W + 0.12,
+            kind: 'deck',
+            yaw,
+            pitch: 0,
+          });
+        }
+
+        push({
+          x: mx,
+          z: my,
+          y: ground,
+          w: len + (onRoad ? 0.25 : 0.08),
+          h: onRoad ? 0.04 : 0.055,
+          d: onRoad ? RAMP_W + 0.4 : RAMP_W,
+          kind: 'asphalt',
+          yaw,
+          pitch: 0,
+        });
+
+        for (const s of [-1, 1]) {
+          const wallX = mx + nx * s * (RAMP_W / 2);
+          const wallY = my + ny * s * (RAMP_W / 2);
+          if (onRoad || onWater || cellAt(wallX, wallY)?.n === NAMES.road || isNearRoad(wallX, wallY, 0.45))
+            continue;
+          push({
+            x: wallX,
+            z: wallY,
+            y: ground,
+            w: len + 0.06,
+            h: 0.2,
+            d: 0.08,
+            kind: 'wall',
+            yaw,
+            pitch: 0,
+          });
+        }
+        continue;
+      }
+
+      // Low touchdown abutment skirt so descending/ascending ramps meet ground level solidly without hovering.
+      if (avgH < 0.65 && !isNearRoad(mx, my, 0.45) && cellAt(mx, my)?.n !== NAMES.road) {
+        const skirtH = Math.max(0.05, mh - DECK.asphalt - ground);
+        push({
+          x: mx,
+          z: my,
+          y: ground,
+          w: segLen,
+          h: skirtH,
+          d: RAMP_W + 0.04,
+          kind: 'wall',
+          yaw,
+          pitch: 0,
+        });
+      }
+
+      // Match ONLY a main deck that is at the same height, within along bounds, AND horizontally adjacent.
+      let nearMain = null;
+      let bestLatDist = Infinity;
+      for (const d of mainDecks) {
+        if (Math.abs(avgH - d.level) >= 0.26) continue;
+        const alongPos = d.ns ? my : mx;
+        if (alongPos < d.kStart - 0.55 || alongPos > d.kEnd + 0.55) continue;
+        const acrossPos = d.ns ? mx : my;
+        const dSide = Math.sign(acrossPos - d.centre) || 1;
+        const dHalf = d.sideHalfAt(alongPos, dSide);
+        const latDist = Math.abs(acrossPos - d.centre) - dHalf;
+        if (latDist <= RAMP_W + 1.0 && latDist < bestLatDist) {
+          bestLatDist = latDist;
+          nearMain = d;
+        }
+      }
+
+      if (nearMain) {
+        const mns = nearMain.ns;
+        const alongPos = mns ? my : mx;
+        const rampAcross = mns ? mx : my;
+        const side = Math.sign(rampAcross - nearMain.centre) || 1;
+        const mainHalf = nearMain.sideHalfAt(alongPos, side);
+        const mainDeckEdge = nearMain.centre + side * mainHalf;
+
+        const pPlus = { x: mx + nx * (RAMP_W / 2), y: my + ny * (RAMP_W / 2) };
+        const pMinus = { x: mx - nx * (RAMP_W / 2), y: my - ny * (RAMP_W / 2) };
+        const distPlus = Math.abs((mns ? pPlus.x : pPlus.y) - nearMain.centre);
+        const distMinus = Math.abs((mns ? pMinus.x : pMinus.y) - nearMain.centre);
+        const outerS = distPlus >= distMinus ? 1 : -1;
+        const innerS = -outerS;
+        const rampOuter = outerS === 1 ? pPlus : pMinus;
+        const rampInner = innerS === 1 ? pPlus : pMinus;
+        const rampInnerCoord = mns ? rampInner.x : rampInner.y;
+        const rampOuterCoord = mns ? rampOuter.x : rampOuter.y;
+        const dOuter = Math.abs(rampOuterCoord - nearMain.centre);
+
+        const insideAlong = alongPos >= nearMain.kStart + 0.15 && alongPos <= nearMain.kEnd - 0.15;
+        if (insideAlong && dOuter <= mainHalf + 0.05) continue;
+
         push({
           x: mx,
           z: my,
           y: mh - DECK.slab,
-          w: len + 0.06,
+          w: segLen,
           h: DECK.slab - DECK.asphalt,
           d: RAMP_W + 0.1,
           kind: 'deck',
@@ -426,69 +3010,312 @@ export function highwayBoxes(
           x: mx,
           z: my,
           y: mh - DECK.asphalt,
-          w: len + 0.06,
+          w: segLen,
           h: DECK.asphalt,
-          d: RAMP_W - 0.1,
+          d: RAMP_W - 0.08,
           kind: 'asphalt',
           yaw,
           pitch,
         });
-      }
-      const [nx, ny] = [-Math.sin(yaw), Math.cos(yaw)]; // across the ramp
-      if (attached) continue; // over the main deck: no parapets in the way of the lanes
-      for (const s of [-1, 1])
+
+        // Axis-aligned infill gore wedge bridging main deck edge and diverging/merging ramp edge.
+        if (alongPos >= nearMain.kStart - 0.1 && alongPos <= nearMain.kEnd + 0.1) {
+          const gapW = side > 0 ? rampInnerCoord - mainDeckEdge : mainDeckEdge - rampInnerCoord;
+          if (gapW > -0.18 && gapW < 1.6 && dOuter > mainHalf - 0.2) {
+            const wedgeCenter = (mainDeckEdge + rampInnerCoord) / 2;
+            const wedgeW = Math.max(0.1, Math.abs(gapW) + 0.2);
+            const alongSpan = Math.max(0.25, Math.abs(mns ? b.y - a.y : b.x - a.x) + 0.1);
+            push(
+              mns
+                ? {
+                    x: wedgeCenter,
+                    z: alongPos,
+                    y: mh - DECK.slab,
+                    w: wedgeW,
+                    h: DECK.slab - DECK.asphalt,
+                    d: alongSpan,
+                    kind: 'deck',
+                  }
+                : {
+                    x: alongPos,
+                    z: wedgeCenter,
+                    y: mh - DECK.slab,
+                    w: alongSpan,
+                    h: DECK.slab - DECK.asphalt,
+                    d: wedgeW,
+                    kind: 'deck',
+                  },
+            );
+            push(
+              mns
+                ? {
+                    x: wedgeCenter,
+                    z: alongPos,
+                    y: mh - DECK.asphalt,
+                    w: wedgeW,
+                    h: DECK.asphalt,
+                    d: alongSpan,
+                    kind: 'asphalt',
+                  }
+                : {
+                    x: alongPos,
+                    z: wedgeCenter,
+                    y: mh - DECK.asphalt,
+                    w: alongSpan,
+                    h: DECK.asphalt,
+                    d: wedgeW,
+                    kind: 'asphalt',
+                  },
+            );
+          }
+        }
+
+        pushEdgeParapet(seg, outerS, nearMain);
+        pushEdgeParapet(seg, innerS, nearMain);
+      } else {
         push({
-          x: mx + nx * s * (RAMP_W / 2),
-          z: my + ny * s * (RAMP_W / 2),
-          y: atGround ? ground : mh,
-          w: len + 0.06,
-          h: atGround ? 0.2 : DECK.parapet,
-          d: 0.06,
-          kind: atGround ? 'wall' : 'parapet',
+          x: mx,
+          z: my,
+          y: mh - DECK.slab,
+          w: segLen,
+          h: DECK.slab - DECK.asphalt,
+          d: RAMP_W + 0.1,
+          kind: 'deck',
           yaw,
           pitch,
         });
+        push({
+          x: mx,
+          z: my,
+          y: mh - DECK.asphalt,
+          w: segLen,
+          h: DECK.asphalt,
+          d: RAMP_W - 0.08,
+          kind: 'asphalt',
+          yaw,
+          pitch,
+        });
+        pushEdgeParapet(seg, -1, null);
+        pushEdgeParapet(seg, 1, null);
+      }
     }
-    // piers every few tiles: clear of the main decks, of the roads and water below, and of any lower deck
+
+    // Supporting pillars for ALL 4 stack interchange spirals (even when overhanging neighbouring streets) and ramps.
+    const isStackSpiral = Boolean(ramp.crossing && ramp.part === 'down');
+    if (isStackSpiral) {
+      // Exact helix circle centre from 16 uniform samples around one full 2*pi loop of the helix.
+      const loopTurnLen = 2 * Math.PI * LAYOUT.down.helixR;
+      let sumX = 0,
+        sumY = 0;
+      const N_SAMPLES = 16;
+      for (let m = 0; m < N_SAMPLES; m++) {
+        const sp = pathPoint(ramp, 18 + (m / N_SAMPLES) * loopTurnLen);
+        sumX += sp.x;
+        sumY += sp.y;
+      }
+      const hx = sumX / N_SAMPLES;
+      const hy = sumY / N_SAMPLES;
+      const baseAngle = Math.atan2(hy - ramp.crossing.y, hx - ramp.crossing.x);
+      const baseColR = LAYOUT.down.helixR + RAMP_W / 2 + 0.44;
+
+      // 6 radial outer perimeter piers around the helix, each with multi-tier cantilever arms under every turn.
+      // Prefer dry ground first; if a quadrant sits over a park pond or lagoon, use a submerged caisson footing.
+      for (let station = 0; station < 6; station++) {
+        const targetTheta = baseAngle + (station * Math.PI) / 3;
+        let placed = false;
+        for (const allowCaisson of [false, true]) {
+          if (placed) break;
+          for (const dTheta of [0, 0.2, -0.2, 0.36, -0.36]) {
+            if (placed) break;
+            const theta = targetTheta + dTheta;
+            for (const dR of [0, 0.38]) {
+              const colR = baseColR + dR;
+              const colX = hx + colR * Math.cos(theta);
+              const colY = hy + colR * Math.sin(theta);
+
+              if (cellAt(colX, colY)?.n === NAMES.road || isNearRoad(colX, colY, 0.72)) continue;
+              const overWater = isNearWater(colX, colY, 0.45);
+              if (overWater && !allowCaisson) continue;
+              if (!clearOfMainDecks(colX, colY) || !clearOfDownDecks(colX, colY)) continue;
+
+              // Collect every helix turn passing this azimuth
+              const candidates = ramp.pts.filter(
+                (p) =>
+                  p.h >= 0.65 &&
+                  Math.abs(Math.hypot(p.x - hx, p.y - hy) - LAYOUT.down.helixR) < 0.38 &&
+                  Math.abs(wrapAngle(Math.atan2(p.y - hy, p.x - hx) - theta)) < 0.26,
+              );
+              if (!candidates.length) continue;
+
+              candidates.sort((p, q) => p.h - q.h);
+              const tiers = [];
+              for (const cand of candidates) {
+                const last = tiers.at(-1);
+                if (!last || cand.h - last.h > 0.75) {
+                  tiers.push(cand);
+                } else if (
+                  Math.abs(wrapAngle(Math.atan2(cand.y - hy, cand.x - hx) - theta)) <
+                  Math.abs(wrapAngle(Math.atan2(last.y - hy, last.x - hx) - theta))
+                ) {
+                  tiers[tiers.length - 1] = cand;
+                }
+              }
+
+              const topH = tiers.at(-1).h;
+              const piercesOther = ramps.some(
+                (o) =>
+                  o !== ramp &&
+                  o.pts.some(
+                    (q) =>
+                      q.h > 0.4 && Math.hypot(q.x - colX, q.y - colY) < RAMP_W / 2 + 0.25 && q.h < topH + 0.3,
+                  ),
+              );
+              if (piercesOther) continue;
+
+              if (overWater) {
+                push({
+                  x: colX,
+                  z: colY,
+                  y: -1,
+                  w: PYLON * 2.3,
+                  h: ground + 1,
+                  d: PYLON * 2.3,
+                  kind: 'wall',
+                });
+              }
+              push({
+                x: colX,
+                z: colY,
+                y: 0,
+                w: PYLON * 1.7,
+                h: ground + topH - DECK.slab,
+                d: PYLON * 1.7,
+                kind: 'pylon',
+              });
+              for (const tp of tiers) {
+                const armSpan = Math.hypot(tp.x - colX, tp.y - colY);
+                const armYaw = Math.atan2(tp.y - colY, tp.x - colX);
+                push({
+                  x: (colX + tp.x) / 2,
+                  z: (colY + tp.y) / 2,
+                  y: ground + tp.h - DECK.slab - 0.18,
+                  w: armSpan + 0.32,
+                  h: 0.18,
+                  d: 0.34,
+                  kind: 'pylon',
+                  yaw: armYaw,
+                  pitch: 0,
+                });
+              }
+              placed = true;
+              break;
+            }
+          }
+        }
+      }
+
+      // Upper spiral approach piers before the helix loop begins (s < 11.2)
+      for (let s = PYLON_EVERY; s < Math.min(11.2, ramp.length - 1); s += PYLON_EVERY) {
+        const p = pathPoint(ramp, s);
+        if (p.h < 0.7) continue;
+        const [nx, ny] = [-Math.sin(p.yaw), Math.cos(p.yaw)];
+        const colOff = RAMP_W / 2 + 0.42;
+        const colX = p.x - nx * colOff;
+        const colY = p.y - ny * colOff;
+        if (cellAt(colX, colY)?.n === NAMES.road || isNearRoad(colX, colY, 0.72)) continue;
+        if (isNearWater(colX, colY, 0.45)) continue;
+        if (!clearOfMainDecks(colX, colY) || !clearOfDownDecks(colX, colY)) continue;
+        const piercesDeck = ramps.some((o) =>
+          o.pts.some((q) => Math.hypot(q.x - colX, q.y - colY) < RAMP_W / 2 + 0.25 && q.h < p.h - 0.3),
+        );
+        if (piercesDeck) continue;
+        push({
+          x: colX,
+          z: colY,
+          y: 0,
+          w: PYLON * 1.6,
+          h: ground + p.h - DECK.slab,
+          d: PYLON * 1.6,
+          kind: 'pylon',
+        });
+        const armYaw = Math.atan2(p.y - colY, p.x - colX);
+        push({
+          x: (colX + p.x) / 2,
+          z: (colY + p.y) / 2,
+          y: ground + p.h - DECK.slab - 0.18,
+          w: colOff + 0.32,
+          h: 0.18,
+          d: 0.34,
+          kind: 'pylon',
+          yaw: armYaw,
+          pitch: 0,
+        });
+      }
+      continue;
+    }
+
+    // Standard elevated ramp & coastal ramp piers
+    const isDownRamp = ramp.part === 'down';
     for (let s = PYLON_EVERY; s < ramp.length - 1; s += PYLON_EVERY) {
       const p = pathPoint(ramp, s);
-      if (p.h < 0.5) continue;
-      if (hw.roads.some((r) => Math.abs((r.axis === 'ns' ? p.x : p.y) - r.centre) < MAIN_HALF.zone + 0.7))
+      if (p.h < 0.65) continue;
+      if (!clearOfMainDecks(p.x, p.y)) continue;
+      const [nx, ny] = [-Math.sin(p.yaw), Math.cos(p.yaw)];
+      const colOff = isDownRamp ? RAMP_W / 2 + 0.4 : 0;
+      const colX = p.x - nx * colOff;
+      const colY = p.y - ny * colOff;
+
+      if (
+        !ramp.crossing &&
+        !ramp.coastalNode &&
+        (colX < 0.3 || colY < 0.3 || colX >= W - 0.3 || colY >= rows - 0.3)
+      )
         continue;
-      const cell = cellAt(p.x, p.y);
-      if (cell && (cell.n === NAMES.road || cell.n === NAMES.water)) continue;
-      const below = hw.ramps.some(
-        (o) => o !== ramp && o.pts.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 0.9 && q.h < p.h - 0.3),
+      if (cellAt(colX, colY)?.n === NAMES.road || isNearRoad(colX, colY, 0.75)) continue;
+      if (isNearWater(colX, colY, 0.45)) continue;
+      if (!clearOfMainDecks(colX, colY) || !clearOfDownDecks(colX, colY)) continue;
+
+      const piercesDeck = ramps.some((o) =>
+        o.pts.some((q) => Math.hypot(q.x - colX, q.y - colY) < RAMP_W / 2 + 0.25 && q.h < p.h - 0.3),
       );
-      if (below) continue;
+      if (piercesDeck) continue;
+
       push({
-        x: p.x,
-        z: p.y,
+        x: colX,
+        z: colY,
         y: 0,
         w: PYLON * 1.6,
         h: ground + p.h - DECK.slab,
         d: PYLON * 1.6,
         kind: 'pylon',
       });
-      push({
-        x: p.x,
-        z: p.y,
-        y: ground + p.h - DECK.slab - 0.15,
-        w: 0.3,
-        h: 0.15,
-        d: RAMP_W,
-        kind: 'pylon',
-        yaw: p.yaw,
-        pitch: 0,
-      });
+      if (isDownRamp) {
+        const armYaw = Math.atan2(p.y - colY, p.x - colX);
+        push({
+          x: (colX + p.x) / 2,
+          z: (colY + p.y) / 2,
+          y: ground + p.h - DECK.slab - 0.16,
+          w: colOff + 0.3,
+          h: 0.16,
+          d: 0.32,
+          kind: 'pylon',
+          yaw: armYaw,
+          pitch: 0,
+        });
+      } else {
+        push({
+          x: colX,
+          z: colY,
+          y: ground + p.h - DECK.slab - 0.15,
+          w: 0.3,
+          h: 0.15,
+          d: RAMP_W,
+          kind: 'pylon',
+          yaw: p.yaw,
+          pitch: 0,
+        });
+      }
     }
-  }
-  // retaining wall round the foot of each helix
-  for (const ramp of ramps) {
-    if (ramp.part !== 'down') continue;
-    const low = ramp.pts.filter((p) => p.h < 0.6);
-    for (let i = 0; i < low.length; i += 4)
-      push({ x: low[i].x, z: low[i].y, y: ground, w: 0.4, h: 0.15, d: 0.4, kind: 'wall' });
   }
   return { boxes, signs };
 }

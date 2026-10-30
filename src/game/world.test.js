@@ -65,7 +65,7 @@ describe('gen', () => {
   it('keeps the maps of every layer exactly as they are (if this fails on purpose, bump SAVE_VERSION)', () => {
     const prints = LAYERS.map((_, L) => ['root', '12,8', 'a/b'].map((k) => hs(JSON.stringify(gen(L, k)))));
     expect(prints).toEqual([
-      [1698614989, 356090370, 3860603731], // streets: seamless layout, 4-lane main roads (save v12)
+      [2247391925, 2357160044, 1756924025], // streets: random 16/32/64-tile blocks, main road every 8th (save v14)
       [2430361419, 1011884198, 3503533619],
       [947744050, 1251058558, 814167260],
       [600398284, 1785118434, 895788014],

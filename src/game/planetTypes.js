@@ -188,16 +188,18 @@ const CITY_SPREAD = 0.55; // chance each neighbour of a city tile is built up to
 // planetary one has the full count, and more advanced ones grow further. Even a small planet has some.
 const CITY_FACTOR = [0.4, 1, 1.6, 2, 2.2, 2.4];
 
-// Tiles covered by cities: a seed tile on dry, flat-enough land, spreading to some neighbours. Each tile appears once.
-export function planetCities(g, key, civ = 1) {
+// Designated urban/city areas on a planet: each cluster has an id, a centre tile, and its member tiles.
+export function planetCityClusters(g, key, civ = 1) {
   if (civ === null) return []; // a natural world builds nothing
   const r = rng(hs(key + ':cities'));
   const land = [];
   g.forEach((cell, i) => CITY_GROUND.has(cell.n) && land.push(i));
+  const clusters = [];
   const taken = new Set();
   const count = Math.max(civ, Math.round(PLANET_SIZES[planetSize(key)].cities * CITY_FACTOR[civ]));
   for (let c = 0; c < count && land.length; c++) {
     const centre = land[Math.floor(r() * land.length)];
+    const clusterTiles = [centre];
     taken.add(centre);
     const cx = centre % W,
       cy = Math.floor(centre / W);
@@ -206,8 +208,59 @@ export function planetCities(g, key, civ = 1) {
         const x = (cx + dx + W) % W, // the globe wraps east-west
           y = cy + dy;
         if (y < 0 || y >= H || r() >= CITY_SPREAD) continue;
-        if (CITY_GROUND.has(g[y * W + x].n)) taken.add(y * W + x);
+        if (CITY_GROUND.has(g[y * W + x].n)) {
+          clusterTiles.push(y * W + x);
+          taken.add(y * W + x);
+        }
       }
+    clusters.push({
+      id: c,
+      centre: { x: cx, y: cy },
+      tiles: clusterTiles.map((i) => ({ x: i % W, y: Math.floor(i / W) })),
+    });
   }
+  return clusters;
+}
+
+// Tiles covered by cities: a seed tile on dry, flat-enough land, spreading to some neighbours. Each tile appears once.
+export function planetCities(g, key, civ = 1) {
+  const clusters = planetCityClusters(g, key, civ);
+  const taken = new Set(clusters.flatMap((c) => c.tiles.map((t) => t.y * W + t.x)));
   return [...taken].sort((a, b) => a - b).map((i) => ({ x: i % W, y: Math.floor(i / W) }));
+}
+
+// Ocean modes for water tiles: 'open' (clean open ocean), 'abyss' (deep ocean abyss, unclickable),
+// 'floating' (cities on top of floating landmasses connected via bridges), or 'underwater' (subaquatic cities).
+export function oceanTileMode(planetG, px, py, key, civ = 1) {
+  if (!planetG || py < 0 || py >= H || px < 0 || px >= W) return 'land';
+  if (planetG[py * W + px].n !== NAMES.ocean) return 'land';
+
+  let oceanNeighbours = 0;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (dx === 0 && dy === 0) continue;
+      const ny = py + dy;
+      if (ny < 0 || ny >= H) continue;
+      const nx = (((px + dx) % W) + W) % W;
+      if (planetG[ny * W + nx].n === NAMES.ocean) oceanNeighbours++;
+    }
+  }
+  const isDeep = oceanNeighbours >= 6;
+
+  if (civ === null || civ === 0) {
+    if (isDeep && hs(`${key}:abyss:${px},${py}`) % 3 === 0) return 'abyss';
+    return 'open';
+  }
+
+  const hab = hs(`${key}:oceanHab:${px},${py}`) % 8;
+  if (isDeep) {
+    if (hab === 0) {
+      if (civ >= 2 && hs(`${key}:subsea:${px},${py}`) % 2 === 0) return 'underwater';
+      return 'floating';
+    }
+    if (hab === 1) return 'abyss';
+    return 'open';
+  }
+  if (hab === 0) return 'floating';
+  return 'open';
 }

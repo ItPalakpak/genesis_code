@@ -81,7 +81,9 @@ export function highwayGroup(view, rows, ground, past) {
   const { boxes, signs } = highwayBoxes(hw, view.g, view.seed, ground, { past });
   boxMeshes(group, boxes, rows);
   for (const sign of signs) group.add(signMesh(sign, rows));
-  group.userData.crossings = new Set(hw.crossings.map((c) => crossingKey(view.seed, c))); // drawn here, not by neighbours
+  group.userData.crossings = new Set(
+    [...hw.crossings, ...(hw.coastalNodes ?? [])].map((c) => crossingKey(view.seed, c)),
+  ); // drawn here, not by neighbours
   const meshes = vehicleMeshes(group, live.highway.vehicles);
   const place = new THREE.Matrix4(),
     turn = new THREE.Matrix4(),

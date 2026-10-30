@@ -158,24 +158,78 @@ export function streetFrame(seed) {
   if (!m) return { base: seed, gx0: 0, gy0: 0, wrap: 0 };
   return { base: m[1], gx0: Number(m[2]) * W, gy0: Number(m[3]) * H, wrap: W * W };
 }
-// Roads run every 10 columns across (which divides the planet's width in street tiles, 40 × 40, so roads meet where
-// the globe wraps) and every 8 rows down. Every second road is a main road, four 3 m lanes wide (two each way); the
-// side streets between them have two. A main road takes one tile more on each side of where a side street would
-// be, so blocks are 7 tiles across and 5 down. Stretch k's road: main when k is even.
-export const ROAD_EVERY_X = 10;
-export const ROAD_EVERY_Y = 8;
-export const ROAD_AT = 4; // where in each stretch a side street starts
+// Roads run in a grid whose blocks are picked at random from 16, 32 or 64 tiles from one road to the next (about
+// 48, 96 or 192 m: a tile is 3 m), the same on every planet. Each axis repeats every ROAD_PERIOD roads, which span
+// ROAD_SPAN tiles (the planet's width in street tiles, 40 × 40, so roads meet where the globe wraps): 16 blocks of
+// 48 m, 22 of 96 m and 10 of 192 m, shuffled. ROAD_PERIOD divides by 16, so main roads (every eighth) and the
+// elevated highways and railways (every sixteenth) line up all the way round. Every eighth road is a main road,
+// four 3 m lanes wide (two each way); the side streets between them inside that 8-block square have two. A main
+// road takes one tile more on each side of where a side street would be. Road k is main when k is a multiple of 8.
+// ROAD_EVERY_X / ROAD_EVERY_Y name the axis (columns across, rows down) for the functions below.
+export const ROAD_EVERY_X = 'x';
+export const ROAD_EVERY_Y = 'y';
+export const BLOCK_TILES = [16, 32, 64];
+export const ROAD_PERIOD = 48;
+export const ROAD_SPAN = W * W;
+const BLOCK_MIX = [
+  [16, 16],
+  [32, 22],
+  [64, 10],
+];
+// Where road 0 starts: x near the planet's west edge; y near the equator, so the east-west highway (road 0, and
+// every sixteenth road from it) runs across the middle of the map rather than over an ice cap.
+export const ROAD_AT = 4;
+const ORIGIN = { x: ROAD_AT, y: ROAD_AT + 336 };
 export const MAIN_WIDTH = 4;
 export const SIDE_WIDTH = 2;
+export const MAIN_EVERY = 8;
 const modOf = (v, n) => ((v % n) + n) % n;
-export const roadWidth = (index) => (modOf(index, 2) === 0 ? MAIN_WIDTH : SIDE_WIDTH);
-// The first planet-wide column (or row) of stretch `index`'s road, and the stretch of a road that starts at `start`.
-export const roadStart = (index, every) => index * every + ROAD_AT - (roadWidth(index) - SIDE_WIDTH) / 2;
-export const roadIndexOf = (start, every) => Math.round((start - ROAD_AT) / every);
+function roadTable(axis) {
+  const pitches = BLOCK_MIX.flatMap(([size, count]) => Array(count).fill(size));
+  const r = rng(hs('roads:' + axis));
+  for (let i = pitches.length - 1; i > 0; i--) {
+    const j = Math.floor(r() * (i + 1));
+    [pitches[i], pitches[j]] = [pitches[j], pitches[i]];
+  }
+  const pos = [0];
+  for (const p of pitches) pos.push(pos.at(-1) + p); // pos[ROAD_PERIOD] = ROAD_SPAN
+  const floor = new Int16Array(ROAD_SPAN); // the last road at or before each offset
+  for (let v = 0, i = 0; v < ROAD_SPAN; v++) {
+    while (pos[i + 1] <= v) i++;
+    floor[v] = i;
+  }
+  return { pos, floor, origin: ORIGIN[axis] };
+}
+const ROAD_TABLES = { x: roadTable('x'), y: roadTable('y') };
+const tableOf = (axis) => {
+  const t = ROAD_TABLES[axis];
+  if (!t) throw new Error(`unknown road axis ${axis}`);
+  return t;
+};
+export const roadWidth = (index) => (modOf(index, MAIN_EVERY) === 0 ? MAIN_WIDTH : SIDE_WIDTH);
+// Where a side street of road `index` would start (a main road starts one tile before), planet-wide.
+export function roadPos(index, axis) {
+  const t = tableOf(axis);
+  const q = Math.floor(index / ROAD_PERIOD);
+  return t.origin + t.pos[index - q * ROAD_PERIOD] + q * ROAD_SPAN;
+}
+// The last road whose side-street position is at or before planet-wide coordinate v.
+export function roadFloor(v, axis) {
+  const t = tableOf(axis);
+  const off = Math.floor(v) - t.origin;
+  const q = Math.floor(off / ROAD_SPAN);
+  return t.floor[off - q * ROAD_SPAN] + q * ROAD_PERIOD;
+}
+// The first planet-wide column (or row) of road `index`, and the road nearest to a road start (or any coordinate).
+export const roadStart = (index, axis) => roadPos(index, axis) - (roadWidth(index) - SIDE_WIDTH) / 2;
+export function roadIndexOf(v, axis) {
+  const i = roadFloor(v, axis);
+  return v - roadPos(i, axis) <= roadPos(i + 1, axis) - v ? i : i + 1;
+}
 // The road planet-wide column gx (or row gy) is part of: { index, start, width, lane } (lane 0 = west/north), or null.
-export function roadAt(v, every) {
-  const index = Math.floor((v - ROAD_AT + 1) / every); // a main road starts one tile before ROAD_AT
-  const start = roadStart(index, every);
+export function roadAt(v, axis) {
+  const index = roadFloor(v + 1, axis); // a main road starts one tile before its side-street position
+  const start = roadStart(index, axis);
   const width = roadWidth(index);
   const lane = v - start;
   return lane >= 0 && lane < width ? { index, start, width, lane } : null;

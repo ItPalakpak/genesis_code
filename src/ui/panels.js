@@ -1,10 +1,12 @@
-// Breadcrumb, side card, dossier and tooltip. These use innerHTML, so every character text field goes through esc().
-import { tierLabel, LAYERS, W } from '../game/world.js';
+import { tierLabel, LAYERS, W, NAMES } from '../game/world.js';
+import { realmKey } from '../game/realms.js';
 import { esc } from '../game/custom.js';
 import { state, placeNameAt, tileRealmName, colourOf, factionName, powerOf } from '../game/state.js';
 import { powerSystem } from '../game/factions.js';
 import { territoryOf, holderAt } from '../game/territory.js';
 import { scaleNote, canEnter } from '../game/actions.js';
+import { civLevel } from '../game/civilization.js';
+import { oceanTileMode } from '../game/planetTypes.js';
 import { $ } from './dom.js';
 
 export const STAT_LABELS = [
@@ -14,8 +16,8 @@ export const STAT_LABELS = [
   ['int', 'Intellect'],
   ['cha', 'Charisma'],
 ];
-const TIP_WIDTH = 284; // #tip width (270px) + its 2px border and offset shadow
-const TIP_OFFSET = 14;
+const TIP_WIDTH = 200; // #tip width (190px) + its 2px border and offset shadow
+const TIP_OFFSET = 10;
 let lastCrumbHtml = '';
 
 // Stat bars use the Draftline .bars/.track/.fill kit; widths and the swatch colour are the only inline (runtime) styles.
@@ -96,6 +98,24 @@ export function showHint(tile) {
   const v = state.view;
   const t = v.g[tile.y * W + tile.x];
   const holder = holderAt(v, tile.x, tile.y);
+  if (v.L === 1 && t.n === NAMES.ocean) {
+    const civ = civLevel(state.root, state.path);
+    const key = realmKey(state.root, state.path);
+    const mode = oceanTileMode(v.g, tile.x, tile.y, key, civ);
+    const claim = holder < 0 ? ' · unclaimed' : ' · held by ' + v.fac[holder].n;
+    if (mode === 'abyss') {
+      $('hint').textContent = (t.label || t.n) + claim + ' – uncharted deep ocean abyss, nothing to enter';
+      return;
+    }
+    if (mode === 'floating') {
+      $('hint').textContent = 'floating city' + claim + ' – double-click or Z to enter floating city';
+      return;
+    }
+    if (mode === 'underwater') {
+      $('hint').textContent = 'underwater city' + claim + ' – double-click or Z to enter underwater city';
+      return;
+    }
+  }
   $('hint').textContent =
     (t.label || t.n) +
     (holder < 0 ? ' · unclaimed' : ' · held by ' + v.fac[holder].n) +

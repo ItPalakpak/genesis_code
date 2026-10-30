@@ -1,4 +1,3 @@
-// Player actions. Each one changes `state` and returns the story line to log (or null). The UI re-renders after.
 import { TIERS, tierLabel, LAYERS, BASE, W, H, NAMES } from './world.js';
 import { obstacles, clearSpot } from './obstacles.js';
 import { checkCustom, decorate, MAX_CUSTOM } from './custom.js';
@@ -7,6 +6,7 @@ import { fight, pick, clamp } from './sim.js';
 import * as realms from './realms.js';
 import { PACE, startStep } from './motion.js';
 import { civLevel, civLabel, civAbout } from './civilization.js';
+import { oceanTileMode } from './planetTypes.js';
 
 const CENTRE = { x: 20, y: 13 };
 const TALK_TOPICS = ['old wars', 'the stars above', 'debts owed', 'a shared enemy', 'the price of power'];
@@ -39,6 +39,13 @@ export function zoomIn() {
   const cell = v.g[p.y * W + p.x];
   if (cell.erased) return 'That realm was erased; there is nothing left to enter.';
   if (!canEnter(cell)) return 'That is a sun. Nothing can live inside it, so there is nothing to enter.';
+  if (v.L === 1 && cell.n === NAMES.ocean) {
+    const civ = civLevel(state.root, state.path);
+    const key = realms.realmKey(state.root, state.path);
+    if (oceanTileMode(v.g, p.x, p.y, key, civ) === 'abyss') {
+      return 'That is the deep ocean abyss. Uncharted waters with no settlement to enter.';
+    }
+  }
   state.path.push({ x: p.x, y: p.y, n: v.g[p.y * W + p.x].n });
   return enter(CENTRE.x, CENTRE.y);
 }

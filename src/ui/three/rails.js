@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { W } from '../../game/world.js';
 import { trainsAt, trackAt } from '../../game/subway.js';
+import { elevatedTrackPose, STATION_HALF } from '../../game/elevated.js';
 
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 const SEE_THROUGH = { glass: 0.35, noise: 0.55 }; // skylights; highway noise barrier panels
@@ -69,29 +70,48 @@ export function railTrains(group, lines, { spec, parts, base }, rows) {
     group.add(mesh);
     return { mesh, up, h, len: len * spec.carLen, width: width * spec.width };
   });
-  const m = new THREE.Matrix4();
+  const m = new THREE.Matrix4(),
+    carTurn = new THREE.Matrix4(),
+    carScale = new THREE.Vector3();
   return (t) => {
     let slot = 0;
     for (const line of lines) {
       const ns = line.axis === 'ns';
       const bottom = base(line);
       const [ox, oz] = line.offset ?? [0, 0];
+      const hasSwitch = Boolean(line.startCrossover || line.endCrossover);
+      const minAlong = line.planetStations?.length
+        ? line.planetStations[0] - STATION_HALF - 0.35 - line.first
+        : line.startK !== undefined && line.terminatesStart
+          ? line.startK + 0.4
+          : -Infinity;
+      const maxAlong = line.planetStations?.length
+        ? line.planetStations.at(-1) + STATION_HALF + 0.35 - line.first
+        : line.endK !== undefined && line.terminatesEnd
+          ? line.endK - 0.4
+          : Infinity;
       for (const dir of [1, -1]) {
         const running = trainsAt(line, t).filter((tr) => tr.dir === dir);
-        const across = trackAt(line, dir);
+        const baseAcross = trackAt(line, dir);
         for (let k = 0; k < MAX_TRAINS; k++, slot++)
           for (let car = 0; car < spec.cars; car++) {
             const i = slot * spec.cars + car;
             const train = running[k];
+            const along = train ? train.centre + (car - (spec.cars - 1) / 2) * (spec.carLen + spec.gap) : 0;
+            const outOfBounds = !train || along < minAlong || along > maxAlong;
+            const pose = !outOfBounds && hasSwitch ? elevatedTrackPose(line, dir, along) : null;
+            const across = pose ? pose.across : baseAcross;
+            const rotY = pose ? pose.rotY : 0;
             for (const p of meshes) {
-              if (!train) {
+              if (outOfBounds) {
                 p.mesh.setMatrixAt(i, HIDDEN);
                 continue;
               }
-              const along = train.centre + (car - (spec.cars - 1) / 2) * (spec.carLen + spec.gap);
               const [x, z] = ns ? [across, along] : [along, across];
               const [w, d] = ns ? [p.width, p.len] : [p.len, p.width];
-              m.makeScale(w, p.h, d).setPosition(x + ox - W / 2, bottom + p.up + p.h / 2, z + oz - rows / 2);
+              m.makeTranslation(x + ox - W / 2, bottom + p.up + p.h / 2, z + oz - rows / 2);
+              if (Math.abs(rotY) > 1e-5) m.multiply(carTurn.makeRotationY(rotY));
+              m.scale(carScale.set(w, p.h, d));
               p.mesh.setMatrixAt(i, m);
             }
           }
