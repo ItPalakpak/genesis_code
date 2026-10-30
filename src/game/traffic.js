@@ -5,7 +5,10 @@
 // junction's planet-wide place, so neighbouring streets agree on every light.
 // Units: map tiles (1 tile = 3 m) and seconds. Traffic is animation state: built from the street, never saved.
 // A lane's position `p` is the distance travelled along it from the edge it enters at; a vehicle's `p` is its centre.
-import { hs, rng, W, NAMES, streetFrame, roadAt, ROAD_EVERY_X, ROAD_EVERY_Y } from './world.js';
+// Traffic can run over an area wider than one street (regionOf: the street and its 8 neighbours), so vehicles drive
+// on into the next street in view; `origin` is where the current street's top-left tile sits in that area, and the
+// functions that talk to the rest of the game (handOver, takeFromGround, people, streetSpot) work in street tiles.
+import { hs, rng, W, H, NAMES, streetFrame, roadAt, ROAD_EVERY_X, ROAD_EVERY_Y } from './world.js';
 import { roadKind, junctionOffset, SIGNAL_CYCLE } from './roads.js';
 
 export { junctionOffset };
@@ -93,9 +96,9 @@ const coordOf = travel; // the same mapping both ways
 
 // Right-hand traffic: on a north-south road the west half's lanes run south and the east half's north; on an
 // east-west road the north half runs west and the south half east. Main roads have two lanes each way.
-function buildLanes(g, frame) {
-  const rows = g.length / W;
-  const isRoad = (x, y) => g[y * W + x].n === NAMES.road;
+function buildLanes(g, frame, cols = W) {
+  const rows = g.length / cols;
+  const isRoad = (x, y) => g[y * cols + x].n === NAMES.road;
   const lanes = [];
   const add = (axis, tile, dir, length, at) => {
     const lane = { axis, tile, dir, length, open: [], junctions: [] };
@@ -117,13 +120,13 @@ function buildLanes(g, frame) {
   };
   // the west/north half of a road (its first width / 2 lanes) runs south/west, the other half north/east
   const firstHalf = (road) => road.lane < road.width / 2;
-  for (let x = 0; x < W; x++) {
+  for (let x = 0; x < cols; x++) {
     const road = roadAt(frame.gx0 + x, ROAD_EVERY_X);
     if (road) add('ns', x, firstHalf(road) ? 1 : -1, rows, (y) => [x, y]);
   }
   for (let y = 0; y < rows; y++) {
     const road = roadAt(frame.gy0 + y, ROAD_EVERY_Y);
-    if (road) add('ew', y, firstHalf(road) ? -1 : 1, W, (x) => [x, y]);
+    if (road) add('ew', y, firstHalf(road) ? -1 : 1, cols, (x) => [x, y]);
   }
   return lanes;
 }
@@ -131,11 +134,41 @@ function buildLanes(g, frame) {
 const isTrail = (g) => g.some((cell) => cell.n === NAMES.road && cell.label === 'trail');
 const isWaterStreet = (g) => g.filter((cell) => cell.n === NAMES.water).length > g.length * 0.45;
 
-// The traffic of a street: its lanes and the vehicles on them. None on natural streets (civ null) or trails.
-export function makeTraffic(g, seed, civ) {
-  if (civ === null || civ === undefined || isTrail(g) || isWaterStreet(g)) return { lanes: [], vehicles: [] };
-  const lanes = buildLanes(g, streetFrame(seed));
-  const traffic = { lanes, vehicles: [] };
+const OFF_MAP = { n: 'void', c: '#000000' }; // where a neighbouring street is missing (past a pole, erased)
+
+// The street and its neighbours as one map for the traffic: { g, cols, frame, origin, street }. `neighbours` are
+// [{ dx, dy, view }] (realms.js neighbourStreets, ring 1); a missing one is no road, so traffic turns round there.
+export function regionOf(view, neighbours) {
+  const cols = W * 3,
+    rows = H * 3;
+  const g = new Array(cols * rows).fill(OFF_MAP);
+  const place = (dx, dy, street) =>
+    street.forEach((cell, i) => {
+      const x = (i % W) + (dx + 1) * W,
+        y = Math.floor(i / W) + (dy + 1) * H;
+      g[y * cols + x] = cell;
+    });
+  place(0, 0, view.g);
+  for (const n of neighbours) place(n.dx, n.dy, n.view.g);
+  const frame = streetFrame(view.seed);
+  return {
+    g,
+    cols,
+    frame: { ...frame, gx0: frame.gx0 - W, gy0: frame.gy0 - H },
+    origin: [W, H],
+    street: view.g,
+  };
+}
+
+// The traffic of a street (or of `area`, a regionOf map round it): its lanes and the vehicles on them. None on
+// natural streets (civ null), trails or a street that is mostly water.
+export function makeTraffic(g, seed, civ, area = null) {
+  const street = area?.street ?? g;
+  if (civ === null || civ === undefined || isTrail(street) || isWaterStreet(street))
+    return { lanes: [], vehicles: [], origin: [0, 0] };
+  const frame = area?.frame ?? streetFrame(seed);
+  const lanes = buildLanes(area?.g ?? g, frame, area?.cols ?? W);
+  const traffic = { lanes, vehicles: [], origin: area?.origin ?? [0, 0], gx0: frame.gx0, gy0: frame.gy0 };
   const r = rng(hs(seed + ':traffic'));
   lanes.forEach((lane, li) => {
     for (let k = 0; k < lane.length; k++) {
@@ -359,10 +392,18 @@ function comeBack(traffic, v, step) {
   Object.assign(v, { lane: li, p, v: v.top / 2, off: false, plan: null });
 }
 
+// A place given in street tiles ({ axis, across, along }) in the traffic's own map (see `origin`).
+function shifted(traffic, link) {
+  const [ox, oy] = traffic.origin ?? [0, 0];
+  const [a, b] = link.axis === 'ns' ? [ox, oy] : [oy, ox];
+  return { ...link, across: link.across + a, along: link.along + b };
+}
+
 // A vehicle coming down a highway ramp joins the street's traffic: on the ground lane running `dir` (+1 / −1)
 // along `axis` at map coordinate `across`, at `along`. It takes the place of a vehicle of the same type waiting off
 // the street, so the views' vehicle counts stay as they were. Returns whether it could join.
-export function handOver(traffic, { axis, dir, across, along }, type) {
+export function handOver(traffic, link, type) {
+  const { axis, dir, across, along } = shifted(traffic, link);
   const openAt = (l, pos) => {
     const p = travel(l, pos);
     return p >= 0 && p < l.length && l.open[Math.floor(p)] && runAhead(l, p) >= 3.5;
@@ -397,7 +438,7 @@ export function handOver(traffic, { axis, dir, across, along }, type) {
 // A vehicle on a ground road near the foot of an ascending highway ramp takes the ramp up to the elevated highway.
 export function takeFromGround(traffic, link) {
   if (!traffic || !link) return null;
-  const { axis, dir, across, along } = link;
+  const { axis, dir, across, along } = shifted(traffic, link);
   let li = traffic.lanes.findIndex((l) => l.axis === axis && l.dir === dir && l.tile === Math.floor(across));
   if (li < 0) {
     li = traffic.lanes.findIndex(
@@ -427,7 +468,9 @@ export function takeFromGround(traffic, link) {
 }
 
 // Runs the traffic from time t for dt seconds. `people` are characters on the map ({ x, y } tile centres).
-export function stepTraffic(traffic, t, dt, people = []) {
+export function stepTraffic(traffic, t, dt, streetPeople = []) {
+  const [ox, oy] = traffic.origin ?? [0, 0];
+  const people = streetPeople.map(({ x, y }) => ({ x: x + ox, y: y + oy }));
   for (let done = 0; done < dt; done += MAX_DT) {
     const step = Math.min(MAX_DT, dt - done);
     for (const v of traffic.vehicles) {
@@ -444,8 +487,9 @@ export function stepTraffic(traffic, t, dt, people = []) {
   }
 }
 
-// Where vehicle v is on the map: its centre in tile units and the way it faces ([dx, dy], one of the four axes).
-// Vehicles driving in or out may stand partly past the map's edge; check `v.off` before drawing.
+// Where vehicle v is on the traffic's own map: its centre in tile units and the way it faces ([dx, dy], one of the
+// four axes). Vehicles driving in or out may stand partly past the map's edge; check `v.off` before drawing.
+// streetSpot gives the same in the current street's tiles (negative or past its size in a neighbour).
 export function vehicleSpot(traffic, v) {
   const lane = traffic.lanes[v.lane];
   const along = coordOf(lane, v.p),
@@ -453,4 +497,43 @@ export function vehicleSpot(traffic, v) {
   return lane.axis === 'ns'
     ? { x: across, y: along, dir: [0, lane.dir] }
     : { x: along, y: across, dir: [lane.dir, 0] };
+}
+
+export function streetSpot(traffic, v) {
+  const spot = vehicleSpot(traffic, v);
+  const [ox, oy] = traffic.origin ?? [0, 0];
+  return { ...spot, x: spot.x - ox, y: spot.y - oy };
+}
+
+// After walking into a neighbouring street: the vehicles of `from` (the old area's traffic) that are inside `to`
+// (the new one's) carry on in it from the same place and speed, and the new traffic's own vehicles in the shared
+// part are dropped, so the cars in view stay the same. Both are regionOf traffics on one planet (`wrap` columns).
+export function carryOver(from, to, wrap = W * W) {
+  if (!from.lanes.length || !to.lanes.length) return to;
+  // from's map → to's map, the short way round the globe
+  const shiftX = ((((from.gx0 - to.gx0 + wrap / 2) % wrap) + wrap) % wrap) - wrap / 2;
+  const shiftY = from.gy0 - to.gy0;
+  const size = (t, axis) => Math.max(0, ...t.lanes.filter((l) => l.axis === axis).map((l) => l.length));
+  // the part both maps cover, in to's tiles
+  const x0 = Math.max(0, shiftX),
+    x1 = Math.min(size(to, 'ew'), shiftX + size(from, 'ew')),
+    y0 = Math.max(0, shiftY),
+    y1 = Math.min(size(to, 'ns'), shiftY + size(from, 'ns'));
+  const shared = ({ x, y }) => x >= x0 && x < x1 && y >= y0 && y < y1;
+  const result = { ...to, vehicles: to.vehicles.filter((v) => v.off || !shared(vehicleSpot(to, v))) };
+  for (const v of from.vehicles) {
+    if (v.off) continue;
+    const s = vehicleSpot(from, v);
+    const at = { x: s.x + shiftX, y: s.y + shiftY };
+    if (!shared(at)) continue;
+    const lane = from.lanes[v.lane];
+    const [across, along] = lane.axis === 'ns' ? [at.x, at.y] : [at.y, at.x];
+    const li = to.lanes.findIndex(
+      (l) => l.axis === lane.axis && l.dir === lane.dir && l.tile === Math.floor(across),
+    );
+    if (li < 0) continue;
+    const p = travel(to.lanes[li], along);
+    if (fits(result, li, p, v.len, null)) result.vehicles.push({ ...v, lane: li, p, plan: null });
+  }
+  return result;
 }

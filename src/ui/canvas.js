@@ -8,7 +8,7 @@ import { tileCanvas, spriteCanvas } from './pixelArt.js';
 import { territoryOf } from '../game/territory.js';
 import { onWater, BOAT_PARTS } from '../game/figure.js';
 import { streetRoads, SIGNALS, BRIDGE_DECK } from '../game/roads.js';
-import { VEHICLE_PARTS, PART_COLOURS, signalAt, vehicleSpot } from '../game/traffic.js';
+import { VEHICLE_PARTS, PART_COLOURS, signalAt, streetSpot } from '../game/traffic.js';
 import { liveTraffic } from './traffic.js';
 import { spotOf } from '../game/crowd.js';
 import { streetSubway, trainsAt, trackAt, TRAIN, TRAIN_LEN, STATION } from '../game/subway.js';
@@ -250,7 +250,8 @@ function drawTraffic(ctx) {
   const { traffic, t } = live;
   for (const v of traffic.vehicles) {
     if (v.off) continue;
-    const { x, y } = vehicleSpot(traffic, v);
+    const { x, y } = streetSpot(traffic, v);
+    if (x < -2 || y < -2 || x > W + 2 || y > H + 2) continue; // in a neighbouring street: off this map
     ctx.save();
     ctx.translate(x * T, y * T);
     ctx.rotate(v.face);

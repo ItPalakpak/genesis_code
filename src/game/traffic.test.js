@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { gen, NAMES, W, streetFrame, roadStart } from './world.js';
+import { gen, NAMES, W, H, streetFrame, roadStart } from './world.js';
 import { streetThrough } from './testStreets.js';
 import { roadKind, streetRoads } from './roads.js';
 import { TRAIL } from './streetLook.js';
@@ -14,6 +14,10 @@ import {
   VEHICLES,
   VEHICLE_PARTS,
   PART_COLOURS,
+  regionOf,
+  streetSpot,
+  carryOver,
+  handOver,
 } from './traffic.js';
 
 // streets with main roads (0 and 8 each way), side streets and junctions on land; see testStreets.js
@@ -245,5 +249,96 @@ describe('main roads', () => {
       }
       expect(pairs.some(([i, j]) => used.has(i) && used.has(j))).toBe(true);
     }
+  });
+});
+
+describe('traffic over a street and its neighbours', () => {
+  // the 3 × 3 streets round KEYS[0], as the game builds them (views are only their maps and seeds here)
+  const viewAt = (key, dx, dy) => {
+    const [base, at] = [key.slice(0, key.lastIndexOf('/')), key.slice(key.lastIndexOf('/') + 1)];
+    const [x, y] = at.split(',').map(Number);
+    const k = `${base}/${x + dx},${y + dy}`;
+    return { g: gen(0, k), seed: k };
+  };
+  const areaAround = (key, missing = []) => {
+    const view = viewAt(key, 0, 0);
+    const neighbours = [];
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++)
+        if ((dx || dy) && !missing.includes(`${dx},${dy}`))
+          neighbours.push({ dx, dy, view: viewAt(key, dx, dy) });
+    return { view, area: regionOf(view, neighbours) };
+  };
+
+  it('stitches the street between its neighbours, with a missing one as no road', () => {
+    const { view, area } = areaAround(KEYS[0], ['1,0']);
+    expect(area.cols).toBe(W * 3);
+    expect(area.g.length).toBe(W * 3 * H * 3);
+    expect(area.g[(H + 5) * area.cols + W + 7]).toBe(view.g[5 * W + 7]);
+    expect(area.g[(H + 5) * area.cols + 2 * W + 7].n).toBe('void'); // the street to the east is missing
+    expect(area.origin).toEqual([W, H]);
+  });
+
+  it('lets vehicles drive on out of the street into a neighbour, seen in street tiles', () => {
+    const { view, area } = areaAround(KEYS[0]);
+    const traffic = makeTraffic(view.g, view.seed, 1, area);
+    const inside = ({ x, y }) => x >= 0 && y >= 0 && x < W && y < H;
+    const startedIn = new Set(
+      traffic.vehicles.filter((v) => inside(streetSpot(traffic, v))).map((v) => v.id),
+    );
+    let crossed = 0;
+    for (let t = 0; t < 60; t += 0.5) {
+      stepTraffic(traffic, t, 0.5);
+      for (const v of traffic.vehicles)
+        if (!v.off && startedIn.has(v.id) && !inside(streetSpot(traffic, v))) {
+          crossed++;
+          startedIn.delete(v.id);
+        }
+    }
+    expect(crossed).toBeGreaterThan(0);
+  });
+
+  it('carries the vehicles both areas share over to the next street, without doubling them', () => {
+    const here = areaAround(KEYS[0]);
+    const from = makeTraffic(here.view.g, here.view.seed, 1, here.area);
+    run(from, 10);
+    const [base, at] = [
+      KEYS[0].slice(0, KEYS[0].lastIndexOf('/')),
+      KEYS[0].slice(KEYS[0].lastIndexOf('/') + 1),
+    ];
+    const [x, y] = at.split(',').map(Number);
+    const east = areaAround(`${base}/${x + 1},${y}`);
+    const fresh = makeTraffic(east.view.g, east.view.seed, 1, east.area);
+    const to = carryOver(from, fresh);
+    const planet = (tr, v) => {
+      const s = vehicleSpot(tr, v);
+      return `${Math.round((s.x + tr.gx0) * 100)},${Math.round((s.y + tr.gy0) * 100)}`;
+    };
+    const before = new Map(from.vehicles.filter((v) => !v.off).map((v) => [v.id, planet(from, v)]));
+    const carried = to.vehicles.filter((v) => before.has(v.id));
+    expect(carried.length).toBeGreaterThan(0);
+    for (const v of carried) expect(planet(to, v)).toBe(before.get(v.id)); // the same place on the planet
+    // in the shared part (the old street and the new one: columns 0–79 of the new map) only carried vehicles drive
+    const ownInShared = to.vehicles.filter(
+      (v) => !v.off && !before.has(v.id) && vehicleSpot(to, v).x < 2 * W,
+    );
+    expect(ownInShared).toEqual([]);
+  });
+
+  it('hands highway vehicles to the ground in street tiles, wherever the street sits in the area', () => {
+    const { view, area } = areaAround(KEYS[0]);
+    const traffic = makeTraffic(view.g, view.seed, 1, area);
+    traffic.vehicles[0].off = true;
+    const lane = traffic.lanes.find(
+      (l) => l.axis === 'ns' && l.tile >= W && l.tile < 2 * W && l.open[H + 10],
+    );
+    const link = { axis: 'ns', dir: lane.dir, across: lane.tile - W + 0.5, along: 10.5 };
+    const joined = handOver(traffic, link, traffic.vehicles[0].type);
+    expect(joined).toBe(true);
+    const v = traffic.vehicles[0];
+    expect(v.off).toBe(false);
+    const s = streetSpot(traffic, v);
+    expect(Math.floor(s.x)).toBe(Math.floor(link.across));
+    expect(Math.abs(s.y - link.along)).toBeLessThan(0.01);
   });
 });
