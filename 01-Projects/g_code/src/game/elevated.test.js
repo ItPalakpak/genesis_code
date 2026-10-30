@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { gen, NAMES, W, H, streetFrame } from './world.js';
+import { streetThrough as keyAt } from './testStreets.js';
 import { TRAIL, streetLook, dressStreet, seaField } from './streetLook.js';
 import { roadKind } from './roads.js';
 import { VEHICLES } from './traffic.js';
@@ -20,7 +21,8 @@ import {
 import { LEVEL, DECK, FLYOVER } from './highways.js';
 import { SKY_LEVEL, SKY_VEHICLES } from './skyTraffic.js';
 
-const KEYS = ['road/planet/3,5', 'road/planet/12,9', 'road/planet/30,14', 'road/planet/7,20'];
+// elevated lines run over roads 8, 24, 40 … each way (elevated.js ELEVATED_EVERY)
+const KEYS = [keyAt(8, 8), keyAt(8, 1), keyAt(24, 8), keyAt(8, -8)];
 const GROUND = 2;
 const LAMP_TOP = 2.6; // street lamps and their arms end below this (7.8 m above the street)
 const HEAD_CLEAR = 2.3; // 6.9 m: well over trucks (3.5 m) and traffic lights (4.4 m)

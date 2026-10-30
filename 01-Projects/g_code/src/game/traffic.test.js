@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { gen, NAMES, W, streetFrame } from './world.js';
+import { gen, NAMES, W, streetFrame, roadStart } from './world.js';
+import { streetThrough } from './testStreets.js';
 import { roadKind, streetRoads } from './roads.js';
 import { TRAIL } from './streetLook.js';
 import {
@@ -15,7 +16,8 @@ import {
   PART_COLOURS,
 } from './traffic.js';
 
-const KEYS = ['road/planet/3,5', 'road/planet/12,9', 'road/planet/30,14'];
+// streets with main roads (0 and 8 each way), side streets and junctions on land; see testStreets.js
+const KEYS = [streetThrough(0, 1), streetThrough(8, 8), streetThrough(2, 4)];
 const cellAt = (g, x, y) => g[Math.floor(y) * W + Math.floor(x)];
 const run = (traffic, seconds, people = [], from = 0) => {
   for (let t = from; t < from + seconds; t += 0.05) stepTraffic(traffic, t, 0.05, people);
@@ -36,13 +38,15 @@ describe('signals', () => {
   });
 
   it('gives every tile of a junction the same offset', () => {
-    // planet-wide junction tiles (4,4) (5,4) (4,5) (5,5) are one junction
+    // the four corner tiles where main road 0 across meets main road 0 down are one junction
+    const x = roadStart(0, 'x'),
+      y = roadStart(0, 'y');
     const offsets = [
-      [4, 4],
-      [5, 4],
-      [4, 5],
-      [5, 5],
-    ].map(([x, y]) => junctionOffset('road/planet', x, y));
+      [x, y],
+      [x + 3, y],
+      [x, y + 3],
+      [x + 3, y + 3],
+    ].map(([gx, gy]) => junctionOffset('road/planet', gx, gy));
     expect(new Set(offsets).size).toBe(1);
   });
 
@@ -223,7 +227,8 @@ describe('live traffic lights', () => {
 
 describe('main roads', () => {
   it('carry two lanes each way, side by side, and both get traffic', () => {
-    for (const key of KEYS) {
+    for (const key of KEYS.slice(0, 2)) {
+      // the first two streets have a main road; the third only side streets
       const traffic = makeTraffic(gen(0, key), key, 0);
       const pairs = [];
       traffic.lanes.forEach((a, i) =>

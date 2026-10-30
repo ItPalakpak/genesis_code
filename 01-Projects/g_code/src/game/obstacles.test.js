@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { W, NAMES, gen } from './world.js';
+import { streetThrough } from './testStreets.js';
 import { state, hero, currentView } from './state.js';
 import { streetLook } from './streetLook.js';
 import { streetPlants, plantLook, LEAF_SHADES, PLANT_SIZES } from './space.js';
@@ -47,11 +48,13 @@ describe('obstacles', () => {
     const view = STREET();
     const solid = obstacles(view);
     let checked = 0;
-    for (const i of [...solid].slice(0, 10)) {
+    for (const i of solid) {
+      if (checked === 10) break;
       const x = i % W,
         y = (i - x) / W;
       const from = { x: Math.max(0, x - 3), y },
         to = { x: Math.min(W - 1, x + 3), y };
+      if (solid.has(from.y * W + from.x) || solid.has(to.y * W + to.x)) continue; // both ends must be open
       const route = findPath(view, from, to);
       if (!route) continue;
       checked++;
@@ -109,7 +112,7 @@ describe('trees', () => {
   });
 
   it('never put a bush or cactus on a tile beside a road, where it would cover the sidewalk', () => {
-    for (const key of ['road/planet/3,5', 'road/planet/12,9', 'road/planet/30,14']) {
+    for (const key of [streetThrough(0, 1), streetThrough(8, 8), streetThrough(2, 4)]) {
       const g = gen(0, key);
       for (const look of [streetLook(key), streetLook(key, 'desert')]) {
         for (const p of streetPlants(g, key, look)) {

@@ -1,16 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import {
-  gen,
-  NAMES,
-  W,
-  H,
-  streetFrame,
-  roadLane,
-  roadAt,
-  roadStart,
-  ROAD_EVERY_X,
-  ROAD_EVERY_Y,
-} from './world.js';
+import { gen, NAMES, W, H, streetFrame, roadLane, roadAt, ROAD_EVERY_X, ROAD_EVERY_Y } from './world.js';
 import {
   streetLook,
   dressStreet,
@@ -22,6 +11,7 @@ import {
   underwaterOceanStreet,
 } from './streetLook.js';
 import { streetRoads } from './roads.js';
+import { streetThrough } from './testStreets.js';
 import { streetHighways } from './highways.js';
 import { elevatedLines } from './elevated.js';
 import { streetSubway } from './subway.js';
@@ -203,10 +193,7 @@ describe('road widths', () => {
       [8, 3],
       [3, 8],
       [16, 9],
-    ].map(
-      ([i, j]) =>
-        `seam/planet/${Math.floor((roadStart(i, 'x') + 1) / W)},${Math.floor((roadStart(j, 'y') + 1) / H)}`,
-    );
+    ].map(([i, j]) => streetThrough(i, j, 'seam/planet'));
     for (const key of keys) {
       const g = gen(0, key);
       const { gx0, gy0 } = streetFrame(key);
