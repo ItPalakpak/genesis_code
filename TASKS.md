@@ -30,6 +30,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] Car parks (some lots paved, bay lines in 2D/3D, save v17) and cars that park, wait, pull out and drive planned routes to another car park; 497 tests (2026-10-30)
 - [x] Road traffic over the street + 8 neighbours (cars drive on into the next street; kept when walking next door); no road stubs inside blocks (trimmed to verges, save v16); 490 tests (2026-10-30)
 - [x] No hard world edge: far land past the fog (planet terrain, polar ice, roads, highways, elevated lines carry on), buildings thin out across the far ring; 482 tests (2026-10-30)
 - [x] East-west highways every 8th road (3 per planet, save v15); subway ends at coasts like the monorail (coastalLine.js); fewer flying cars, free flyers, hover turns, no collisions; chapter numerals past 89; search finds places (interchanges, stations, landmarks, bases, spaceports) indexed in idle time; 476 tests (2026-10-30)
