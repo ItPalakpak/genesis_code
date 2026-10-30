@@ -21,8 +21,8 @@ import {
 import { LEVEL, DECK, FLYOVER } from './highways.js';
 import { SKY_LEVEL, SKY_VEHICLES } from './skyTraffic.js';
 
-// elevated lines run over roads 8, 24, 40 … each way (elevated.js ELEVATED_EVERY)
-const KEYS = [keyAt(8, 8), keyAt(8, 1), keyAt(24, 8), keyAt(8, -8)];
+// monorails run over north-south roads 8, 24, 40 …, suspended lines over east-west roads 4, 20, 36 … (ELEVATED_AT)
+const KEYS = [keyAt(8, 4), keyAt(8, 1), keyAt(24, 4), keyAt(40, 4)];
 const GROUND = 2;
 const LAMP_TOP = 2.6; // street lamps and their arms end below this (7.8 m above the street)
 const HEAD_CLEAR = 2.3; // 6.9 m: well over trucks (3.5 m) and traffic lights (4.4 m)

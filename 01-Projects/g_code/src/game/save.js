@@ -21,6 +21,8 @@
 // v14 has the same fields as v13; road blocks became 16, 32 or 64 tiles picked at random and every eighth road a
 // main road (2026-10-30), so every street's ground changed and a v13 save's characters may stand on a road or a lot
 // until they move.
+// v15 has the same fields as v14; east-west highways run over every eighth road instead of every sixteenth
+// (2026-10-30), so more interchanges clear their land and a v14 save's characters may stand in a new park.
 import { TIERS, W, H, NPCS } from './world.js';
 import { checkCustom, decorate, MAX_CUSTOM, STATS } from './custom.js';
 import {
@@ -34,7 +36,7 @@ import {
   isErased,
   checkRealmInput,
 } from './realms.js';
-export const SAVE_VERSION = 14;
+export const SAVE_VERSION = 15;
 const MAX_RECORDS = 5000;
 const MAX_PAGES = 150; // same as game/book.js
 const MAX_STORY_BEATS = 200; // same as game/story.js
@@ -222,7 +224,7 @@ function readStory(story) {
 // Throws before touching anything, so a bad file never half-loads.
 export function restore(data) {
   obj(data, 'save');
-  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, SAVE_VERSION].includes(data.version))
+  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, SAVE_VERSION].includes(data.version))
     fail('unknown save version ' + data.version);
   const v3 = data.version >= 3;
   const multiverses = v3 ? readMultiverses(data.multiverses) : [ORIGINAL];
