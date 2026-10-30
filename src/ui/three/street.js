@@ -38,6 +38,8 @@ import { streetSubway } from '../../game/subway.js';
 import { elevatedGroup } from './elevated.js';
 import { highwayGroup } from './highway.js';
 import { horizonGroup } from './horizon.js';
+import { boxMeshes } from './rails.js';
+import { farLand, farKeep } from '../../game/farLand.js';
 import { skyGroup } from './sky.js';
 import { elevatedLines, stationFootprints } from '../../game/elevated.js';
 
@@ -320,15 +322,29 @@ function addStreet(blocks, view, seed, civ, live = false, open = new Set()) {
 
 // A far street in low detail: one stretched plain block per tile, as high as what stands there (structures
 // included), in the tile's own colour. Patterns would smear when stretched; at that distance colour is enough.
-function addFarStreet(blocks, view, seed, civ) {
-  const { tops } = streetStructures(view.g, seed, civ);
+// Buildings thin out towards the drawn world's edge (game/farLand.js farKeep), whole buildings at a time: the lot
+// of one that no longer stands is bare ground. `dx, dy`: how many streets away this one is.
+function addFarStreet(blocks, view, seed, civ, dx, dy) {
+  const { structures, tops } = streetStructures(view.g, seed, civ);
+  const gone = new Set();
+  for (const { rect } of structures)
+    if (!farKeep(dx, dy, rect, seed))
+      for (let ty = rect.y; ty < rect.y + rect.h; ty++)
+        for (let tx = rect.x; tx < rect.x + rect.w; tx++) gone.add(ty * W + tx);
+  const bare = view.look?.groundColour;
   const m = new THREE.Matrix4();
   view.g.forEach((cell, i) => {
     const x = i % W,
       y = (i - x) / W;
     const p = tileToWorld(x, y);
-    const h = cell.n === NAMES.bld ? GROUND + (tops.get(i) ?? 0) : streetHeight(cell, x, y, seed);
-    blocks.add('plain', cell.c, 0, m.makeScale(1, h, 1).setPosition(p.x, h / 2, p.z), { x, y });
+    const empty = cell.n === NAMES.bld && gone.has(i);
+    const h = empty
+      ? GROUND
+      : cell.n === NAMES.bld
+        ? GROUND + (tops.get(i) ?? 0)
+        : streetHeight(cell, x, y, seed);
+    const colour = empty ? (bare ?? cell.c) : cell.c;
+    blocks.add('plain', colour, 0, m.makeScale(1, h, 1).setPosition(p.x, h / 2, p.z), { x, y });
   });
 }
 
@@ -386,7 +402,7 @@ function addSurroundings(blocks, around, civ) {
     for (const n of around(ring)) {
       const shifted = offsetBlocks(blocks, n.dx, n.dy);
       if (ring === 1) addStandingFigures(shifted, n.view, n.key, addStreet(shifted, n.view, n.key, civ).tops);
-      else addFarStreet(shifted, n.view, n.key, civ);
+      else addFarStreet(shifted, n.view, n.key, civ, n.dx, n.dy);
       present.add(n.dx + ',' + n.dy);
     }
   return present;
@@ -505,10 +521,17 @@ export function buildStreet(view, seed, { around: listAround = () => [], civ = 0
   const subway = streetSubway(view.g, view.seed, civ); // the map's own seed, as the 2D map and traffic use
   const { tops, movers, lights } = addStreet(blocks, view, seed, civ, true, subway.openings);
   const present = addSurroundings(blocks, around, civ);
-  addLandscape(blocks, seed, look, present);
+  // beyond the drawn streets: the land, roads, highways and elevated lines carry on into the fog (and fill streets
+  // missing past a pole); a map with no planet round it gets the plain landscape ring instead
+  const roadColour = view.g.find((c) => c.n === NAMES.road)?.c;
+  const farBoxes = farLand(view.seed, look, civ, new Set([...present, '0,0']), { road: roadColour });
+  if (!farBoxes.length) addLandscape(blocks, seed, look, present);
   const world = blocks.build();
   const rows = view.g.length / W;
+  const far = new THREE.Group();
+  boxMeshes(far, farBoxes, rows);
   world.add(
+    far,
     daylight(),
     skyIslandGroup(seed, look),
     moversGroup(movers, rows),

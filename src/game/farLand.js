@@ -1,0 +1,238 @@
+// The far land: what lies beyond the drawn streets (the street, its 8 neighbours in full and the 16 beyond in low
+// detail), out past the fog, so the world never shows an edge. Coarse ground follows the planet map (sea, hills,
+// mountains, the ice past the poles), and the planet-wide road grid, highways and elevated lines carry on over it as
+// plain strips: they run on into the fog, or end where the planet ends them (at a coast, a highway's end, a hill),
+// never cut off at the drawn streets' edge. No buildings stand out here: they thin out across the far ring of
+// streets (farKeep) to almost none at its outer edge. No DOM; nothing here is saved.
+// Boxes are { x, y, z, w, h, d, kind, c } in the street's map tiles (x, z from its top-left corner; y = bottom, in
+// blocks from the bottom of the ground), as subway.js and highways.js boxes.
+import { W, H, NAMES, hs, noise, streetFrame, roadStart, roadIndexOf, roadWidth } from './world.js';
+import { GROUND } from './space.js';
+import { getPlanetSea } from './coastalLine.js';
+import { ELEVATED_AT, ELEVATED_EVERY } from './subway.js';
+import { LEVELS } from './elevated.js';
+import { LEVEL, DECK, HIGHWAY_FROM, planetCoastalNetwork } from './highways.js';
+import { MAIN_HALF } from './interchange.js';
+import { planetType } from './planetTypes.js';
+
+export const FAR_STREETS = { x: 7, y: 10 }; // streets out each way: 280 and 260 tiles, past the fog (140) at full zoom
+const DRAWN = 2; // the drawn rings: streets this far out are drawn in their own detail
+const CELL = { w: 4, d: H / 4 }; // ground cells: 10 × 4 per street
+const WATER_TOP = 1; // as a canal or the sea in a street (space.js CANAL)
+const STRIP = 0.04; // roads lie this thick on the ground
+const DECK_W = MAIN_HALF.plain * 2;
+const PYLON = { w: 0.6, every: 12 };
+const BEAM = { w: 0.4, pylon: 0.3, every: 8 };
+const ICE = ['#eef3f6', '#dde8ee', '#c9d9e3']; // the ice cap past the poles: snow, packed ice, blue ice
+const mod = (v, n) => ((v % n) + n) % n;
+
+// Whether a building of a far street (offset dx, dy streets from this one) still stands: all of them at the drawn
+// rings' inner edge, fewer outwards, almost none at the outer edge. `rect` is its lot; fixed per building.
+export function farKeep(dx, dy, rect, key) {
+  const x = dx * W + rect.x + rect.w / 2 - W / 2,
+    y = dy * H + rect.y + rect.h / 2 - H / 2;
+  const out = Math.max(Math.abs(x) / ((DRAWN + 0.5) * W), Math.abs(y) / ((DRAWN + 0.5) * H)); // 1 at the outer edge
+  const inner = (DRAWN - 0.5) / (DRAWN + 0.5); // the far ring's inner edge
+  const chance = Math.min(1, Math.max(0, (1 - out) / (1 - inner))) ** 1.5;
+  return (hs(`${key}:far:${rect.x},${rect.y}`) % 1000) / 1000 < chance;
+}
+
+// The ground of one far cell from the planet tile under it: { h (top, blocks), c, flat, water }.
+function ground(kind, colour, gx, gy, base, look) {
+  if (kind === NAMES.ocean || kind === NAMES.water)
+    return { h: WATER_TOP, c: look.water, flat: false, water: true };
+  const bump = noise(base + ':far', gx, gy, 9);
+  if (kind === NAMES.mtn) {
+    const h = GROUND + 3 + Math.floor(bump * 7);
+    return { h, c: h >= GROUND + 7 ? look.peakColour : look.rock, flat: false, water: false };
+  }
+  if (kind === NAMES.hills)
+    return { h: GROUND + 1 + Math.floor(bump * 2), c: colour, flat: false, water: false };
+  return { h: GROUND, c: colour, flat: true, water: false };
+}
+
+// Past the poles: an ice cap in drifts and ridges, rising away from the planet's edge.
+function polarIce(gx, gy, base) {
+  const beyond = gy < 0 ? -gy : gy - H * H; // rows past the pole
+  const v = noise(base + ':ice', gx, gy, 6);
+  const h = GROUND + 1 + Math.floor(v * 3 + Math.min(4, beyond / 40));
+  return { h, c: ICE[Math.min(2, Math.floor(v * 3))], flat: false, water: false };
+}
+
+// `present`: offsets 'dx,dy' of the streets that are drawn (the street itself included); civ as for the street.
+export function farLand(seed, look, civ, present, colours = {}) {
+  const frame = streetFrame(seed);
+  if (!frame.wrap) return []; // a map with no planet round it: the landscape ring is enough
+  const { planetG } = getPlanetSea(frame.base, frame.wrap);
+  const road = colours.road ?? '#45474c';
+  const boxes = [];
+  const sx0 = frame.gx0 / W,
+    sy0 = frame.gy0 / H;
+  const streets = [];
+  for (let dy = -FAR_STREETS.y; dy <= FAR_STREETS.y; dy++)
+    for (let dx = -FAR_STREETS.x; dx <= FAR_STREETS.x; dx++) {
+      if (!present.has(dx + ',' + dy)) streets.push({ dx, dy }); // missing near streets too (past a pole, erased)
+    }
+
+  // ground cells; `land` keeps each cell's ground for the strips laid over it
+  const land = new Map();
+  for (const { dx, dy } of streets) {
+    const py = sy0 + dy,
+      px = mod(sx0 + dx, W);
+    const tile = py >= 0 && py < H ? planetG[py * W + px] : null;
+    for (let cy = 0; cy < 4; cy++)
+      for (let cx = 0; cx < 10; cx++) {
+        const x = dx * W + cx * CELL.w,
+          z = dy * H + cy * CELL.d;
+        const gx = frame.gx0 + x,
+          gy = frame.gy0 + z;
+        const cell = tile ? ground(tile.n, tile.c, gx, gy, frame.base, look) : polarIce(gx, gy, frame.base);
+        land.set(`${dx},${dy},${cx},${cy}`, cell);
+        boxes.push({
+          x: x + CELL.w / 2,
+          z: z + CELL.d / 2,
+          y: 0,
+          w: CELL.w,
+          d: CELL.d,
+          h: cell.h,
+          kind: 'farland',
+          c: cell.c,
+        });
+      }
+  }
+  if (civ === null || civ === undefined) return boxes; // a natural world: no roads out here either
+
+  const cellOf = (dx, dy, x, z) =>
+    land.get(`${dx},${dy},${Math.floor((x - dx * W) / CELL.w)},${Math.floor((z - dy * H) / CELL.d)}`);
+  // Lays a strip along one road through a far street, over flat dry cells only: `across` is the road's first lane
+  // (street-local tiles), `make(from, to)` the box for one run.
+  const along = (dx, dy, axis, across, width, ok, make) => {
+    const [start, end, step] = axis === 'ns' ? [dy * H, dy * H + H, CELL.d] : [dx * W, dx * W + W, CELL.w];
+    let from = null;
+    for (let a = start; a <= end; a += step) {
+      const c =
+        a < end &&
+        (axis === 'ns' ? cellOf(dx, dy, across + width / 2, a) : cellOf(dx, dy, a, across + width / 2));
+      const good = c && ok(c);
+      if (good && from === null) from = a;
+      if (!good && from !== null) {
+        boxes.push(...make(from, a));
+        from = null;
+      }
+    }
+  };
+  const roadsIn = (lo, axis) => {
+    const out = [];
+    for (let i = roadIndexOf(lo, axis) - 1; roadStart(i, axis) < lo + (axis === 'x' ? W : H); i++) {
+      const s = roadStart(i, axis);
+      if (s >= lo) out.push({ index: i, start: s, width: roadWidth(i) });
+    }
+    return out;
+  };
+  const flatLand = (c) => c.flat && !c.water;
+  const dryLand = (c) => !c.water;
+
+  for (const { dx, dy } of streets) {
+    const gxs = frame.gx0 + dx * W,
+      gys = frame.gy0 + dy * H;
+    if (gys < 0 || gys >= H * H) continue; // past the poles: no roads
+    for (const r of roadsIn(gxs, 'x')) {
+      const x = r.start - frame.gx0;
+      along(dx, dy, 'ns', x, r.width, flatLand, (a, b) => [
+        {
+          x: x + r.width / 2,
+          z: (a + b) / 2,
+          y: GROUND,
+          w: r.width,
+          d: b - a,
+          h: STRIP,
+          kind: 'farroad',
+          c: road,
+        },
+      ]);
+      if (civ >= 1 && mod(r.index, ELEVATED_EVERY) === ELEVATED_AT.ns)
+        along(dx, dy, 'ns', x, r.width, dryLand, (a, b) => beam(x + r.width / 2, a, b, 'ns', 'monorail'));
+    }
+    for (const r of roadsIn(gys, 'y')) {
+      const z = r.start - frame.gy0;
+      along(dx, dy, 'ew', z, r.width, flatLand, (a, b) => [
+        {
+          x: (a + b) / 2,
+          z: z + r.width / 2,
+          y: GROUND,
+          w: b - a,
+          d: r.width,
+          h: STRIP,
+          kind: 'farroad',
+          c: road,
+        },
+      ]);
+      if (civ >= 1 && mod(r.index, ELEVATED_EVERY) === ELEVATED_AT.ew)
+        along(dx, dy, 'ew', z, r.width, dryLand, (a, b) => beam(z + r.width / 2, a, b, 'ew', 'hanging'));
+    }
+  }
+  if (civ >= HIGHWAY_FROM) boxes.push(...farHighways(frame, civ, streets));
+  return boxes;
+}
+
+// An elevated line's beam from `a` to `b` along its road (centre `c` across), on pylons.
+function beam(c, a, b, axis, kind) {
+  const top = GROUND + LEVELS[kind].beam + LEVELS[kind].beamH;
+  const out = [];
+  const put = (u, v, y, lu, h, lv, k) =>
+    out.push(
+      axis === 'ns'
+        ? { x: c + v, z: u, y, w: lv, h, d: lu, kind: k, c: '#c9c6be' }
+        : { x: u, z: c + v, y, w: lu, h, d: lv, kind: k, c: '#c9c6be' },
+    );
+  put((a + b) / 2, 0, top - LEVELS[kind].beamH, b - a, LEVELS[kind].beamH, BEAM.w, 'farbeam');
+  for (let u = Math.ceil(a / BEAM.every) * BEAM.every + BEAM.every / 2; u < b; u += BEAM.every)
+    put(u, 0, GROUND, BEAM.pylon, top - LEVELS[kind].beamH - GROUND, BEAM.pylon, 'farpylon');
+  return out;
+}
+
+// The planet's highways (game/highways.js coastal network: where each highway runs, coast to coast) through the far
+// streets, as decks on pylons at their own levels.
+function farHighways(frame, civ, streets) {
+  const isOcean = planetType(frame.base.replace(/@[^/:]+/g, '')) === 'ocean';
+  const { stems } = planetCoastalNetwork(frame.base, civ, isOcean);
+  const out = [];
+  const deck = (axis, centre, a, b) => {
+    const top = GROUND + LEVEL[axis];
+    const box = (u, y, lu, h, lv, kind, c) =>
+      axis === 'ns'
+        ? { x: centre, z: u, y, w: lv, h, d: lu, kind, c }
+        : { x: u, z: centre, y, w: lu, h, d: lv, kind, c };
+    out.push(box((a + b) / 2, top - DECK.slab, b - a, DECK.slab, DECK_W, 'fardeck', '#a7a49c'));
+    for (let u = Math.ceil(a / PYLON.every) * PYLON.every + PYLON.every / 2; u < b; u += PYLON.every)
+      out.push(box(u, GROUND, PYLON.w, top - DECK.slab - GROUND, PYLON.w, 'farpylon', '#b3b0a8'));
+  };
+  for (const { dx, dy } of streets) {
+    const gxs = frame.gx0 + dx * W,
+      gys = frame.gy0 + dy * H;
+    if (gys < 0 || gys >= H * H) continue;
+    for (const s of stems) {
+      if (s.axis === 'ns') {
+        const local = mod(s.centreGlobal - gxs, frame.wrap); // across this street, whichever copy round the globe
+        if (local >= W) continue;
+        const a = Math.max(gys, s.gStart),
+          b = Math.min(gys + H, s.gEnd);
+        if (b - a < 0.5) continue;
+        deck('ns', dx * W + local, a - frame.gy0, b - frame.gy0);
+      } else {
+        const centre = s.centreGlobal - frame.gy0;
+        if (s.centreGlobal < gys || s.centreGlobal >= gys + H) continue;
+        // the stem may wrap round the globe: shift it to the copy nearest this street
+        const spans = s.fullRing
+          ? [[gxs, gxs + W]]
+          : [-1, 0, 1].map((k) => [s.gStart + k * frame.wrap, s.gEnd + k * frame.wrap]);
+        for (const [s0, s1] of spans) {
+          const a = Math.max(gxs, s0),
+            b = Math.min(gxs + W, s1);
+          if (b - a >= 0.5) deck('ew', centre, a - frame.gx0, b - frame.gx0);
+        }
+      }
+    }
+  }
+  return out;
+}
