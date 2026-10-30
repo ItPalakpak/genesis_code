@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { gen, NAMES, W, streetFrame, roadStart } from './world.js';
-import { streetRoads, roadKind, BRIDGE_DECK } from './roads.js';
+import { streetRoads, roadKind, BRIDGE_DECK, trimRoadStubs } from './roads.js';
+import { ORIGINAL, buildView } from './realms.js';
+import { streetThrough } from './testStreets.js';
 import { hasPattern, BARK } from './pixelPatterns.js';
 
 const KEYS = ['road/planet/3,5', 'road/planet/12,9', 'road/planet/30,14'];
@@ -120,5 +122,107 @@ describe('main roads and bridges', () => {
     }
     expect(piers).toBeGreaterThan(0);
     expect(BRIDGE_DECK.name).not.toBe(BARK);
+  });
+});
+
+describe('trimRoadStubs', () => {
+  const key = streetThrough(0, 1);
+  const look = { park: ['#4caf50'] };
+  const frame = streetFrame(key);
+  const rows = 26;
+  const kindAt = (x, y) => roadKind(frame.gx0 + x, frame.gy0 + y);
+  const isRoad = (g, x, y) => g[y * W + x]?.n === NAMES.road;
+  // road ends inside the map: a road tile whose next tile along its road is not road
+  const stubs = (g) => {
+    const out = [];
+    for (let y = 0; y < rows; y++)
+      for (let x = 0; x < W; x++) {
+        const k = kindAt(x, y);
+        if (!isRoad(g, x, y) || !k || k.dir === 'junction') continue;
+        for (const [dx, dy] of k.dir === 'ns'
+          ? [
+              [0, 1],
+              [0, -1],
+            ]
+          : [
+              [1, 0],
+              [-1, 0],
+            ]) {
+          const [nx, ny] = [x + dx, y + dy];
+          if (nx >= 0 && ny >= 0 && nx < W && ny < rows && !isRoad(g, nx, ny)) out.push([x, y]);
+        }
+      }
+    return out;
+  };
+  // a side-street tile between two junctions, cut by a pond
+  const cut = (g) => {
+    for (let y = 0; y < rows; y++)
+      for (let x = 2; x < W - 2; x++)
+        if (kindAt(x, y)?.dir === 'ew' && isRoad(g, x, y) && isRoad(g, x - 2, y) && isRoad(g, x + 2, y)) {
+          const out = g.slice();
+          out[y * W + x] = { n: NAMES.water, c: '#3a6ea5' };
+          return { g: out, x, y };
+        }
+    throw new Error('no road to cut');
+  };
+
+  it('takes a cut road back to the junctions on both sides, keeping the junctions', () => {
+    const { g, x, y } = cut(gen(0, key));
+    expect(stubs(g).length).toBeGreaterThan(0);
+    const trimmed = trimRoadStubs(g, key, look);
+    expect(stubs(trimmed)).toEqual([]);
+    for (let i = 0; i < g.length; i++)
+      if (kindAt(i % W, Math.floor(i / W))?.dir === 'junction') expect(trimmed[i]).toBe(g[i]); // junctions stay
+    expect(trimmed[y * W + x - 1]).toMatchObject({ n: NAMES.grass, label: 'verge' });
+  });
+
+  it('keeps a road running off the street, unless the street next door shows it cut', () => {
+    const g = gen(0, key);
+    expect(trimRoadStubs(g, key, look)).toEqual(g); // nothing cut: nothing changes
+    // an east-west road reaching the east edge, cut just inside the street to the east
+    const y = [...Array(rows).keys()].find((r) => kindAt(W - 1, r)?.dir === 'ew' && isRoad(g, W - 1, r));
+    const east = gen(0, key).slice();
+    east[y * W + 0] = { n: NAMES.water, c: '#3a6ea5' };
+    const trimmed = trimRoadStubs(g, key, look, (dx, dy) => (dx === 1 && dy === 0 ? east : null));
+    expect(trimmed[y * W + W - 1].label).toBe('verge');
+    expect(trimRoadStubs(g, key, look, () => null)[y * W + W - 1]).toBe(g[y * W + W - 1]); // unknown: carries on
+  });
+
+  it('leaves no road stopping short in a block on real streets, cut by coast, gardens or interchanges', () => {
+    const SYS = [
+      { x: 12, y: 8 },
+      { x: 25, y: 14 },
+      { x: 19, y: 9 },
+      { x: 11, y: 6 },
+    ];
+    const world = { root: ORIGINAL, multiverses: [ORIGINAL], realms: {}, views: {}, path: SYS };
+    for (const at of [
+      { x: 0, y: 21 },
+      { x: 0, y: 5 },
+      { x: 12, y: 13 },
+      { x: 26, y: 13 },
+    ]) {
+      const view = buildView(world, ORIGINAL, SYS.concat(at));
+      const f = streetFrame(view.seed);
+      const left = [];
+      for (let y = 0; y < rows; y++)
+        for (let x = 0; x < W; x++) {
+          const k = roadKind(f.gx0 + x, f.gy0 + y);
+          if (!isRoad(view.g, x, y) || !k || k.dir === 'junction') continue;
+          for (const [dx, dy] of k.dir === 'ns'
+            ? [
+                [0, 1],
+                [0, -1],
+              ]
+            : [
+                [1, 0],
+                [-1, 0],
+              ]) {
+            const [nx, ny] = [x + dx, y + dy];
+            if (nx >= 0 && ny >= 0 && nx < W && ny < rows && !isRoad(view.g, nx, ny)) left.push([at, x, y]);
+          }
+        }
+      expect(left).toEqual([]);
+    }
   });
 });

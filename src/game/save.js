@@ -23,6 +23,8 @@
 // until they move.
 // v15 has the same fields as v14; east-west highways run over every eighth road instead of every sixteenth
 // (2026-10-30), so more interchanges clear their land and a v14 save's characters may stand in a new park.
+// v16 has the same fields as v15; road stubs cut short by the coast, gardens or interchange land are taken back to
+// their junction as grass verges (2026-10-30), so a v15 save's characters may stand on a verge where a road was.
 import { TIERS, W, H, NPCS } from './world.js';
 import { checkCustom, decorate, MAX_CUSTOM, STATS } from './custom.js';
 import {
@@ -36,7 +38,7 @@ import {
   isErased,
   checkRealmInput,
 } from './realms.js';
-export const SAVE_VERSION = 15;
+export const SAVE_VERSION = 16;
 const MAX_RECORDS = 5000;
 const MAX_PAGES = 150; // same as game/book.js
 const MAX_STORY_BEATS = 200; // same as game/story.js
@@ -224,7 +226,7 @@ function readStory(story) {
 // Throws before touching anything, so a bad file never half-loads.
 export function restore(data) {
   obj(data, 'save');
-  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, SAVE_VERSION].includes(data.version))
+  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, SAVE_VERSION].includes(data.version))
     fail('unknown save version ' + data.version);
   const v3 = data.version >= 3;
   const multiverses = v3 ? readMultiverses(data.multiverses) : [ORIGINAL];
