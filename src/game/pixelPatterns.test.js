@@ -34,8 +34,8 @@ describe('tile textures', () => {
     expect(hasPattern(SOIL)).toBe(true);
   });
 
-  it('are 32×32 solid colours and the same every time', () => {
-    expect(TILE).toBe(32);
+  it('are 64×64 solid colours and the same every time', () => {
+    expect(TILE).toBe(64);
     for (const face of ['top', 'side']) {
       const px = tilePixels(NAMES.grass, face, P.grass[0], 1);
       expect(px).toHaveLength(TILE * TILE);
@@ -57,9 +57,10 @@ describe('tile textures', () => {
     // a window's middle row and column (its mullions) are frame-coloured, not glass
     const px = tilePixels(NAMES.bld, 'side', P.bld[0], 0);
     const at = (x, y) => px[y * TILE + x];
+    const u = (n) => (n * TILE) / 32; // patterns are laid out on the 32-grid
     const glass = (c) => c.startsWith('#a') || c.startsWith('#b') || c.startsWith('#f') || c.startsWith('#9');
-    expect(glass(at(6, 10))).toBe(true); // in a pane
-    expect(glass(at(9, 10))).toBe(false); // on the mullion
+    expect(glass(at(u(6), u(10)))).toBe(true); // in a pane
+    expect(glass(at(u(9), u(10)))).toBe(false); // on the mullion
   });
 
   it('give each variant its own look', () => {
