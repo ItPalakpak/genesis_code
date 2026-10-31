@@ -92,3 +92,44 @@ describe('stepCrowd', () => {
     expect(crowdSpots(crowd)).toHaveLength(crowd.people.filter((p) => !p.off).length);
   });
 });
+
+describe('people keep apart', () => {
+  it('never walk into each other or into story characters, and keep right when passing', () => {
+    for (const key of KEYS) {
+      const g = gen(0, key);
+      const crowd = makeCrowd(g, key, 2);
+      // two characters standing (at tile centres, as characters do) on the tiles the first sidewalks run through
+      const lines = crowd.xs.slice(0, 2);
+      const others = lines.map((l) => ({ x: Math.floor(l.at) + 0.5, y: 10.5 }));
+      let closest = Infinity;
+      for (let t = 0; t < 120; t += 0.1) {
+        stepCrowd(crowd, t, 0.1, others);
+        const spots = crowd.people.filter((p) => !p.off).map((p) => spotOf(crowd, p));
+        for (let i = 0; i < spots.length; i++) {
+          for (let j = i + 1; j < spots.length; j++)
+            closest = Math.min(closest, Math.hypot(spots[i].x - spots[j].x, spots[i].y - spots[j].y));
+          for (const o of others)
+            expect(Math.hypot(spots[i].x - o.x, spots[i].y - o.y)).toBeGreaterThanOrEqual(0.21);
+        }
+      }
+      expect(closest).toBeGreaterThanOrEqual(0.14);
+      // and nobody is kept waiting by others for long: no gridlock at corners or crossings
+      expect(crowd.people.filter((p) => !p.off && p.held > 40)).toEqual([]);
+    }
+  });
+
+  it('wait at the kerb while a vehicle stands on the crossing', () => {
+    const key = KEYS[1];
+    const g = gen(0, key);
+    const crowd = makeCrowd(g, key, 2);
+    const roads = new Set(g.map((c, i) => (c.n === NAMES.road ? i : -1)).filter((i) => i >= 0));
+    for (let t = 0; t < 120; t += 0.1) {
+      stepCrowd(crowd, t, 0.1, [], roads); // every road tile under a vehicle
+      for (const p of crowd.people) {
+        if (p.off) continue;
+        const s = spotOf(crowd, p);
+        if (onMap(g, s)) expect(cellAt(g, s.x, s.y).n).not.toBe(NAMES.road);
+      }
+    }
+  });
+});

@@ -33,6 +33,15 @@ const people = (crowd) =>
     })
     .concat(crowdSpots(crowd));
 
+// Where the story characters are now, as passers-by see them (tile centres, part-way along their steps).
+const characterSpots = () =>
+  characters()
+    .filter((c) => !(c.act?.kind === 'fly' && c.act.phase === 'cruise'))
+    .map((c) => {
+      const at = stepPosition(c, worldTime());
+      return { x: at.x + 0.5, y: at.y + 0.5 };
+    });
+
 // Ease each drawn heading (`face`, a map angle) toward the way its owner moves, so turns swing round instead of
 // snapping. Someone off the street comes back facing their new way, not swinging round from where they left.
 function easeHeadings(list, spot, rate, dt) {
@@ -93,7 +102,7 @@ export function liveTraffic() {
   const dt = Math.min(MAX_DT, (now - live.last) / 1000);
   live.last = now;
   if (dt > 0 && tempo() > 0) {
-    stepCrowd(live.crowd, live.t, dt);
+    stepCrowd(live.crowd, live.t, dt, characterSpots(), busyTiles(live.traffic)); // people keep apart, and off cars
     stepTraffic(live.traffic, live.t, dt, people(live.crowd));
     stepHighway(live.highway, dt, live.traffic); // helix ramps hand vehicles to the roads below
     stepSky(live.sky, dt);
