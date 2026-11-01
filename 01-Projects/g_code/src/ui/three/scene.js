@@ -38,11 +38,13 @@ let sight = -1; // the island on screen in the island viewer (-1 = none, the usu
 let home = null; // where the camera was before the viewer took it
 let fly = null; // the camera's flight under way: { from, fromTarget, to, toTarget, t, done }
 
+const FAR = 400; // the camera's far limit unless a layer asks for more
+
 function setup(canvas) {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
   scene = new THREE.Scene(); // each layer brings its own lights
 
-  camera = new THREE.PerspectiveCamera(50, WIDTH / HEIGHT, 0.5, 400); // far enough for the distant sky
+  camera = new THREE.PerspectiveCamera(50, WIDTH / HEIGHT, 0.5, FAR); // far enough for the distant sky
   fitToScreen();
   controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
@@ -66,7 +68,14 @@ function fitToScreen() {
 // Sky, camera and controls for the layer just built.
 function applyLook(look) {
   scene.background = new THREE.Color(look.background);
-  scene.fog = look.fog ? new THREE.Fog(look.background, ...look.fog) : null;
+  // `haze`: air that thickens with distance (exponential), for a far horizon; `fog`: a near/far wall
+  scene.fog = look.haze
+    ? new THREE.FogExp2(look.background, look.haze)
+    : look.fog
+      ? new THREE.Fog(look.background, ...look.fog)
+      : null;
+  camera.far = look.far ?? FAR;
+  camera.updateProjectionMatrix();
   applyLimits(look);
   controls.autoRotate = look.spin > 0;
   controls.autoRotateSpeed = look.spin;
