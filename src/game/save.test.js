@@ -440,6 +440,15 @@ describe('save v4: the story', () => {
     expect(restore(data).story.book).toEqual(s.book);
   });
 
+  it('loads every older save version from v17 on with its story', () => {
+    const s = told();
+    for (let version = 17; version < SAVE_VERSION; version++) {
+      const data = dataOf(s);
+      data.version = version;
+      expect(restore(data).story.book).toEqual(s.book);
+    }
+  });
+
   it('loads a v3 save with no story (the game starts a new chronicle)', () => {
     const data = dataOf(told());
     data.version = 3;

@@ -1,5 +1,6 @@
 // Simulation: fights and the per-tick world update. No DOM; functions return story lines for the UI to log.
-import { duel, tierLabel, W, H, FLAV, NAMES } from './world.js';
+import { duel, tierLabel, W, H, FLAV } from './world.js';
+import { onWater } from './figure.js';
 import { state, hero, characters, fullName, tell, tileTaken } from './state.js';
 import { advance } from './story.js';
 import { PACE, startStep, stepDone } from './motion.js';
@@ -107,8 +108,12 @@ function pickGoal(c) {
   return null;
 }
 
-// Whether a flyer coming down here would land on someone, or on a vehicle or passer-by.
-const landingTaken = (c) => othersAt(c, c.x, c.y) || (state.view.L === 0 && state.busy.has(c.y * W + c.x));
+// Whether a flyer coming down here would land on someone, on a vehicle or passer-by, or where nobody can stand
+// (lava, acid, a tree).
+const landingTaken = (c) =>
+  othersAt(c, c.x, c.y) ||
+  (state.view.L === 0 &&
+    (state.busy.has(c.y * W + c.x) || tileCost(state.view, c.y * W + c.x, 'walk') === Infinity));
 // A flyer over a taken tile moves on toward the nearest tile it could land on: free, walkable, nobody there. Still in
 // the air, it passes over people and trees on the way, so a crowd or a thicket round it never keeps it up for good.
 const HOVER_REACH = 8; // tiles a flyer looks round for somewhere to land
@@ -150,7 +155,7 @@ function stepAlong(c, kind) {
   const next = route[0];
   const g = state.view.g;
   const motion = stepMotion(c, g[c.y * W + c.x], g[next.y * W + next.x], kind);
-  const boarding = motion === 'row' && g[c.y * W + c.x].n !== NAMES.water;
+  const boarding = motion === 'row' && !onWater(g[c.y * W + c.x]);
   const edge = next.x + ',' + next.y;
   if ((motion === 'wadeIn' || boarding) && a.edge !== edge) {
     a.edge = edge; // stop at the water's edge first

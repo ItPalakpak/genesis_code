@@ -1,6 +1,6 @@
 // 3D characters as block figures: the parts of one figure as data (sizes in figure units, 1 = one block wide),
 // and the walk swing. The UI turns these into meshes; keeping them here lets tests check the shape.
-import { hs, NAMES } from './world.js';
+import { hs, liquidOf } from './world.js';
 import { PANTS, BOOTS, OUTLINE, HURT } from './pixelPatterns.js';
 
 export const FIGURE_HEIGHT = 1.5; // same as the 16×24 sprite: one and a half tiles
@@ -93,9 +93,10 @@ export const STREET_FIGURE_SIZE = PERSON_METRES / METRES_PER_BLOCK / FIGURE_HEIG
 export const usesPin = (L) => L >= 1;
 export const PIN = { beacon: [0.06, 1.4, 0.06], head: 0.2 };
 
-// Characters on water sit in a small rowboat: canals, sea streets and planet oceans alike. Seated, the hips rest on
-// the bench (the body drops so the hip joint is at SEAT.y), sitting a little aft (SEAT.z), legs straight forward.
-export const onWater = (cell) => cell?.n === NAMES.water || cell?.n === NAMES.ocean;
+// Characters on water sit in a small rowboat: canals, sea streets and planet oceans alike, but never on lava, acid or
+// a frozen sea (liquidOf). Seated, the hips rest on the bench (the body drops so the hip joint is at SEAT.y), sitting
+// a little aft (SEAT.z), legs straight forward.
+export const onWater = (cell) => liquidOf(cell) === 'water';
 export const SEAT = { y: 0.3, z: -0.22, legTurn: -Math.PI / 2 };
 export const seatedDrop = () => SEAT.y - PIVOT_Y.leg; // how far the body moves (down) to sit
 

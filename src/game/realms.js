@@ -10,7 +10,7 @@ import { trimRoadStubs } from './roads.js';
 import { addCarParks } from './parking.js';
 import { addFields } from './fields.js';
 import { clearSpot } from './obstacles.js';
-import { streetLook, dressStreet, seaField, wildStreet } from './streetLook.js';
+import { streetLook, dressStreet, seaField, wildStreet, tagLiquid } from './streetLook.js';
 import { civLevel, isCivSetting } from './civilization.js';
 import { factionsFor, linkParents } from './factions.js';
 import { planetType, tintPlanet, oceanTileMode } from './planetTypes.js';
@@ -135,7 +135,7 @@ function streetGround(world, root, path) {
       ? oceanTileMode(planetG, tile.x, tile.y, realmKey(root, path.slice(0, -1)), civ)
       : null;
   const look = streetLook(key, typeName, tileN, oceanMode);
-  let g = dressStreet(gen(0, seed), seed, look, seaField(planetG));
+  let g = tagLiquid(dressStreet(gen(0, seed), seed, look, seaField(planetG)), look);
   if (civ === null) g = wildStreet(g, look);
   else if (civ >= HIGHWAY_FROM) g = interchangeLand(g, seed, look, civ); // no buildings under the ramps
   g = addCarParks(g, seed, civ);

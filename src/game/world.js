@@ -132,6 +132,12 @@ export const NAMES = {
   clus: 'galaxy cluster',
   universe: 'universe',
 };
+
+// What fills a liquid tile (canal, sea, planet ocean): 'water' carries boats and swimmers; 'lava' and 'acid' nobody
+// enters on foot or by boat (flyers cross); 'ice' is a frozen sea people walk on. A tile's `liquid` says which; untagged = water.
+export const liquidOf = (cell) =>
+  cell?.n === NAMES.water || cell?.n === NAMES.ocean ? (cell.liquid ?? 'water') : null;
+export const UNSAFE_LIQUIDS = new Set(['lava', 'acid']);
 // Galaxy rows are 1.5 units apart: the 2D map squashes the disc to fit 26 rows.
 export const GALAXY_ROW = 1.5;
 

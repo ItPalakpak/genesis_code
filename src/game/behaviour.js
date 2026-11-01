@@ -9,7 +9,8 @@
 // to the way a character was heading and avoid places it just left (goalScore), so nobody paces back and forth.
 // At the water a walker stops at the edge before wading in, and shakes off after climbing out (`act.hold`).
 // Pure: the simulation (sim.js) moves characters and calls these to decide and to describe what they are doing.
-import { hs, NAMES } from './world.js';
+import { hs } from './world.js';
+import { onWater } from './figure.js';
 
 export const FLYING_SYSTEMS = new Set(['mana', 'psi', 'qi', 'div', 'void']);
 export const canFly = (c) => FLYING_SYSTEMS.has(c.ps);
@@ -90,8 +91,8 @@ export function nextActivity(c, frame, rand, { street, goal }) {
 // climbing out, or rowing for those who take a boat.
 export function stepMotion(c, fromCell, toCell, kind) {
   if (kind === 'fly') return 'fly';
-  const wetFrom = fromCell?.n === NAMES.water,
-    wetTo = toCell?.n === NAMES.water;
+  const wetFrom = onWater(fromCell),
+    wetTo = onWater(toCell);
   if (wetFrom || wetTo) {
     if (!swims(c)) return 'row';
     if (!wetFrom) return 'wadeIn';

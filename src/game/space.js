@@ -18,13 +18,13 @@ export function streetHeight(cell, x, y, seed) {
   return GROUND;
 }
 
-// One column per tile: grid position, block count and the tile's colour.
+// One column per tile: grid position, block count, the tile's colour and kind (a frozen sea is drawn as ice).
 function columns(g, height) {
   const cols = [];
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const cell = g[y * W + x];
-      cols.push({ x, y, h: height(cell, x, y), c: cell.c, n: cell.n });
+      cols.push({ x, y, h: height(cell, x, y), c: cell.c, n: cell.liquid === 'ice' ? NAMES.ice : cell.n });
     }
   return cols;
 }
