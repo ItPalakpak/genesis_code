@@ -27,7 +27,7 @@ import {
   idleTurn,
 } from '../../game/figure.js';
 import { streetLook } from '../../game/streetLook.js';
-import { islandVoxels, skyIslands } from '../../game/islands.js';
+import { islandVoxels, skyIslands, dressIsland, describeIsland } from '../../game/islands.js';
 import { SOIL, tileVariant, lookOf } from '../../game/pixelPatterns.js';
 import { blockSet, addPlant } from './blocks.js';
 import { daylight } from './env.js';
@@ -92,37 +92,44 @@ function addLandscape(blocks, seed, look, present) {
   }
 }
 
-// Floating islands far out in the sky. Scenery: no pick, so clicks pass through to whatever is behind.
+// Floating islands far out in the sky, dressed for this street and its planet (game/islands.js dressIsland). They
+// are landmarks: the fog leaves them clear. Scenery: no pick, so clicks pass through to whatever is behind.
+// `sights` tells the island viewer (ui/sights.js) where each one hangs, how far down it reaches and what it is.
 function skyIslandGroup(seed, look) {
   const blocks = blockSet();
   const m = new THREE.Matrix4();
-  const parts = {
-    top: [look.ground === NAMES.mtn ? NAMES.mtn : NAMES.grass, look.park[0]],
-    earth: [SOIL, ''],
-    rock: [NAMES.mtn, look.rock],
-    water: [NAMES.water, look.water],
-  };
-  for (const isle of skyIslands(seed, look.typeName || 'earthlike')) {
-    for (const cube of islandVoxels(isle.seed, isle.radius)) {
-      const [name, colour] = parts[cube.part];
-      blocks.add(name, colour, 0, m.makeTranslation(isle.x + cube.x, isle.y + cube.y, isle.z + cube.z), null);
-    }
-    if (look.trees.length) {
-      const kind = look.trees[0];
+  const isles = skyIslands(seed, look.typeName || 'earthlike');
+  const sights = [];
+  for (const [i, isle] of isles.entries()) {
+    const voxels = islandVoxels(isle.seed, isle.radius);
+    const dressed = dressIsland(isle.seed, voxels, look);
+    const { cubes, plants } = dressed;
+    const depth = -Math.min(...voxels.map((c) => c.y));
+    sights.push({ ...isle, depth, label: describeIsland(i, isles.length, isle, voxels, dressed, look) });
+    for (const c of cubes)
+      blocks.add(
+        c.name,
+        c.colour,
+        c.variant,
+        m.makeTranslation(isle.x + c.x, isle.y + c.y, isle.z + c.z),
+        null,
+      );
+    for (const plant of plants) {
+      const cube = PLANT_CUBE * plantLook(plant.kind, plant.seed).scale;
+      const ground = isle.y + plant.y + 0.5; // the top face of the cube it stands on
       const place = (x, y, z, mm) =>
         mm
-          .makeScale(PLANT_CUBE * 2, PLANT_CUBE * 2, PLANT_CUBE * 2)
-          .setPosition(
-            isle.x + x * PLANT_CUBE * 2,
-            isle.y + 0.5 + (y + 0.5) * PLANT_CUBE * 2,
-            isle.z + z * PLANT_CUBE * 2,
-          );
-      addPlant(blocks, kind, isle.seed, place, null);
+          .makeScale(cube, cube, cube)
+          .setPosition(isle.x + plant.x + x * cube, ground + (y + 0.5) * cube, isle.z + plant.z + z * cube);
+      addPlant(blocks, plant.kind, plant.seed, place, null);
     }
   }
   const group = blocks.build();
-  group.traverse((o) => delete o.userData.pick);
-  return group;
+  group.traverse((o) => {
+    delete o.userData.pick;
+    if (o.material) for (const mat of [o.material].flat()) mat.fog = false;
+  });
+  return { group, sights };
 }
 
 // Fountains, lamp posts and benches on park tiles without a plant.
@@ -532,10 +539,11 @@ export function buildStreet(view, seed, { around: listAround = () => [], civ = 0
   const rows = view.g.length / W;
   const far = new THREE.Group();
   boxMeshes(far, farBoxes, rows);
+  const islands = skyIslandGroup(seed, look);
   world.add(
     far,
     daylight(),
-    skyIslandGroup(seed, look),
+    islands.group,
     moversGroup(movers, rows),
     trafficGroup(lights, rows),
     crowdGroup(rows),
@@ -554,6 +562,7 @@ export function buildStreet(view, seed, { around: listAround = () => [], civ = 0
   return {
     world,
     underground: (on) => seeThrough(world, on),
+    sights: islands.sights,
     // Where a character on tile (x, y) stands, and which way is up there.
     stand(x, y) {
       const p = tileToWorld(x, y);

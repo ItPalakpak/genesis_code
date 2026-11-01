@@ -1,4 +1,4 @@
-// Mouse on the map, keyboard (WASD/arrows, Z/X, F territory, U underground) and the on-screen pad.
+// Mouse on the map, keyboard (WASD/arrows, Z/X, F territory, U underground, I sky islands) and the on-screen pad.
 import { state, characterAt } from '../game/state.js';
 import { zoomIn, zoomOut, jumpTo, move, clickTile } from '../game/actions.js';
 import { tileFromEvent, toggleTerritory } from './canvas.js';
@@ -6,6 +6,7 @@ import { render, showHint, showTip, clearHover } from './panels.js';
 import { report } from './story.js';
 import { $ } from './dom.js';
 import { toggleUnderground } from './underground.js';
+import { askSight, onSight, sightShown } from './sights.js';
 
 const KEY_MOVES = {
   w: [0, -1],
@@ -37,6 +38,9 @@ function flipUnderground() {
   $('ug').setAttribute('aria-pressed', String(shown));
   report(shown ? 'Underground view on: the subway shows under the street (U).' : 'Underground view off (U).');
 }
+
+// The Islands button: start the island viewer, or end it when it is on.
+const flipSights = () => askSight(sightShown() ? 0 : 1);
 
 export function bindInput({ isTyping }) {
   const canvas = $('c');
@@ -70,6 +74,13 @@ export function bindInput({ isTyping }) {
     else if (key === 'x') act(zoomOut)();
     else if (key === 'f') flipTerritory();
     else if (key === 'u') flipUnderground();
+    else if (key === 'i') askSight(e.shiftKey ? -1 : 1);
+    else if (key === 'escape' && sightShown()) askSight(0);
+  });
+  onSight((label, note) => {
+    $('isl').setAttribute('aria-pressed', String(Boolean(label)));
+    if (note) report(note);
+    if (label) $('hint').textContent = label;
   });
 
   document.querySelectorAll('.pad button').forEach((b) => {
@@ -83,4 +94,5 @@ export function bindInput({ isTyping }) {
   $('zo').onclick = act(zoomOut);
   $('terr').onclick = flipTerritory;
   $('ug').onclick = flipUnderground;
+  $('isl').onclick = flipSights;
 }
