@@ -2,7 +2,7 @@
 // Their tiles are road tiles (asphalt, walkable) labelled CAR_PARK; they are never on the planet-wide road grid, so
 // lanes, junctions and stub trimming (roads.js) leave them alone. Traffic (game/traffic.js) parks cars in the bays
 // and sends them out on trips from one car park to another. No DOM; nothing here is saved.
-import { hs, W, NAMES, streetFrame } from './world.js';
+import { hs, W, NAMES, streetFrame, cityBase } from './world.js';
 import { roadKind } from './roads.js';
 import { lotRects } from './structures.js';
 
@@ -15,7 +15,7 @@ const LINE = { w: 0.05, c: '#f2f2ee' };
 const isLaneRoad = (g, cols, frame, x, y) => {
   const rows = g.length / cols;
   if (x < 0 || y < 0 || x >= cols || y >= rows || g[y * cols + x].n !== NAMES.road) return false;
-  const kind = roadKind(frame.gx0 + x, frame.gy0 + y);
+  const kind = roadKind(frame.gx0 + x, frame.gy0 + y, cityBase(frame));
   return Boolean(kind) && kind.dir !== 'junction';
 };
 const SIDES = [

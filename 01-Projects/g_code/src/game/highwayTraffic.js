@@ -298,8 +298,8 @@ function groundBody(ground, o) {
 // map in the ground traffic's own tiles, with the road axis they drive along.
 function lowBodies(tr, ground) {
   const [ox, oy] = ground.origin ?? [0, 0];
-  return tr.bodies
-    .filter((b) => !b.ground && b.h0 < LOW - 0.3 && tr.vehicles.includes(b.v))
+  return bodiesOf([tr]) // where they are now, after this step's moves
+    .filter((b) => b.h0 < LOW - 0.3)
     .map((b) => {
       const [c, sn] = [Math.abs(Math.cos(b.yaw)), Math.abs(Math.sin(b.yaw))];
       return {

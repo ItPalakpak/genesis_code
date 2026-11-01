@@ -27,6 +27,8 @@
 // their junction as grass verges (2026-10-30), so a v15 save's characters may stand on a verge where a road was.
 // v17 has the same fields as v16; some lots facing a road became car parks (2026-10-30), so a v16 save's characters
 // may stand in a car park where a building was.
+// v18 has the same fields as v17; roads in city streets got one lane more each side (2026-11-01), so a v17 save's
+// characters on a city street may stand on a road where a lot or sidewalk was.
 import { TIERS, W, H, NPCS } from './world.js';
 import { checkCustom, decorate, MAX_CUSTOM, STATS } from './custom.js';
 import {
@@ -40,7 +42,7 @@ import {
   isErased,
   checkRealmInput,
 } from './realms.js';
-export const SAVE_VERSION = 17;
+export const SAVE_VERSION = 18;
 const MAX_RECORDS = 5000;
 const MAX_PAGES = 150; // same as game/book.js
 const MAX_STORY_BEATS = 200; // same as game/story.js
@@ -228,7 +230,7 @@ function readStory(story) {
 // Throws before touching anything, so a bad file never half-loads.
 export function restore(data) {
   obj(data, 'save');
-  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, SAVE_VERSION].includes(data.version))
+  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, SAVE_VERSION].includes(data.version))
     fail('unknown save version ' + data.version);
   const v3 = data.version >= 3;
   const multiverses = v3 ? readMultiverses(data.multiverses) : [ORIGINAL];

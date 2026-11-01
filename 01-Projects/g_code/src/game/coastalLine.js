@@ -1,7 +1,7 @@
 // Shared by the rail lines along roads (game/elevated.js monorail and suspended line, game/subway.js): where a
 // line runs in a street when its road meets the coast, planet-wide station centres, and the crossover a train
 // takes to turn back at a terminal. No DOM; nothing here is saved.
-import { gen, W, H, NAMES, ROAD_EVERY_X, ROAD_EVERY_Y, roadStart, roadWidth } from './world.js';
+import { gen, W, H, NAMES, ROAD_EVERY_X, ROAD_EVERY_Y, roadStart, roadWidth, cityBase } from './world.js';
 import { roadKind } from './roads.js';
 import { seaField, isPlanetSeaWater } from './streetLook.js';
 import { planetType, tintPlanet } from './planetTypes.js';
@@ -152,7 +152,8 @@ export function planLineSpan(ctx) {
   if (bestEnd <= bestStart) return null;
 
   const isJunctionGlobal = (gAlong) =>
-    (ns ? roadKind(start, gAlong) : roadKind(gAlong, start))?.dir === 'junction';
+    (ns ? roadKind(start, gAlong, cityBase(frame)) : roadKind(gAlong, start, cityBase(frame)))?.dir ===
+    'junction';
 
   let fromK = bestStart;
   let toK = bestEnd;

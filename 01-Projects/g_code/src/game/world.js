@@ -227,16 +227,132 @@ export function roadIndexOf(v, axis) {
   return v - roadPos(i, axis) <= roadPos(i + 1, axis) - v ? i : i + 1;
 }
 // The road planet-wide column gx (or row gy) is part of: { index, start, width, lane } (lane 0 = west/north), or null.
-export function roadAt(v, axis) {
-  const index = roadFloor(v + 1, axis); // a main road starts one tile before its side-street position
-  const start = roadStart(index, axis);
-  const width = roadWidth(index);
-  const lane = v - start;
-  return lane >= 0 && lane < width ? { index, start, width, lane } : null;
+// With `u` (the planet-wide row for a column, the column for a row) and the planet `base`, city roads are as wide as
+// they are there (roadWidthAt); without, every road has its plain width (what a road's centre line, its index and
+// the highways and railways over it go by).
+export function roadAt(v, axis, u = null, base = null) {
+  if (u === null || !base) {
+    const index = roadFloor(v + 1, axis); // a main road starts one tile before its side-street position
+    const start = roadStart(index, axis);
+    const width = roadWidth(index);
+    const lane = v - start;
+    return lane >= 0 && lane < width ? { index, start, width, lane } : null;
+  }
+  const near = roadFloor(v + 1 + CITY_EXTRA / 2, axis); // a city road starts one tile earlier still
+  for (const index of [near, near - 1]) {
+    const width = roadWidthAt(index, axis, u, base);
+    const start = roadPos(index, axis) - (width - SIDE_WIDTH) / 2;
+    const lane = v - start;
+    if (lane >= 0 && lane < width) return { index, start, width, lane };
+  }
+  return null;
 }
-// Which lane of a road planet-wide column gx (or row gy) is: 0 … width − 1, else -1.
-export const roadLane = (v, every) => roadAt(v, every)?.lane ?? -1;
+// Which lane of a road planet-wide column gx (or row gy) is: 0 … width − 1, else -1 (u and base as for roadAt).
+export const roadLane = (v, every, u = null, base = null) => roadAt(v, every, u, base)?.lane ?? -1;
+
+// City roads (2026-11-01): in a city a side street has four lanes and a main road six, one lane more each side, so
+// its centre line stays where it was. A city is one of the planet's city areas at the planetary level
+// (planetCityClusters with civ 1), so the layout depends on the planet alone and every street agrees on it; more
+// advanced civilizations build more cities on top, with plain roads (and the interchanges, always outside a city,
+// keep their plain roads too). A road is a city road along a stretch between two crossing roads when the stretch's
+// middle is in a city street, so its width only ever changes inside a junction box, which takes the wider width.
+export const CITY_EXTRA = 2;
+const otherAxis = (axis) => (axis === ROAD_EVERY_X ? ROAD_EVERY_Y : ROAD_EVERY_X);
+const centreOf = (index, axis) => roadPos(index, axis) + SIDE_WIDTH / 2; // the same at any width
+const citySets = new Map();
+function citySet(base) {
+  if (!citySets.has(base)) {
+    const tiles = planetCityClusters(gen(1, base), base, 1).flatMap((c) => c.tiles.map((t) => t.y * W + t.x));
+    citySets.set(base, new Set(tiles));
+  }
+  return citySets.get(base);
+}
+// Whether planet-wide street tile (gx, gy) of planet `base` is in a city street.
+export function cityStreetAt(base, gx, gy) {
+  const py = Math.floor(gy / H);
+  if (!base || py < 0 || py >= H) return false;
+  return citySet(base).has(py * W + modOf(Math.floor(gx / W), W));
+}
+// Whether road `index` (axis) is a city road on its stretch between crossing roads m and m + 1 (the other axis).
+function cityStretch(base, axis, index, m) {
+  const other = otherAxis(axis);
+  const along = (centreOf(m, other) + centreOf(m + 1, other)) / 2;
+  const across = centreOf(index, axis);
+  return axis === ROAD_EVERY_X ? cityStreetAt(base, across, along) : cityStreetAt(base, along, across);
+}
+// Whether road `index` (axis) is a city road in its junction box with crossing road c: either stretch beside it is.
+const cityBox = (base, axis, index, c) =>
+  cityStretch(base, axis, index, c - 1) || cityStretch(base, axis, index, c);
+// How wide road `index` (axis) is where it passes planet-wide coordinate u on the other axis, on planet `base`.
+export function roadWidthAt(index, axis, u, base) {
+  const plain = roadWidth(index);
+  if (!base) return plain;
+  const other = otherAxis(axis);
+  const near = roadFloor(u + 1 + CITY_EXTRA / 2, other);
+  let city = null;
+  for (const c of [near, near - 1]) {
+    // the crossing road's box rows, at its width beside this road
+    const width = roadWidth(c) + (cityBox(base, other, c, index) ? CITY_EXTRA : 0);
+    const start = roadPos(c, other) - (width - SIDE_WIDTH) / 2;
+    if (u >= start && u < start + width) {
+      city = cityBox(base, axis, index, c);
+      break;
+    }
+  }
+  if (city === null) city = cityStretch(base, axis, index, roadFloor(u, other)); // past crossing roadFloor's box
+  return plain + (city ? CITY_EXTRA : 0);
+}
+// The planet a street frame's city roads come from (streetFrame): null off a planet's street layout.
+export const cityBase = (frame) => (frame.wrap ? frame.base : null);
+// Where road `index` starts (column or row) where it passes u, on planet `base` (plain without them).
+export const roadStartAt = (index, axis, u, base) =>
+  roadPos(index, axis) - (roadWidthAt(index, axis, u, base) - SIDE_WIDTH) / 2;
 const STREET_NOISE = 5; // also divides it, for the same reason
+
+// Planet sizes: the globe is drawn this much bigger or smaller. Bigger planets carry more cities on their land.
+// (Here rather than in planetTypes.js, which re-exports them: the road layout needs the cities.)
+export const PLANET_SIZES = {
+  small: { scale: 0.75, cities: 0 },
+  medium: { scale: 1, cities: 2 },
+  large: { scale: 1.35, cities: 5 },
+  giant: { scale: 1.75, cities: 9 },
+};
+const SIZE_NAMES = Object.keys(PLANET_SIZES);
+export const planetSize = (key) => SIZE_NAMES[hs(key + ':size') % SIZE_NAMES.length];
+const CITY_SPREAD = 0.55; // chance each neighbour of a city tile is built up too
+// How many cities a civilization builds, against the planet's size: a pre-planetary world has a few towns, a
+// planetary one has the full count, and more advanced ones grow further. Even a small planet has some.
+const CITY_FACTOR = [0.4, 1, 1.6, 2, 2.2, 2.4];
+
+// Designated urban/city areas on a planet: each cluster has an id, a centre tile, and its member tiles.
+export function planetCityClusters(g, key, civ = 1) {
+  if (civ === null) return []; // a natural world builds nothing
+  const cityGround = new Set([NAMES.sand, NAMES.forest, NAMES.hills]);
+  const r = rng(hs(key + ':cities'));
+  const land = [];
+  g.forEach((cell, i) => cityGround.has(cell.n) && land.push(i));
+  const clusters = [];
+  const count = Math.max(civ, Math.round(PLANET_SIZES[planetSize(key)].cities * CITY_FACTOR[civ]));
+  for (let c = 0; c < count && land.length; c++) {
+    const centre = land[Math.floor(r() * land.length)];
+    const clusterTiles = [centre];
+    const cx = centre % W,
+      cy = Math.floor(centre / W);
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) {
+        const x = (cx + dx + W) % W, // the globe wraps east-west
+          y = cy + dy;
+        if (y < 0 || y >= H || r() >= CITY_SPREAD) continue;
+        if (cityGround.has(g[y * W + x].n)) clusterTiles.push(y * W + x);
+      }
+    clusters.push({
+      id: c,
+      centre: { x: cx, y: cy },
+      tiles: clusterTiles.map((i) => ({ x: i % W, y: Math.floor(i / W) })),
+    });
+  }
+  return clusters;
+}
 
 export function gen(L, seed) {
   const g = [],
@@ -262,7 +378,8 @@ export function gen(L, seed) {
           gy = gy0 + y;
         const v = noise(base + ':streets', gx, gy, STREET_NOISE, wrap);
         t =
-          roadLane(gx, ROAD_EVERY_X) >= 0 || roadLane(gy, ROAD_EVERY_Y) >= 0
+          roadLane(gx, ROAD_EVERY_X, gy, cityBase({ base, wrap })) >= 0 ||
+          roadLane(gy, ROAD_EVERY_Y, gx, cityBase({ base, wrap })) >= 0
             ? 'road'
             : v < 0.3
               ? 'water'

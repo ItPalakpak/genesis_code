@@ -1,7 +1,7 @@
 // Planet types: each planet's atmosphere decides its colours. A type recolours the planet's tiles (2D and 3D agree,
 // like the street park tint), sets the air glow, cloud colour and the sky its streets see, and can give a tile a
 // name that fits (a volcanic world's ocean is a lava sea). Picked from the planet's realm key, so nothing is saved.
-import { hs, rng, NAMES, P, W, H } from './world.js';
+import { hs, NAMES, P, W, H, planetCityClusters } from './world.js';
 
 const tiles = (ocean, sand, forest, hills, mtn, ice) => ({
   [NAMES.ocean]: ocean,
@@ -171,56 +171,8 @@ export function tintPlanet(g, typeName) {
   });
 }
 
-// Planet sizes: the globe is drawn this much bigger or smaller. Bigger planets carry more cities on their land.
-export const PLANET_SIZES = {
-  small: { scale: 0.75, cities: 0 },
-  medium: { scale: 1, cities: 2 },
-  large: { scale: 1.35, cities: 5 },
-  giant: { scale: 1.75, cities: 9 },
-};
-const SIZE_NAMES = Object.keys(PLANET_SIZES);
-export const planetSize = (key) => SIZE_NAMES[hs(key + ':size') % SIZE_NAMES.length];
-
-const CITY_GROUND = new Set([NAMES.sand, NAMES.forest, NAMES.hills]);
-const CITY_SPREAD = 0.55; // chance each neighbour of a city tile is built up too
-
-// How many cities a civilization builds, against the planet's size: a pre-planetary world has a few towns, a
-// planetary one has the full count, and more advanced ones grow further. Even a small planet has some.
-const CITY_FACTOR = [0.4, 1, 1.6, 2, 2.2, 2.4];
-
-// Designated urban/city areas on a planet: each cluster has an id, a centre tile, and its member tiles.
-export function planetCityClusters(g, key, civ = 1) {
-  if (civ === null) return []; // a natural world builds nothing
-  const r = rng(hs(key + ':cities'));
-  const land = [];
-  g.forEach((cell, i) => CITY_GROUND.has(cell.n) && land.push(i));
-  const clusters = [];
-  const taken = new Set();
-  const count = Math.max(civ, Math.round(PLANET_SIZES[planetSize(key)].cities * CITY_FACTOR[civ]));
-  for (let c = 0; c < count && land.length; c++) {
-    const centre = land[Math.floor(r() * land.length)];
-    const clusterTiles = [centre];
-    taken.add(centre);
-    const cx = centre % W,
-      cy = Math.floor(centre / W);
-    for (let dy = -1; dy <= 1; dy++)
-      for (let dx = -1; dx <= 1; dx++) {
-        const x = (cx + dx + W) % W, // the globe wraps east-west
-          y = cy + dy;
-        if (y < 0 || y >= H || r() >= CITY_SPREAD) continue;
-        if (CITY_GROUND.has(g[y * W + x].n)) {
-          clusterTiles.push(y * W + x);
-          taken.add(y * W + x);
-        }
-      }
-    clusters.push({
-      id: c,
-      centre: { x: cx, y: cy },
-      tiles: clusterTiles.map((i) => ({ x: i % W, y: Math.floor(i / W) })),
-    });
-  }
-  return clusters;
-}
+// Planet sizes and city areas live in world.js (the road layout needs the cities); re-exported here.
+export { PLANET_SIZES, planetSize, planetCityClusters } from './world.js';
 
 // Tiles covered by cities: a seed tile on dry, flat-enough land, spreading to some neighbours. Each tile appears once.
 export function planetCities(g, key, civ = 1) {
