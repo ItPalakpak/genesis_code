@@ -20,6 +20,7 @@ import {
   planetPlants,
   snowCap,
   PEAK_MIN,
+  peakShape,
   planetClouds,
 } from '../../game/space.js';
 import { SOIL, tileVariant } from '../../game/pixelPatterns.js';
@@ -44,19 +45,20 @@ const TOWER_WIDTH = 0.3; // share of the tile
 
 const v3 = (p) => new THREE.Vector3(p.x, p.y, p.z);
 
-// A unit box turned so its top faces `up`, stretched to one tile of the globe at radius r.
-function globeBlock(m, x, y, r, narrow = 1) {
+// A unit box turned so its top faces `up`, stretched to one tile of the globe at radius r. `narrow` shrinks it
+// across the tile; `shift` [east, north] moves it that share of the tile's size off centre.
+function globeBlock(m, x, y, r, narrow = 1, shift = [0, 0]) {
   const { lat } = globeAngles(x, y);
   const { up, east, north } = tileFrame(x, y);
+  const across = (2 * Math.PI * r * Math.cos(lat)) / W,
+    along = (Math.PI * r) / H;
   m.makeBasis(east, up, north);
-  m.scale(
-    new THREE.Vector3(
-      (2 * Math.PI * r * Math.cos(lat) * narrow) / W,
-      GLOBE_LAYER,
-      (Math.PI * r * narrow) / H,
-    ),
-  );
-  return m.setPosition(up.multiplyScalar(r));
+  m.scale(new THREE.Vector3(across * narrow, GLOBE_LAYER, along * narrow));
+  const at = up
+    .multiplyScalar(r)
+    .addScaledVector(east, shift[0] * across)
+    .addScaledVector(north, shift[1] * along);
+  return m.setPosition(at);
 }
 
 // The directions round a tile's spot on the globe: up (out of the ground), east and north along it.
@@ -236,9 +238,8 @@ function clouds(seed, [colour, opacity]) {
   return puffs;
 }
 
-// A tall mountain's layers above the usual six step in toward a peak, snowy from the snow line up.
-const PEAK_STEP = 0.1;
-const PEAK_TIP = 0.3;
+// A tall mountain's layers above the usual six step in toward an off-centre summit (peakShape), snowy from the
+// snow line up.
 const SNOW_LINE = 10;
 
 export function buildPlanet(view, seed, { civ = 0 } = {}) {
@@ -253,6 +254,7 @@ export function buildPlanet(view, seed, { civ = 0 } = {}) {
   for (const col of planetColumns(view.g)) {
     const variant = tileVariant(col.x, col.y);
     const tile = { x: col.x, y: col.y };
+    const shape = col.n === NAMES.mtn ? peakShape(seed, col.x, col.y) : null;
     for (let level = 0; level < col.h; level++) {
       const isTile = level === col.h - 1 || col.n === NAMES.mtn; // mountains are rock all the way down
       const r = GLOBE_R + (level + 0.5) * GLOBE_LAYER; // the column's top ends at globeSurface()
@@ -260,8 +262,9 @@ export function buildPlanet(view, seed, { civ = 0 } = {}) {
       const snowy =
         col.n === NAMES.mtn && ((level === col.h - 1 && snowCap(seed, col.x, col.y)) || level >= SNOW_LINE);
       const [name, colour] = snowy ? [NAMES.ice, snow] : isTile ? [col.n, col.c] : [SOIL, ''];
-      const narrow = peak ? Math.max(PEAK_TIP, 1 - (level - PEAK_MIN + 1) * PEAK_STEP) : 1;
-      blocks.add(name, colour, variant, globeBlock(m, col.x, col.y, r, narrow), tile);
+      const narrow = peak ? shape.width(level) : 1;
+      const shift = peak ? shape.lean.map((l) => (l * (1 - narrow)) / 2) : undefined; // drifts, inside its tile
+      blocks.add(name, colour, variant, globeBlock(m, col.x, col.y, r, narrow, shift), tile);
     }
   }
   addCity(blocks, view, city, civ);
