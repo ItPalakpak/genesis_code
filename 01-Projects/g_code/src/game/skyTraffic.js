@@ -46,6 +46,7 @@ const DENSITY = 1 / 12;
 const TURN = 0.12; // chance to turn at each crossing lane
 const CLIMB = 3; // blocks a second up or down, while hovering over the crossing
 export const FREE_SHARE = 0.2; // of the vehicles fly free of the lanes
+export const FREE_MAX = 16; // each has its own height, so their number is capped
 export const FREE_FROM = 26; // the lowest free flyer: over the tallest buildings (23.25) and the top lane
 const FREE_STEP = 1; // free flyers' heights apart: more than the tallest vehicle (0.9)
 const FREE_TURN = Math.PI / 3; // a free flyer's heading: up to 60° off straight in from its edge
@@ -55,10 +56,10 @@ const MAX_DT = 0.1;
 const isTrail = (g) => g.some((cell) => cell.n === NAMES.road && cell.label === 'trail');
 const travel = (lane, coord) => (lane.dir > 0 ? coord : lane.length - coord);
 
-function buildLanes(rows, frame, tiers) {
+function buildLanes(rows, frame, tiers, cols = W) {
   const lanes = [];
   for (let tier = 0; tier < tiers; tier++) {
-    for (let c = 1 - MAIN_WIDTH; c < W; c++) {
+    for (let c = 1 - MAIN_WIDTH; c < cols; c++) {
       const road = roadAt(frame.gx0 + c, ROAD_EVERY_X);
       if (road?.lane !== 0) continue;
       for (const dir of [1, -1])
@@ -79,13 +80,13 @@ function buildLanes(rows, frame, tiers) {
           axis: 'ew',
           dir,
           across: r + road.width / 2 + (dir > 0 ? 0.5 : -0.5),
-          length: W,
+          length: cols,
           tier,
           h: SKY_LEVEL.ew + tier * TIER_STEP,
         });
     }
   }
-  return lanes.filter((l) => l.across > 0 && l.across < (l.axis === 'ns' ? W : rows));
+  return lanes.filter((l) => l.across > 0 && l.across < (l.axis === 'ns' ? cols : rows));
 }
 
 function pickType(roll) {
@@ -126,9 +127,26 @@ function blockAlong(lane, z) {
 }
 
 // Whether [from, to] along lane li is free of every other vehicle in it and of every hover zone over it.
+// Who flies on each lane, and who hovers over a crossing: kept up to date as cars turn, come in and leave, so a car
+// only looks at its own lane and the hovering cars, not at every flyer over the city.
+function index(sky) {
+  sky.onLane = sky.lanes.map(() => new Set());
+  sky.hovering = new Set();
+  for (const v of sky.vehicles) {
+    if (v.off || v.free) continue;
+    sky.onLane[v.lane].add(v);
+    if (v.hold) sky.hovering.add(v);
+  }
+}
+const nearby = (sky, li) => [...sky.onLane[li], ...sky.hovering];
+function relane(sky, v, to) {
+  sky.onLane[v.lane]?.delete(v);
+  if (to !== null) sky.onLane[to].add(v);
+}
+
 function laneClear(sky, li, from, to, self) {
   const lane = sky.lanes[li];
-  return sky.vehicles.every((o) => {
+  return nearby(sky, li).every((o) => {
     if (o === self || o.off || o.free) return true;
     if (o.lane === li && o.p + o.len / 2 > from && o.p - o.len / 2 < to) return false;
     const b = o.hold && blockAlong(lane, o.hold.zone);
@@ -139,7 +157,10 @@ const fits = (sky, li, p, len, self) => laneClear(sky, li, p - len / 2 - GAP, p 
 
 // Whether a car may start hovering in zone z: no other hover zone meets it and no lane car is in it or within a gap.
 const zoneClear = (sky, z, self) =>
-  sky.vehicles.every((o) => {
+  [
+    ...sky.hovering,
+    ...sky.lanes.flatMap((lane, li) => (blockAlong(lane, z) ? [...sky.onLane[li]] : [])),
+  ].every((o) => {
     if (o === self || o.off || o.free) return true;
     if (o.hold && zonesMeet(o.hold.zone, z)) return false;
     const b = blockAlong(sky.lanes[o.lane], z);
@@ -150,7 +171,7 @@ const zoneClear = (sky, z, self) =>
 // far side. `x0, y0` start just outside the street; `length` is how far it flies.
 function launch(sky, v) {
   const r = v.r;
-  const [w, rows] = [W, sky.rows];
+  const [w, rows] = [sky.cols, sky.rows];
   const edge = Math.floor(r() * 4); // 0 west, 1 east, 2 north, 3 south
   const inward = [0, Math.PI, Math.PI / 2, -Math.PI / 2][edge];
   const yaw = inward + (r() * 2 - 1) * FREE_TURN;
@@ -171,11 +192,17 @@ function launch(sky, v) {
   v.s = 0;
 }
 
-export function makeSkyTraffic(g, seed, civ) {
+// The flying traffic of a street, or of `area` round it (game/traffic.js regionOf: the street and two rings of
+// neighbours in the game), so flyers come and go only at its edge, far off in the haze. skySpot gives places on the
+// area's map; skyStreetSpot in the current street's tiles.
+export function makeSkyTraffic(g, seed, civ, area = null) {
   const sky = { lanes: [], vehicles: [] };
-  if (civ === null || civ === undefined || civ < SKY_FROM || isTrail(g)) return sky;
-  sky.rows = g.length / W;
-  sky.lanes = buildLanes(sky.rows, streetFrame(seed), TIERS_BY_CIV(civ));
+  if (civ === null || civ === undefined || civ < SKY_FROM || isTrail(area?.street ?? g)) return sky;
+  sky.cols = area?.cols ?? W;
+  sky.rows = (area?.g ?? g).length / sky.cols;
+  sky.origin = area?.origin ?? [0, 0];
+  sky.lanes = buildLanes(sky.rows, area?.frame ?? streetFrame(seed), TIERS_BY_CIV(civ), sky.cols);
+  index(sky);
   const r = rng(hs(seed + ':sky'));
   let freeFlyers = 0;
   sky.lanes.forEach((lane, li) => {
@@ -198,12 +225,15 @@ export function makeSkyTraffic(g, seed, civ) {
         r: rng(id),
         hold: null, // { zone } while hovering over a crossing to change height
       };
-      if (r() < FREE_SHARE) {
+      if (r() < FREE_SHARE && freeFlyers < FREE_MAX) {
         Object.assign(v, { lane: -1, h: FREE_FROM + freeFlyers++ * FREE_STEP, v: v.top });
         launch(sky, v);
         v.s = r() * v.free.length; // already on its way
         sky.vehicles.push(v);
-      } else if (fits(sky, li, k, v.len, null)) sky.vehicles.push(v);
+      } else if (fits(sky, li, k, v.len, null)) {
+        sky.vehicles.push(v);
+        sky.onLane[li].add(v);
+      }
     }
   });
   return sky;
@@ -229,10 +259,11 @@ function step(sky, v, dt) {
   if (v.hold) {
     if (Math.abs(v.h - sky.lanes[v.lane].h) > 1e-9) return; // still climbing or dropping in place
     v.hold = null;
+    sky.hovering.delete(v);
   }
   const lane = sky.lanes[v.lane];
   let limit = Infinity;
-  for (const o of sky.vehicles) {
+  for (const o of nearby(sky, v.lane)) {
     if (o === v || o.off || o.free) continue;
     if (o.lane === v.lane && o.p > v.p) limit = Math.min(limit, o.p - v.p - (v.len + o.len) / 2 - GAP);
     const b = o.hold && blockAlong(lane, o.hold.zone); // a car hovering over a crossing ahead
@@ -249,11 +280,16 @@ function step(sky, v, dt) {
     const zone = hoverZone(x, y, v.len, lane.h, target.h, SKY_VEHICLES[v.type].size[1]);
     if (!zoneClear(sky, zone, v)) continue;
     // stop over the crossing, then climb or drop to the new lane before going on (stepSky moves the height)
+    relane(sky, v, to);
     Object.assign(v, { lane: to, p: entry, v: 0, hold: { zone } });
+    sky.hovering.add(v);
     return;
   }
   v.p += moved;
-  if (v.p - v.len / 2 >= lane.length) v.off = true;
+  if (v.p - v.len / 2 >= lane.length) {
+    v.off = true;
+    relane(sky, v, null);
+  }
 }
 
 function comeBack(sky, v, dt) {
@@ -268,9 +304,12 @@ function comeBack(sky, v, dt) {
   const p = -v.len / 2;
   if (!fits(sky, li, p, v.len + GAP, v)) return;
   Object.assign(v, { lane: li, p, h: sky.lanes[li].h, off: false });
+  sky.onLane[li].add(v);
 }
 
 export function stepSky(sky, dt) {
+  if (!sky.lanes.length) return;
+  if (!sky.onLane) index(sky);
   for (let done = 0; done < dt; done += MAX_DT) {
     const s = Math.min(MAX_DT, dt - done);
     for (const v of sky.vehicles) {
@@ -297,4 +336,10 @@ export function skySpot(sky, v) {
   const [x, y] = lane.axis === 'ns' ? [lane.across, along] : [along, lane.across];
   const yaw = lane.axis === 'ns' ? (lane.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : lane.dir > 0 ? 0 : Math.PI;
   return { x, y, h: v.h, yaw };
+}
+
+export function skyStreetSpot(sky, v) {
+  const spot = skySpot(sky, v);
+  const [ox, oy] = sky.origin ?? [0, 0];
+  return { ...spot, x: spot.x - ox, y: spot.y - oy };
 }

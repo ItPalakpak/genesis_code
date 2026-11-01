@@ -17,7 +17,7 @@ import { civLevel } from '../game/civilization.js';
 import { HIGHWAY_COLOURS, LEVEL, REACH } from '../game/highways.js';
 import { MAIN_HALF, RAMP_W } from '../game/interchange.js';
 import { highwaySpot } from '../game/highwayTraffic.js';
-import { SKY_PARTS, SKY_COLOURS, skySpot } from '../game/skyTraffic.js';
+import { SKY_PARTS, SKY_COLOURS, skyStreetSpot } from '../game/skyTraffic.js';
 import {
   elevatedLines,
   elevatedTrackPose,
@@ -516,7 +516,7 @@ function drawSky(ctx) {
   if (!sky) return;
   for (const v of sky.vehicles) {
     if (v.off) continue;
-    const p = skySpot(sky, v);
+    const p = skyStreetSpot(sky, v);
     ctx.save();
     ctx.translate(p.x * T, p.y * T);
     ctx.rotate(p.yaw);

@@ -2,7 +2,7 @@
 // (ui/traffic.js). The lift field under each hull glows (unlit), and the cars bob a little as they hover.
 import * as THREE from 'three';
 import { W } from '../../game/world.js';
-import { SKY_PARTS, SKY_COLOURS, skySpot } from '../../game/skyTraffic.js';
+import { SKY_PARTS, SKY_COLOURS, skyStreetSpot } from '../../game/skyTraffic.js';
 import { liveTraffic } from '../traffic.js';
 
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -39,7 +39,7 @@ export function skyGroup(rows, ground) {
     for (const { mesh, vehicles, part } of meshes) {
       vehicles.forEach((v, i) => {
         if (v.off) return mesh.setMatrixAt(i, HIDDEN);
-        const p = skySpot(sky, v);
+        const p = skyStreetSpot(sky, v);
         const bob = BOB * Math.sin(t * BOB_SPEED + (v.id % 97));
         place.makeTranslation(p.x - W / 2, ground + p.h + bob, p.y - rows / 2);
         turn.makeRotationY(-p.yaw);
