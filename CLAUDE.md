@@ -43,7 +43,7 @@ g_code/
 │  │  ├─ elevated.js       # monorails (north-south) and suspended trains (east-west) on pylons over roads, Type I+
 │  │  ├─ highways.js       # elevated highways, decks, gantries, interchange land; interchange.js = stack ramps; highwayTraffic.js = cars
 │  │  ├─ skyTraffic.js     # flying cars in sky lanes over the roads, Type II+ (second tier from Type III)
-│  │  ├─ islands.js        # floating island shapes; where they float over planets and in street skies
+│  │  ├─ islands.js        # floating island shapes; where they float over planets and in street skies; dressIsland, describeIsland
 │  │  ├─ motion.js         # steps that take time (from, at, ticks, motion); paths.js = Dijkstra routes round buildings/water
 │  │  ├─ behaviour.js      # activities with phases: idle, walk (wade/swim/climb out, row), run+breath, fight, fly (takeoff/cruise/land)
 │  │  ├─ poses.js          # pitch, drop, twist and limb angles for each activity/step (3D figures)
@@ -67,6 +67,7 @@ g_code/
 │  │  ├─ realmPanel.js     # Realm panel: multiverse switcher, add/edit/delete realms, shared realm dialog
 │  │  ├─ search.js         # Search panel in the top strip ("/" opens it); clicking a result calls goTo()
 │  │  ├─ log.js            # the book: chapters, paragraphs, small notes (textContent); story.js = report()
+│  │  ├─ sights.js         # sky island viewer requests (I / Shift+I / Esc / Islands button); scene.js flies the camera
 │  │  ├─ theme.js          # Theme panel: palette + Auto/Light/Dark, saved as g_code-palette / g_code-mode
 │  │  └─ dom.js            # $(id)
 │  ├─ storage/persist.js   # localStorage autosave, boot/load, export, import, new world
@@ -94,7 +95,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider 0–3 (0 = paused). · 3D view (drag rotate, wheel zooms to the cursor, right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM). 517 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM). 523 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -193,6 +194,11 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   planet tile it sits on (`streetSetting` in realms.js regenerates the parent planet map to read that tile). Ocean tiles → sea streets.
   Tile labels (`cell.label`, e.g. 'lava sea') show in the hint; `cell.n` stays the kind. Floating islands, clouds and sky islands carry
   no `pick`, so clicks pass through them. Building tiles are a stone plaza at `GROUND` with structure cubes on top; `stand()` uses `tops`.
+- **Sky islands (2026-11-01):** street sky islands are big (radius 15–30, top 48–96, 50–140 out), random (stretch, lobes, depth,
+  hills; buried cubes left out) and dressed by `dressIsland` from the street look (ground/park colours, planet rock, planet liquid,
+  sandy rims by the sea, alpine snow, the street's plants). Their materials ignore fog. ~50k instances and 0.2–0.35 s more per
+  street on lush worlds. Viewer: `I`/`Shift+I`/`Esc` or the Islands button (`ui/sights.js` request → scene.js `goToSight`, camera
+  flies 1.2 s, controls unlocked while away, layer limits back once home); `layer.sights` from street.js; streets only.
 - **Seamless streets and horizon (2026-10-26):** a street is a 40×26 window onto one planet-wide layout (`streetFrame` in world.js:
   roads via `roadAt`/`roadLane`/`roadStart(index, 'x'|'y')`: blocks of 16, 32 or 64 tiles in a seeded shuffle of 48 roads per
   1600 tiles, the same on every planet (since 2026-10-30, save v14); every 8th road is a 4-lane main road (one tile wider each

@@ -13,6 +13,7 @@ import { buildUniverse } from './universe.js';
 import { buildMultiverse } from './multiverse.js';
 import { createCharacters } from './characters.js';
 import { undergroundShown } from '../underground.js';
+import { takeSightRequest, showSight } from '../sights.js';
 
 // One builder per layer (L counts down: 0 = Street … 5 = Multiverse). A builder returns { world, stand(x, y) → { at, up }, size (character scale), look (sky, camera, spin),
 // update(seconds)? } and gives every clickable object `userData.pick(hit) → tile`.
@@ -32,6 +33,10 @@ let seeThroughOn = false; // whether the current layer shows the underground vie
 const timer = new THREE.Timer(); // seconds between frames, for orbits
 let on3D = false; // off until the first set3D(true), after Three.js loads
 let onShow = () => {};
+const FLY_TIME = 1.2; // seconds the camera takes to fly to an island and back
+let sight = -1; // the island on screen in the island viewer (-1 = none, the usual street camera)
+let home = null; // where the camera was before the viewer took it
+let fly = null; // the camera's flight under way: { from, fromTarget, to, toTarget, t, done }
 
 function setup(canvas) {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
@@ -62,8 +67,7 @@ function fitToScreen() {
 function applyLook(look) {
   scene.background = new THREE.Color(look.background);
   scene.fog = look.fog ? new THREE.Fog(look.background, ...look.fog) : null;
-  [controls.minDistance, controls.maxDistance] = look.distance;
-  controls.maxPolarAngle = look.maxPolar;
+  applyLimits(look);
   controls.autoRotate = look.spin > 0;
   controls.autoRotateSpeed = look.spin;
   // Damping keeps the last layer's spin and zoom going; one undamped update spends it before the camera moves.
@@ -73,6 +77,55 @@ function applyLook(look) {
   camera.position.set(...look.camera);
   controls.target.set(...look.target);
   controls.update();
+}
+
+// The camera glides from where it is to `to`, looking at `toTarget`; `done` runs on arrival.
+function flyTo(to, toTarget, done = () => {}) {
+  fly = { from: camera.position.clone(), fromTarget: controls.target.clone(), to, toTarget, t: 0, done };
+}
+
+function stepFlight(dt) {
+  fly.t = Math.min(1, fly.t + dt / FLY_TIME);
+  const k = fly.t * fly.t * (3 - 2 * fly.t); // ease in and out
+  camera.position.lerpVectors(fly.from, fly.to, k);
+  controls.target.lerpVectors(fly.fromTarget, fly.toTarget, k);
+  if (fly.t === 1) {
+    const { done } = fly;
+    fly = null;
+    done();
+  }
+}
+
+// The island viewer (ui/sights.js): step +1 / -1 flies to the next / previous sky island, 0 flies back to the
+// street. While it looks at islands the controls may go anywhere; the layer's limits come back once home.
+function goToSight(step) {
+  const sights = layer.sights;
+  if (step === 0) {
+    if (sight < 0) return;
+    sight = -1;
+    flyTo(home.position, home.target, () => applyLimits(layer.look));
+    showSight(null, 'Back to the street (I shows the sky islands again).');
+    return;
+  }
+  if (!sights) return showSight(null, 'Sky islands can be viewed from a street.');
+  if (!sights.length) return showSight(null, 'No floating islands in this sky.');
+  if (sight < 0) home = { position: camera.position.clone(), target: controls.target.clone() };
+  sight = sight < 0 ? (step > 0 ? 0 : sights.length - 1) : (sight + step + sights.length) % sights.length;
+  const isle = sights[sight];
+  // look at the island from the city's side, a little above it, far enough back to see it whole
+  const target = new THREE.Vector3(isle.x, isle.y - isle.depth * 0.35, isle.z);
+  const away = new THREE.Vector3(isle.x, 0, isle.z).normalize();
+  const reach = isle.radius * 3.4;
+  const to = target.clone().addScaledVector(away, -reach * 0.9);
+  to.y += reach * 0.45;
+  [controls.minDistance, controls.maxDistance, controls.maxPolarAngle] = [4, 1000, Math.PI];
+  flyTo(to, target);
+  showSight(isle.label, `${isle.label}. I next, Shift+I back, Esc to the street.`);
+}
+
+function applyLimits(look) {
+  [controls.minDistance, controls.maxDistance] = look.distance;
+  controls.maxPolarAngle = look.maxPolar;
 }
 
 function rebuild() {
@@ -95,6 +148,9 @@ function rebuild() {
   cast.clear();
   builtFor = state.view;
   seeThroughOn = false;
+  fly = null;
+  if (sight >= 0) showSight(null, null); // a new layer starts on its usual camera
+  sight = -1;
   applyLook(layer.look);
 }
 
@@ -106,6 +162,9 @@ function frame() {
   const dt = Math.min(timer.getDelta(), MAX_STEP);
   if (layer.underground && undergroundShown() !== seeThroughOn)
     layer.underground((seeThroughOn = undergroundShown()));
+  const step = takeSightRequest();
+  if (step !== null) goToSight(step);
+  if (fly) stepFlight(dt);
   layer.update?.(dt);
   for (const tick of ticks) tick(dt);
   cast.sync(state.view, layer);
