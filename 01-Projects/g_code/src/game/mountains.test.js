@@ -62,7 +62,7 @@ describe('horizon terrain', () => {
     expect(reach.reduce((a, b) => Math.max(a, b))).toBeCloseTo(outer, 0);
   });
 
-  it('lies flat and low under the drawn streets, and flat at ground or sea level past them away from mountains', () => {
+  it('lies flat and low under the drawn streets, and flat at ground or sea level on every tile but mountains and hills', () => {
     const planet = planetAround(busiest);
     for (const p of all) {
       if (Math.abs(p.x) < DRAWN.x && Math.abs(p.z) < DRAWN.z) {
@@ -72,11 +72,22 @@ describe('horizon terrain', () => {
       if (pastDrawn(p.x, p.z) < 1) continue;
       const gx = planet.cx + p.x,
         gy = planet.cy + p.z;
-      const near = [-1, 0, 1].flatMap((i) => [-1, 0, 1].map((j) => planet.kind(gx + i * W, gy + j * H)));
-      if (near.every((n) => n !== NAMES.mtn && n !== NAMES.hills)) {
+      const kind = planet.kind(gx, gy);
+      if (kind !== NAMES.mtn && kind !== NAMES.hills) {
+        // no slope spills onto flat tiles, where the far land lays roads, highways and railways
         expect(p.rise).toBe(0);
         expect(p.y).toBeCloseTo(planet.kind(gx, gy) === NAMES.ocean ? SEA_Y : LAND_Y, 5);
       }
+    }
+  });
+
+  it('faces every triangle up, so the mountains are solid from outside, never seen from within', () => {
+    const P = terrain.positions;
+    const v = (k) => [P[k * 3], P[k * 3 + 1], P[k * 3 + 2]];
+    for (let t = 0; t < terrain.index.length; t += 3) {
+      const [a, b, c] = [0, 1, 2].map((n) => v(terrain.index[t + n]));
+      const [u, w] = [b.map((x, i) => x - a[i]), c.map((x, i) => x - a[i])];
+      expect(u[2] * w[0] - u[0] * w[2]).toBeGreaterThan(0); // the normal's y: up
     }
   });
 
