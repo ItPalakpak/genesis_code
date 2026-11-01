@@ -19,7 +19,13 @@ import {
   planetInterchanges,
 } from './highways.js';
 import { LANE, MAIN_HALF, RAMP_W, LAYOUT } from './interchange.js';
-import { makeHighwayTraffic, stepHighway, highwaySpot } from './highwayTraffic.js';
+import {
+  makeHighwayTraffic,
+  stepHighway,
+  highwaySpot,
+  linkHighways,
+  stepHighways,
+} from './highwayTraffic.js';
 
 // Interchanges are rare: highways run over every sixteenth road (3 north-south ones round the planet, 1 east-west
 // one on its equator, row 13), and a crossing only becomes an interchange on the edge of a city. Planets found by
@@ -497,4 +503,51 @@ describe('all 4 spiral supporting pillars and coastal highway curves / T-interch
     expect(coastalHighwayCount).toBeGreaterThan(0);
     expect(rampedVehiclesSeen).toBeGreaterThan(0);
   });
+});
+
+describe('highways across streets', () => {
+  // the interchange street on p181 and two rings of neighbours, as the live traffic builds them
+  const at = AT_CROSSING.slice(AT_CROSSING.lastIndexOf('/') + 1)
+    .split(',')
+    .map(Number);
+  const keyAt = (dx, dy) => `${BASE}/${(((at[0] + dx) % W) + W) % W},${at[1] + dy}`;
+  const network = () => {
+    const sims = [{ dx: 0, dy: 0, tr: makeHighwayTraffic(hwOf(AT_CROSSING), AT_CROSSING) }];
+    for (let dy = -2; dy <= 2; dy++)
+      for (let dx = -2; dx <= 2; dx++) {
+        if (!dx && !dy) continue;
+        const key = keyAt(dx, dy);
+        const hw = hwOf(key);
+        if (!hw.lanes.length) continue;
+        const mainOnly = { ...hw, lanes: hw.lanes.map((l) => ({ ...l, diverges: [] })), ramps: [] };
+        sims.push({ dx, dy, tr: makeHighwayTraffic(mainOnly, key) });
+      }
+    return linkHighways(sims);
+  };
+
+  it('passes cars on from street to street, brings them in only at its outer edge, and never locks up', () => {
+    const net = network();
+    expect(net.sims.length).toBeGreaterThan(3);
+    const all = () => net.sims.flatMap((s) => s.tr.vehicles.map((v) => ({ v, s })));
+    const offsetOf = new Map(all().map(({ v }) => [v, v.offset.join()]));
+    const wasOn = new Map(all().map(({ v }) => [v, !v.off]));
+    const moved = new Map();
+    let passed = 0;
+    for (let t = 0; t < 300; t += 0.1) {
+      stepHighways(net, 0.1);
+      for (const { v, s } of all()) {
+        if (v.offset.join() !== offsetOf.get(v)) passed++;
+        offsetOf.set(v, v.offset.join());
+        if (!v.off && wasOn.get(v) === false) {
+          // just came in: on a lane nobody feeds, at its very start (the network's edge)
+          expect(s.tr.fed.has(v.path)).toBe(false);
+          expect(v.s).toBeLessThanOrEqual(0.5);
+        }
+        wasOn.set(v, !v.off);
+        if (v.off || v.v > 0.1) moved.set(v, t);
+      }
+    }
+    expect(passed).toBeGreaterThan(0);
+    for (const { v } of all()) expect(moved.get(v) ?? 0).toBeGreaterThan(240);
+  }, 20000);
 });

@@ -4,7 +4,7 @@
 // helix to the street, where they join its traffic). Vehicles drive off the street's edges and come back in where
 // there is room, as on the roads below (game/traffic.js).
 // No bicycles on a highway. Animation state: never saved.
-import { hs, rng } from './world.js';
+import { hs, rng, W, H } from './world.js';
 import { VEHICLES, handOver, takeFromGround } from './traffic.js';
 import { pathPoint } from './highways.js';
 
@@ -135,6 +135,9 @@ function advance(tr, v, moved, ground) {
     if (joined === null && v.footWait < FOOT_WAIT)
       v.s = v.path.length; // the road below is full right now
     else v.off = true; // joined it, its foot is on another street's map, or it waited too long
+  } else if (kind === 'main' && tr.linked) {
+    v.s = v.path.length; // at the street's seam: the network (stepHighways) passes it on to the next street
+    v.atSeam = true;
   } else if (kind === 'main' || (!merge && !v.branch)) v.off = true;
   else v.s = v.path.length; // wait at the ramp's end
 }
@@ -159,8 +162,9 @@ function comeBack(tr, v, step, ground = null) {
   }
   if (v.r() >= BACK_IN * step) return;
   // (up-ramps only take vehicles that drive onto them from the road below, above: nobody appears at their foot)
-  if (!tr.hw.lanes.length) return;
-  const lane = tr.hw.lanes[Math.floor(v.r() * tr.hw.lanes.length)];
+  const open = tr.fed ? tr.hw.lanes.filter((l) => !tr.fed.has(l)) : tr.hw.lanes; // lanes fed from the next street don't refill
+  if (!open.length) return;
+  const lane = open[Math.floor(v.r() * open.length)];
   const s = -v.len / 2;
   if (!fits(tr, lane, s, v.len + GAP, v)) return;
   put(v, lane, s);
@@ -177,6 +181,7 @@ export function stepHighway(tr, dt, ground = null) {
         comeBack(tr, v, step, ground);
         continue;
       }
+      if (v.atSeam) continue; // waiting to be passed on to the next street
       const limit = room(tr, v);
       v.v = Math.min(v.v + ACCEL * step, speedLimit(v), Math.sqrt(2 * BRAKE * limit));
       advance(tr, v, Math.min(v.v * step, limit), ground);
@@ -186,3 +191,114 @@ export function stepHighway(tr, dt, ground = null) {
 
 // Where v is: map tiles, deck height, heading and slope (game/highways.js pathPoint).
 export const highwaySpot = (v) => pathPoint(v.path, v.s);
+
+// Highways over several streets as one network: [{ dx, dy, tr }] simulations (the current street at 0, 0 with its
+// ramps; its neighbours' main lanes), so cars drive on from one street's highway into the next one's, and only come
+// and go at the network's outer edge. Main lanes are matched across a seam by way, lane and place across the road.
+const laneKey = (lane) => {
+  const [axis, , name, which] = lane.id.split(':');
+  return `${axis}:${name}:${which}`;
+};
+const ends = (lane) => [pathPoint(lane, 0), pathPoint(lane, lane.length)];
+const EDGE = 0.01; // how near a street's edge a lane must start or end to carry on next door
+
+// The lane of `tr` that carries on the main lane `lane` from the street `shift` [dx, dy] streets away, and where.
+function laneAcross(tr, lane, shift, point) {
+  const key = laneKey(lane);
+  const [x, y] = [point.x - shift[0] * W, point.y - shift[1] * H]; // the point in tr's street
+  for (const other of tr.hw.lanes) {
+    if (laneKey(other) !== key) continue;
+    const [a] = ends(other);
+    const ns = key.startsWith('ns');
+    if (Math.abs((ns ? a.x : a.y) - (ns ? x : y)) > 0.05) continue; // not the same line across the road
+    if (Math.hypot(a.x - x, a.y - y) > 0.6) continue; // it does not start where this one left off
+    return other;
+  }
+  return null;
+}
+
+// Which way out of its street a main lane ends: [dx, dy] streets, or null if it ends inside the street.
+const exitOf = (lane) => {
+  const [, b] = ends(lane);
+  const rows = H;
+  if (b.x >= W - EDGE) return [1, 0];
+  if (b.x <= EDGE) return [-1, 0];
+  if (b.y >= rows - EDGE) return [0, 1];
+  if (b.y <= EDGE) return [0, -1];
+  return null;
+};
+
+export function linkHighways(sims) {
+  const at = new Map(sims.map((s) => [s.dx + ',' + s.dy, s]));
+  for (const sim of sims) {
+    sim.tr.linked = true;
+    sim.tr.fed = new Set();
+    for (const v of sim.tr.vehicles) v.offset = [sim.dx * W, sim.dy * H];
+  }
+  // a lane is fed when the street it comes from has the lane that leads into it
+  for (const sim of sims)
+    for (const lane of sim.tr.hw.lanes) {
+      const out = exitOf(lane);
+      if (!out) continue;
+      const next = at.get(sim.dx + out[0] + ',' + (sim.dy + out[1]));
+      const into = next && laneAcross(next.tr, lane, out, ends(lane)[1]);
+      if (into) next.tr.fed.add(into);
+    }
+  return { sims, at };
+}
+
+// Runs every street's highway for dt seconds (`ground`: the current street's road traffic, for the helixes), then
+// passes on the cars waiting at a seam: into the next street's lane when there is room, off the map at the edge.
+export function stepHighways(net, dt, ground = null) {
+  for (const sim of net.sims) stepHighway(sim.tr, dt, sim.dx === 0 && sim.dy === 0 ? ground : null);
+  for (const sim of net.sims)
+    for (const v of sim.tr.vehicles.slice()) {
+      if (!v.atSeam) continue;
+      const out = exitOf(v.path);
+      const next = out && net.at.get(sim.dx + out[0] + ',' + (sim.dy + out[1]));
+      const into = next && laneAcross(next.tr, v.path, out, ends(v.path)[1]);
+      if (!into) {
+        Object.assign(v, { atSeam: false, off: true }); // the network's edge: gone into the haze
+        continue;
+      }
+      if (!fits(next.tr, into, 0, v.len, null)) continue; // the next street's lane is full: wait at the seam
+      sim.tr.vehicles.splice(sim.tr.vehicles.indexOf(v), 1);
+      next.tr.vehicles.push(v);
+      v.atSeam = false;
+      v.offset = [next.dx * W, next.dy * H];
+      put(v, into, 0);
+    }
+}
+
+// After walking into a neighbouring street: the highway cars of `from` carry on in `to` at the same place on the
+// planet (`shift`: [dx, dy] of the new street from the old one). The new network's streets that the old one also had
+// start empty, so nothing is doubled; only the newly reached streets bring cars of their own.
+export function carryHighways(from, to, shift) {
+  const old = new Set(from.sims.map((s) => s.dx - shift[0] + ',' + (s.dy - shift[1])));
+  for (const sim of to.sims) if (old.has(sim.dx + ',' + sim.dy)) sim.tr.vehicles = [];
+  for (const sim of from.sims)
+    for (const v of sim.tr.vehicles) {
+      if (v.off || v.path.kind !== 'main') continue;
+      const p = highwaySpot(v);
+      // where it is in the new network's street coordinates
+      const gx = p.x + (sim.dx - shift[0]) * W,
+        gy = p.y + (sim.dy - shift[1]) * H;
+      const [dx, dy] = [Math.floor(gx / W), Math.floor(gy / H)];
+      const target = to.at.get(dx + ',' + dy);
+      if (!target) continue;
+      const [lx, ly] = [gx - dx * W, gy - dy * H];
+      const lane = target.tr.hw.lanes.find((l) => {
+        if (laneKey(l) !== laneKey(v.path)) return false;
+        const [a] = ends(l);
+        return Math.abs(l.id.startsWith('ns') ? a.x - lx : a.y - ly) < 0.05;
+      });
+      if (!lane) continue;
+      const s = Math.hypot(lx - ends(lane)[0].x, ly - ends(lane)[0].y);
+      if (s > lane.length || !fits(target.tr, lane, s, v.len, null)) continue;
+      put(v, lane, s);
+      v.offset = [dx * W, dy * H];
+      target.tr.vehicles.push(v);
+    }
+  for (const sim of to.sims) for (const v of sim.tr.vehicles) v.offset ??= [sim.dx * W, sim.dy * H];
+  return to;
+}

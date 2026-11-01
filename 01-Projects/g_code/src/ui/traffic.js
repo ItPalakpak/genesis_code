@@ -18,7 +18,7 @@ import {
 import { makeCrowd, stepCrowd, spotOf, crowdSpots } from '../game/crowd.js';
 import { lowObstacles } from '../game/obstacles.js';
 import { streetHighways } from '../game/highways.js';
-import { makeHighwayTraffic, stepHighway } from '../game/highwayTraffic.js';
+import { makeHighwayTraffic, linkHighways, stepHighways, carryHighways } from '../game/highwayTraffic.js';
 import { makeSkyTraffic, stepSky } from '../game/skyTraffic.js';
 import { stepPosition } from '../game/motion.js';
 import { tempo } from './controls.js';
@@ -81,11 +81,35 @@ function nextDoor(before, path) {
   return Math.min(dx, W - dx) <= 1 && Math.abs(a.y - b.y) <= 1;
 }
 
-// The road traffic over the street and its neighbours; the cars of the area just left carry on where they are.
-// The street and two rings of neighbours: road and flying traffic both come and go only at its edge, in the haze.
+// How many streets the street at `path` lies east and south of the one at `before` (the globe wraps east-west).
+function shiftOf(before, path) {
+  const [a, b] = [before.at(-1), path.at(-1)];
+  const dx = ((((b.x - a.x) % W) + W + 1) % W) - 1;
+  return [dx, b.y - a.y];
+}
+
+// The street and two rings of neighbours: road, highway and flying traffic all come and go only at its edge, in the
+// haze. Returns the neighbours too, for the highways.
 function areaOf(view) {
   const near = [1, 2].flatMap((ring) => neighbourStreets(state, state.root, state.path, ring));
-  return regionOf(view, near, 2);
+  return { area: regionOf(view, near, 2), near };
+}
+
+// The highways of the street (with its ramps) and of every neighbour in the area (main lanes), as one network, so
+// cars drive on from street to street; the cars of the area just left carry on where they are.
+function highwayNetwork(view, civ, near, before) {
+  const sims = [{ dx: 0, dy: 0, tr: makeHighwayTraffic(streetHighways(view.g, view.seed, civ), view.seed) }];
+  for (const n of near) {
+    const hw = streetHighways(n.view.g, n.view.seed, civ);
+    if (!hw.lanes.length) continue;
+    // straight on along the main lanes only: ramp traffic runs on the current street
+    const mainOnly = { ...hw, lanes: hw.lanes.map((l) => ({ ...l, diverges: [] })), ramps: [] };
+    sims.push({ dx: n.dx, dy: n.dy, tr: makeHighwayTraffic(mainOnly, n.view.seed) });
+  }
+  const net = linkHighways(sims);
+  return before && nextDoor(before.path, state.path)
+    ? carryHighways(before.highways, net, shiftOf(before.path, state.path))
+    : net;
 }
 
 function areaTraffic(view, civ, area, before) {
@@ -100,13 +124,15 @@ export function liveTraffic() {
   const now = performance.now();
   if (live?.view !== view) {
     const civ = civLevel(state.root, state.path);
-    let area;
+    const { area, near } = areaOf(view);
+    const highways = highwayNetwork(view, civ, near, live);
     live = {
       view,
       path: state.path.map(({ x, y }) => ({ x, y })),
-      traffic: areaTraffic(view, civ, (area = areaOf(view)), live),
+      traffic: areaTraffic(view, civ, area, live),
       crowd: makeCrowd(view.g, view.seed, civ, lowObstacles(view)),
-      highway: makeHighwayTraffic(streetHighways(view.g, view.seed, civ), view.seed),
+      highways,
+      highway: highways.sims[0].tr, // the current street's own (with its ramps)
       sky: makeSkyTraffic(view.g, view.seed, civ, area),
       t: live?.t ?? 0, // the lights carry on too, so cars carried over meet the same signals
       last: now,
@@ -118,7 +144,7 @@ export function liveTraffic() {
   if (dt > 0 && tempo() > 0) {
     stepCrowd(live.crowd, live.t, dt, characterSpots(), vehicleBoxes(live.traffic)); // people keep apart, and off cars
     stepTraffic(live.traffic, live.t, dt, people(live.crowd));
-    stepHighway(live.highway, dt, live.traffic); // helix ramps hand vehicles to the roads below
+    stepHighways(live.highways, dt, live.traffic); // street to street; helix ramps hand vehicles to the roads below
     stepSky(live.sky, dt);
     live.t += dt;
     ease(dt);
