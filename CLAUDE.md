@@ -44,6 +44,7 @@ g_code/
 │  │  ├─ highways.js       # elevated highways, decks, gantries, interchange land; interchange.js = stack ramps; highwayTraffic.js = cars
 │  │  ├─ skyTraffic.js     # flying cars in sky lanes over the roads, Type II+ (second tier from Type III)
 │  │  ├─ fields.js         # crop fields (2×2…10×14) on rural park land of civilized streets; fieldBoxes = 3D crop per tile
+│  │  ├─ mountains.js      # horizon mountains: the planet's real ranges round a street as stepped peaks past the fog
 │  │  ├─ islands.js        # floating island shapes; where they float over planets and in street skies; dressIsland, describeIsland
 │  │  ├─ motion.js         # steps that take time (from, at, ticks, motion); paths.js = Dijkstra routes round buildings/water
 │  │  ├─ behaviour.js      # activities with phases: idle, walk (wade/swim/climb out, row), run+breath, fight, fly (takeoff/cruise/land)
@@ -55,7 +56,7 @@ g_code/
 │  │  ├─ narrator.js       # beats → chapters + prose (trait voices, callbacks, pacing); book.js keeps the pages
 │  │  ├─ sim.js            # fight() and tick(): NPC movement, fights, flavour lines
 │  │  ├─ actions.js        # player actions (zoom, move, talk…, addCustom); each returns a story line
-│  │  ├─ save.js           # save format v18 (+ story): snapshot() / restore() with full validation (v1–v17 load)
+│  │  ├─ save.js           # save format v20 (+ story): snapshot() / restore() with full validation (v1–v19 load)
 │  │  ├─ custom.js         # player-made characters: checkCustom(), decorate(), esc()
 │  │  └─ *.test.js         # Vitest tests next to each module
 │  ├─ ui/                  # DOM only: reads `state`, calls game/ functions
@@ -96,7 +97,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider 0–3 (0 = paused). · 3D view (drag rotate, wheel zooms to the cursor, right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM). 531 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM). 556 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -156,7 +157,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - **Hybrid world:** generated realms need no storage; `state.realms[key]` only exists for a realm the player named, described,
   added on a tile (`kind`, `gen`) or erased (`deleted`). Erasing removes the realm's views and every record below it.
   The original multiverse keeps bare keys (`root`, `12,8`…) so old saves and the starting path stay identical.
-- **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** v19 = v18 fields, made after streets grew big/giant trees, new plant kinds and crop fields; v18 = v17 fields, made after city streets' roads got a lane more each side; v17 = v16 fields, made after some lots became car parks; v16 = v15 fields, made after road stubs were trimmed to grass verges; v15 = v14 fields, made after east-west highways went to every 8th road (more interchanges); v14 = v13 fields, made after road blocks became 16/32/64 tiles at random with every 8th road a main road; v13 = v12 fields, made after interchanges became stacks with cleared land; v12 = v11 fields, made after every second road became a 4-lane main road; v11 = v10 fields, made after lots round highway interchanges (Type I+) became park; v10 = v9 fields, made after streets got 10 NPCs (`npcCount`; a v9 street's 6 keep their state, the 4 new ones start fresh); v9 = v8 fields, made after natural planets' streets became wild land; v8 = v7 fields, made after roads became two lanes wide; v7 = v6 fields, made after streets became one seamless planet-wide layout (every street's ground changed); v6 = v5 fields, made after streets started following their planet (a v5 save's characters on an ocean-tile street may now stand on water); v5 = v4 fields, made after the 2026-10-26 terrain fix; v4 adds `story` (chronicle + pages); v3 adds `root`, `multiverses`, `realms`; v2 stores the path, hero x/y/tier/stats,
+- **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** v20 = v19 fields, made after lava/acid turned solid and frozen seas walkable (anyone saved in lava or acid is moved to the nearest safe tile on load); v19 = v18 fields, made after streets grew big/giant trees, new plant kinds and crop fields; v18 = v17 fields, made after city streets' roads got a lane more each side; v17 = v16 fields, made after some lots became car parks; v16 = v15 fields, made after road stubs were trimmed to grass verges; v15 = v14 fields, made after east-west highways went to every 8th road (more interchanges); v14 = v13 fields, made after road blocks became 16/32/64 tiles at random with every 8th road a main road; v13 = v12 fields, made after interchanges became stacks with cleared land; v12 = v11 fields, made after every second road became a 4-lane main road; v11 = v10 fields, made after lots round highway interchanges (Type I+) became park; v10 = v9 fields, made after streets got 10 NPCs (`npcCount`; a v9 street's 6 keep their state, the 4 new ones start fresh); v9 = v8 fields, made after natural planets' streets became wild land; v8 = v7 fields, made after roads became two lanes wide; v7 = v6 fields, made after streets became one seamless planet-wide layout (every street's ground changed); v6 = v5 fields, made after streets started following their planet (a v5 save's characters on an ocean-tile street may now stand on water); v5 = v4 fields, made after the 2026-10-26 terrain fix; v4 adds `story` (chronicle + pages); v3 adds `root`, `multiverses`, `realms`; v2 stores the path, hero x/y/tier/stats,
   per visited view each NPC's x/y/tier/stats/rel/move target (matched by list index), and a separate `custom` list per view
   (name, colour, faction + numbers). v1–v3 load (they begin a new Chapter I). Not saved: possession, `hurt`, notes.
 - **Changing world generation breaks old saves silently** (NPCs matched by index). Bump `SAVE_VERSION` when `mk`/`gen` output changes; the map fingerprint test in world.test.js fails when it does.
@@ -195,7 +196,12 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   then lean into the swim, stand up before climbing out, then 2 ticks shaking off; rowers sit down into / stand up out of the boat.
 - **3D characters are block figures** (game/figure.js): they face the way they walk, never the camera; clicks hit any part (`cast.bodies()`).
   Galaxy/Universe/Multiverse have no lights, so the figures' group carries its own hemisphere light there.
-  Anyone on a water tile (`onWater`: canal, sea, planet ocean) rides a rowboat: in 3D when `stand()` returns `water`, in 2D a pixel boat.
+  Anyone on a water tile (`onWater`: canal, sea, planet ocean whose `liquidOf` is 'water') rides a rowboat: in 3D when `stand()` returns `water`, in 2D a pixel boat.
+- **Liquids (2026-11-02):** `PLANET_TYPES[t].liquid` (volcanic 'lava', toxic 'acid', ice 'ice'; others water). `tintPlanet`
+  tags planet ocean tiles, `tagLiquid` (streetGround) tags street canals and sea (`cell.liquid`; a frozen sea takes the
+  ice colour and is drawn as ice). `liquidOf(cell)` in world.js. Lava and acid are in `obstacles()` (no walking, wading,
+  boats or starting there; flyers cross and never land on them); ice is walked on (`tileCost` 1, no boat). Open lava/acid
+  sea streets get 6 rock islets (`addRockIslets`), else nobody could stand anywhere; `clearSpot` searches the whole map.
 - **Planets and streets (2026-10-26):** a planet's type and size come from its realm key; a street's look from its planet's type and the
   planet tile it sits on (`streetSetting` in realms.js regenerates the parent planet map to read that tile). Ocean tiles → sea streets.
   Tile labels (`cell.label`, e.g. 'lava sea') show in the hint; `cell.n` stays the kind. Floating islands, clouds and sky islands carry
@@ -207,6 +213,14 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   the 3×3 and nothing else grows there. Fields (`addFields` in streetGround, civ ≠ null, not in a city street, biome crops
   in `CROPS_BY_BIOME`) keep `n` = park with `crop`/`cropDir`/label; plants and park features skip them. Islands get the same
   plants, big trees, giants (big islands) and up to 3 fields. Volcanic streets now grow `deadtree`. ~4k plant cubes per street.
+- **Mountains (2026-11-02):** `withPeaks(g, seed)` (space.js, in buildView for planets) gives each mountain tile `h`
+  6–13 by how many mountains surround it (range interiors highest, small wobble); `planetHeight` uses it, so standing,
+  pins and trees agree. planet.js steps layers above 6 in by 10% each (min 30%), snow from layer 10. Street horizon:
+  `horizonMountains` (game/mountains.js) turns the mountain tiles within 6 planet tiles into 2 stepped peaks each
+  (30–80 blocks, 7 steps, snow from 60% on peaks ≥ 40), in their true direction on a ring 160–260 tiles out (camera far
+  400, camera ≤ 90 out), fading to the sky with distance and toward each foot. They ignore fog, and `cutPastFog`
+  (street.js) discards every fogged fragment past the fog's end (it was sky colour anyway) so fogged land never hides
+  them. ~150 boxes, 0.2 ms per street.
 - **Sky islands (2026-11-01):** street sky islands are big (radius 15–30, top 48–96, 50–140 out), random (stretch, lobes, depth,
   hills; buried cubes left out) and dressed by `dressIsland` from the street look (ground/park colours, planet rock, planet liquid,
   sandy rims by the sea, alpine snow, the street's plants). Their materials ignore fog. ~50k instances and 0.2–0.35 s more per

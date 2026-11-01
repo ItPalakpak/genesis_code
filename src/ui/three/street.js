@@ -43,6 +43,7 @@ import { highwayGroup } from './highway.js';
 import { horizonGroup } from './horizon.js';
 import { boxMeshes } from './rails.js';
 import { farLand, farKeep } from '../../game/farLand.js';
+import { horizonMountains } from '../../game/mountains.js';
 import { parkingBoxes } from '../../game/parking.js';
 import { skyGroup } from './sky.js';
 import { elevatedLines, stationFootprints } from '../../game/elevated.js';
@@ -370,6 +371,25 @@ function addStreet(blocks, view, seed, civ, live = false, open = new Set()) {
   return { tops, movers: structures.flatMap((s) => s.movers), lights: roads.lights };
 }
 
+// Past the fog's far end the land is all sky colour, the same as the background; it is cut away there instead of
+// painted, so it never hides the mountains on the horizon behind it. Materials that ignore fog are left alone.
+const FOG_CUT = `#include <fog_fragment>
+#ifdef USE_FOG
+  if (vFogDepth > fogFar) discard;
+#endif`;
+function cutPastFog(group) {
+  group.traverse((o) => {
+    for (const mat of o.material ? [o.material].flat() : []) {
+      if (!mat.fog || mat.userData.fogCut) continue;
+      mat.userData.fogCut = true;
+      mat.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace('#include <fog_fragment>', FOG_CUT);
+      };
+      mat.customProgramCacheKey = () => 'fogCut';
+    }
+  });
+}
+
 // A far street in low detail: one stretched plain block per tile, as high as what stands there (structures
 // included), in the tile's own colour. Patterns would smear when stretched; at that distance colour is enough.
 // Buildings thin out towards the drawn world's edge (game/farLand.js farKeep), whole buildings at a time: the lot
@@ -580,6 +600,11 @@ export function buildStreet(view, seed, { around: listAround = () => [], civ = 0
   const rows = view.g.length / W;
   const far = new THREE.Group();
   boxMeshes(far, farBoxes, rows);
+  // the planet's mountain ranges on the horizon, out past the fog, which leaves them clear (see cutPastFog)
+  const peaks = new THREE.Group();
+  boxMeshes(peaks, horizonMountains(view.seed, look, rows), rows);
+  for (const o of peaks.children) o.material.fog = false;
+  far.add(peaks);
   const islands = skyIslandGroup(seed, look);
   world.add(
     far,
@@ -600,6 +625,7 @@ export function buildStreet(view, seed, { around: listAround = () => [], civ = 0
   const highways = highwayGroup(view, rows, GROUND, rings[1].length ? 0 : undefined);
   const neighbours = [1, 2].flatMap((ring) => rings[ring].map((n) => ({ ...n, ring })));
   world.add(highways, horizonGroup(neighbours, civ, GROUND, rows, highways.userData.crossings));
+  cutPastFog(world);
   return {
     world,
     underground: (on) => seeThrough(world, on),

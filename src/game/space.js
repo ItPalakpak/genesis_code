@@ -44,8 +44,35 @@ const PLANET_HEIGHTS = {
   [NAMES.ice]: 3,
 };
 
-// Block layers of a Planet tile: oceans lowest, mountains highest. Unknown kinds (player-added) sit at coast level.
-export const planetHeight = (cell) => PLANET_HEIGHTS[cell.n] ?? 2;
+// Block layers of a Planet tile: oceans lowest, mountains highest (each its own height, from withPeaks). Unknown
+// kinds (player-added) sit at coast level.
+export const planetHeight = (cell) =>
+  cell.n === NAMES.mtn && cell.h ? cell.h : (PLANET_HEIGHTS[cell.n] ?? 2);
+
+// Mountain heights: a lone mountain tile is a low ridge (6 layers); deep inside a range, with mountains all round,
+// peaks rise to 13. A little seeded wobble keeps a range from looking like a stepped pyramid.
+export const PEAK_MIN = PLANET_HEIGHTS[NAMES.mtn];
+export const PEAK_MAX = 13;
+const PEAK_WOBBLE = 3; // 0–2 layers more
+export function withPeaks(g, seed) {
+  const rows = g.length / W;
+  const isMtn = (x, y) => y >= 0 && y < rows && g[y * W + ((x + W) % W)].n === NAMES.mtn;
+  return g.map((cell, i) => {
+    if (cell.n !== NAMES.mtn) return cell;
+    const x = i % W,
+      y = Math.floor(i / W);
+    let near = 0, // mountain tiles among the 8 round it
+      far = 0; // …and among the 16 in the ring past them
+    for (let dy = -2; dy <= 2; dy++)
+      for (let dx = -2; dx <= 2; dx++) {
+        if ((!dx && !dy) || !isMtn(x + dx, y + dy)) continue;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) === 1) near++;
+        else far++;
+      }
+    const rise = Math.round(near * 0.45 + far * 0.12) + (hs(`${seed}:peak${i}`) % PEAK_WOBBLE);
+    return { ...cell, h: Math.min(PEAK_MAX, PEAK_MIN + rise) };
+  });
+}
 export const planetColumns = (g) => columns(g, planetHeight);
 
 // Longitude and latitude (radians) of a tile's centre.
