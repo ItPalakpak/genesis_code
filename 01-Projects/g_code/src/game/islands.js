@@ -5,6 +5,8 @@
 // clicking them picks nothing.
 import { hs, rng, noise, NAMES } from './world.js';
 import { SOIL } from './pixelPatterns.js';
+import { GIANT_FORMS, giantSize, WALK_THROUGH } from './space.js';
+import { CROPS, CROPS_BY_BIOME, fieldSize } from './fields.js';
 
 // How many float above a planet of each type; lush and strange worlds have the most.
 const ISLANDS_BY_TYPE = {
@@ -135,8 +137,10 @@ export function skyIslands(key, typeName) {
 // What a sky island wears, so it fits the street under it and the planet it is on (`look`, game/streetLook.js):
 // the street's ground and park colours on top, its rock colour below, the planet's liquid in ponds and the
 // waterfall (lava on a volcanic world, none in a desert), a sandy rim by the sea, snow on alpine hilltops, and the
-// street's own trees, bushes and flowers scattered over it. Returns cubes { x, y, z, name, colour, variant } and
-// plants { kind, seed, x, y, z } standing on the cube at (x, y, z).
+// street's own trees (some big, now and then a giant on a big island) and small plants scattered over it, and up
+// to three crop fields of the biome's crops (game/fields.js) on the open flat. Returns cubes
+// { x, y, z, name, colour, variant }, plants { kind, seed, x, y, z, size?, giant? } standing on the cube at
+// (x, y, z), and crop { x, y, z, crop, cropDir } for the field cubes.
 const TOP_KIND = { [NAMES.sand]: NAMES.sand, [NAMES.ice]: NAMES.ice, [NAMES.mtn]: NAMES.mtn };
 const PLANT_DENSITY = {
   tropical: 0.16,
@@ -175,9 +179,52 @@ export function dressIsland(seed, voxels, look) {
         }))
       : [];
   const inPond = (c) => c.y === 0 && ponds.some((p) => Math.hypot(c.x - p.c.x, c.z - p.c.z) <= p.s);
+  const plain = new Map(flat.filter((c) => !inPond(c)).map((c) => [c.x + ',' + c.z, c])); // open flat ground
+  const claimed = new Map(); // 'x,z' -> { crop, cropDir } for field cubes, or 'trunk' under a giant
+  // fields: up to three, each its own size, on the open flat
+  const crops = CROPS_BY_BIOME[biome] ?? [];
+  const fieldCount = crops.length && plain.size > 80 && r() < 0.6 ? 1 + Math.floor(r() * 3) : 0;
+  const flatList = [...plain.values()];
+  for (let tries = 0, made = 0; tries < 40 && made < fieldCount; tries++) {
+    const { w, h } = fieldSize(r);
+    const start = flatList[Math.floor(r() * flatList.length)];
+    const keys = [];
+    for (let dz = 0; dz < h; dz++)
+      for (let dx = 0; dx < w; dx++) keys.push(start.x + dx + ',' + (start.z + dz));
+    if (!keys.every((k) => plain.has(k) && !claimed.has(k))) continue;
+    const field = { crop: crops[Math.floor(r() * crops.length)], cropDir: r() < 0.5 ? 'x' : 'y' };
+    for (const k of keys) claimed.set(k, field);
+    made++;
+  }
+  // giants: on a big island's open flat, trunks well apart
+  const giantKinds = (look.trees || []).filter((k) => GIANT_FORMS[k]);
+  const giants = [];
+  const wantGiants = giantKinds.length && plain.size > 300 && biome !== 'volcanic' ? Math.floor(r() * 3) : 0;
+  for (let tries = 0; tries < 40 && giants.length < wantGiants; tries++) {
+    const c = flatList[Math.floor(r() * flatList.length)];
+    const kind = giantKinds[Math.floor(r() * giantKinds.length)];
+    const plantSeed = `${seed}:g${c.x},${c.z}`;
+    const { reach, foot } = giantSize(kind, plantSeed);
+    const under = [];
+    for (let dz = -foot; dz <= foot; dz++)
+      for (let dx = -foot; dx <= foot; dx++) under.push(c.x + dx + ',' + (c.z + dz));
+    if (!under.every((k) => plain.has(k) && !claimed.has(k))) continue;
+    if (giants.some((o) => Math.hypot(o.x - c.x, o.z - c.z) < o.reach + reach)) continue;
+    for (const k of under) claimed.set(k, 'trunk');
+    giants.push({ x: c.x, z: c.z, reach, kind, seed: plantSeed });
+  }
   const cubes = [];
-  const plants = [];
+  const plants = giants.map(({ x, z, kind, seed: plantSeed }) => ({
+    kind,
+    seed: plantSeed,
+    x,
+    y: 0,
+    z,
+    giant: true,
+  }));
+  const crop = [];
   const density = PLANT_DENSITY[biome] ?? 0.08;
+  const small = look.small || (look.flowers ? ['bush', 'flowers'] : []);
   for (const c of voxels) {
     const variant = hs(`${seed}:v${c.x},${c.y},${c.z}`) % 3;
     let name, colour;
@@ -191,27 +238,27 @@ export function dressIsland(seed, voxels, look) {
     else if (sandy && isEdge(c)) [name, colour] = [NAMES.sand, look.sand];
     else if (biome === 'alpine' && peak >= 3 && c.y >= peak - 1)
       [name, colour] = [NAMES.ice, look.peakColour];
-    else {
+    else if (c.y === 0 && claimed.get(c.x + ',' + c.z)?.crop) {
+      const field = claimed.get(c.x + ',' + c.z);
+      [name, colour] = [NAMES.grass, CROPS[field.crop].ground];
+      crop.push({ x: c.x, y: c.y, z: c.z, ...field });
+    } else {
       [name, colour] = [topKind, pick(c.x, c.z, park)];
       const roll = (hs(`${seed}:p${c.x},${c.z}`) % 1000) / 1000;
-      if (!isEdge(c) && roll < density && look.trees.length)
-        plants.push({
-          kind: pick(c.x, c.z, look.trees),
-          seed: `${seed}:t${c.x},${c.z}`,
-          x: c.x,
-          y: c.y,
-          z: c.z,
-        });
-      else if (!isEdge(c) && look.flowers && roll < density * 1.6)
-        plants.push({
-          kind: roll < density * 1.3 ? 'bush' : 'flowers',
-          seed: `${seed}:t${c.x},${c.z}`,
-          ...c,
-        });
+      const plantSeed = `${seed}:t${c.x},${c.z}`;
+      if (isEdge(c) || (c.y === 0 && claimed.has(c.x + ',' + c.z))) {
+        // cliff edges and giant trunks stay clear
+      } else if (roll < density && look.trees.length) {
+        const plant = { kind: pick(c.x, c.z, look.trees), seed: plantSeed, x: c.x, y: c.y, z: c.z };
+        const grow = (hs(plantSeed + ':grow') % 1000) / 1000;
+        if (grow < 0.15) plant.size = 2 + grow * 13; // big trees, 2–4 times the usual
+        plants.push(plant);
+      } else if (small.length && roll < density * 1.6)
+        plants.push({ kind: pick(c.x, c.z + 1, small), seed: plantSeed, x: c.x, y: c.y, z: c.z });
     }
     cubes.push({ x: c.x, y: c.y, z: c.z, name, colour, variant });
   }
-  return { cubes, plants };
+  return { cubes, plants, crop };
 }
 
 // A line for the island viewer: "Sky island 2 of 4: a huge tropical island with hills, a waterfall and 140 trees".
@@ -223,13 +270,19 @@ const SIZE_WORDS = [
 export function describeIsland(index, count, isle, voxels, dressed, look) {
   const size = SIZE_WORDS.find(([below]) => isle.radius < below)[1];
   const liquid = look.biome === 'volcanic' ? 'lava' : 'water';
-  const trees = dressed.plants.filter((p) => p.kind !== 'bush' && p.kind !== 'flowers').length;
+  const trees = dressed.plants.filter(
+    (p) => !p.giant && p.kind !== 'bush' && !WALK_THROUGH.has(p.kind),
+  ).length;
+  const giants = dressed.plants.filter((p) => p.giant).length;
+  const fields = [...new Set((dressed.crop ?? []).map((c) => CROPS[c.crop].label))];
   const fall = dressed.cubes.some((c) => c.name === NAMES.water && c.y < -1);
   const pools = dressed.cubes.some((c) => c.name === NAMES.water && c.y === 0);
   const parts = [
     voxels.some((c) => c.y > 0) && 'hills',
     fall && (liquid === 'lava' ? 'a lavafall' : 'a waterfall'),
     pools && (liquid === 'lava' ? 'lava pools' : 'ponds'),
+    giants > 0 && (giants === 1 ? 'a giant tree' : `${giants} giant trees`),
+    ...fields.map((label) => (/^[aeiou]/.test(label) ? 'an ' : 'a ') + label),
     trees > 0 && `${trees} ${trees === 1 ? 'tree' : 'trees'}`,
   ].filter(Boolean);
   const tail = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts.at(-1) : parts[0];

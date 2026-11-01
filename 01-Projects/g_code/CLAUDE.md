@@ -43,6 +43,7 @@ g_code/
 │  │  ├─ elevated.js       # monorails (north-south) and suspended trains (east-west) on pylons over roads, Type I+
 │  │  ├─ highways.js       # elevated highways, decks, gantries, interchange land; interchange.js = stack ramps; highwayTraffic.js = cars
 │  │  ├─ skyTraffic.js     # flying cars in sky lanes over the roads, Type II+ (second tier from Type III)
+│  │  ├─ fields.js         # crop fields (2×2…10×14) on rural park land of civilized streets; fieldBoxes = 3D crop per tile
 │  │  ├─ islands.js        # floating island shapes; where they float over planets and in street skies; dressIsland, describeIsland
 │  │  ├─ motion.js         # steps that take time (from, at, ticks, motion); paths.js = Dijkstra routes round buildings/water
 │  │  ├─ behaviour.js      # activities with phases: idle, walk (wade/swim/climb out, row), run+breath, fight, fly (takeoff/cruise/land)
@@ -95,7 +96,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider 0–3 (0 = paused). · 3D view (drag rotate, wheel zooms to the cursor, right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM). 523 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM). 531 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -155,7 +156,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - **Hybrid world:** generated realms need no storage; `state.realms[key]` only exists for a realm the player named, described,
   added on a tile (`kind`, `gen`) or erased (`deleted`). Erasing removes the realm's views and every record below it.
   The original multiverse keeps bare keys (`root`, `12,8`…) so old saves and the starting path stay identical.
-- **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** v18 = v17 fields, made after city streets' roads got a lane more each side; v17 = v16 fields, made after some lots became car parks; v16 = v15 fields, made after road stubs were trimmed to grass verges; v15 = v14 fields, made after east-west highways went to every 8th road (more interchanges); v14 = v13 fields, made after road blocks became 16/32/64 tiles at random with every 8th road a main road; v13 = v12 fields, made after interchanges became stacks with cleared land; v12 = v11 fields, made after every second road became a 4-lane main road; v11 = v10 fields, made after lots round highway interchanges (Type I+) became park; v10 = v9 fields, made after streets got 10 NPCs (`npcCount`; a v9 street's 6 keep their state, the 4 new ones start fresh); v9 = v8 fields, made after natural planets' streets became wild land; v8 = v7 fields, made after roads became two lanes wide; v7 = v6 fields, made after streets became one seamless planet-wide layout (every street's ground changed); v6 = v5 fields, made after streets started following their planet (a v5 save's characters on an ocean-tile street may now stand on water); v5 = v4 fields, made after the 2026-10-26 terrain fix; v4 adds `story` (chronicle + pages); v3 adds `root`, `multiverses`, `realms`; v2 stores the path, hero x/y/tier/stats,
+- **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** v19 = v18 fields, made after streets grew big/giant trees, new plant kinds and crop fields; v18 = v17 fields, made after city streets' roads got a lane more each side; v17 = v16 fields, made after some lots became car parks; v16 = v15 fields, made after road stubs were trimmed to grass verges; v15 = v14 fields, made after east-west highways went to every 8th road (more interchanges); v14 = v13 fields, made after road blocks became 16/32/64 tiles at random with every 8th road a main road; v13 = v12 fields, made after interchanges became stacks with cleared land; v12 = v11 fields, made after every second road became a 4-lane main road; v11 = v10 fields, made after lots round highway interchanges (Type I+) became park; v10 = v9 fields, made after streets got 10 NPCs (`npcCount`; a v9 street's 6 keep their state, the 4 new ones start fresh); v9 = v8 fields, made after natural planets' streets became wild land; v8 = v7 fields, made after roads became two lanes wide; v7 = v6 fields, made after streets became one seamless planet-wide layout (every street's ground changed); v6 = v5 fields, made after streets started following their planet (a v5 save's characters on an ocean-tile street may now stand on water); v5 = v4 fields, made after the 2026-10-26 terrain fix; v4 adds `story` (chronicle + pages); v3 adds `root`, `multiverses`, `realms`; v2 stores the path, hero x/y/tier/stats,
   per visited view each NPC's x/y/tier/stats/rel/move target (matched by list index), and a separate `custom` list per view
   (name, colour, faction + numbers). v1–v3 load (they begin a new Chapter I). Not saved: possession, `hurt`, notes.
 - **Changing world generation breaks old saves silently** (NPCs matched by index). Bump `SAVE_VERSION` when `mk`/`gen` output changes; the map fingerprint test in world.test.js fails when it does.
@@ -194,6 +195,13 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   planet tile it sits on (`streetSetting` in realms.js regenerates the parent planet map to read that tile). Ocean tiles → sea streets.
   Tile labels (`cell.label`, e.g. 'lava sea') show in the hint; `cell.n` stays the kind. Floating islands, clouds and sky islands carry
   no `pick`, so clicks pass through them. Building tiles are a stone plaza at `GROUND` with structure cubes on top; `stand()` uses `tops`.
+- **Vegetation (2026-11-01):** `BIOMES[b].trees` / `.small` (look.small) list 17 tree kinds and 8 small ones; `WALK_THROUGH`
+  (flowers, grasses, ferns, reeds…) never block. `streetPlants`: ~12% of trees with open park round their canopy grow
+  2–4× (`size`); 0–2 giants per street (`giant`, `giantVoxels`, `GIANT_CUBE` 0.5, 7–22 blocks, under free flyers at 26) only
+  where every tile under the canopy is open park inside the map. A trunk wider than its tile has `foot` 1: obstacles block
+  the 3×3 and nothing else grows there. Fields (`addFields` in streetGround, civ ≠ null, not in a city street, biome crops
+  in `CROPS_BY_BIOME`) keep `n` = park with `crop`/`cropDir`/label; plants and park features skip them. Islands get the same
+  plants, big trees, giants (big islands) and up to 3 fields. Volcanic streets now grow `deadtree`. ~4k plant cubes per street.
 - **Sky islands (2026-11-01):** street sky islands are big (radius 15–30, top 48–96, 50–140 out), random (stretch, lobes, depth,
   hills; buried cubes left out) and dressed by `dressIsland` from the street look (ground/park colours, planet rock, planet liquid,
   sandy rims by the sea, alpine snow, the street's plants). Their materials ignore fog. ~50k instances and 0.2–0.35 s more per

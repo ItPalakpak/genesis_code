@@ -42,6 +42,11 @@ import {
   planetPlants,
   snowCap,
   planetClouds,
+  GIANT_FORMS,
+  giantSize,
+  giantVoxels,
+  plantLook,
+  biomeLook,
 } from './space.js';
 
 const SEED = '12,8/25,14/19,9/23,12/20,13';
@@ -392,8 +397,8 @@ describe('street landscapes', () => {
     const plants = streetPlants(g, SEED);
     expect(plants.length).toBeGreaterThan(0);
     expect(plants.every((p) => g[p.y * W + p.x].n === NAMES.grass)).toBe(true);
-    const trees = BIOMES[streetBiome(SEED)].trees;
-    expect(plants.every((p) => trees.includes(p.kind) || p.kind === 'bush' || p.kind === 'flowers')).toBe(
+    const { trees, small } = BIOMES[streetBiome(SEED)];
+    expect(plants.every((p) => trees.includes(p.kind) || small.includes(p.kind) || p.kind === 'reeds')).toBe(
       true,
     );
     expect(streetPlants(g, SEED)).toEqual(plants);
@@ -459,5 +464,68 @@ describe('planet landscapes', () => {
     expect(Math.max(...counts)).toBeGreaterThan(15);
     expect(planetClouds('pl1')).toEqual(planetClouds('pl1'));
     for (const cloud of planetClouds('pl1')) expect(Math.abs(cloud.lat)).toBeLessThanOrEqual(Math.PI * 0.4);
+  });
+});
+
+describe('vegetation variety', () => {
+  // wild land everywhere but a few roads: room for big trees and giants
+  const KEYS = Array.from({ length: 80 }, (_, i) => `veg/${i % 40},${3 + (i % 17)}`);
+  const open = (cell) => cell?.n === NAMES.grass && !cell.noTree && !cell.noPlant && !cell.crop;
+  const all = KEYS.flatMap((key) => {
+    const g = gen(0, key);
+    return streetPlants(g, key, biomeLook('temperate')).map((p) => ({ ...p, g, key }));
+  });
+
+  it('grows trees of many sizes: big ones 2–4 times the usual where their canopy hangs over park only', () => {
+    const big = all.filter((p) => p.size);
+    expect(big.length).toBeGreaterThan(5);
+    for (const p of big) {
+      expect(p.size).toBeGreaterThanOrEqual(2);
+      expect(p.size).toBeLessThanOrEqual(4);
+      const half = (1.5 * plantLook(p.kind, `${p.key}:${p.x},${p.y}`).scale * p.size) / 3;
+      const reach = Math.ceil(half - 0.5);
+      for (let dy = -reach; dy <= reach; dy++)
+        for (let dx = -reach; dx <= reach; dx++)
+          if (Math.hypot(dx, dy) <= reach + 0.5) expect(open(p.g[(p.y + dy) * W + p.x + dx])).toBe(true);
+    }
+    const scales = new Set(all.map((p) => plantLook(p.kind, `${p.key}:${p.x},${p.y}`).scale.toFixed(1)));
+    expect(scales.size).toBeGreaterThan(6);
+  });
+
+  it('grows a few giants as tall as towers, with open park all round under their canopy', () => {
+    const giants = all.filter((p) => p.giant);
+    expect(giants.length).toBeGreaterThan(0);
+    for (const p of giants) {
+      const { reach } = giantSize(p.kind, `${p.key}:${p.x},${p.y}`);
+      for (let dy = -reach; dy <= reach; dy++)
+        for (let dx = -reach; dx <= reach; dx++) {
+          if (Math.hypot(dx, dy) > reach + 0.5) continue;
+          expect(p.x + dx).toBeGreaterThanOrEqual(0);
+          expect(p.x + dx).toBeLessThan(W);
+          expect(open(p.g[(p.y + dy) * W + p.x + dx])).toBe(true);
+        }
+    }
+  });
+
+  it('builds every giant in its own form, under the free-flying cars and inside its reach', () => {
+    for (const kind of Object.keys(GIANT_FORMS))
+      for (const seed of ['a', 'b', 'c']) {
+        const { height, reachCubes } = giantSize(kind, seed);
+        const cubes = giantVoxels(kind, seed);
+        expect(cubes.length).toBeGreaterThan(20);
+        expect(Math.min(...cubes.map((c) => c.y))).toBe(0);
+        expect(Math.max(...cubes.map((c) => c.y))).toBeLessThan(height);
+        expect(height * 0.5).toBeLessThanOrEqual(22); // blocks; free flyers start at 26
+        expect(cubes.every((c) => Math.max(Math.abs(c.x), Math.abs(c.z)) <= reachCubes + 1)).toBe(true);
+        expect(new Set(cubes.map((c) => `${c.x},${c.y},${c.z}`)).size).toBe(cubes.length);
+      }
+    expect(giantVoxels('oak', 'a')).toEqual(giantVoxels('oak', 'a'));
+  });
+
+  it('gives each biome its own trees and small plants, all of them buildable', () => {
+    for (const { trees, small } of Object.values(BIOMES))
+      for (const kind of [...trees, ...small]) expect(PLANT_KINDS).toContain(kind);
+    const kinds = new Set(all.map((p) => p.kind));
+    expect(kinds.size).toBeGreaterThan(10);
   });
 });

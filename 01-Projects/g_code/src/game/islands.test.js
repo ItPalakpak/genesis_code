@@ -10,6 +10,7 @@ import {
   describeIsland,
 } from './islands.js';
 import { streetLook } from './streetLook.js';
+import { WALK_THROUGH } from './space.js';
 import { PLANET_SIZES, planetSize, planetCities, PLANET_TYPE_NAMES } from './planetTypes.js';
 
 describe('islandVoxels', () => {
@@ -82,7 +83,7 @@ describe('dressIsland', () => {
 
   it("grows the street's own trees on a lush island", () => {
     const { look, plants } = dress('jungle');
-    const trees = plants.filter((p) => p.kind !== 'bush' && p.kind !== 'flowers');
+    const trees = plants.filter((p) => p.kind !== 'bush' && !WALK_THROUGH.has(p.kind));
     expect(trees.length).toBeGreaterThan(10);
     expect(trees.every((p) => look.trees.includes(p.kind))).toBe(true);
   });

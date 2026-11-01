@@ -817,7 +817,7 @@ const FEATURES = [
 export function parkFeatures(g, key, planted) {
   const out = [];
   g.forEach((cell, i) => {
-    if (cell.n !== NAMES.grass || planted.has(i) || cell.noFeature || cell.noPlant) return;
+    if (cell.n !== NAMES.grass || planted.has(i) || cell.noFeature || cell.noPlant || cell.crop) return;
     const roll = (hs(key + ':feature:' + i) % 1000) / 1000;
     const hit = FEATURES.find(([, upTo]) => roll < upTo);
     if (hit) out.push({ x: i % W, y: Math.floor(i / W), kind: hit[0] });

@@ -3,7 +3,7 @@ import { W, NAMES, gen } from './world.js';
 import { streetThrough } from './testStreets.js';
 import { state, hero, currentView } from './state.js';
 import { streetLook } from './streetLook.js';
-import { streetPlants, plantLook, LEAF_SHADES, PLANT_SIZES } from './space.js';
+import { streetPlants, plantLook, LEAF_SHADES, PLANT_SIZES, WALK_THROUGH } from './space.js';
 import { obstacles, lowObstacles } from './obstacles.js';
 import { makeCrowd, stepCrowd, spotOf } from './crowd.js';
 import { findPath, tileCost } from './paths.js';
@@ -36,8 +36,9 @@ describe('obstacles', () => {
     const plants = streetPlants(view.g, view.seed, view.look);
     for (const p of plants) {
       const i = p.y * W + p.x;
-      expect(solid.has(i)).toBe(p.kind !== 'flowers');
-      expect(tileCost(view, i)).toBe(p.kind === 'flowers' ? 1 : Infinity);
+      const soft = WALK_THROUGH.has(p.kind);
+      expect(solid.has(i)).toBe(!soft);
+      expect(tileCost(view, i)).toBe(soft ? 1 : Infinity);
       expect(tileCost(view, i, 'fly')).toBe(1); // flyers go over
     }
     for (const i of solid) expect(view.g[i].n).toBe(NAMES.grass);
