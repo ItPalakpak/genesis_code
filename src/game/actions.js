@@ -40,7 +40,7 @@ export function zoomIn() {
   if (cell.erased) return 'That realm was erased; there is nothing left to enter.';
   if (!canEnter(cell)) return 'That is a sun. Nothing can live inside it, so there is nothing to enter.';
   if (v.L === 1 && cell.n === NAMES.ocean) {
-    const civ = civLevel(state.root, state.path);
+    const civ = civLevel(state.root, state.path, state.realms);
     const key = realms.realmKey(state.root, state.path);
     if (oceanTileMode(v.g, p.x, p.y, key, civ) === 'abyss') {
       return 'That is the deep ocean abyss. Uncharted waters with no settlement to enter.';
@@ -225,9 +225,23 @@ export function addRealmOnTile(tile, input) {
 
 export function editRealmAt(path, input) {
   const before = realmPathName(path);
-  realms.editRealm(state, state.root, path, input);
+  const rebuilt = realms.editRealm(state, state.root, path, input);
+  const inside =
+    path.length <= state.path.length &&
+    realms.realmKey(state.root, state.path.slice(0, path.length)) === realms.realmKey(state.root, path);
+  if (rebuilt && inside) {
+    // the realm you stand in was rebuilt for its new civilization: stay where you are, out of any new tree
+    state.view = currentView();
+    const spot = clearSpot(state.view, hero.x, hero.y);
+    Object.assign(hero, { x: spot.x, y: spot.y, step: null });
+    state.controlled = hero;
+    state.selected = null;
+  }
   tell('world', null, null, { action: 'rename-realm', name: realmPathName(path), before });
-  return `The realm is now known as ${realmPathName(path)}.`;
+  const civ = civLabel(civLevel(state.root, path, state.realms));
+  return rebuilt
+    ? `${realmPathName(path)} now holds: ${civ}. Everything in it is made anew to match.`
+    : `The realm is now known as ${realmPathName(path)}.`;
 }
 
 // Erases a realm. If you are inside it (or it is the current realm), you are moved up to its parent map.
@@ -255,8 +269,9 @@ export function describeRealm(path) {
     name: realmPathName(path),
     desc: rec?.desc || '',
     layer: LAYERS[realms.TOP - path.length],
-    civ: civLabel(civLevel(state.root, path)),
-    civAbout: civAbout(civLevel(state.root, path)),
+    civ: civLabel(civLevel(state.root, path, state.realms)),
+    civAbout: civAbout(civLevel(state.root, path, state.realms)),
+    civSet: rec?.civ ?? 'random',
     erased: realms.isErased(state, state.root, path),
     edited: Boolean(rec),
   };

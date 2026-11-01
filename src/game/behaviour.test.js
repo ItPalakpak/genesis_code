@@ -136,6 +136,27 @@ describe('a living street', () => {
     expect(c.act.kind).toBe('idle');
   });
 
+  it('lands a flyer boxed in over a taken tile by flying on past the crowd to a free one', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.99); // nobody picks a fight
+    state.view.g = Array.from({ length: W * H }, () => beach);
+    const [c, ...rest] = state.view.npcs;
+    // the hero stands below the flyer in the corner; resting characters fill every tile beside it
+    const crowd = [
+      [1, 0],
+      [0, 1],
+      [1, 1],
+    ];
+    rest.forEach((o, i) => {
+      const [x, y] = crowd[i] ?? [30 + i, 20];
+      Object.assign(o, { x, y, step: null, hurt: 99, rel: 0, act: idle(0, () => 0) });
+    });
+    Object.assign(c, { ps: 'mana', rel: 0, hurt: 0, step: null, x: 0, y: 0 });
+    c.act = { ...flyTo(0, 0, 0), phase: 'cruise', until: 0 };
+    for (let k = 0; k < 20 && c.act.kind === 'fly'; k++) tick(1);
+    expect(c.act.kind).toBe('idle'); // it came down
+    expect([hero, ...rest].some((o) => o.x === c.x && o.y === c.y)).toBe(false); // on a tile of its own
+  });
+
   it('settles a fight after an exchange: the loser runs, then catches their breath', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.01); // free rivals side by side always fight
     const [a, b] = state.view.npcs.filter((n, i, all) => all.findIndex((m) => m.f !== n.f || n.f < 0) >= 0);

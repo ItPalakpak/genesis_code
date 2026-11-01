@@ -99,7 +99,7 @@ export function showHint(tile) {
   const t = v.g[tile.y * W + tile.x];
   const holder = holderAt(v, tile.x, tile.y);
   if (v.L === 1 && t.n === NAMES.ocean) {
-    const civ = civLevel(state.root, state.path);
+    const civ = civLevel(state.root, state.path, state.realms);
     const key = realmKey(state.root, state.path);
     const mode = oceanTileMode(v.g, tile.x, tile.y, key, civ);
     const claim = holder < 0 ? ' · unclaimed' : ' · held by ' + v.fac[holder].n;

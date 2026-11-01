@@ -31,7 +31,8 @@
 // characters on a city street may stand on a road where a lot or sidewalk was.
 // v19 has the same fields as v18; streets grew big and giant trees (wide trunks block the tiles round them), new
 // plant kinds and crop fields outside the cities (2026-11-01), so a v18 save's characters may stand in a field or
-// beside a trunk where open park was.
+// beside a trunk where open park was. A v19 realm record may also carry `civ` (a civilization the player set:
+// 'natural' or a level 0–5; game/civilization.js).
 import { TIERS, W, H, NPCS } from './world.js';
 import { checkCustom, decorate, MAX_CUSTOM, STATS } from './custom.js';
 import {
@@ -151,6 +152,7 @@ function readRealms(records, multiverses) {
     }
     if (text.name) clean.name = text.name;
     if (text.desc) clean.desc = text.desc;
+    if (text.civ !== undefined) clean.civ = text.civ;
     if (rec.deleted !== undefined) {
       if (rec.deleted !== true || !path.length) fail(what + ': only a realm below the top can be erased');
       clean.deleted = true;
