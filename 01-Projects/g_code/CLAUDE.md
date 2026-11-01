@@ -44,7 +44,7 @@ g_code/
 │  │  ├─ highways.js       # elevated highways, decks, gantries, interchange land; interchange.js = stack ramps; highwayTraffic.js = cars
 │  │  ├─ skyTraffic.js     # flying cars in sky lanes over the roads, Type II+ (second tier from Type III)
 │  │  ├─ fields.js         # crop fields (2×2…10×14) on rural park land of civilized streets; fieldBoxes = 3D crop per tile
-│  │  ├─ mountains.js      # horizon mountains: the planet's real ranges round a street as a layered ridged skyline past the fog
+│  │  ├─ mountains.js      # horizon mountains: the planet's real ranges round a street as a camera-centred panorama of layered peaks
 │  │  ├─ islands.js        # floating island shapes; where they float over planets and in street skies; dressIsland, describeIsland
 │  │  ├─ motion.js         # steps that take time (from, at, ticks, motion); paths.js = Dijkstra routes round buildings/water
 │  │  ├─ behaviour.js      # activities with phases: idle, walk (wade/swim/climb out, row), run+breath, fight, fly (takeoff/cruise/land)
@@ -97,7 +97,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider 0–3 (0 = paused). · 3D view (drag rotate, wheel zooms to the cursor, right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM). 561 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM). 560 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -216,14 +216,17 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - **Mountains (2026-11-02):** `withPeaks(g, seed)` (space.js, in buildView for planets) gives each mountain tile `h`
   6–13 by how many mountains surround it (range interiors highest, small wobble); `planetHeight` uses it, so standing,
   pins and trees agree. planet.js narrows layers above 6 by `peakShape` (own uneven pace per tile, tip 25%) and leans
-  the summit off centre (`lean`), snow from layer 10. Street horizon (`horizonMountains`, game/mountains.js): one
-  skyline on a polar grid, 360 slices × 4 `LAYERS` (165/195/225/255 tiles out, standing for 55–215 street tiles on the
-  planet, up to 14/10/6.5/4° high, haze 0.08–0.5). Height = blended mountain field (mountain tiles by `h`, hills 0.3)
-  × ridged noise (`ridges`, planet-wide, 4 octaves, ^1.6), so ranges join, summits and saddles vary and neighbours
-  agree. Bands: forest (rock on volcanic/desert) to a ragged tree line, rock, snow over a ragged snow line (no snow in
-  deserts). Columns are yawed boxes ignoring fog; `cutPastFog` (street.js) discards fogged fragments past the fog's
-  end so fogged land never hides them, and `horizonPlain` + `plainMesh` lay a hazy land ring (y 0.5, under all land
-  and water, 120–300 out) so they rise from land, not sky. Up to ~2.1k boxes, ~9 ms per street.
+  the summit off centre (`lean`), snow from layer 10. Street horizon (`horizonSkyline`, game/mountains.js, 2026-11-02 redesign after Rex's
+  reference pictures): a panorama like a sky, centred on the camera every frame (`panoramaGroup` in street.js,
+  `onBeforeRender` sets matrixWorld; radius 300, no depth, renderOrder -20.., far layers first), so ranges always sit
+  on the horizon at any camera height. Each mountain tile within 6 planet tiles raises 1–4 peaks + a foothill
+  (`tilePeaks`, seeded by the tile so neighbours agree) in its true direction; hills give gentle swells. Layers:
+  foothills ≤3°, near ≤13° (< 100 street tiles), middle ≤8° (< 180), far ≤5°, haze 0.12–0.56. Peaks: concave slopes,
+  own steepness each side, ridge roughness, sunlit vs shadowed side (`SUN` = daylight's azimuth), forest → ragged
+  tree line → rock → ragged snow line (blue-grey snow in shadow; deserts no snow; volcanic/desert rock to the foot).
+  Each range's foot runs to −10° fading into the sky colour, filling the haze below the horizon. `cutPastFog`
+  discards fogged fragments past the fog's end so the panorama shows there. 720 half-degree slices; ~5–10 ms per
+  street.
 - **Sky islands (2026-11-01):** street sky islands are big (radius 15–30, top 48–96, 50–140 out), random (stretch, lobes, depth,
   hills; buried cubes left out) and dressed by `dressIsland` from the street look (ground/park colours, planet rock, planet liquid,
   sandy rims by the sea, alpine snow, the street's plants). Their materials ignore fog. ~50k instances and 0.2–0.35 s more per

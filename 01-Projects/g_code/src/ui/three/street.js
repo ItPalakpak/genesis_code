@@ -43,7 +43,7 @@ import { highwayGroup } from './highway.js';
 import { horizonGroup } from './horizon.js';
 import { boxMeshes } from './rails.js';
 import { farLand, farKeep } from '../../game/farLand.js';
-import { horizonMountains, horizonPlain } from '../../game/mountains.js';
+import { horizonSkyline, SLICES } from '../../game/mountains.js';
 import { parkingBoxes } from '../../game/parking.js';
 import { skyGroup } from './sky.js';
 import { elevatedLines, stationFootprints } from '../../game/elevated.js';
@@ -371,23 +371,48 @@ function addStreet(blocks, view, seed, civ, live = false, open = new Set()) {
   return { tops, movers: structures.flatMap((s) => s.movers), lights: roads.lights };
 }
 
-// The hazy plain under the horizon ranges (game/mountains.js horizonPlain): a flat ring shading from `near` at its
-// inner edge to `far` at its outer edge, ignoring fog.
-function plainMesh(plain) {
-  const geometry = new THREE.RingGeometry(plain.inner, plain.outer, 96, 6);
-  const [near, far] = [new THREE.Color(plain.near), new THREE.Color(plain.far)];
-  const at = geometry.attributes.position;
-  const colours = [];
-  for (let i = 0; i < at.count; i++) {
-    const t = (Math.hypot(at.getX(i), at.getY(i)) - plain.inner) / (plain.outer - plain.inner);
-    const c = near.clone().lerp(far, Math.min(1, t * 1.6));
-    colours.push(c.r, c.g, c.b);
-  }
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
-  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
-  mesh.rotation.x = -Math.PI / 2;
-  mesh.position.y = plain.y;
-  return mesh;
+// The mountain panorama (game/mountains.js horizonSkyline): one mesh per layer, a ring of flat-coloured quads (half a
+// degree each, the foot shading up out of the sky colour) PANORAMA tiles round the camera. Like a sky it moves with
+// the camera, so the ranges stay on the horizon at any height; drawn first, far layers before near, without depth,
+// so everything in the world stands in front of it.
+const PANORAMA = 300; // inside the camera's far limit (400)
+function panoramaGroup(skyline) {
+  const group = new THREE.Group();
+  const step = (2 * Math.PI) / SLICES;
+  const lift = (deg) => PANORAMA * Math.tan((deg * Math.PI) / 180);
+  skyline.forEach((layer, i) => {
+    const positions = [],
+      colours = [];
+    for (const slice of layer.slices) {
+      const [a0, a1] = [slice.angle - step / 2, slice.angle + step / 2];
+      const [x0, z0, x1, z1] = [Math.cos(a0), Math.sin(a0), Math.cos(a1), Math.sin(a1)].map(
+        (v) => v * PANORAMA,
+      );
+      for (const band of slice.bands) {
+        const [y0, y1] = [lift(band.from), lift(band.to)];
+        const top = new THREE.Color(band.c),
+          bottom = new THREE.Color(band.low ?? band.c);
+        positions.push(x0, y0, z0, x1, y0, z1, x1, y1, z1, x0, y0, z0, x1, y1, z1, x0, y1, z0);
+        for (const c of [bottom, bottom, top, bottom, top, top]) colours.push(c.r, c.g, c.b);
+      }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
+    const material = new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      fog: false,
+      depthWrite: false,
+      depthTest: false,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.renderOrder = -20 + i;
+    mesh.frustumCulled = false;
+    mesh.onBeforeRender = (renderer, scene, camera) => mesh.matrixWorld.makeTranslation(camera.position);
+    group.add(mesh);
+  });
+  return group;
 }
 
 // Past the fog's far end the land is all sky colour, the same as the background; it is cut away there instead of
@@ -619,13 +644,8 @@ export function buildStreet(view, seed, { around: listAround = () => [], civ = 0
   const rows = view.g.length / W;
   const far = new THREE.Group();
   boxMeshes(far, farBoxes, rows);
-  // the planet's mountain ranges on the horizon, out past the fog, which leaves them clear (see cutPastFog)
-  const peaks = new THREE.Group();
-  const ranges = horizonMountains(view.seed, look, rows);
-  boxMeshes(peaks, ranges, rows);
-  for (const o of peaks.children) o.material.fog = false;
-  if (ranges.length) peaks.add(plainMesh(horizonPlain(look)));
-  far.add(peaks);
+  // the planet's mountain ranges on the horizon, seen where the land past the fog is cut away (see cutPastFog)
+  far.add(panoramaGroup(horizonSkyline(view.seed, look)));
   const islands = skyIslandGroup(seed, look);
   world.add(
     far,
