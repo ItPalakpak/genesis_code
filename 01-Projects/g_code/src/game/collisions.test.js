@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { gen, W, H, roadStart } from './world.js';
+import { gen, W, H, NAMES, roadStart } from './world.js';
 import { streetThrough } from './testStreets.js';
-import { streetLook } from './streetLook.js';
-import { makeTraffic, stepTraffic, streetSpot, regionOf, VEHICLES } from './traffic.js';
+import { streetLook, dressStreet, seaField } from './streetLook.js';
+import { makeTraffic, stepTraffic, streetSpot, regionOf, rampFoot, VEHICLES } from './traffic.js';
 import { streetHighways, interchangeLand } from './highways.js';
 import { makeHighwayTraffic, stepHighway, highwaySpot } from './highwayTraffic.js';
 
@@ -97,4 +97,71 @@ describe('vehicles never drive through each other', () => {
       expect(touching(tr.vehicles.filter((v) => !v.off).map(deckBody))).toEqual([]);
     }
   }, 30000);
+});
+
+describe('ramps that come down at a crossing road', () => {
+  // road/planet/19,5: a highway ends at the coast and comes down into a crossing's box, two lanes down and two up
+  // (testStreets-style search: the first street on this planet whose ramp feet stand in a junction box)
+  const KEY = 'road/planet/19,5';
+  const planet = gen(1, 'road/planet');
+  const sea = seaField(planet);
+  const dressed = (key) => {
+    const [px, py] = key
+      .slice(key.lastIndexOf('/') + 1)
+      .split(',')
+      .map(Number);
+    const look = streetLook(key, 'earthlike', planet[py * W + px].n);
+    return interchangeLand(dressStreet(gen(0, key), key, look, sea), key, look, 1);
+  };
+
+  it('lets drivers come down and turn left or right, and drivers turn onto the ramps going up', () => {
+    const g = dressed(KEY);
+    const ground = makeTraffic(g, KEY, 1, regionOf({ g, seed: KEY }, near(KEY, 1, dressed)));
+    const tr = makeHighwayTraffic(streetHighways(g, KEY, 1), KEY);
+    const downs = tr.hw.ramps.filter((r) => r.ground).map((r) => rampFoot(ground, r.ground));
+    const ups = tr.hw.ramps.filter((r) => r.fromGround).map((r) => rampFoot(ground, r.fromGround));
+    expect(downs.length).toBe(2);
+    expect(ups.length).toBe(2);
+    for (const foot of [...downs, ...ups]) expect(foot.j).toBeTruthy(); // in the crossing's box
+    const axisOf = (v) => ground.lanes[v.lane].axis;
+    const landed = new Map(); // ground vehicle -> the axis it came down on
+    const history = new Map(); // ground vehicle -> the axes it drove along (two minutes back)
+    let turnedOff = 0,
+      wentUp = 0,
+      turnedUp = 0;
+    for (let t = 0; t < 400; t += 0.1) {
+      const before = new Map(ground.vehicles.map((v) => [v, { off: v.off, lane: v.lane, p: v.p }]));
+      stepTraffic(ground, t, 0.1);
+      stepHighway(tr, 0.1, ground);
+      for (const v of ground.vehicles) {
+        const was = before.get(v);
+        if (v.off || v.parked) {
+          // went up: it stood at a ramp's foot and left the roads
+          if (was && !was.off && ups.some((f) => f.li === was.lane && Math.abs(was.p - f.p) <= 0.2)) {
+            wentUp++;
+            if ((history.get(v) ?? []).some((axis) => axis !== ground.lanes[was.lane].axis)) turnedUp++;
+          }
+          history.delete(v);
+          continue;
+        }
+        if ((!was || was.off) && downs.some((f) => f.li === v.lane && Math.abs(v.p - f.p) < 0.01))
+          landed.set(v, axisOf(v));
+        if (landed.has(v) && landed.get(v) !== axisOf(v)) {
+          turnedOff++;
+          landed.delete(v);
+        }
+        history.set(v, [...(history.get(v) ?? []), axisOf(v)].slice(-1200));
+      }
+      const bodies = [
+        ...ground.vehicles.filter((v) => !v.off).map((v) => groundBody(ground, v)),
+        ...tr.vehicles.filter((v) => !v.off).map(deckBody),
+      ];
+      expect(touching(bodies)).toEqual([]);
+    }
+    expect(turnedOff).toBeGreaterThan(0);
+    expect(wentUp).toBeGreaterThan(0);
+    expect(turnedUp).toBeGreaterThan(0);
+    expect(g.length).toBe(W * H);
+    expect(g.some((cell) => cell.n === NAMES.road)).toBe(true);
+  }, 60000);
 });

@@ -4,7 +4,7 @@ import { planetCityClusters } from './planetTypes.js';
 import { TRAIL, streetLook, dressStreet, seaField } from './streetLook.js';
 import { streetPlants } from './space.js';
 import { parkFeatures } from './structures.js';
-import { makeTraffic, handOver } from './traffic.js';
+import { makeTraffic, stepTraffic, rampFoot, landFromRamp } from './traffic.js';
 import {
   streetHighways,
   interchangeLand,
@@ -289,6 +289,7 @@ describe('highway traffic', () => {
     expect(tr.vehicles.length).toBeGreaterThan(5);
     expect(tr.vehicles.some((v) => v.type === 'bicycle')).toBe(false);
     for (let t = 0; t < 120; t += 0.1) {
+      stepTraffic(ground, t, 0.1);
       stepHighway(tr, 0.1, ground);
       for (const v of tr.vehicles) {
         if (v.off) continue;
@@ -305,6 +306,7 @@ describe('highway traffic', () => {
     const { tr, ground } = setup();
     const parts = new Set();
     for (let t = 0; t < 300; t += 0.1) {
+      stepTraffic(ground, t, 0.1);
       stepHighway(tr, 0.1, ground);
       for (const v of tr.vehicles) if (!v.off && v.path.kind === 'ramp') parts.add(v.path.part);
     }
@@ -315,6 +317,7 @@ describe('highway traffic', () => {
     const { tr, ground } = setup();
     const last = new Map();
     for (let t = 0; t < 300; t += 0.1) {
+      stepTraffic(ground, t, 0.1);
       stepHighway(tr, 0.1, ground);
       for (const v of tr.vehicles) if (v.off || v.v > 0.1) last.set(v, t);
     }
@@ -334,9 +337,11 @@ describe('ground links', () => {
       const [x, y] = axis === 'ns' ? [across, along] : [along, across];
       if (x < 0 || y < 0 || x >= W || y >= rows) continue; // this helix's foot is on a neighbouring street
       expect(g[Math.floor(y) * W + Math.floor(x)].n).toBe(NAMES.road);
+      const foot = rampFoot(ground, down.ground);
+      expect(ground.lanes[foot.li].dir).toBe(down.ground.dir);
       const waiting = ground.vehicles.find((v) => !v.off);
       waiting.off = true; // make room: a vehicle waiting off the street
-      if (handOver(ground, down.ground, waiting.type)) joined++;
+      if (landFromRamp(ground, foot, waiting.type)) joined++;
     }
     expect(joined).toBeGreaterThan(0);
   });
@@ -492,6 +497,7 @@ describe('all 4 spiral supporting pillars and coastal highway curves / T-interch
         const tr = makeHighwayTraffic(hw, key);
         const ground = makeTraffic(land, key, 1);
         for (let t = 0; t < 40; t += 0.1) {
+          stepTraffic(ground, t, 0.1);
           stepHighway(tr, 0.1, ground);
           for (const v of tr.vehicles) {
             if (!v.off && v.path.kind === 'ramp' && !v.path.crossing) rampedVehiclesSeen++;

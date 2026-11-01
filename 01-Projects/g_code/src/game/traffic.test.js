@@ -19,7 +19,8 @@ import {
   regionOf,
   streetSpot,
   carryOver,
-  handOver,
+  rampFoot,
+  landFromRamp,
   route,
   busyTiles,
   vehicleBoxes,
@@ -330,7 +331,7 @@ describe('traffic over a street and its neighbours', () => {
     expect(ownInShared).toEqual([]);
   });
 
-  it('hands highway vehicles to the ground in street tiles, wherever the street sits in the area', () => {
+  it('lands vehicles coming down a ramp in street tiles, wherever the street sits in the area', () => {
     const { view, area } = areaAround(KEYS[0]);
     const traffic = makeTraffic(view.g, view.seed, 1, area);
     traffic.vehicles[0].off = true;
@@ -338,9 +339,9 @@ describe('traffic over a street and its neighbours', () => {
       (l) => l.axis === 'ns' && l.tile >= W && l.tile < 2 * W && l.open[H + 10],
     );
     const link = { axis: 'ns', dir: lane.dir, across: lane.tile - W + 0.5, along: 10.5 };
-    const joined = handOver(traffic, link, traffic.vehicles[0].type);
-    expect(joined).toBe(true);
-    const v = traffic.vehicles[0];
+    const joined = landFromRamp(traffic, rampFoot(traffic, link), traffic.vehicles[0].type);
+    expect(joined).toBe(traffic.vehicles[0]); // the vehicle waiting off the street takes its place
+    const v = joined;
     expect(v.off).toBe(false);
     const s = streetSpot(traffic, v);
     expect(Math.floor(s.x)).toBe(Math.floor(link.across));
