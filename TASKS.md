@@ -30,6 +30,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] City highways: 6 lanes (3 each way) through city streets with diverge/merge connectors and a wider deck, kept clear of interchanges; streets agree at seams; no overlaps or pop-ins in a 5×5 network; ADR 0011; 517 tests (2026-11-01)
 - [x] No pop-ins (5x5 road/sky traffic, far-bay returns, helix waits, highway network street to street); people never overlap each other or vehicles (one per tile, crowd spacing/keep-right/corner zones, turn yields, 2-tile bays); 505 tests (2026-10-31)
 - [x] Car parks (some lots paved, bay lines in 2D/3D, save v17) and cars that park, wait, pull out and drive planned routes to another car park; 497 tests (2026-10-30)
 - [x] Road traffic over the street + 8 neighbours (cars drive on into the next street; kept when walking next door); no road stubs inside blocks (trimmed to verges, save v16); 490 tests (2026-10-30)
