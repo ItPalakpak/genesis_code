@@ -477,6 +477,11 @@ function drawHighways(ctx) {
             lineRect(ctx, line, zFrom, zTo, centre - MAIN_HALF.zone, centre + MAIN_HALF.zone);
           }
         }
+        // six lanes through city streets
+        for (const [a, b] of layer.road.spans ?? []) {
+          const [zFrom, zTo] = [Math.max(from, a), Math.min(to, b)];
+          if (zTo > zFrom) lineRect(ctx, line, zFrom, zTo, centre - MAIN_HALF.zone, centre + MAIN_HALF.zone);
+        }
       }
       ctx.fillStyle = HIGHWAY_COLOURS.barrier;
       lineRect(ctx, line, from, to, centre - 0.06, centre + 0.06);
@@ -489,7 +494,7 @@ function drawHighways(ctx) {
     for (const v of vehicles) {
       if (v.off) continue;
       const onThis = layer.road
-        ? v.path.kind === 'main' &&
+        ? (v.path.kind === 'main' || v.path.city) &&
           v.path.road === layer.road.road &&
           (v.path.dir[0] === 0) === (layer.road.axis === 'ns')
         : v.path === layer.ramp;
