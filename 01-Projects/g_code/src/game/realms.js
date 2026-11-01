@@ -10,6 +10,7 @@ import { trimRoadStubs } from './roads.js';
 import { addCarParks } from './parking.js';
 import { addFields } from './fields.js';
 import { clearSpot } from './obstacles.js';
+import { withPeaks } from './space.js';
 import { streetLook, dressStreet, seaField, wildStreet, tagLiquid } from './streetLook.js';
 import { civLevel, isCivSetting } from './civilization.js';
 import { factionsFor, linkParents } from './factions.js';
@@ -172,7 +173,7 @@ export function buildView(world, root, path) {
     const own = seed.includes('@gen');
     view.g = trimRoadStubs(g, seed, look, own ? null : (dx, dy) => groundBeside(world, root, path, dx, dy));
   }
-  if (view.L === 1) view.g = tintPlanet(view.g, planetType(key));
+  if (view.L === 1) view.g = withPeaks(tintPlanet(view.g, planetType(key)), seed);
   view.baseG = view.g;
   decorate(world, view, root, path);
   view.name = realmName(world, root, path);

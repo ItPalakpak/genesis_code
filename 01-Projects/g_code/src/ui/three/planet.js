@@ -19,6 +19,7 @@ import {
   globeSurface,
   planetPlants,
   snowCap,
+  PEAK_MIN,
   planetClouds,
 } from '../../game/space.js';
 import { SOIL, tileVariant } from '../../game/pixelPatterns.js';
@@ -44,11 +45,17 @@ const TOWER_WIDTH = 0.3; // share of the tile
 const v3 = (p) => new THREE.Vector3(p.x, p.y, p.z);
 
 // A unit box turned so its top faces `up`, stretched to one tile of the globe at radius r.
-function globeBlock(m, x, y, r) {
+function globeBlock(m, x, y, r, narrow = 1) {
   const { lat } = globeAngles(x, y);
   const { up, east, north } = tileFrame(x, y);
   m.makeBasis(east, up, north);
-  m.scale(new THREE.Vector3((2 * Math.PI * r * Math.cos(lat)) / W, GLOBE_LAYER, (Math.PI * r) / H));
+  m.scale(
+    new THREE.Vector3(
+      (2 * Math.PI * r * Math.cos(lat) * narrow) / W,
+      GLOBE_LAYER,
+      (Math.PI * r * narrow) / H,
+    ),
+  );
   return m.setPosition(up.multiplyScalar(r));
 }
 
@@ -229,6 +236,11 @@ function clouds(seed, [colour, opacity]) {
   return puffs;
 }
 
+// A tall mountain's layers above the usual six step in toward a peak, snowy from the snow line up.
+const PEAK_STEP = 0.1;
+const PEAK_TIP = 0.3;
+const SNOW_LINE = 10;
+
 export function buildPlanet(view, seed, { civ = 0 } = {}) {
   const typeName = planetType(seed);
   const type = PLANET_TYPES[typeName];
@@ -244,9 +256,12 @@ export function buildPlanet(view, seed, { civ = 0 } = {}) {
     for (let level = 0; level < col.h; level++) {
       const isTile = level === col.h - 1 || col.n === NAMES.mtn; // mountains are rock all the way down
       const r = GLOBE_R + (level + 0.5) * GLOBE_LAYER; // the column's top ends at globeSurface()
-      const snowy = col.n === NAMES.mtn && level === col.h - 1 && snowCap(seed, col.x, col.y);
+      const peak = col.n === NAMES.mtn && level >= PEAK_MIN;
+      const snowy =
+        col.n === NAMES.mtn && ((level === col.h - 1 && snowCap(seed, col.x, col.y)) || level >= SNOW_LINE);
       const [name, colour] = snowy ? [NAMES.ice, snow] : isTile ? [col.n, col.c] : [SOIL, ''];
-      blocks.add(name, colour, variant, globeBlock(m, col.x, col.y, r), tile);
+      const narrow = peak ? Math.max(PEAK_TIP, 1 - (level - PEAK_MIN + 1) * PEAK_STEP) : 1;
+      blocks.add(name, colour, variant, globeBlock(m, col.x, col.y, r, narrow), tile);
     }
   }
   addCity(blocks, view, city, civ);

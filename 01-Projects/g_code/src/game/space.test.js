@@ -47,6 +47,9 @@ import {
   giantVoxels,
   plantLook,
   biomeLook,
+  withPeaks,
+  PEAK_MIN,
+  PEAK_MAX,
 } from './space.js';
 
 const SEED = '12,8/25,14/19,9/23,12/20,13';
@@ -527,5 +530,46 @@ describe('vegetation variety', () => {
       for (const kind of [...trees, ...small]) expect(PLANT_KINDS).toContain(kind);
     const kinds = new Set(all.map((p) => p.kind));
     expect(kinds.size).toBeGreaterThan(10);
+  });
+});
+
+describe('planet mountains', () => {
+  const maps = Array.from({ length: 30 }, (_, i) => ({ seed: 'peaks' + i, g: gen(1, 'peaks' + i) }));
+  const peaked = maps.map(({ seed, g }) => ({ g, p: withPeaks(g, seed) }));
+  const mountains = peaked.flatMap(({ g, p }) =>
+    p.map((cell, i) => ({ cell, i, g })).filter(({ cell }) => cell.n === NAMES.mtn),
+  );
+  const around = (g, i) => {
+    const x = i % W,
+      y = Math.floor(i / W);
+    let n = 0;
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++)
+        if ((dx || dy) && g[(y + dy) * W + ((x + dx + W) % W)]?.n === NAMES.mtn) n++;
+    return n;
+  };
+
+  it('gives every mountain its own height, 6 to 13 layers, and leaves other tiles alone', () => {
+    expect(mountains.length).toBeGreaterThan(50);
+    for (const { cell } of mountains) {
+      expect(planetHeight(cell)).toBeGreaterThanOrEqual(PEAK_MIN);
+      expect(planetHeight(cell)).toBeLessThanOrEqual(PEAK_MAX);
+    }
+    expect(new Set(mountains.map(({ cell }) => cell.h)).size).toBeGreaterThan(5);
+    for (const { g, p } of peaked) p.forEach((cell, i) => cell.n !== NAMES.mtn && expect(cell).toBe(g[i]));
+    expect(withPeaks(maps[0].g, maps[0].seed)).toEqual(peaked[0].p);
+  });
+
+  it('raises the peaks inside a range above the ridges at its edge', () => {
+    const mean = (list) => list.reduce((s, { cell }) => s + cell.h, 0) / list.length;
+    const inner = mountains.filter(({ g, i }) => around(g, i) === 8);
+    const edge = mountains.filter(({ g, i }) => around(g, i) <= 2);
+    expect(inner.length).toBeGreaterThan(5);
+    expect(mean(inner)).toBeGreaterThan(mean(edge) + 3);
+  });
+
+  it('reads a mountain without a height, or a changed tile, at the usual height', () => {
+    expect(planetHeight({ n: NAMES.mtn })).toBe(PEAK_MIN);
+    expect(planetHeight({ n: NAMES.forest, h: 12 })).toBe(3);
   });
 });

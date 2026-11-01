@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { gen, NAMES, P } from './world.js';
 import { PLANET_TYPES, PLANET_TYPE_NAMES, planetType, tintPlanet, oceanTileMode } from './planetTypes.js';
 import { ORIGINAL, buildView } from './realms.js';
+import { withPeaks } from './space.js';
 
 const PLANET_TILES = [NAMES.ocean, NAMES.sand, NAMES.forest, NAMES.hills, NAMES.mtn, NAMES.ice];
 const hex = /^#[0-9a-f]{6}$/i;
@@ -72,7 +73,8 @@ describe('tintPlanet', () => {
       { x: 23, y: 12 },
     ];
     const view = buildView(world, ORIGINAL, path);
-    expect(view.g).toEqual(tintPlanet(gen(1, '12,8/25,14/19,9/23,12'), planetType('12,8/25,14/19,9/23,12')));
+    const key = '12,8/25,14/19,9/23,12';
+    expect(view.g).toEqual(withPeaks(tintPlanet(gen(1, key), planetType(key)), key));
   });
 });
 

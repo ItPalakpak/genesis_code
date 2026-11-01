@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { keyP, mk, W, NAMES } from './world.js';
+import { withPeaks } from './space.js';
 import {
   ORIGINAL,
   KINDS,
@@ -155,7 +156,8 @@ describe('realms on a map', () => {
   });
 
   it('keeps generated maps untouched when nothing is edited', () => {
-    expect(buildView(freshWorld(), ORIGINAL, START).g).toEqual(mk(1, keyP(START)).g);
+    // an earthlike planet: generated tiles, the mountains only given their heights
+    expect(buildView(freshWorld(), ORIGINAL, START).g).toEqual(withPeaks(mk(1, keyP(START)).g, keyP(START)));
   });
 });
 
