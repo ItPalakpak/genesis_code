@@ -16,6 +16,7 @@ const GAP = 0.6;
 const DENSITY = 1 / 6;
 const LEAVE = 0.4; // share of drivers who take a ramp at the interchange ahead
 const BACK_IN = 0.5; // chances a second that a vehicle off the street comes back in
+const FOOT_WAIT = 100; // steps (10 s) a vehicle waits at a helix's foot for room on the road below
 const MAX_DT = 0.1;
 const TOP_SPEED = 1.6; // a highway lets vehicles go this much faster than in town
 
@@ -127,10 +128,15 @@ function advance(tr, v, moved, ground) {
   const { merge, kind } = v.path;
   if (v.branch && fits(tr, v.branch, 0, v.len, v)) put(v, v.branch, over);
   else if (merge && fits(tr, merge.lane, merge.at, v.len, v)) put(v, merge.lane, merge.at + over);
-  else if (kind === 'main' || v.path.ground || (!merge && !v.branch)) {
-    if (v.path.ground && ground) handOver(ground, v.path.ground, v.type); // carries on along the road below
-    v.off = true;
-  } else v.s = v.path.length; // wait at the ramp's end
+  else if (v.path.ground) {
+    // the helix's foot: on along the road below once there is room there, else wait at the ramp's end
+    const joined = ground ? handOver(ground, v.path.ground, v.type) : false;
+    v.footWait = joined === null ? (v.footWait ?? 0) + 1 : 0;
+    if (joined === null && v.footWait < FOOT_WAIT)
+      v.s = v.path.length; // the road below is full right now
+    else v.off = true; // joined it, its foot is on another street's map, or it waited too long
+  } else if (kind === 'main' || (!merge && !v.branch)) v.off = true;
+  else v.s = v.path.length; // wait at the ramp's end
 }
 
 function comeBack(tr, v, step, ground = null) {
@@ -152,14 +158,7 @@ function comeBack(tr, v, step, ground = null) {
     }
   }
   if (v.r() >= BACK_IN * step) return;
-  if (upRamps.length && v.r() < 0.3) {
-    const ramp = upRamps[Math.floor(v.r() * upRamps.length)];
-    if (fits(tr, ramp, 0, v.len + GAP, v)) {
-      put(v, ramp, 0);
-      v.v = ramp.speed * 0.8;
-      return;
-    }
-  }
+  // (up-ramps only take vehicles that drive onto them from the road below, above: nobody appears at their foot)
   if (!tr.hw.lanes.length) return;
   const lane = tr.hw.lanes[Math.floor(v.r() * tr.hw.lanes.length)];
   const s = -v.len / 2;

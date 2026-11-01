@@ -137,27 +137,30 @@ const isWaterStreet = (g) => g.filter((cell) => cell.n === NAMES.water).length >
 
 const OFF_MAP = { n: 'void', c: '#000000' }; // where a neighbouring street is missing (past a pole, erased)
 
-// The street and its neighbours as one map for the traffic: { g, cols, frame, origin, street }. `neighbours` are
-// [{ dx, dy, view }] (realms.js neighbourStreets, ring 1); a missing one is no road, so traffic turns round there.
-export function regionOf(view, neighbours) {
-  const cols = W * 3,
-    rows = H * 3;
+// The street and its neighbours as one map for the traffic: { g, cols, frame, origin, street, rings }. `neighbours`
+// are [{ dx, dy, view }] (realms.js neighbourStreets) out to `rings` streets each way; a missing one is no road, so
+// traffic turns round there. The game uses two rings, so vehicles only come and go at the outer edge, in the haze.
+export function regionOf(view, neighbours, rings = 1) {
+  const cols = W * (2 * rings + 1),
+    rows = H * (2 * rings + 1);
   const g = new Array(cols * rows).fill(OFF_MAP);
   const place = (dx, dy, street) =>
     street.forEach((cell, i) => {
-      const x = (i % W) + (dx + 1) * W,
-        y = Math.floor(i / W) + (dy + 1) * H;
+      const x = (i % W) + (dx + rings) * W,
+        y = Math.floor(i / W) + (dy + rings) * H;
       g[y * cols + x] = cell;
     });
   place(0, 0, view.g);
-  for (const n of neighbours) place(n.dx, n.dy, n.view.g);
+  for (const n of neighbours)
+    if (Math.max(Math.abs(n.dx), Math.abs(n.dy)) <= rings) place(n.dx, n.dy, n.view.g);
   const frame = streetFrame(view.seed);
   return {
     g,
     cols,
-    frame: { ...frame, gx0: frame.gx0 - W, gy0: frame.gy0 - H },
-    origin: [W, H],
+    frame: { ...frame, gx0: frame.gx0 - rings * W, gy0: frame.gy0 - rings * H },
+    origin: [rings * W, rings * H],
     street: view.g,
+    rings,
   };
 }
 
@@ -170,6 +173,7 @@ export function makeTraffic(g, seed, civ, area = null) {
   const frame = area?.frame ?? streetFrame(seed);
   const lanes = buildLanes(area?.g ?? g, frame, area?.cols ?? W);
   const traffic = { lanes, vehicles: [], origin: area?.origin ?? [0, 0], gx0: frame.gx0, gy0: frame.gy0 };
+  traffic.rings = area?.rings ?? 0;
   traffic.turns = lanes.map((lane) => turnsFrom(traffic, lane));
   traffic.parks = parksOn(traffic, carParks(area?.g ?? g, area?.cols ?? W, frame));
   const r = rng(hs(seed + ':traffic'));
@@ -272,6 +276,7 @@ function arrive(traffic, v, t) {
 
 // A parked car whose time is up pulls out at a gate of its car park, with room on the lane, and sets off to the next.
 function leave(traffic, v, t) {
+  if (v.parked.until === null) v.parked.until = t + DWELL[0] + v.r() * (DWELL[1] - DWELL[0]); // just parked far off
   if (t < v.parked.until) return;
   const { park } = v.parked;
   const gate = park.gates[Math.floor(v.r() * park.gates.length)];
@@ -527,7 +532,26 @@ function advance(traffic, v, moved, people = []) {
     }
   }
   v.p += moved;
-  if (v.p - v.len / 2 >= lane.length) v.off = true;
+  if (v.p - v.len / 2 >= lane.length) goOff(traffic, v);
+}
+
+// A vehicle that has driven off the map: one that parks takes a free bay in the outermost ring of streets (far off,
+// in the haze) and later pulls out from there; anything else waits off the map and drives back in at its edge.
+function goOff(traffic, v) {
+  const ring = (bay) =>
+    Math.max(
+      Math.abs(Math.floor(bay.x / W) - traffic.rings),
+      Math.abs(Math.floor(bay.y / H) - traffic.rings),
+    );
+  if (PARKS.has(v.type))
+    for (const park of traffic.parks ?? []) {
+      const bay = park.bays.find((b) => ring(b) === traffic.rings && !bayTaken(traffic, b));
+      if (bay) {
+        Object.assign(v, { off: false, parked: { bay, park, until: null }, trip: null, plan: null, v: 0 });
+        return;
+      }
+    }
+  v.off = true;
 }
 
 // At the end of a road: turn round into the other lane, or, with no room there, leave the street.
@@ -538,9 +562,10 @@ function turnRound(traffic, v) {
   const opp = oppositeOf(traffic, lane);
   const back = lane.length - v.p;
   if (opp >= 0 && traffic.lanes[opp].open[Math.floor(back)] && fits(traffic, opp, back, v.len, v))
-    Object.assign(v, { lane: opp, p: back, v: 0, plan: null });
-  else v.off = true;
+    Object.assign(v, { lane: opp, p: back, v: 0, plan: null, stuck: 0 });
+  else if ((v.stuck = (v.stuck ?? 0) + 1) > STUCK_STEPS) goOff(traffic, v); // waited long: taken off quietly
 }
+const STUCK_STEPS = 300; // steps (30 s) a vehicle waits at a road's end for room to turn round
 
 // A vehicle off the street now and then drives in again at the start of a lane that has room for it.
 function comeBack(traffic, v, step) {
@@ -561,7 +586,8 @@ function shifted(traffic, link) {
 
 // A vehicle coming down a highway ramp joins the street's traffic: on the ground lane running `dir` (+1 / −1)
 // along `axis` at map coordinate `across`, at `along`. It takes the place of a vehicle of the same type waiting off
-// the street, so the views' vehicle counts stay as they were. Returns whether it could join.
+// the street, so the views' vehicle counts stay as they were. Returns true when it joined, null when the lane is
+// there but has no room yet (wait), false when this traffic has no such lane (the foot is off its map).
 export function handOver(traffic, link, type) {
   const { axis, dir, across, along } = shifted(traffic, link);
   const openAt = (l, pos) => {
@@ -587,10 +613,17 @@ export function handOver(traffic, link, type) {
   const lane = traffic.lanes[li];
   const p = travel(lane, alongCoord);
   if (p < 0 || p >= lane.length || !lane.open[Math.floor(p)]) return false;
-  const v =
+  let v =
     traffic.vehicles.find((o) => o.off && o.type === type) ??
     traffic.vehicles.find((o) => o.off && o.type !== 'bicycle');
-  if (!v || !fits(traffic, li, p, v.len, v)) return false;
+  if (!v) {
+    // nobody waiting off the map to take over: the vehicle coming down joins as a new one
+    v = newVehicle(type, Math.random, hs(`handover:${traffic.vehicles.length}:${along}`));
+    v.off = true;
+    if (!fits(traffic, li, p, v.len, v)) return null;
+    traffic.vehicles.push(v);
+  }
+  if (!fits(traffic, li, p, v.len, v)) return null;
   Object.assign(v, { lane: li, p, v: v.top / 2, off: false, plan: null });
   return true;
 }

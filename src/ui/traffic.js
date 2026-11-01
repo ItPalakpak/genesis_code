@@ -82,8 +82,13 @@ function nextDoor(before, path) {
 }
 
 // The road traffic over the street and its neighbours; the cars of the area just left carry on where they are.
-function areaTraffic(view, civ, before) {
-  const area = regionOf(view, neighbourStreets(state, state.root, state.path, 1));
+// The street and two rings of neighbours: road and flying traffic both come and go only at its edge, in the haze.
+function areaOf(view) {
+  const near = [1, 2].flatMap((ring) => neighbourStreets(state, state.root, state.path, ring));
+  return regionOf(view, near, 2);
+}
+
+function areaTraffic(view, civ, area, before) {
   const traffic = makeTraffic(view.g, view.seed, civ, area);
   return before && nextDoor(before.path, state.path) ? carryOver(before.traffic, traffic) : traffic;
 }
@@ -95,13 +100,14 @@ export function liveTraffic() {
   const now = performance.now();
   if (live?.view !== view) {
     const civ = civLevel(state.root, state.path);
+    let area;
     live = {
       view,
       path: state.path.map(({ x, y }) => ({ x, y })),
-      traffic: areaTraffic(view, civ, live),
+      traffic: areaTraffic(view, civ, (area = areaOf(view)), live),
       crowd: makeCrowd(view.g, view.seed, civ, lowObstacles(view)),
       highway: makeHighwayTraffic(streetHighways(view.g, view.seed, civ), view.seed),
-      sky: makeSkyTraffic(view.g, view.seed, civ),
+      sky: makeSkyTraffic(view.g, view.seed, civ, area),
       t: live?.t ?? 0, // the lights carry on too, so cars carried over meet the same signals
       last: now,
     };
