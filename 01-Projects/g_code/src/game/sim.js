@@ -109,23 +109,32 @@ function pickGoal(c) {
 
 // Whether a flyer coming down here would land on someone, or on a vehicle or passer-by.
 const landingTaken = (c) => othersAt(c, c.x, c.y) || (state.view.L === 0 && state.busy.has(c.y * W + c.x));
-// A flyer over a taken tile moves on to the nearest free walkable neighbour (still in the air).
+// A flyer over a taken tile moves on toward the nearest tile it could land on: free, walkable, nobody there. Still in
+// the air, it passes over people and trees on the way, so a crowd or a thicket round it never keeps it up for good.
+const HOVER_REACH = 8; // tiles a flyer looks round for somewhere to land
 function hoverAside(c) {
-  const free = [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-    [1, 1],
-    [-1, -1],
-    [1, -1],
-    [-1, 1],
-  ]
-    .map(([dx, dy]) => ({ x: c.x + dx, y: c.y + dy }))
-    .filter(({ x, y }) => x >= 0 && y >= 0 && x < W && y < state.view.g.length / W)
-    .filter(({ x, y }) => tileCost(state.view, y * W + x, 'walk') < Infinity && !othersAt(c, x, y))
-    .filter(({ x, y }) => !(state.view.L === 0 && state.busy.has(y * W + x)));
-  if (free.length) startStep(c, free[0].x, free[0].y, state.frame, PACE.fly, 'fly');
+  const rows = state.view.g.length / W;
+  const landable = (x, y) =>
+    x >= 0 &&
+    y >= 0 &&
+    x < W &&
+    y < rows &&
+    tileCost(state.view, y * W + x, 'walk') < Infinity &&
+    !othersAt(c, x, y) &&
+    !(state.view.L === 0 && state.busy.has(y * W + x));
+  for (let ring = 1; ring <= HOVER_REACH; ring++) {
+    let best = null;
+    for (let dy = -ring; dy <= ring; dy++)
+      for (let dx = -ring; dx <= ring; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring || !landable(c.x + dx, c.y + dy)) continue;
+        const d = Math.hypot(dx, dy);
+        if (!best || d < best.d) best = { dx, dy, d };
+      }
+    if (best) {
+      startStep(c, c.x + Math.sign(best.dx), c.y + Math.sign(best.dy), state.frame, PACE.fly, 'fly');
+      return;
+    }
+  }
 }
 const othersAt = (c, x, y) => characters().some((o) => o !== c && o.x === x && o.y === y);
 const MAX_WAIT = 6; // ticks a character waits for a tile to clear before choosing something else to do

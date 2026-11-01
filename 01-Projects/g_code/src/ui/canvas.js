@@ -290,7 +290,10 @@ function lineRect(ctx, line, along0, along1, across0, across1) {
 // skylights); in the underground view also the tunnels, stations and trains under the streets.
 function drawSubway(ctx, view) {
   if (subwayLayer.g !== view.g)
-    subwayLayer = { g: view.g, subway: streetSubway(view.g, view.seed, civLevel(state.root, state.path)) };
+    subwayLayer = {
+      g: view.g,
+      subway: streetSubway(view.g, view.seed, civLevel(state.root, state.path, state.realms)),
+    };
   const { lines } = subwayLayer.subway;
   if (undergroundShown()) {
     const t = liveTraffic()?.t ?? 0;
@@ -352,7 +355,10 @@ const STATION_DECK = '#b3b0a8';
 // line's colour, pylon tops between them and the trains on (or under) the beams. Drawn over the traffic.
 function drawElevated(ctx, view) {
   if (elevatedLayer.g !== view.g)
-    elevatedLayer = { g: view.g, lines: elevatedLines(view.g, view.seed, civLevel(state.root, state.path)) };
+    elevatedLayer = {
+      g: view.g,
+      lines: elevatedLines(view.g, view.seed, civLevel(state.root, state.path, state.realms)),
+    };
   const t = liveTraffic()?.t ?? 0;
   for (const line of elevatedLayer.lines) {
     const startK = line.startK ?? 0;

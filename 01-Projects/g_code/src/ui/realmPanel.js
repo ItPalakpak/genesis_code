@@ -4,6 +4,7 @@
 import { W, NAMES } from '../game/world.js';
 import { KINDS, TOP, realmName } from '../game/realms.js';
 import { state } from '../game/state.js';
+import { KARDASHEV, CIV_NATURAL } from '../game/civilization.js';
 import {
   switchMultiverse,
   addMultiverse,
@@ -20,7 +21,15 @@ import { $ } from './dom.js';
 
 let afterChange = () => {};
 let lastOptions = '';
-let submit = null; // what the open realm dialog does with { name, desc, kind }
+let submit = null; // what the open realm dialog does with { name, desc, kind, civ }
+
+// The Civilization choices: rolled from the world as usual, none at all, or one of the six Kardashev levels.
+const CIV_CHOICES = [
+  ['random', 'Random (rolled)'],
+  [CIV_NATURAL, 'Natural · no civilization'],
+  ...KARDASHEV.map((k, level) => [String(level), `${k.type} · ${k.reach}`]),
+];
+const civValue = (v) => (v === 'random' || v === CIV_NATURAL ? v : Number(v));
 
 function fillMultiverseSelect() {
   const names = state.multiverses.map((id) => [id, realmName(state, id, [])]);
@@ -66,7 +75,7 @@ export function renderRealmPanel() {
 }
 
 // --- realm dialog (shared by New multiverse, Edit, Add realm) ---
-function openDialog({ title, note, ok, name = '', desc = '', kinds = null, onSubmit }) {
+function openDialog({ title, note, ok, name = '', desc = '', kinds = null, civ = 'random', onSubmit }) {
   const form = $('realm-form');
   form.reset();
   $('realm-dlg-h').textContent = title;
@@ -76,6 +85,8 @@ function openDialog({ title, note, ok, name = '', desc = '', kinds = null, onSub
   form.elements.desc.value = desc;
   $('realm-kind-field').hidden = !kinds;
   if (kinds) form.elements.kind.replaceChildren(...kinds.map((k) => new Option(NAMES[k], k)));
+  form.elements.civ.replaceChildren(...CIV_CHOICES.map(([value, label]) => new Option(label, value)));
+  form.elements.civ.value = String(civ);
   $('realm-err').textContent = '';
   submit = onSubmit;
   $('realm-dlg').showModal();
@@ -117,6 +128,7 @@ export function bindRealmPanel({ onChange }) {
       ok: 'Save',
       name: info.name,
       desc: info.desc,
+      civ: info.civSet,
       onSubmit: (input) => editRealmAt(state.path, input),
     });
   };
@@ -144,6 +156,7 @@ export function bindRealmPanel({ onChange }) {
       ok: 'Save',
       name: info.name,
       desc: info.desc,
+      civ: info.civSet,
       onSubmit: (input) => editRealmAt(path, input),
     });
   };
@@ -160,6 +173,7 @@ export function bindRealmPanel({ onChange }) {
       name: form.elements.name.value,
       desc: form.elements.desc.value,
       kind: form.elements.kind.value,
+      civ: civValue(form.elements.civ.value),
     };
     let line;
     try {

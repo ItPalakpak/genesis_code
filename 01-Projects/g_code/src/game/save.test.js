@@ -265,7 +265,8 @@ describe('save v3: multiverses and realm records', () => {
   const edited = () => {
     const s = { ...playedState(), root: ORIGINAL, multiverses: [ORIGINAL], realms: {} };
     addMultiverse(s, { name: 'Second Sky', desc: 'Notes' });
-    addRealm(s, ORIGINAL, [], { x: 1, y: 2 }, { name: 'Added U', desc: '', kind: 'universe' });
+    addRealm(s, ORIGINAL, [], { x: 1, y: 2 }, { name: 'Added U', desc: '', kind: 'universe', civ: 4 });
+    addRealm(s, ORIGINAL, [], { x: 3, y: 4 }, { name: 'Wild U', desc: '', kind: 'universe', civ: 'natural' });
     editRealm(s, ORIGINAL, s.path.slice(0, 2), { name: 'Renamed Galaxy', desc: 'Line\nTwo' });
     deleteRealm(s, ORIGINAL, [{ x: 30, y: 20 }]);
     return s;
@@ -277,6 +278,13 @@ describe('save v3: multiverses and realm records', () => {
     const r = restore(dataOf(s));
     expect([r.root, r.multiverses]).toEqual([ORIGINAL, [ORIGINAL, 'mv2']]);
     expect(r.realms).toEqual(s.realms);
+    expect(r.realms[realmKey(ORIGINAL, [{ x: 1, y: 2 }])].civ).toBe(4);
+  });
+
+  it('rejects a realm record with a civilization that does not exist', () => {
+    const data = dataOf(edited());
+    data.realms[realmKey(ORIGINAL, [{ x: 1, y: 2 }])].civ = 7;
+    expect(() => restore(data)).toThrow(/Civilization/);
   });
 
   it('rebuilds a saved view under its record name, with residents homed there', () => {

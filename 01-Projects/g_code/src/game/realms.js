@@ -11,7 +11,7 @@ import { addCarParks } from './parking.js';
 import { addFields } from './fields.js';
 import { clearSpot } from './obstacles.js';
 import { streetLook, dressStreet, seaField, wildStreet } from './streetLook.js';
-import { civLevel } from './civilization.js';
+import { civLevel, isCivSetting } from './civilization.js';
 import { factionsFor, linkParents } from './factions.js';
 import { planetType, tintPlanet, oceanTileMode } from './planetTypes.js';
 
@@ -125,10 +125,10 @@ const groundCache = new Map();
 function streetGround(world, root, path) {
   const seed = seedKey(world.realms, root, path);
   const key = realmKey(root, path);
-  const id = key + '|' + seed;
+  const civ = civLevel(root, path, world.realms);
+  const id = key + '|' + seed + '|' + civ; // a civilization set by the player changes the ground
   if (groundCache.has(id)) return groundCache.get(id);
   const { typeName, tileN, planetG } = streetSetting(world, root, path);
-  const civ = civLevel(root, path);
   const tile = path[path.length - 1];
   const oceanMode =
     tileN === NAMES.ocean
@@ -190,17 +190,28 @@ function redecorateParent(world, root, path) {
   if (view) decorate(world, view, root, parent);
 }
 
-// Removes a realm's cached view and everything below it (views and records). The realm's own record is kept.
-function dropSubtree(world, root, path) {
+// Whether realm key `k` lies inside the realm at `path` (not the realm itself).
+function insideOf(root, path) {
   const key = realmKey(root, path);
-  const inside = (k) => {
+  return (k) => {
     const p = parseKey(k);
     if (p.root !== root || p.path.length <= path.length) return false;
     return realmKey(root, p.path.slice(0, path.length)) === key;
   };
-  delete world.views[key];
-  for (const k of Object.keys(world.views)) if (inside(k)) delete world.views[k];
+}
+
+// Removes a realm's cached view and everything below it (views and records). The realm's own record is kept.
+function dropSubtree(world, root, path) {
+  const inside = insideOf(root, path);
+  dropViews(world, root, path);
   for (const k of Object.keys(world.realms)) if (inside(k)) delete world.realms[k];
+}
+
+// Removes the cached views of a realm and everything inside it; their records stay.
+function dropViews(world, root, path) {
+  const inside = insideOf(root, path);
+  delete world.views[realmKey(root, path)];
+  for (const k of Object.keys(world.views)) if (inside(k)) delete world.views[k];
 }
 
 // eslint-disable-next-line no-control-regex -- rejecting control characters is the point
@@ -214,10 +225,18 @@ export function checkRealmInput(input, { nameOptional = false } = {}) {
   if (/[\u0000-\u001f\u007f]/.test(name)) fail('Name cannot contain control characters.');
   if (desc.length > DESC_MAX) fail(`Description can be at most ${DESC_MAX} characters.`);
   if (CONTROL.test(desc)) fail('Description cannot contain control characters.');
-  return { name, desc };
+  // civilization: left out (or 'random') to keep the rolled one, else 'natural' or a level 0–5
+  const civ = input?.civ === undefined || input.civ === 'random' ? undefined : input.civ;
+  if (civ !== undefined && !isCivSetting(civ))
+    fail('Civilization must be random, natural or Type 0 to Type V.');
+  return { name, desc, civ };
 }
 
-const textFields = ({ name, desc }) => ({ ...(name ? { name } : {}), ...(desc ? { desc } : {}) });
+const textFields = ({ name, desc, civ }) => ({
+  ...(name ? { name } : {}),
+  ...(desc ? { desc } : {}),
+  ...(civ !== undefined ? { civ } : {}),
+});
 
 export function addMultiverse(world, input) {
   if (world.multiverses.length >= MAX_MULTIVERSES)
@@ -258,19 +277,29 @@ export function addRealm(world, root, path, tile, input) {
   return key;
 }
 
+// Renames, re-describes or re-sets the civilization of a realm. A new civilization changes what stands in it and in
+// every realm inside it, so their cached views are dropped (built afresh on the next visit; their records stay).
+// Returns whether it did.
 export function editRealm(world, root, path, input) {
   if (isErased(world, root, path)) fail('This realm was erased.');
   const clean = checkRealmInput(input);
   const key = realmKey(root, path);
   const rec = { ...world.realms[key] };
+  const civBefore = rec.civ;
   delete rec.name; // an emptied description must not survive from the old record
   delete rec.desc;
+  delete rec.civ;
   world.realms[key] = { ...rec, ...textFields(clean) };
+  if (civBefore !== clean.civ) {
+    dropViews(world, root, path);
+    return true;
+  }
   const view = world.views[key];
   if (view) {
     view.name = clean.name;
     for (const npc of view.npcs) npc.home = clean.name;
   }
+  return false;
 }
 
 // Erases a realm and everything inside it. Erasing the top of a multiverse deletes that multiverse.

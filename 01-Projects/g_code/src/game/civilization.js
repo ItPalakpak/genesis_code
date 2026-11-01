@@ -3,7 +3,9 @@
 // planetary", as we are); IV (universal) and V (multiversal) are the usual extensions. A realm can be the home of
 // the level it is big enough for (a planet Type 0 or I, a galaxy Type III…), and everything inside a civilized realm
 // is civilized at least that far: a galactic civilization fills its galaxy, down to the streets.
-// Rolled from realm keys, so the same world always has the same civilizations and nothing is saved.
+// Rolled from realm keys, so the same world always has the same civilizations and nothing is saved, unless the
+// player set a realm's civilization (its record's `civ`: a level 0–5 or 'natural'): that realm is then exactly that,
+// whatever surrounds it, and the realms inside it build on it as usual.
 import { hs } from './world.js';
 import { realmKey } from './realms.js';
 
@@ -75,12 +77,23 @@ function ownLevel(root, path) {
   return null;
 }
 
+// What the player may set a realm's civilization to: a level, or none at all. Without a setting it is rolled.
+export const CIV_NATURAL = 'natural';
+export const isCivSetting = (civ) => civ === CIV_NATURAL || (Number.isInteger(civ) && civ >= 0 && civ <= TOP);
+
 // The civilization level at `path` in multiverse `root`: 0 (Type 0) to 5 (Type V), or null for a natural realm
-// (no civilization in it or round it).
-export function civLevel(root, path) {
+// (no civilization in it or round it). `realms` holds the player's realm records (state.realms): a realm with a
+// `civ` set replaces whatever comes from above it ('natural' clears it), then rolls below it add on as usual.
+export function civLevel(root, path, realms = {}) {
   let level = null;
   for (let depth = 0; depth <= path.length; depth++) {
-    const own = ownLevel(root, path.slice(0, depth));
+    const at = path.slice(0, depth);
+    const set = realms[realmKey(root, at)]?.civ;
+    if (set !== undefined) {
+      level = set === CIV_NATURAL ? null : set;
+      continue;
+    }
+    const own = ownLevel(root, at);
     if (own !== null) level = Math.max(level ?? own, own);
   }
   return level;

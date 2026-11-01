@@ -178,7 +178,12 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   lamps 7.5 m. In a boat a figure sits (`SEAT`: hips on the bench, legs turned forward), in 3D and on neighbours' figures.
   An outer lane with water beside it is a concrete bridge deck (`BRIDGE_DECK`) on concrete piers with a steel railing (no wood).
   Everything that follows roads takes the road's own width (`line.width`, `roadAt(...).width`), never a fixed 2.
-- **Civilization (ADR [[0009-g-code-kardashev-civilizations]]):** `civLevel(root, path)` → 0–5 or null (natural). Builders get
+- **Civilization (ADR [[0009-g-code-kardashev-civilizations]]):** `civLevel(root, path, realms)` → 0–5 or null (natural); always pass
+  `state.realms` / `world.realms`: a realm record's `civ` ('natural' or 0–5, set in the Add/Edit realm dialog) replaces whatever
+  comes from above, and realms inside build on it. Changing it drops the cached views of that realm and everything inside
+  (`editRealm` returns true; `editRealmAt` rebuilds the view you stand in). The street ground cache is keyed by civ too.
+- **Flyers landing (2026-11-02):** a flyer due to land over a taken tile flies on toward the nearest landable tile within 8
+  (`hoverAside`, over people and trees); before, a boxed-in flyer near a corner could hover for good. Builders get
   `ctx = { around, civ }` from scene.js. From the Planet layer up characters are map pins (`usesPin`). Natural streets: `wildStreet`
   (lots → wild land, roads → trails, no road furniture). Advanced street kinds come from `structureTypesFor(civ)`.
 - **Movement (2026-10-26):** characters stay on whole tiles (rules, saves), but `startStep` records the step and the views draw

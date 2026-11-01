@@ -128,7 +128,7 @@ export function liveTraffic() {
   if (view.L !== 0) return null;
   const now = performance.now();
   if (live?.view !== view) {
-    const civ = civLevel(state.root, state.path);
+    const civ = civLevel(state.root, state.path, state.realms);
     const { area, near } = areaOf(view);
     const highways = highwayNetwork(view, civ, near, live);
     live = {

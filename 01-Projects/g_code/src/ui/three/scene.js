@@ -139,7 +139,7 @@ function rebuild() {
   // Context for the builders: the streets round a street, and the realm's civilization level (Kardashev 0–5).
   const ctx = {
     around: (ring) => neighbourStreets(state, state.root, state.path, ring),
-    civ: civLevel(state.root, state.path), // null: a natural realm with no civilization
+    civ: civLevel(state.root, state.path, state.realms), // null: a natural realm with no civilization
   };
   layer = BUILDERS[state.view.L](state.view, keyOf(state.path.length), ctx);
   scene.add(layer.world);

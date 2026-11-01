@@ -4,6 +4,7 @@ import { state, hero, currentView } from './state.js';
 import { MAX_CUSTOM } from './custom.js';
 import { ORIGINAL, isErased } from './realms.js';
 import { newChronicle } from './story.js';
+import { NATURAL } from './civilization.js';
 import {
   zoomIn,
   canEnter,
@@ -284,12 +285,41 @@ describe('realm panel helpers', () => {
       layer: 'Universe',
       civ: expect.stringMatching(/civilization/),
       civAbout: expect.any(String),
+      civSet: 'random',
       erased: false,
       edited: true,
     });
     deleteRealmAt([{ x: 2, y: 3 }]);
     expect(describeRealm([{ x: 2, y: 3 }])).toMatchObject({ erased: true, layer: 'Universe' });
     expect(describeRealm([])).toMatchObject({ layer: 'Multiverse', erased: false, edited: false });
+  });
+});
+
+describe("setting a realm's civilization", () => {
+  it('makes a new realm the civilization chosen, and re-sets it on edit', () => {
+    addRealmOnTile({ x: 2, y: 3 }, { name: 'Forge', desc: '', kind: 'universe', civ: 4 });
+    expect(describeRealm([{ x: 2, y: 3 }])).toMatchObject({
+      civSet: 4,
+      civ: expect.stringMatching(/^Type IV/),
+    });
+    editRealmAt([{ x: 2, y: 3 }], { name: 'Forge', desc: '', civ: 'natural' });
+    expect(describeRealm([{ x: 2, y: 3 }])).toMatchObject({ civSet: 'natural', civ: NATURAL.label });
+    editRealmAt([{ x: 2, y: 3 }], { name: 'Forge', desc: '', civ: 'random' });
+    expect(describeRealm([{ x: 2, y: 3 }]).civSet).toBe('random');
+    expect(() => addRealmOnTile({ x: 2, y: 3 }, { name: 'Bad', kind: 'universe', civ: 9 })).toThrow(
+      /Civilization/,
+    );
+  });
+
+  it('rebuilds the realm you stand in when its civilization changes, keeping you there', () => {
+    const before = state.view;
+    editRealmAt(state.path, { name: state.view.name, desc: '', civ: 1 });
+    expect(state.view).not.toBe(before);
+    expect(state.controlled).toBe(hero);
+    const same = state.view;
+    editRealmAt(state.path, { name: 'Renamed only', desc: '', civ: 1 });
+    expect(state.view).toBe(same); // a rename alone keeps the view and its people
+    expect(state.view.name).toBe('Renamed only');
   });
 });
 

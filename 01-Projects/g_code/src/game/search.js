@@ -98,12 +98,12 @@ function planetPlaces(view, key, civ) {
 // streets), so each view's list is worked out once and kept, a few at a time in idle moments (indexPlaces), and
 // search lists only the views indexed so far, plus the realm the player is in.
 const placeCache = new WeakMap(); // view -> { civ, places }
-function cachedPlaces(view, root, path) {
+function cachedPlaces(world, view, root, path) {
   const hit = placeCache.get(view);
-  return hit && hit.civ === civLevel(root, path) ? hit.places : null;
+  return hit && hit.civ === civLevel(root, path, world.realms) ? hit.places : null;
 }
-function indexView(view, key, root, path) {
-  const civ = civLevel(root, path);
+function indexView(world, view, key, root, path) {
+  const civ = civLevel(root, path, world.realms);
   const places = view.L === 0 ? streetPlaces(view, civ) : view.L === 1 ? planetPlaces(view, key, civ) : [];
   placeCache.set(view, { civ, places });
   return places;
@@ -116,11 +116,11 @@ const liveViews = (world) =>
 // Indexes the places of views not yet indexed until `budgetMs` is spent; returns how many are still waiting.
 export function indexPlaces(world, budgetMs, now = () => performance.now()) {
   const end = now() + budgetMs;
-  const waiting = liveViews(world).filter(({ view, root, path }) => !cachedPlaces(view, root, path));
+  const waiting = liveViews(world).filter(({ view, root, path }) => !cachedPlaces(world, view, root, path));
   let done = 0;
   for (const { key, view, root, path } of waiting) {
     if (now() >= end) break;
-    indexView(view, key, root, path);
+    indexView(world, view, key, root, path);
     done++;
   }
   return waiting.length - done;
@@ -130,7 +130,8 @@ function placeEntries(world) {
   const out = [];
   const here = realmKey(world.root, world.path);
   for (const { key, view, root, path } of liveViews(world)) {
-    const places = cachedPlaces(view, root, path) ?? (key === here ? indexView(view, key, root, path) : []);
+    const places =
+      cachedPlaces(world, view, root, path) ?? (key === here ? indexView(world, view, key, root, path) : []);
     for (const p of places)
       out.push({ type: 'Place', name: p.name, extra: p.kind, root, path, tile: { x: p.x, y: p.y } });
   }
