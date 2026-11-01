@@ -67,7 +67,8 @@ const touching = (bodies) => {
 
 describe('vehicles never drive through each other', () => {
   it('on the roads and through their junctions, over a street and its neighbours', () => {
-    for (const key of [streetThrough(0, 1), streetThrough(8, 8), AT_CROSSING]) {
+    // two country streets, the interchange street, and a city street (road/planet/18,12: wider roads)
+    for (const key of [streetThrough(0, 1), streetThrough(8, 8), AT_CROSSING, 'road/planet/18,12']) {
       const view = { g: gen(0, key), seed: key };
       const traffic = makeTraffic(
         view.g,

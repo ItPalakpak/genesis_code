@@ -15,7 +15,8 @@ import {
   W,
   streetFrame,
   roadAt,
-  roadLane,
+  roadStart,
+  cityBase,
   ROAD_EVERY_X,
   ROAD_EVERY_Y,
   SIDE_WIDTH,
@@ -47,19 +48,22 @@ const box = (out, [mat, c], x, y, z, w, h, d) => out.push({ x, y, z, w, h, d, ma
 // Seconds in one full signal cycle (game/traffic.js runs the phases).
 export const SIGNAL_CYCLE = 30;
 
-// Signal offset of the junction holding planet-wide street tile (gx, gy): from where its two roads start, so every
-// tile of a junction, on any street, gets the same lights.
-export function junctionOffset(base, gx, gy) {
-  const x = gx - roadLane(gx, ROAD_EVERY_X),
-    y = gy - roadLane(gy, ROAD_EVERY_Y);
+// Signal offset of the junction holding planet-wide street tile (gx, gy): from where its two roads start (plain
+// width, so a city junction's extra rows agree), so every tile of a junction, on any street, gets the same lights.
+// `city`: the planet whose city roads count (cityBase), or null.
+export function junctionOffset(base, gx, gy, city = null) {
+  const across = roadAt(gx, ROAD_EVERY_X, gy, city),
+    down = roadAt(gy, ROAD_EVERY_Y, gx, city);
+  const x = across ? roadStart(across.index, ROAD_EVERY_X) : gx,
+    y = down ? roadStart(down.index, ROAD_EVERY_Y) : gy;
   return hs(`${base}:signal:${x},${y}`) % SIGNAL_CYCLE;
 }
 
 // A road tile's direction, lane and road width: 'ns' (a road running north-south) or 'ew', lane 0 (west/north) to
-// width − 1, or a junction.
-export function roadKind(gx, gy) {
-  const across = roadAt(gx, ROAD_EVERY_X),
-    down = roadAt(gy, ROAD_EVERY_Y);
+// width − 1, or a junction. `city`: the planet whose city roads count (world.js cityBase), or null for plain roads.
+export function roadKind(gx, gy, city = null) {
+  const across = roadAt(gx, ROAD_EVERY_X, gy, city),
+    down = roadAt(gy, ROAD_EVERY_Y, gx, city);
   if (across && down) return { dir: 'junction', lane: -1, width: 0 };
   if (across) return { dir: 'ns', lane: across.lane, width: across.width };
   if (down) return { dir: 'ew', lane: down.lane, width: down.width };
@@ -75,11 +79,12 @@ export function streetRoads(g, seed, { live = false } = {}) {
   )
     return { boxes: [], piers: new Set(), lights: [] }; // trails: no markings
   const frame = streetFrame(seed);
+  const city = cityBase(frame);
   const h = g.length / W;
   const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= h ? null : g[y * W + x]);
   const isRoad = (x, y) => at(x, y)?.n === NAMES.road;
   const isWater = (x, y) => at(x, y)?.n === NAMES.water;
-  const kindAt = (x, y) => (isRoad(x, y) ? roadKind(frame.gx0 + x, frame.gy0 + y) : null);
+  const kindAt = (x, y) => (isRoad(x, y) ? roadKind(frame.gx0 + x, frame.gy0 + y, city) : null);
   const boxes = [];
   const piers = new Set();
   const lights = [];
@@ -106,7 +111,7 @@ export function streetRoads(g, seed, { live = false } = {}) {
       if (hasWaterNeighbour) {
         box(boxes, CONCRETE, x + 0.5, -1, y + 0.5, 0.3, 1 - DECK_THICK, 0.3);
       }
-      const kind = roadKind(gx, gy);
+      const kind = roadKind(gx, gy, city);
       if (!kind || kind.dir === 'junction') return;
       const ns = kind.dir === 'ns';
       const [ax, ay] = ns ? [0, 1] : [1, 0]; // along the road
@@ -144,7 +149,12 @@ export function streetRoads(g, seed, { live = false } = {}) {
       if (road.dir !== 'junction' && junction !== undefined) {
         const signal = {
           axis: road.dir, // the light stops the traffic on the road it stands beside
-          offset: junctionOffset(frame.base, frame.gx0 + ahead[junction], frame.gy0 + ahead[junction + 1]),
+          offset: junctionOffset(
+            frame.base,
+            frame.gx0 + ahead[junction],
+            frame.gy0 + ahead[junction + 1],
+            city,
+          ),
         };
         addTrafficLight(boxes, x, y, dx, dy, live ? { ...signal, list: lights } : null);
       }
@@ -248,7 +258,7 @@ export function trimRoadStubs(g, seed, look, around = null) {
       dy = Math.floor(y / rows);
     return around(dx, dy)?.[(y - dy * rows) * W + (x - dx * W)] ?? null;
   };
-  const isJunction = (x, y) => roadKind(frame.gx0 + x, frame.gy0 + y)?.dir === 'junction';
+  const isJunction = (x, y) => roadKind(frame.gx0 + x, frame.gy0 + y, cityBase(frame))?.dir === 'junction';
   // whether the road from (x, y) going `step` meets something other than road before a junction
   const deadEnd = (x, y, [sx, sy]) => {
     for (let cx = x + sx, cy = y + sy; ; cx += sx, cy += sy) {
@@ -262,7 +272,7 @@ export function trimRoadStubs(g, seed, look, around = null) {
   for (let y = 0; y < rows; y++)
     for (let x = 0; x < W; x++) {
       if (g[y * W + x].n !== NAMES.road) continue;
-      const kind = roadKind(frame.gx0 + x, frame.gy0 + y);
+      const kind = roadKind(frame.gx0 + x, frame.gy0 + y, cityBase(frame));
       if (!kind || kind.dir === 'junction') continue;
       const steps =
         kind.dir === 'ns'

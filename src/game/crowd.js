@@ -3,8 +3,22 @@
 // Sidewalks are lines a sixth of a tile in from each road's edge (the middle of the 1 m kerbed strip); every place
 // where two of them meet is a block corner. Walking straight on from a corner across a road is a crossing.
 // Units: map tiles and seconds. Like traffic, the crowd is animation state: built from the street, never saved.
-import { hs, rng, W, NAMES, streetFrame, roadAt, ROAD_EVERY_X, ROAD_EVERY_Y, MAIN_WIDTH } from './world.js';
-import { junctionOffset, KERB_W } from './roads.js';
+import {
+  hs,
+  rng,
+  W,
+  NAMES,
+  streetFrame,
+  roadAt,
+  roadPos,
+  roadWidthAt,
+  cityBase,
+  ROAD_EVERY_X,
+  ROAD_EVERY_Y,
+  MAIN_WIDTH,
+  SIDE_WIDTH,
+} from './world.js';
+import { junctionOffset, roadKind, KERB_W } from './roads.js';
 import { signalAt } from './traffic.js';
 import { CAR_PARK } from './parking.js';
 
@@ -43,13 +57,26 @@ const DODGE = 0.04;
 const ZONE = 0.3;
 const WAIT_BACK = 0.4;
 
-// The sidewalk lines across one axis: [{ at, road }] with `road` the first row/column of the road it runs beside.
-function sidewalkLines(first, count, every) {
+// The sidewalk lines across one axis: [{ at, road, side }] with `road` the first row/column of the road it runs
+// beside and `side` the way to that road (+1 / −1). A city road is wider on some stretches (world.js roadWidthAt),
+// so it gets a pair of lines for each width it has along the street (`along`: the first tile and length along).
+function sidewalkLines(first, count, every, city, along) {
   const lines = [];
   for (let k = -MAIN_WIDTH; k <= count; k++) {
     const road = roadAt(first + k, every);
     if (road?.lane !== 0) continue;
-    for (const at of [k - IN, k + road.width + IN]) if (at > 0 && at < count) lines.push({ at, road: k });
+    const widths = new Set([road.width]);
+    if (city)
+      for (let u = 0; u < along.length; u++)
+        widths.add(roadWidthAt(road.index, every, along.first + u, city));
+    for (const width of widths) {
+      const start = roadPos(road.index, every) - (width - SIDE_WIDTH) / 2 - first;
+      for (const [at, side] of [
+        [start - IN, 1],
+        [start + width + IN, -1],
+      ])
+        if (at > 0 && at < count) lines.push({ at, road: start, side });
+    }
   }
   return lines.sort((a, b) => a.at - b.at);
 }
@@ -75,10 +102,12 @@ export function makeCrowd(g, seed, civ, blocked = new Set()) {
     g,
     blocked,
     base: frame.base,
+    city: cityBase(frame),
     gx0: frame.gx0,
     gy0: frame.gy0,
-    xs: sidewalkLines(frame.gx0, W, ROAD_EVERY_X), // vertical lines (people on them walk north-south)
-    ys: sidewalkLines(frame.gy0, rows, ROAD_EVERY_Y), // horizontal lines
+    // vertical lines (people on them walk north-south), then horizontal ones
+    xs: sidewalkLines(frame.gx0, W, ROAD_EVERY_X, cityBase(frame), { first: frame.gy0, length: rows }),
+    ys: sidewalkLines(frame.gy0, rows, ROAD_EVERY_Y, cityBase(frame), { first: frame.gx0, length: W }),
     people: [],
   };
   if (civ === null || civ === undefined || isTrail(g)) return crowd;
@@ -240,7 +269,19 @@ function segment(crowd, p) {
   const to = nextCorner(crowd, p);
   const along = (pos) =>
     p.vertical ? { x: lineOf(crowd, p).at, y: pos } : { x: pos, y: lineOf(crowd, p).at };
+  const line = lineOf(crowd, p);
+  const besideRoad = (pos) => {
+    const at = along(pos);
+    return isRoad(cellAt(crowd, at.x + (p.vertical ? line.side : 0), at.y + (p.vertical ? 0 : line.side)));
+  };
+  // a road tile of a road running the way p walks: down a lane (a line of a city road's other width), not across
+  const lengthwise = (pos) => {
+    const at = along(pos);
+    const kind = roadKind(crowd.gx0 + Math.floor(at.x), crowd.gy0 + Math.floor(at.y), crowd.city);
+    return kind?.dir === (p.vertical ? 'ns' : 'ew');
+  };
   let road = false;
+  let offSidewalk = false;
   const samples = Math.ceil(Math.abs(to - p.pos) * 4); // every quarter tile, so no single tile is missed
   for (let k = 1; k <= samples; k++) {
     const pos = p.pos + ((to - p.pos) * k) / samples;
@@ -248,8 +289,12 @@ function segment(crowd, p) {
     if (!cell) return road ? null : 'out'; // nobody walks off the map across a road with no crossing
     if (cell.n === NAMES.water) return null;
     if (crowd.blocked.has(Math.floor(along(pos).y) * W + Math.floor(along(pos).x))) return null;
-    if (isRoad(cell)) road = true;
+    if (isRoad(cell)) {
+      if (lengthwise(pos)) return null;
+      road = true;
+    } else if (!besideRoad(pos)) offSidewalk = true; // a line of the road's other width runs through a lot here
   }
+  if (!road && offSidewalk) return null;
   return road ? 'cross' : 'walk';
 }
 
@@ -267,7 +312,7 @@ function crossingOf(crowd, p) {
 function canCross(crowd, p, t) {
   const { road, axis, line } = p.crossing;
   const [gx, gy] = p.vertical ? [crowd.gx0 + line, crowd.gy0 + road] : [crowd.gx0 + road, crowd.gy0 + line];
-  const offset = junctionOffset(crowd.base, gx, gy);
+  const offset = junctionOffset(crowd.base, gx, gy, crowd.city);
   return signalAt(offset, t)[axis] === 'red' && signalAt(offset, t + CROSS_NEEDS)[axis] === 'red';
 }
 

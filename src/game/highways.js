@@ -10,6 +10,7 @@
 // ground. Nothing here is saved.
 import {
   W,
+  cityBase,
   H,
   NAMES,
   P,
@@ -2534,8 +2535,8 @@ export function highwayBoxes(
       if (!isCoastal) {
         const kindAt = (j) =>
           ns
-            ? roadKind(frame.gx0 + road, frame.gy0 + j)?.dir
-            : roadKind(frame.gx0 + j, frame.gy0 + road)?.dir;
+            ? roadKind(frame.gx0 + road, frame.gy0 + j, cityBase(frame))?.dir
+            : roadKind(frame.gx0 + j, frame.gy0 + road, cityBase(frame))?.dir;
         if ([k - 1, k, k + 1].some((j) => kindAt(j) === 'junction')) continue;
       }
 

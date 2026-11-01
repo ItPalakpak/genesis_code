@@ -1,6 +1,31 @@
 import { describe, it, expect } from 'vitest';
-import { TIERS, tierLabel, duel, BASE, LAYERS, W, H, hs, rng, noise, gen, placeName, mk } from './world.js';
+import {
+  TIERS,
+  tierLabel,
+  duel,
+  BASE,
+  LAYERS,
+  W,
+  H,
+  hs,
+  rng,
+  noise,
+  gen,
+  placeName,
+  mk,
+  roadAt,
+  roadWidth,
+  roadWidthAt,
+  roadFloor,
+  roadPos,
+  cityStreetAt,
+  CITY_EXTRA,
+} from './world.js';
+import { roadKind } from './roads.js';
 
+// road/planet/18,12 lies in a city area of road/planet; road/planet/0,13 out in the country
+const CITY_STREET = 'road/planet/18,12';
+const CITY_PRINT = 2587093187;
 const take = (r, n) => Array.from({ length: n }, r);
 
 describe('hs and rng', () => {
@@ -72,6 +97,11 @@ describe('gen', () => {
       [181892383, 1337721661, 3791299112],
       [3125350158, 4224494772, 2452232825],
     ]);
+  });
+
+  it('keeps a city street exactly as it is (if this fails on purpose, bump SAVE_VERSION)', () => {
+    // road/planet/18,12 is in one of the planet's city areas: its roads are a lane wider each side (save v18)
+    expect(hs(JSON.stringify(gen(0, CITY_STREET)))).toBe(CITY_PRINT);
   });
 
   it('same seed gives the same map, a different seed a different one', () => {
@@ -172,5 +202,59 @@ describe('duel', () => {
     expect(duel(13, 10, 0.5).big).toBe(true);
     expect(duel(10, 13, 0.5).big).toBe(true);
     expect(duel(12, 10, 0.5).big).toBe(false);
+  });
+});
+
+describe('city roads', () => {
+  const BASE_KEY = 'road/planet';
+  const at = (key) =>
+    key
+      .slice(key.lastIndexOf('/') + 1)
+      .split(',')
+      .map(Number);
+
+  it('gives city streets roads a lane wider each side: four-lane side streets, six-lane main roads', () => {
+    const [px, py] = at(CITY_STREET);
+    const [gx0, gy0] = [px * W, py * H];
+    expect(cityStreetAt(BASE_KEY, gx0 + 5, gy0 + 5)).toBe(true);
+    const widths = new Map(); // road index -> widths seen across the street
+    for (let x = 0; x < W; x++) {
+      const road = roadAt(gx0 + x, 'x', gy0 + H / 2, BASE_KEY);
+      if (road) widths.set(road.index, road.width);
+    }
+    expect(widths.size).toBeGreaterThan(0);
+    for (const [index, width] of widths) expect(width).toBe(roadWidth(index) + CITY_EXTRA);
+    // the centre line stays where the plain road's is
+    for (const index of widths.keys()) {
+      const plain = roadAt(gx0 + 1, 'x');
+      if (plain?.index !== index) continue;
+      const city = roadAt(gx0 + 1, 'x', gy0 + H / 2, BASE_KEY);
+      expect(city.start + city.width / 2).toBe(plain.start + plain.width / 2);
+    }
+  });
+
+  it('keeps plain roads out in the country', () => {
+    const [px, py] = at('road/planet/0,13');
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const [gx, gy] = [px * W + x, py * H + y];
+        expect(roadAt(gx, 'x', gy, BASE_KEY)).toEqual(roadAt(gx, 'x'));
+        expect(roadAt(gy, 'y', gx, BASE_KEY)).toEqual(roadAt(gy, 'y'));
+      }
+  });
+
+  it('changes a road width only inside a junction box', () => {
+    let changes = 0;
+    for (let index = roadFloor(0, 'x'); index < roadFloor(W * W - 1, 'x'); index += 3)
+      for (let u = 0; u < H * H - 1; u++) {
+        const [a, b] = [roadWidthAt(index, 'x', u, BASE_KEY), roadWidthAt(index, 'x', u + 1, BASE_KEY)];
+        if (a === b) continue;
+        changes++;
+        // the wider side of the change is a junction tile, on the road's outer column
+        const [wide, widerAt] = a > b ? [a, u] : [b, u + 1];
+        const start = roadPos(index, 'x') - (wide - 2) / 2;
+        expect(roadKind(start, widerAt, BASE_KEY)?.dir).toBe('junction');
+      }
+    expect(changes).toBeGreaterThan(0);
   });
 });

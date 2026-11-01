@@ -11,6 +11,7 @@ import {
   W,
   NAMES,
   streetFrame,
+  cityBase,
   roadLane,
   ROAD_EVERY_X,
   ROAD_EVERY_Y,
@@ -68,8 +69,8 @@ function pylonSpots(line, frame) {
   const spots = [];
   const kindAt = (k) =>
     line.axis === 'ns'
-      ? roadKind(frame.gx0 + line.road, frame.gy0 + k)?.dir
-      : roadKind(frame.gx0 + k, frame.gy0 + line.road)?.dir;
+      ? roadKind(frame.gx0 + line.road, frame.gy0 + k, cityBase(frame))?.dir
+      : roadKind(frame.gx0 + k, frame.gy0 + line.road, cityBase(frame))?.dir;
   for (let k = 0; k < line.length; k++) {
     if (mod(line.first + k, PYLON_EVERY) !== 2) continue;
     if ([k - 1, k, k + 1].some((j) => kindAt(j) === 'junction')) continue;
@@ -97,7 +98,8 @@ export function elevatedLines(g, seed, civ) {
     const width = roadWidth(index);
 
     const isJunctionGlobal = (gAlong) =>
-      (ns ? roadKind(start, gAlong) : roadKind(gAlong, start))?.dir === 'junction';
+      (ns ? roadKind(start, gAlong, cityBase(frame)) : roadKind(gAlong, start, cityBase(frame)))?.dir ===
+      'junction';
 
     // A station centred at gCentre would stand where the other kind of elevated line crosses over.
     const crossesPerp = (gCentre) => {
@@ -157,7 +159,7 @@ export function elevatedLines(g, seed, civ) {
           const ty = ns ? k : col;
           const cell = cellAt(tx, ty);
           if (!cell || cell.n === NAMES.road || cell.n === NAMES.water) return false;
-          return roadKind(frame.gx0 + tx, frame.gy0 + ty) === null;
+          return roadKind(frame.gx0 + tx, frame.gy0 + ty, cityBase(frame)) === null;
         };
         let wBest0 = 0,
           wBest1 = 0,

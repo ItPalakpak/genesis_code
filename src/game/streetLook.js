@@ -10,9 +10,11 @@ import {
   W,
   H,
   roadAt,
-  roadStart,
-  roadWidth,
+  roadPos,
+  roadStartAt,
+  roadWidthAt,
   roadFloor,
+  cityBase,
   ROAD_EVERY_X,
   ROAD_EVERY_Y,
 } from './world.js';
@@ -329,13 +331,19 @@ export function dressStreet(g, seed, look, sea = null) {
     const ryMax = roadFloor(frame.gy0 + rows, ROAD_EVERY_Y) + 3;
     const jKey = (rx, ry) => `${rx},${ry}`;
     const intact = new Map();
+    // roads as wide as they are at u (city roads are wider on some stretches, world.js roadWidthAt)
+    const city = cityBase(frame);
+    const roadStart = (i, axis, u) => roadStartAt(i, axis, u, city);
+    const roadWidth = (i, axis, u) => roadWidthAt(i, axis, u, city);
+    const mid = (i, axis) => roadPos(i, axis) + 1; // a road's centre line
+    const between = (i, axis) => (mid(i, axis) + mid(i + 1, axis)) / 2;
 
     for (let ry = ryMin; ry <= ryMax; ry++) {
-      const y0 = roadStart(ry, ROAD_EVERY_Y),
-        rh = roadWidth(ry);
       for (let rx = rxMin; rx <= rxMax; rx++) {
-        const x0 = roadStart(rx, ROAD_EVERY_X),
-          rw = roadWidth(rx);
+        const y0 = roadStart(ry, ROAD_EVERY_Y, mid(rx, ROAD_EVERY_X)),
+          rh = roadWidth(ry, ROAD_EVERY_Y, mid(rx, ROAD_EVERY_X));
+        const x0 = roadStart(rx, ROAD_EVERY_X, mid(ry, ROAD_EVERY_Y)),
+          rw = roadWidth(rx, ROAD_EVERY_X, mid(ry, ROAD_EVERY_Y));
         let ok = true;
         for (let gy = y0; gy < y0 + rh && ok; gy++)
           for (let gx = x0; gx < x0 + rw && ok; gx++) if (!isDryRoadTile(gx, gy)) ok = false;
@@ -346,11 +354,12 @@ export function dressStreet(g, seed, look, sea = null) {
     const dryH = new Map();
     const dryV = new Map();
     for (let ry = ryMin; ry <= ryMax; ry++) {
-      const y0 = roadStart(ry, ROAD_EVERY_Y),
-        rh = roadWidth(ry);
       for (let rx = rxMin; rx < rxMax; rx++) {
-        const xFrom = roadStart(rx, ROAD_EVERY_X) + roadWidth(rx);
-        const xTo = roadStart(rx + 1, ROAD_EVERY_X);
+        const y0 = roadStart(ry, ROAD_EVERY_Y, between(rx, ROAD_EVERY_X)),
+          rh = roadWidth(ry, ROAD_EVERY_Y, between(rx, ROAD_EVERY_X));
+        const u = mid(ry, ROAD_EVERY_Y);
+        const xFrom = roadStart(rx, ROAD_EVERY_X, u) + roadWidth(rx, ROAD_EVERY_X, u);
+        const xTo = roadStart(rx + 1, ROAD_EVERY_X, u);
         let ok = true;
         for (let gy = y0; gy < y0 + rh && ok; gy++)
           for (let gx = xFrom; gx < xTo && ok; gx++) if (!isDryRoadTile(gx, gy)) ok = false;
@@ -358,11 +367,12 @@ export function dressStreet(g, seed, look, sea = null) {
       }
     }
     for (let ry = ryMin; ry < ryMax; ry++) {
-      const yFrom = roadStart(ry, ROAD_EVERY_Y) + roadWidth(ry);
-      const yTo = roadStart(ry + 1, ROAD_EVERY_Y);
       for (let rx = rxMin; rx <= rxMax; rx++) {
-        const x0 = roadStart(rx, ROAD_EVERY_X),
-          rw = roadWidth(rx);
+        const u = mid(rx, ROAD_EVERY_X);
+        const yFrom = roadStart(ry, ROAD_EVERY_Y, u) + roadWidth(ry, ROAD_EVERY_Y, u);
+        const yTo = roadStart(ry + 1, ROAD_EVERY_Y, u);
+        const x0 = roadStart(rx, ROAD_EVERY_X, between(ry, ROAD_EVERY_Y)),
+          rw = roadWidth(rx, ROAD_EVERY_X, between(ry, ROAD_EVERY_Y));
         let ok = true;
         for (let gy = yFrom; gy < yTo && ok; gy++)
           for (let gx = x0; gx < x0 + rw && ok; gx++) if (!isDryRoadTile(gx, gy)) ok = false;
@@ -410,8 +420,8 @@ export function dressStreet(g, seed, look, sea = null) {
         if (parked[idx].n !== NAMES.road) continue;
         const gx = frame.gx0 + x,
           gy = frame.gy0 + y;
-        const rxInfo = roadAt(gx, ROAD_EVERY_X),
-          ryInfo = roadAt(gy, ROAD_EVERY_Y);
+        const rxInfo = roadAt(gx, ROAD_EVERY_X, gy, city),
+          ryInfo = roadAt(gy, ROAD_EVERY_Y, gx, city);
         let keep = false;
         if (rxInfo && ryInfo) {
           keep = Boolean(intact.get(jKey(rxInfo.index, ryInfo.index)));

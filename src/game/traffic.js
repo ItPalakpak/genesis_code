@@ -8,7 +8,7 @@
 // Traffic can run over an area wider than one street (regionOf: the street and its 8 neighbours), so vehicles drive
 // on into the next street in view; `origin` is where the current street's top-left tile sits in that area, and the
 // functions that talk to the rest of the game (handOver, takeFromGround, people, streetSpot) work in street tiles.
-import { hs, rng, W, H, NAMES, streetFrame, roadAt, ROAD_EVERY_X, ROAD_EVERY_Y } from './world.js';
+import { hs, rng, W, H, NAMES, streetFrame, roadAt, cityBase, ROAD_EVERY_X, ROAD_EVERY_Y } from './world.js';
 import { roadKind, junctionOffset, SIGNAL_CYCLE } from './roads.js';
 import { carParks } from './parking.js';
 
@@ -99,6 +99,7 @@ const coordOf = travel; // the same mapping both ways
 // east-west road the north half runs west and the south half east. Main roads have two lanes each way.
 function buildLanes(g, frame, cols = W) {
   const rows = g.length / cols;
+  const city = cityBase(frame); // city roads are wider (world.js roadWidthAt): their outer lanes run only in town
   const isRoad = (x, y) => g[y * cols + x].n === NAMES.road;
   const lanes = [];
   const add = (axis, tile, dir, length, at) => {
@@ -106,8 +107,17 @@ function buildLanes(g, frame, cols = W) {
     for (let k = 0; k < length; k++) {
       const coord = dir > 0 ? k : length - 1 - k;
       const [x, y] = at(coord);
-      lane.open.push(isRoad(x, y));
-      if (roadKind(frame.gx0 + x, frame.gy0 + y)?.dir !== 'junction') continue;
+      // its own road's tiles only: a city road's outer lane runs on past town over other roads' tiles
+      const own =
+        !city ||
+        roadAt(
+          ...(axis === 'ns'
+            ? [frame.gx0 + x, ROAD_EVERY_X, frame.gy0 + y]
+            : [frame.gy0 + y, ROAD_EVERY_Y, frame.gx0 + x]),
+          city,
+        );
+      lane.open.push(isRoad(x, y) && Boolean(own));
+      if (roadKind(frame.gx0 + x, frame.gy0 + y, city)?.dir !== 'junction') continue;
       const last = lane.junctions.at(-1);
       if (last && last.end === k) {
         last.end = k + 1;
@@ -116,7 +126,7 @@ function buildLanes(g, frame, cols = W) {
         lane.junctions.push({
           start: k,
           end: k + 1,
-          offset: junctionOffset(frame.base, frame.gx0 + x, frame.gy0 + y),
+          offset: junctionOffset(frame.base, frame.gx0 + x, frame.gy0 + y, city),
           box: boxAt(axis, x, y),
         });
     }
@@ -125,11 +135,11 @@ function buildLanes(g, frame, cols = W) {
   // A junction's box in map tiles { x0, x1, y0, y1 }: the tiles along the lane, across the whole road it is on.
   const boxAt = (axis, x, y) => {
     if (axis === 'ns') {
-      const road = roadAt(frame.gx0 + x, ROAD_EVERY_X);
+      const road = roadAt(frame.gx0 + x, ROAD_EVERY_X, frame.gy0 + y, city);
       const x0 = road.start - frame.gx0;
       return { x0, x1: x0 + road.width, y0: y, y1: y + 1 };
     }
-    const road = roadAt(frame.gy0 + y, ROAD_EVERY_Y);
+    const road = roadAt(frame.gy0 + y, ROAD_EVERY_Y, frame.gx0 + x, city);
     const y0 = road.start - frame.gy0;
     return { x0: x, x1: x + 1, y0, y1: y0 + road.width };
   };
@@ -139,12 +149,23 @@ function buildLanes(g, frame, cols = W) {
   };
   // the west/north half of a road (its first width / 2 lanes) runs south/west, the other half north/east
   const firstHalf = (road) => road.lane < road.width / 2;
+  // a column (row) is a lane where any road runs along it; a city road's outer lanes only in town, so look along it
+  const roadAlong = (v, axis, length, first) => {
+    if (!city) return roadAt(v, axis);
+    const plain = (d) => roadAt(v + d, axis);
+    if (!plain(-1) && !plain(0) && !plain(1)) return null; // city lanes lie right beside a plain road's
+    for (let k = 0; k < length; k++) {
+      const road = roadAt(v, axis, first + k, city);
+      if (road) return road;
+    }
+    return null;
+  };
   for (let x = 0; x < cols; x++) {
-    const road = roadAt(frame.gx0 + x, ROAD_EVERY_X);
+    const road = roadAlong(frame.gx0 + x, ROAD_EVERY_X, rows, frame.gy0);
     if (road) add('ns', x, firstHalf(road) ? 1 : -1, rows, (y) => [x, y]);
   }
   for (let y = 0; y < rows; y++) {
-    const road = roadAt(frame.gy0 + y, ROAD_EVERY_Y);
+    const road = roadAlong(frame.gy0 + y, ROAD_EVERY_Y, cols, frame.gx0);
     if (road) add('ew', y, firstHalf(road) ? -1 : 1, cols, (x) => [x, y]);
   }
   return lanes;
