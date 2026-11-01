@@ -3,7 +3,7 @@
 // can be crossed (swimming or rowing) but costs more, so a land route wins when there is one. Flyers go anywhere.
 // On the bigger layers (where characters are map pins) every tile is open. Paths are 8-way with no corner cutting
 // between two blocked tiles, found with Dijkstra on the 40 × 26 grid.
-import { NAMES, W } from './world.js';
+import { NAMES, W, liquidOf } from './world.js';
 import { obstacles } from './obstacles.js';
 
 const DIAGONAL = Math.SQRT2;
@@ -14,7 +14,7 @@ export function tileCost(view, i, mode = 'walk') {
   if (mode === 'fly' || view.L !== 0) return 1;
   const n = view.g[i].n;
   if (n === NAMES.bld || obstacles(view).has(i)) return Infinity;
-  if (n === NAMES.water) return WATER_COST;
+  if (liquidOf(view.g[i]) === 'water') return WATER_COST; // lava and acid are obstacles; ice is walked on
   return 1;
 }
 

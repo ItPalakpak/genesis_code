@@ -14,7 +14,7 @@ const tiles = (ocean, sand, forest, hills, mtn, ice) => ({
 
 // `weight`: earthlike planets are the most common. `labels`: shown in the hint instead of the tile kind.
 // `trees`: whether forests grow block trees in 3D; `treeKinds` replaces the usual by-latitude mix.
-// `flood`: an ocean world drowns its lowlands.
+// `flood`: an ocean world drowns its lowlands. `liquid`: what fills its seas and canals, when not water (liquidOf).
 export const PLANET_TYPES = {
   earthlike: {
     weight: 3,
@@ -44,6 +44,7 @@ export const PLANET_TYPES = {
   },
   ice: {
     weight: 1,
+    liquid: 'ice',
     air: '#bfefff',
     clouds: ['#ffffff', 0.95],
     sky: '#d6eaf2',
@@ -78,6 +79,7 @@ export const PLANET_TYPES = {
   },
   volcanic: {
     weight: 1,
+    liquid: 'lava',
     air: '#ff6040',
     clouds: ['#5a5050', 0.8],
     sky: '#7a3a2e',
@@ -99,6 +101,7 @@ export const PLANET_TYPES = {
   },
   toxic: {
     weight: 1,
+    liquid: 'acid',
     air: '#c8ff40',
     clouds: ['#d8e070', 0.75],
     sky: '#b8c860',
@@ -167,7 +170,9 @@ export function tintPlanet(g, typeName) {
     const original = P[KIND_OF_NAME[cell.n]];
     const c = palette[Math.max(0, original.indexOf(cell.c)) % palette.length];
     const label = type.labels[n];
-    return label ? { ...cell, n, c, label } : { ...cell, n, c };
+    const out = label ? { ...cell, n, c, label } : { ...cell, n, c };
+    if (type.liquid && n === NAMES.ocean) out.liquid = type.liquid;
+    return out;
   });
 }
 

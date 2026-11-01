@@ -17,6 +17,7 @@ import {
   cityBase,
   ROAD_EVERY_X,
   ROAD_EVERY_Y,
+  UNSAFE_LIQUIDS,
 } from './world.js';
 import { biomeLook, plainLook, tintParks } from './space.js';
 import { PLANET_TYPES } from './planetTypes.js';
@@ -50,6 +51,7 @@ export function streetLook(key, typeName = 'earthlike', tileN = null, oceanMode 
   look.oceanMode = oceanMode;
   look.shore = tileN === NAMES.sand ? SHORE_SIDES[hs(key + ':shore') % SHORE_SIDES.length] : null;
   look.seaLabel = 'open sea';
+  look.liquid = PLANET_TYPES[typeName]?.liquid ?? 'water';
   const type = PLANET_TYPES[typeName];
   if (type && typeName !== 'earthlike') {
     look.sky = parseInt(type.sky.slice(1), 16);
@@ -147,7 +149,24 @@ export function openSeaStreet(seed, look) {
       }
     }
   }
+  if (UNSAFE_LIQUIDS.has(look.liquid)) addRockIslets(g, seed, look);
   return g;
+}
+
+// Islets of cooled rock out on a lava or acid sea, where the people of an open-sea street stand (nobody can row or
+// swim there). Each is a diamond 2–3 tiles across from its middle.
+const ROCK_ISLETS = 6;
+function addRockIslets(g, seed, look) {
+  const rows = g.length / W;
+  for (let k = 0; k < ROCK_ISLETS; k++) {
+    const r = 2 + (hs(`${seed}:islet${k}`) % 2);
+    const cx = r + (hs(`${seed}:isletX${k}`) % (W - 2 * r)),
+      cy = r + (hs(`${seed}:isletY${k}`) % (rows - 2 * r));
+    for (let dy = -r; dy <= r; dy++)
+      for (let dx = -r; dx <= r; dx++)
+        if (Math.abs(dx) + Math.abs(dy) <= r)
+          g[(cy + dy) * W + cx + dx] = { n: NAMES.sand, c: look.sand, label: 'rock islet' };
+  }
 }
 
 // A floating city street: marine city arcology on floating landmass platforms, connected via bridges across the sea.
@@ -455,9 +474,18 @@ export function wildStreet(g, look) {
   });
 }
 
-// Boats out on a street's open sea: scenery, a few per street.
+// Every canal and sea tile of a street tagged with its planet's liquid when that is not water (lava, acid, ice). A
+// frozen sea takes the planet's ice colour.
+export function tagLiquid(g, look) {
+  if (look.liquid === 'water') return g;
+  const c = look.liquid === 'ice' ? look.peakColour : null;
+  return g.map((cell) => (cell.n === NAMES.water ? { ...cell, liquid: look.liquid, ...(c && { c }) } : cell));
+}
+
+// Boats out on a street's open sea: scenery, a few per street. None on lava, acid or ice.
 export function streetBoats(g, key, look) {
   const boats = [];
+  if (look.liquid && look.liquid !== 'water') return boats;
   g.forEach((cell, i) => {
     if (cell.label === look.seaLabel && hs(key + ':boat:' + i) % 45 === 0)
       boats.push({ x: i % W, y: Math.floor(i / W), turn: (hs(key + ':heading:' + i) % 4) * (Math.PI / 2) });
