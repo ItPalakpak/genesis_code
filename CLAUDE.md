@@ -211,14 +211,22 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - **Traffic (2026-10-26):** `game/traffic.js` runs vehicles on civilized streets (none when natural/trails): right-hand lanes from
   `roadKind`, a 30 s signal cycle per junction (`junctionOffset` in roads.js, planet-wide so neighbours agree), gaps, red/amber stops,
   no box blocking, turns, stops for people. Lanes don't wrap: vehicles leave at the edge (`off`) and come back in where there is room.
-  Since 2026-10-30 road traffic runs over the street + its 8 neighbours (`regionOf`, 120 × 78; `origin` = the street's
+  Since 2026-10-30 road traffic runs over the street + two rings of neighbours (`regionOf(view, near, 2)`, 200 × 130; `origin` = the street's
   top-left in it; `streetSpot`, `handOver`, `takeFromGround` and people work in street tiles); walking next door keeps the
   shared cars (`carryOver`). Roads never stop short in a block: `trimRoadStubs` (in buildView, looking into neighbours'
   `streetGround`) turns a dead-end run back to its junction into a grass 'verge' (save v16; ~300 ms more per street entry).
-  Car parks (`game/parking.js`, in `streetGround`): ~1 in 6 lots facing a road, road tiles labelled 'car park', one bay per
-  tile, gates onto the kerb-side lane. Cars/taxis/vans/motorbikes park (20–90 s), pull out at a gate and drive a `route`
+  Car parks (`game/parking.js`, in `streetGround`): ~1 in 6 lots facing a road, road tiles labelled 'car park' (pavement
+  to walkers), bays two tiles deep with the car's nose at the front tile's middle, gates onto the kerb-side lane. Cars/taxis/vans/motorbikes park (20–90 s), pull out at a gate and drive a `route`
   (BFS over `traffic.turns`, re-planned each junction) to another car park; parked cars are off the lanes (`onRoad`).
-  `ui/traffic.js` keeps one live traffic + crowd per street view for both 2D and 3D (real seconds, paused at tempo 0; not saved). Ring-1 neighbours share the area traffic; ring 2 has no ground traffic.
+  `ui/traffic.js` keeps one live traffic + crowd per street view for both 2D and 3D (real seconds, paused at tempo 0; not saved).
+  No pop-ins (2026-10-31): road and flying traffic come and go only at the 5 × 5 area's edge; a car driving off parks in a
+  free outer-ring bay (`goOff`); helix feet wait for room (≤ 10 s, `handOver` → null = full, false = off its map); nothing
+  spawns at up-ramp feet. Highways: one network over the area (`linkHighways`/`stepHighways`/`carryHighways`): cars wait at a
+  seam and move to the matching lane next door; only lanes starting at the outer edge refill; `v.offset` places each car.
+  People (2026-10-31): one character per tile (`tileTaken`; `state.busy` = tiles under vehicles' stopping-distance boxes and
+  walkers); landing/take-off flyers keep their tile; walkers keep right (`KEEP`), keep 0.15 / 0.22 (characters) / 0.3
+  following, step aside (`dodge`), use corners one at a time (`ZONE`), wait to cross 0.4 back; turning vehicles wait while
+  anyone is on the stretch their body will cover (`peopleAlong`). Stress-tested: 0 overlaps / 0 contacts.
   Crowd (`game/crowd.js`, 24/32/40 for Type 0/I/II+): walks sidewalk lines 1/6 tile in from each road, picks a way at block corners,
   waits at the kerb until the crossed road has red with 6 s to spare, never walks on water or off the map across a road. Drivers stop for it.
 - **Subway (2026-10-26):** `game/subway.js`, civilized streets only. Lines under every 2nd north-south road and every 3rd east-west road

@@ -30,6 +30,7 @@ project: "[[g_code]]"
 ## Blocked / waiting
 
 ## Done
+- [x] No pop-ins (5x5 road/sky traffic, far-bay returns, helix waits, highway network street to street); people never overlap each other or vehicles (one per tile, crowd spacing/keep-right/corner zones, turn yields, 2-tile bays); 505 tests (2026-10-31)
 - [x] Car parks (some lots paved, bay lines in 2D/3D, save v17) and cars that park, wait, pull out and drive planned routes to another car park; 497 tests (2026-10-30)
 - [x] Road traffic over the street + 8 neighbours (cars drive on into the next street; kept when walking next door); no road stubs inside blocks (trimmed to verges, save v16); 490 tests (2026-10-30)
 - [x] No hard world edge: far land past the fog (planet terrain, polar ice, roads, highways, elevated lines carry on), buildings thin out across the far ring; 482 tests (2026-10-30)
