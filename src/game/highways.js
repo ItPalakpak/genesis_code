@@ -11,6 +11,7 @@
 import {
   W,
   cityBase,
+  cityStreetAt,
   H,
   NAMES,
   P,
@@ -60,6 +61,14 @@ const PYLON_EVERY = 3;
 const DRAWN_PAST = 20; // main decks are drawn this far past the street's edges, over its neighbours
 const NOISE = { from: REACH + 2, to: REACH + 18, h: 0.6 }; // noise barriers along the approaches
 const GANTRY_AT = REACH + 4; // the exit's sign gantry stands this far before the crossing
+// City highways (2026-11-01): through a planet's city streets (world.js cityStreetAt) a highway has six lanes, a third
+// each way outside the outer one. It leaves and joins the outer lane over CITY_TAPER tiles, where the deck widens.
+const CITY_TAPER = 8;
+const CITY_CLEAR = NOISE.to + 2; // third lanes keep this far from any highway crossing (interchange approaches, signs)
+// streets each way looked at for city streets along a highway: the planet's height, over half its width, so every
+// street sees a span's real ends (a span cut short where the look stops would end differently in each street)
+const CITY_SCAN = H;
+const CITY_IN = 5; // a taper starts this far from a street's edge: a car driving in plans exits 4 tiles ahead
 
 const mod = (v, n) => ((v % n) + n) % n;
 const isTrail = (g) => g.some((cell) => cell.n === NAMES.road && cell.label === 'trail');
@@ -1669,6 +1678,62 @@ function makePath(id, kind, pts, extra = {}) {
 const laneS = (lane, p) =>
   lane.dir[0] === 0 ? (p.y - lane.pts[0].y) * lane.dir[1] : (p.x - lane.pts[0].x) * lane.dir[0];
 
+// Where a highway's third lanes run (see CITY_TAPER): [[a, b]] along it in the street's tiles, taper ends
+// included, from planet-wide places alone so every street agrees at its seams. A span covers whole city streets,
+// minus CITY_CLEAR round every highway crossing and NODE_REACH from the stem's ends (rawMin, rawMax); a taper never
+// crosses a street's edge, so its connectors are wholly one street's. An end past what is looked at is ±Infinity.
+function citySpans(frame, axis, centre, rawMin, rawMax) {
+  const base = cityBase(frame);
+  if (!base) return [];
+  const ns = axis === 'ns';
+  const len = ns ? H : W;
+  const g0 = ns ? frame.gy0 : frame.gx0;
+  const across = (ns ? frame.gx0 : frame.gy0) + centre;
+  const [from, to] = [-CITY_SCAN * len, (CITY_SCAN + 1) * len];
+  let spans = [];
+  for (let k = from; k < to; k += len) {
+    const mid = g0 + k + len / 2;
+    if (!(ns ? cityStreetAt(base, across, mid) : cityStreetAt(base, mid, across))) continue;
+    const last = spans.at(-1);
+    if (last && last[1] === k) last[1] = k + len;
+    else spans.push([k, k + len]);
+  }
+  spans = spans.map(([a, b]) => [a <= from ? -Infinity : a, b >= to ? Infinity : b]);
+  const other = ns ? 'ew' : 'ns';
+  const cuts = highwaysBetween(other, g0 + from - CITY_CLEAR - HALF, g0 + to + CITY_CLEAR).map((start) => {
+    const at = start + HALF - g0;
+    return [at - CITY_CLEAR, at + CITY_CLEAR];
+  });
+  cuts.push([-Infinity, rawMin + NODE_REACH], [rawMax - NODE_REACH, Infinity]);
+  for (const [c0, c1] of cuts)
+    spans = spans.flatMap(([a, b]) =>
+      [
+        [a, Math.min(b, c0)],
+        [Math.max(a, c1), b],
+      ].filter(([x, y]) => y > x),
+    );
+  const street = (k) => Math.floor(k / len);
+  return spans
+    .map(([a, b]) => {
+      if (a % len === 0) a += CITY_IN;
+      else if (street(a) !== street(a + CITY_TAPER)) a = (street(a) + 1) * len + CITY_IN;
+      if (b % len === 0) b -= CITY_IN;
+      else if (street(b) !== street(b - CITY_TAPER)) b = street(b) * len - CITY_IN;
+      return [a, b];
+    })
+    .filter(([a, b]) => b - a >= 2 * CITY_TAPER + 4);
+}
+
+// The deck's half width at `along` from city spans alone: six lanes inside, four outside, tapering between.
+function cityHalfAt(spans, along) {
+  let h = MAIN_HALF.plain;
+  for (const [a, b] of spans) {
+    const t = Math.min(along - a, b - along) / CITY_TAPER;
+    if (t > 0) h = Math.max(h, MAIN_HALF.plain + (MAIN_HALF.zone - MAIN_HALF.plain) * Math.min(1, t));
+  }
+  return h;
+}
+
 // Standalone non-planet fallback coastal planner (when frame.wrap === 0): descends cleanly to boulevard ground road.
 function planStandaloneHighway(g, axis, road, crossings, rows) {
   const ns = axis === 'ns';
@@ -1772,6 +1837,7 @@ export function streetHighways(g, seed, civ) {
   const none = {
     lanes: [],
     ramps: [],
+    links: [],
     crossings: [],
     roads: [],
     coastalRoads: [],
@@ -1783,6 +1849,7 @@ export function streetHighways(g, seed, civ) {
   const frame = streetFrame(seed);
   const lanes = [];
   const ramps = [];
+  const links = []; // city lanes' connectors (pushMainLanes)
   const roads = [];
   const coastalRoads = [];
   const coastalCurves = [];
@@ -1805,15 +1872,21 @@ export function streetHighways(g, seed, civ) {
     };
   };
 
-  const pushMainLanes = (axis, roadId, centre, kMin, kMax, level) => {
+  const pushMainLanes = (axis, roadId, centre, kMin, kMax, level, spans = []) => {
     const names = axis === 'ns' ? ['S', 'N'] : ['E', 'W'];
     for (const name of names) {
       const d = DIRS[name];
       const r = right(d);
+      const len = axis === 'ns' ? rows : W;
+      const isForward = d[0] + d[1] > 0;
+      // a point at `k` along the highway, `off` lanes' centre from its centre line on this way's side
+      const at = (k, off) => {
+        const a = centre + off * (axis === 'ns' ? r[0] : r[1]);
+        return axis === 'ns' ? { x: a, y: k, h: level } : { x: k, y: a, h: level };
+      };
       for (const which of ['inner', 'outer']) {
         const off = LANE[which];
         const across = centre + off * (axis === 'ns' ? r[0] : r[1]);
-        const isForward = d[0] + d[1] > 0;
         const from = isForward ? kMin : kMax;
         const to = isForward ? kMax : kMin;
         const a = axis === 'ns' ? { x: across, y: from } : { x: from, y: across };
@@ -1830,6 +1903,47 @@ export function streetHighways(g, seed, civ) {
           ),
         );
       }
+      // city spans: a third lane outside the outer one, entered by a diverge and left by a merge connector
+      // (`links`: paths at main speed on the deck, not ramps to draw); connectors lie wholly in one street
+      const outer = lanes.at(-1);
+      spans.forEach(([a, b], i) => {
+        const [enter, leave] = isForward ? [a, b] : [b, a];
+        const sign = isForward ? 1 : -1;
+        const [k0, k1] = [enter + sign * CITY_TAPER, leave - sign * CITY_TAPER]; // the third lane, way's sense
+        const [lo, hi] = [Math.max(Math.min(k0, k1), kMin), Math.min(Math.max(k0, k1), kMax)];
+        const inStreet = (k) => k >= 0 && k <= len;
+        const third =
+          hi - lo >= 0.4
+            ? makePath(
+                `${axis}:${roadId}:${name}:third:${i}`,
+                'main',
+                isForward
+                  ? [at(lo, LANE.merge), at(hi, LANE.merge)]
+                  : [at(hi, LANE.merge), at(lo, LANE.merge)],
+                { dir: d, road: roadId, which: 'third', fromLink: inStreet(enter) },
+              )
+            : null;
+        if (third) lanes.push(third);
+        const link = (id, p0, p1, extra) =>
+          makePath(`${axis}:${roadId}:${name}:${id}:${i}`, 'ramp', [p0, p1], {
+            dir: d,
+            road: roadId,
+            city: true,
+            speed: SPEED.main,
+            ...extra,
+          });
+        if (inStreet(enter) && inStreet(enter + sign * CITY_TAPER) && third) {
+          const ramp = link('diverge', at(enter, LANE.outer), at(k0, LANE.merge), { next: [third] });
+          outer.diverges.push({ at: laneS(outer, ramp.pts[0]), ramp });
+          links.push(ramp);
+        }
+        if (inStreet(leave) && inStreet(leave - sign * CITY_TAPER) && third) {
+          const ramp = link('merge', at(k1, LANE.merge), at(leave, LANE.outer));
+          ramp.merge = { lane: outer, at: laneS(outer, ramp.pts[1]) };
+          third.next = [ramp];
+          links.push(ramp);
+        }
+      });
     }
   };
 
@@ -1937,7 +2051,9 @@ export function streetHighways(g, seed, civ) {
       const kMax = Math.min(len, rawMax);
       if (kMax - kMin >= 0.4) {
         stemRoadMap.set(stem, road);
+        const spans = citySpans(frame, stem.axis, centre, rawMin, rawMax);
         roads.push({
+          spans,
           axis: stem.axis,
           road,
           centre,
@@ -1950,7 +2066,7 @@ export function streetHighways(g, seed, civ) {
         });
         const laneMin = rawMin < 0 && rawMax < 8 ? Math.min(kMin, rawMax - 8) : kMin;
         const laneMax = rawMax > len && rawMin > len - 8 ? Math.max(kMax, rawMin + 8) : kMax;
-        pushMainLanes(stem.axis, road, centre, laneMin, laneMax, LEVEL[stem.axis]);
+        pushMainLanes(stem.axis, road, centre, laneMin, laneMax, LEVEL[stem.axis], spans);
       } else if (rawMax > -NODE_REACH && rawMin < len + NODE_REACH) {
         // Stem ended just across the street seam; keep deck overhang info in coastalRoads so past > 0 draws seamlessly
         stemRoadMap.set(stem, road);
@@ -2187,7 +2303,7 @@ export function streetHighways(g, seed, civ) {
       ramps.push(trunk, branch, rightTurn, down, leftTurn);
     }
   for (const lane of lanes) lane.diverges.sort((a, b) => a.at - b.at);
-  return { lanes, ramps, crossings, roads, coastalRoads, coastalCurves, coastalNodes };
+  return { lanes, ramps, links, crossings, roads, coastalRoads, coastalCurves, coastalNodes };
 }
 
 export const HIGHWAY_COLOURS = {
@@ -2429,12 +2545,14 @@ export function highwayBoxes(
             .map((c) => (ns ? c.y : c.x))
             .filter((_, idx) => (ns ? hw.crossings[idx].nsRoad : hw.crossings[idx].ewRoad) === rd.road);
       const distTo = (a) => Math.min(Infinity, ...crossAt.map((c) => Math.abs(a - c)));
-      const halfAtAlong = (a) => (isCoastal ? MAIN_HALF.plain : halfAt(distTo(a)));
+      const spans = rd.spans ?? [];
+      const halfAtAlong = (a) =>
+        isCoastal ? MAIN_HALF.plain : Math.max(halfAt(distTo(a)), cityHalfAt(spans, a));
       const sideHalfAt = (a, side) => {
-        if (isCoastal || !crossAt.length) return MAIN_HALF.plain;
-        if (!detail) return halfAt(distTo(a));
+        if (isCoastal) return MAIN_HALF.plain;
+        if (!detail || !crossAt.length) return halfAtAlong(a);
         const alongSign = ns ? -side : side;
-        let h = MAIN_HALF.plain;
+        let h = cityHalfAt(spans, a);
         for (const cPos of crossAt) {
           h = Math.max(h, directionalHalfForU((a - cPos) * alongSign));
         }

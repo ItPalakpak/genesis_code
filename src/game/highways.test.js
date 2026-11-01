@@ -25,7 +25,9 @@ import {
   highwaySpot,
   linkHighways,
   stepHighways,
+  mainLanesOf,
 } from './highwayTraffic.js';
+import { VEHICLES } from './traffic.js';
 
 // Interchanges are rare: highways run over every sixteenth road (3 north-south ones round the planet, 1 east-west
 // one on its equator, row 13), and a crossing only becomes an interchange on the edge of a city. Planets found by
@@ -556,4 +558,132 @@ describe('highways across streets', () => {
     expect(passed).toBeGreaterThan(0);
     for (const { v } of all()) expect(moved.get(v) ?? 0).toBeGreaterThan(240);
   }, 20000);
+});
+
+describe('city highways', () => {
+  // p89/planet/36,5: the east-west highway through a one-street city (found by search), six lanes from x 5 to 35
+  const CITY = 'p89/planet/36,5';
+  // p27/planet/30,5 and 31,5: a city two streets long on the same highway (x 1205 to 1275, the seam at 1240)
+  const [SEAM, SEAM_NEXT] = ['p27/planet/30,5', 'p27/planet/31,5'];
+  const hw = hwOf(CITY);
+  const third = hw.lanes.filter((l) => l.which === 'third');
+
+  it('runs three lanes each way through a city street, entered and left by connectors on the outer lane', () => {
+    expect(hw.roads[0].spans).toEqual([[5, 35]]);
+    for (const name of ['E', 'W']) {
+      const way = hw.lanes.filter((l) => l.id.split(':')[2] === name);
+      expect(way.map((l) => l.which).sort()).toEqual(['inner', 'outer', 'third']);
+      const [outer, lane] = ['outer', 'third'].map((w) => way.find((l) => l.which === w));
+      expect(Math.abs(lane.pts[0].y - hw.roads[0].centre)).toBeCloseTo(LANE.merge);
+      const diverge = outer.diverges.find((d) => d.ramp.city);
+      expect(diverge.ramp.next).toEqual([lane]);
+      expect(lane.next[0].merge.lane).toBe(outer);
+      for (const link of [diverge.ramp, lane.next[0]]) expect(hw.links).toContain(link);
+    }
+    expect(hw.ramps.some((r) => r.city)).toBe(false); // connectors are drawn as deck, not as ramps
+    // none outside cities, nor on the interchange street
+    expect(hwOf(AT_CROSSING).lanes.some((l) => l.which === 'third')).toBe(false);
+    expect(hwOf(IN_WILD).lanes.some((l) => l.which === 'third')).toBe(false);
+  });
+
+  it('widens the deck to six lanes there, tapering at the city edge', () => {
+    const { boxes } = highwayBoxes(hw, landOf(CITY), CITY, 2, { past: 0 });
+    const asphaltAt = (x) =>
+      Math.max(...boxes.filter((b) => b.kind === 'asphalt' && Math.abs(b.x - x) < 0.2).map((b) => b.d));
+    expect(asphaltAt(20.5)).toBeCloseTo(2 * MAIN_HALF.zone - 0.1);
+    expect(asphaltAt(2.5)).toBeCloseTo(2 * MAIN_HALF.plain - 0.1);
+    expect(asphaltAt(9)).toBeGreaterThan(2 * MAIN_HALF.plain);
+    expect(asphaltAt(9)).toBeLessThan(2 * MAIN_HALF.zone - 0.1);
+    // a car on the third lane stays on the deck
+    const edge = Math.abs(third[0].pts[0].y - hw.roads[0].centre) + VEHICLES.truck.size[2] / 2;
+    expect(edge).toBeLessThan(MAIN_HALF.zone);
+  });
+
+  it('links third lanes across a street seam when a city runs on into the next street', () => {
+    const [left, right] = [hwOf(SEAM), hwOf(SEAM_NEXT)];
+    expect(left.roads[0].spans).toEqual([[5, 75]]);
+    expect(right.roads[0].spans).toEqual([[-35, 35]]);
+    const net = linkHighways([
+      { dx: 0, dy: 0, tr: makeHighwayTraffic(left, SEAM) },
+      { dx: 1, dy: 0, tr: makeHighwayTraffic(right, SEAM_NEXT) },
+    ]);
+    const thirdOf = (tr, name) => tr.hw.lanes.find((l) => l.which === 'third' && l.id.split(':')[2] === name);
+    expect(net.sims[1].tr.fed.has(thirdOf(net.sims[1].tr, 'E'))).toBe(true);
+    expect(net.sims[0].tr.fed.has(thirdOf(net.sims[0].tr, 'W'))).toBe(true);
+    // only the right street has the merges, only the left one the diverges
+    expect(left.links.map((l) => l.id.split(':')[3]).sort()).toEqual(['diverge', 'merge']);
+    expect(right.links.map((l) => l.id.split(':')[3]).sort()).toEqual(['diverge', 'merge']);
+    expect(left.links.find((l) => l.id.includes(':E:')).id).toContain('diverge');
+    expect(right.links.find((l) => l.id.includes(':E:')).id).toContain('merge');
+  });
+
+  it.each([CITY, SEAM])(
+    'keeps cars apart round %s, uses the third lanes and never locks up',
+    (key0) => {
+      const [base, at] = [key0.slice(0, key0.lastIndexOf('/')), key0.slice(key0.lastIndexOf('/') + 1)];
+      const [x, y] = at.split(',').map(Number);
+      const sims = [{ dx: 0, dy: 0, tr: makeHighwayTraffic(hwOf(key0), key0) }];
+      for (let dy = -2; dy <= 2; dy++)
+        for (let dx = -2; dx <= 2; dx++) {
+          if (!dx && !dy) continue;
+          const key = `${base}/${(((x + dx) % W) + W) % W},${y + dy}`;
+          const other = hwOf(key);
+          if (other.lanes.length) sims.push({ dx, dy, tr: makeHighwayTraffic(mainLanesOf(other), key) });
+        }
+      const net = linkHighways(sims);
+      const all = () => net.sims.flatMap((sim) => sim.tr.vehicles.map((v) => ({ v, sim })));
+      const body = (v) => {
+        const p = highwaySpot(v);
+        const [len, height, width] = VEHICLES[v.type].size;
+        return {
+          x: p.x + v.offset[0],
+          y: p.y + v.offset[1],
+          yaw: p.yaw,
+          hl: len / 2,
+          hw: width / 2,
+          h: p.h,
+          height,
+        };
+      };
+      const overlap = (a, b) =>
+        Math.abs(a.h - b.h) < Math.max(a.height, b.height) &&
+        [a.yaw, a.yaw + Math.PI / 2, b.yaw, b.yaw + Math.PI / 2].every((yaw) => {
+          const [ux, uy] = [Math.cos(yaw), Math.sin(yaw)];
+          const reach = (r) =>
+            Math.abs(r.hl * (Math.cos(r.yaw) * ux + Math.sin(r.yaw) * uy)) +
+            Math.abs(r.hw * (Math.cos(r.yaw) * uy - Math.sin(r.yaw) * ux));
+          return Math.abs((b.x - a.x) * ux + (b.y - a.y) * uy) < reach(a) + reach(b) - 0.02;
+        });
+      const wasOn = new Map(all().map(({ v }) => [v, !v.off]));
+      const moved = new Map();
+      const used = new Set();
+      for (let t = 0; t < 200; t += 0.1) {
+        stepHighways(net, 0.1);
+        const live = all().filter(({ v }) => !v.off);
+        for (const { v, sim } of live) {
+          if (v.path.which === 'third' || v.path.city) used.add(v.path.which ?? v.path.id.split(':')[3]);
+          if (wasOn.get(v) === false) {
+            // just came in: at the very start of a lane nobody feeds (never mid-street on a third lane)
+            expect(Boolean(sim.tr.fed.has(v.path) || v.path.fromLink)).toBe(false);
+            expect(v.s).toBeLessThanOrEqual(0.5);
+          }
+        }
+        for (const { v } of all()) {
+          wasOn.set(v, !v.off);
+          if (v.off || v.v > 0.1) moved.set(v, t);
+        }
+        const bodies = live.map(({ v }) => body(v));
+        const hits = [];
+        for (let i = 0; i < bodies.length; i++)
+          for (let j = i + 1; j < bodies.length; j++) {
+            const [a, b] = [bodies[i], bodies[j]];
+            if (Math.abs(a.x - b.x) < 3 && Math.abs(a.y - b.y) < 3 && overlap(a, b)) hits.push([i, j]);
+          }
+        expect(hits).toEqual([]);
+      }
+      expect([...used].sort()).toEqual(['diverge', 'merge', 'third']);
+      for (const { v } of all()) expect(moved.get(v) ?? 0).toBeGreaterThan(140);
+    },
+    60000,
+  );
 });

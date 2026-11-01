@@ -18,7 +18,13 @@ import {
 import { makeCrowd, stepCrowd, spotOf, crowdSpots } from '../game/crowd.js';
 import { lowObstacles } from '../game/obstacles.js';
 import { streetHighways } from '../game/highways.js';
-import { makeHighwayTraffic, linkHighways, stepHighways, carryHighways } from '../game/highwayTraffic.js';
+import {
+  makeHighwayTraffic,
+  mainLanesOf,
+  linkHighways,
+  stepHighways,
+  carryHighways,
+} from '../game/highwayTraffic.js';
 import { makeSkyTraffic, stepSky } from '../game/skyTraffic.js';
 import { stepPosition } from '../game/motion.js';
 import { tempo } from './controls.js';
@@ -103,8 +109,7 @@ function highwayNetwork(view, civ, near, before) {
     const hw = streetHighways(n.view.g, n.view.seed, civ);
     if (!hw.lanes.length) continue;
     // straight on along the main lanes only: ramp traffic runs on the current street
-    const mainOnly = { ...hw, lanes: hw.lanes.map((l) => ({ ...l, diverges: [] })), ramps: [] };
-    sims.push({ dx: n.dx, dy: n.dy, tr: makeHighwayTraffic(mainOnly, n.view.seed) });
+    sims.push({ dx: n.dx, dy: n.dy, tr: makeHighwayTraffic(mainLanesOf(hw), n.view.seed) });
   }
   const net = linkHighways(sims);
   return before && nextDoor(before.path, state.path)

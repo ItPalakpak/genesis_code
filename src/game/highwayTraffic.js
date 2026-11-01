@@ -504,7 +504,8 @@ function advance(tr, v, moved, ground) {
 function comeBack(tr, v, step) {
   if (v.r() >= BACK_IN * step) return;
   // (up-ramps only take vehicles that drive onto them from the road below, above: nobody appears at their foot)
-  const open = tr.fed ? tr.hw.lanes.filter((l) => !tr.fed.has(l)) : tr.hw.lanes; // lanes fed from the next street don't refill
+  // lanes fed from the next street, or by a city lane's diverge (they start mid-street), don't refill
+  const open = tr.hw.lanes.filter((l) => !l.fromLink && !tr.fed?.has(l));
   if (!open.length) return;
   const lane = open[Math.floor(v.r() * open.length)];
   const s = -v.len / 2;
@@ -601,6 +602,20 @@ const exitOf = (lane) => {
   return null;
 };
 
+// A neighbour's highway for the network: its main lanes and the city lanes' connectors, without its interchange
+// ramps (ramp traffic runs on the current street). Lanes are copied, so the connectors are re-pointed at the copies.
+export function mainLanesOf(hw) {
+  const copies = new Map([...hw.lanes, ...(hw.links ?? [])].map((p) => [p, { ...p }]));
+  const to = (p) => copies.get(p) ?? p;
+  for (const p of copies.values()) {
+    p.diverges = p.diverges.filter((d) => d.ramp.city).map((d) => ({ ...d, ramp: to(d.ramp) }));
+    p.next = p.next.map(to);
+    if (p.merge) p.merge = { ...p.merge, lane: to(p.merge.lane) };
+  }
+  const copied = (list) => (list ?? []).map(to);
+  return { ...hw, lanes: copied(hw.lanes), links: copied(hw.links), ramps: [] };
+}
+
 export function linkHighways(sims) {
   const at = new Map(sims.map((s) => [s.dx + ',' + s.dy, s]));
   for (const sim of sims) {
@@ -664,8 +679,10 @@ export function carryHighways(from, to, shift) {
       const [lx, ly] = [gx - dx * W, gy - dy * H];
       const lane = target.tr.hw.lanes.find((l) => {
         if (laneKey(l) !== laneKey(v.path)) return false;
-        const [a] = ends(l);
-        return Math.abs(l.id.startsWith('ns') ? a.x - lx : a.y - ly) < 0.05;
+        const [a, b] = ends(l);
+        const ns = l.id.startsWith('ns');
+        const inside = ns ? (ly - a.y) * (ly - b.y) <= 0 : (lx - a.x) * (lx - b.x) <= 0; // a street may have two third lanes
+        return Math.abs(ns ? a.x - lx : a.y - ly) < 0.05 && inside;
       });
       if (!lane) continue;
       const s = Math.hypot(lx - ends(lane)[0].x, ly - ends(lane)[0].y);
