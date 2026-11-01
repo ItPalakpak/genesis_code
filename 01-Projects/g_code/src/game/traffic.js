@@ -109,15 +109,33 @@ function buildLanes(g, frame, cols = W) {
       lane.open.push(isRoad(x, y));
       if (roadKind(frame.gx0 + x, frame.gy0 + y)?.dir !== 'junction') continue;
       const last = lane.junctions.at(-1);
-      if (last && last.end === k) last.end = k + 1;
-      else
+      if (last && last.end === k) {
+        last.end = k + 1;
+        growBox(last.box, axis, x, y);
+      } else
         lane.junctions.push({
           start: k,
           end: k + 1,
           offset: junctionOffset(frame.base, frame.gx0 + x, frame.gy0 + y),
+          box: boxAt(axis, x, y),
         });
     }
     lanes.push(lane);
+  };
+  // A junction's box in map tiles { x0, x1, y0, y1 }: the tiles along the lane, across the whole road it is on.
+  const boxAt = (axis, x, y) => {
+    if (axis === 'ns') {
+      const road = roadAt(frame.gx0 + x, ROAD_EVERY_X);
+      const x0 = road.start - frame.gx0;
+      return { x0, x1: x0 + road.width, y0: y, y1: y + 1 };
+    }
+    const road = roadAt(frame.gy0 + y, ROAD_EVERY_Y);
+    const y0 = road.start - frame.gy0;
+    return { x0: x, x1: x + 1, y0, y1: y0 + road.width };
+  };
+  const growBox = (box, axis, x, y) => {
+    if (axis === 'ns') [box.y0, box.y1] = [Math.min(box.y0, y), Math.max(box.y1, y + 1)];
+    else [box.x0, box.x1] = [Math.min(box.x0, x), Math.max(box.x1, x + 1)];
   };
   // the west/north half of a road (its first width / 2 lanes) runs south/west, the other half north/east
   const firstHalf = (road) => road.lane < road.width / 2;
@@ -183,7 +201,14 @@ export function makeTraffic(g, seed, civ, area = null) {
       const vehicle = newVehicle(pickType(r()), r, hs(`${seed}:vehicle:${li}:${k}`));
       vehicle.lane = li;
       vehicle.p = k + 0.5;
-      if (fits(traffic, li, vehicle.p, vehicle.len, null) && runAhead(lane, k + 0.5) >= vehicle.len / 2)
+      const intoBox = lane.junctions.some(
+        (j) => vehicle.p + vehicle.len / 2 > j.start && vehicle.p - vehicle.len / 2 < j.end,
+      );
+      if (
+        !intoBox &&
+        fits(traffic, li, vehicle.p, vehicle.len, null) &&
+        runAhead(lane, k + 0.5) >= vehicle.len / 2
+      )
         traffic.vehicles.push(vehicle);
     }
   });
@@ -359,7 +384,8 @@ function nextJunction(lane, front) {
 }
 
 // The lane that crosses junction j of `lane` going the way a left or right turn leaves, and where the turn happens.
-function turnTarget(traffic, lane, j, turn) {
+function turnTarget(traffic, lane, j, turn, strict = true) {
+  if (strict && !turnLane(traffic, lane, turn)) return null;
   const right = turn === 'right';
   // Turning right from north-south: southbound goes west, northbound goes east; from east-west: eastbound goes south.
   const dir = lane.axis === 'ns' ? (right ? -lane.dir : lane.dir) : right ? lane.dir : -lane.dir;
@@ -378,22 +404,142 @@ function turnTarget(traffic, lane, j, turn) {
   return { turn, to, at: travel(lane, target.tile + 0.5), entry: travel(target, lane.tile + 0.5) };
 }
 
+// On a road with more than one lane each way, right turns are made from the kerb lane and left turns from the lane
+// next to the centre line, so a turning vehicle never cuts across the lane beside it.
+function turnLane(traffic, lane, turn) {
+  const same = traffic.lanes
+    .filter((o) => o.axis === lane.axis && o.dir === lane.dir && Math.abs(o.tile - lane.tile) <= ROAD_REACH)
+    .map((o) => o.tile);
+  const kerbLow = (lane.axis === 'ns') === lane.dir > 0; // southbound and westbound keep to the low tiles' side
+  const [kerb, centre] = kerbLow
+    ? [Math.min(...same), Math.max(...same)]
+    : [Math.max(...same), Math.min(...same)];
+  return lane.tile === (turn === 'right' ? kerb : centre);
+}
+
 // The lane beside `lane` on the same road, running the other way.
 const oppositeOf = (traffic, lane) =>
   traffic.lanes.findIndex(
     (other) => other.axis === lane.axis && other.dir === -lane.dir && Math.abs(other.tile - lane.tile) === 1,
   );
 
+// A left turn crosses every oncoming lane of the road (two on a main road), so it waits for traffic on any of them.
 function oncomingNear(traffic, lane, at) {
-  const opp = oppositeOf(traffic, lane);
-  if (opp < 0) return false;
-  const point = travel(traffic.lanes[opp], coordOf(lane, at));
+  const near = (other) =>
+    other.axis === lane.axis && other.dir === -lane.dir && Math.abs(other.tile - lane.tile) <= ROAD_REACH;
   return traffic.vehicles.some((o) => {
-    if (!onRoad(o) || o.lane !== opp) return false;
-    const d = point - o.p;
+    if (!onRoad(o) || !near(traffic.lanes[o.lane])) return false;
+    const d = travel(traffic.lanes[o.lane], coordOf(lane, at)) - o.p;
     return d < YIELD && d > -(1 + o.len / 2);
   });
 }
+const ROAD_REACH = 5; // lanes of one road lie this close across; roads are far further apart
+
+// Whether o's body covers any of junction box `box` (map tiles).
+function inBox(traffic, o, box) {
+  const s = vehicleSpot(traffic, o);
+  const [len, , width] = VEHICLES[o.type].size;
+  const [hx, hy] = s.dir[0] !== 0 ? [len / 2, width / 2] : [width / 2, len / 2];
+  return s.x + hx > box.x0 && s.x - hx < box.x1 && s.y + hy > box.y0 && s.y - hy < box.y1;
+}
+
+// Vehicles on or near a junction box, with their bodies (map tiles) swept a little ahead: drivers there look out for
+// anyone across their path, not just the vehicle ahead on their own lane (set each step by stepTraffic).
+const NEAR_BOX = 3; // tiles from a junction box within which a vehicle counts as near it
+const SWEEP = 0.2; // seconds of travel each body is stretched ahead by, so two vehicles never meet within one step
+function nearBoxes(traffic) {
+  const out = [];
+  for (const o of traffic.vehicles) {
+    if (!onRoad(o)) continue;
+    const lane = traffic.lanes[o.lane];
+    if (!lane.junctions.some((j) => o.p > j.start - NEAR_BOX && o.p < j.end + NEAR_BOX)) continue;
+    const s = vehicleSpot(traffic, o);
+    const [len, , width] = VEHICLES[o.type].size;
+    const reach = o.v * SWEEP;
+    const [dx, dy] = s.dir;
+    const [hx, hy] = dx !== 0 ? [(len + reach) / 2, width / 2] : [width / 2, (len + reach) / 2];
+    out.push({ o, x: s.x + (dx * reach) / 2, y: s.y + (dy * reach) / 2, hx, hy });
+  }
+  return out;
+}
+
+// How far v may drive before its front meets the body of someone across its path near a junction (Infinity if
+// nobody). Bodies v already touches don't count, so two vehicles that touch can always drive apart.
+function clearAhead(traffic, v) {
+  const near = traffic.near;
+  if (!near || !near.some((b) => b.o === v)) return Infinity;
+  const s = vehicleSpot(traffic, v);
+  const [len, , width] = VEHICLES[v.type].size;
+  const [dx, dy] = s.dir;
+  let best = Infinity;
+  for (const b of near) {
+    if (b.o === v || b.o.lane === v.lane) continue;
+    // b's extent along v's heading and across it, from v's centre
+    const [a0, a1] =
+      dx !== 0
+        ? [(b.x - s.x) * dx - b.hx, (b.x - s.x) * dx + b.hx]
+        : [(b.y - s.y) * dy - b.hy, (b.y - s.y) * dy + b.hy];
+    const [c0, c1] = dx !== 0 ? [b.y - b.hy - s.y, b.y + b.hy - s.y] : [b.x - b.hx - s.x, b.x + b.hx - s.x];
+    if (c1 <= -width / 2 || c0 >= width / 2 || a1 <= -len / 2) continue; // beside or behind v
+    if (a0 < len / 2) continue; // already touching: let them part
+    best = Math.min(best, a0 - len / 2 - CLEARANCE);
+  }
+  return best;
+}
+const CLEARANCE = 0.1; // tiles kept between a front and a body across its path
+
+// Where on lane li a turn starting at p puts v, or null if there is no room: a gap to anyone ahead and to anyone
+// driving up behind, but a vehicle stopped behind (queued at the junction's stop line) only needs v's body clear of
+// it, so v lands a little further on. Otherwise the queued driver waits for v, standing in its lane, and v for it.
+function landing(traffic, v, li, p) {
+  let at = p;
+  for (const o of traffic.vehicles)
+    if (o !== v && onRoad(o) && o.lane === li && o.p < at && o.v < STOPPED)
+      at = Math.max(at, o.p + (v.len + o.len) / 2 + 2 * CLEARANCE);
+  if (at - p > Math.max(LAND_REACH, v.len / 2)) return null;
+  const clear = traffic.vehicles.every((o) => {
+    if (o === v || !onRoad(o) || o.lane !== li) return true;
+    const need = (v.len + o.len) / 2 + GAP;
+    if (o.p >= at) return o.p - at >= need + 0.5;
+    return o.v < STOPPED || at - o.p >= need + 0.5;
+  });
+  return clear ? at : null;
+}
+const STOPPED = 0.3; // tiles/s below which a vehicle counts as standing
+const LAND_REACH = 1; // how much further on than its turn point a turning vehicle may land (long ones: half their length)
+
+// Whether v would touch anyone (on any lane) standing at p on lane li: a turn lands the whole body across the
+// junction at once, over the other lanes of the road it leaves.
+function bodyClear(traffic, v, li, p) {
+  const lane = traffic.lanes[li];
+  const along = coordOf(lane, p),
+    across = lane.tile + 0.5;
+  const [len, , width] = VEHICLES[v.type].size;
+  const [x, y, hx, hy] =
+    lane.axis === 'ns' ? [across, along, width / 2, len / 2] : [along, across, len / 2, width / 2];
+  return traffic.vehicles.every((o) => {
+    if (o === v || !onRoad(o)) return true;
+    const s = vehicleSpot(traffic, o);
+    if (Math.abs(s.x - x) > 4 || Math.abs(s.y - y) > 4) return true;
+    // o's body stretched ahead by where it gets to in a moment: it may drive on before it sees v landed
+    const [olen, , owidth] = VEHICLES[o.type].size;
+    const reach = o.v * SWEEP;
+    const [ox, oy] = [s.x + (s.dir[0] * reach) / 2, s.y + (s.dir[1] * reach) / 2];
+    const [ohx, ohy] = s.dir[0] !== 0 ? [(olen + reach) / 2, owidth / 2] : [owidth / 2, (olen + reach) / 2];
+    return Math.abs(ox - x) >= hx + ohx + CLEARANCE || Math.abs(oy - y) >= hy + ohy + CLEARANCE;
+  });
+}
+
+// Someone driving along the crossing road (or just turned onto it) still in junction j's box: lights change while
+// vehicles are in the box and left turns wait inside it, so a driver only goes in once the crossing traffic has left.
+const crossingInBox = (traffic, v, j) =>
+  traffic.vehicles.some(
+    (o) =>
+      o !== v &&
+      onRoad(o) &&
+      traffic.lanes[o.lane].axis !== traffic.lanes[v.lane].axis &&
+      inBox(traffic, o, j.box),
+  );
 
 // People standing or walking on the road: [{ x, y }] in tile units (centres at .5). Someone already level with the
 // front counts as straight ahead.
@@ -426,7 +572,7 @@ function room(traffic, v, t, people) {
       leader = o;
     }
   }
-  limit = Math.min(limit, personAhead(lane, front, people) - GAP);
+  limit = Math.min(limit, personAhead(lane, front, people) - GAP, clearAhead(traffic, v));
   if (v.trip && v.trip.gate.li === v.lane && v.trip.gate.p >= v.p - AT_GATE)
     limit = Math.min(limit, Math.max(0, v.trip.gate.p - v.p)); // pull up at the car park's gate
   if (
@@ -435,7 +581,7 @@ function room(traffic, v, t, people) {
     v.plan.turn !== 'straight' &&
     v.plan.at >= v.p &&
     v.plan.at - v.p <= 2.5 &&
-    !fits(traffic, v.plan.to, v.plan.entry, v.len + 1, v)
+    landing(traffic, v, v.plan.to, v.plan.entry) === null
   ) {
     limit = Math.min(limit, Math.max(0, v.plan.at - v.p));
   }
@@ -448,7 +594,7 @@ function room(traffic, v, t, people) {
     // Don't block the box: going straight needs room past the junction for the whole vehicle.
     const beyond = d + (j.end - j.start) + v.len + GAP; // front to where its back would clear the junction
     const boxBlocked = straight && leader && leader.v < 0.5 && leader.p - leader.len / 2 - front < beyond;
-    if (light === 'red' || (light === 'amber' && canStop) || boxBlocked)
+    if (light === 'red' || (light === 'amber' && canStop) || boxBlocked || crossingInBox(traffic, v, j))
       limit = Math.min(limit, d - STOP_LINE);
   }
   return Math.max(0, limit);
@@ -484,7 +630,11 @@ function decide(traffic, v) {
   if (!continues) {
     const first = roll < 0.55 ? 'right' : 'left';
     const second = first === 'right' ? 'left' : 'right';
-    const target = turnTarget(traffic, lane, next.j, first) || turnTarget(traffic, lane, next.j, second);
+    const target =
+      turnTarget(traffic, lane, next.j, first) ||
+      turnTarget(traffic, lane, next.j, second) ||
+      turnTarget(traffic, lane, next.j, first, false) ||
+      turnTarget(traffic, lane, next.j, second, false);
     v.plan = target ? { j: next.j, mustTurn: true, wait: 0, ...target } : { j: next.j, turn: 'straight' };
     return;
   }
@@ -514,18 +664,27 @@ function advance(traffic, v, moved, people = []) {
   if (plan && plan.turn !== 'straight') {
     const toTurn = plan.at - v.p;
     if (toTurn >= 0 && toTurn <= moved + 1e-6) {
+      const p = landing(traffic, v, plan.to, plan.entry + Math.max(0, moved - toTurn));
       const safe =
-        fits(traffic, plan.to, plan.entry, v.len + 1, v) &&
+        p !== null &&
+        bodyClear(traffic, v, plan.to, p) &&
         (plan.turn !== 'left' || !oncomingNear(traffic, lane, plan.at)) &&
         !peopleAlong(traffic.lanes[plan.to], plan.entry - v.len, plan.entry + CROSSING_REACH, people);
       if (safe) {
-        Object.assign(v, { lane: plan.to, p: plan.entry + Math.max(0, moved - toTurn), plan: null });
+        Object.assign(v, { lane: plan.to, p, plan: null });
         return;
       }
-      if (plan.mustTurn && (plan.wait ?? 0) < 60) {
+      if (plan.mustTurn) {
+        // the road ends past this junction: wait, and after a while try turning the other way instead (never on
+        // into the dead end, where the vehicle would stand in the junction box and hold up the crossing road)
         v.p = plan.at;
         v.v = 0;
         plan.wait = (plan.wait ?? 0) + 1;
+        const other =
+          plan.wait >= 60 &&
+          turnTarget(traffic, lane, plan.j, plan.turn === 'left' ? 'right' : 'left', false);
+        if (other && other.at >= v.p) v.plan = { j: plan.j, mustTurn: true, wait: 0, ...other };
+        else if (plan.wait >= 60) plan.wait = 0;
         return;
       }
       v.plan = { j: plan.j, turn: 'straight' };
@@ -666,6 +825,7 @@ export function stepTraffic(traffic, t, dt, streetPeople = []) {
   const people = streetPeople.map(({ x, y }) => ({ x: x + ox, y: y + oy }));
   for (let done = 0; done < dt; done += MAX_DT) {
     const step = Math.min(MAX_DT, dt - done);
+    traffic.near = nearBoxes(traffic);
     for (const v of traffic.vehicles) {
       if (v.off) {
         comeBack(traffic, v, step);
