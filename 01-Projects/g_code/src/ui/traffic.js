@@ -6,7 +6,15 @@ import { W } from '../game/world.js';
 import { state, characters } from '../game/state.js';
 import { neighbourStreets } from '../game/realms.js';
 import { civLevel } from '../game/civilization.js';
-import { makeTraffic, stepTraffic, vehicleSpot, regionOf, carryOver, busyTiles } from '../game/traffic.js';
+import {
+  makeTraffic,
+  stepTraffic,
+  vehicleSpot,
+  regionOf,
+  carryOver,
+  busyTiles,
+  vehicleBoxes,
+} from '../game/traffic.js';
 import { makeCrowd, stepCrowd, spotOf, crowdSpots } from '../game/crowd.js';
 import { lowObstacles } from '../game/obstacles.js';
 import { streetHighways } from '../game/highways.js';
@@ -102,7 +110,7 @@ export function liveTraffic() {
   const dt = Math.min(MAX_DT, (now - live.last) / 1000);
   live.last = now;
   if (dt > 0 && tempo() > 0) {
-    stepCrowd(live.crowd, live.t, dt, characterSpots(), busyTiles(live.traffic)); // people keep apart, and off cars
+    stepCrowd(live.crowd, live.t, dt, characterSpots(), vehicleBoxes(live.traffic)); // people keep apart, and off cars
     stepTraffic(live.traffic, live.t, dt, people(live.crowd));
     stepHighway(live.highway, dt, live.traffic); // helix ramps hand vehicles to the roads below
     stepSky(live.sky, dt);

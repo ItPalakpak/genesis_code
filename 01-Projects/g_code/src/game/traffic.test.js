@@ -3,6 +3,7 @@ import { gen, NAMES, W, H, streetFrame, roadStart } from './world.js';
 import { streetThrough } from './testStreets.js';
 import { roadKind, streetRoads } from './roads.js';
 import { TRAIL } from './streetLook.js';
+import { makeCrowd, stepCrowd, crowdSpots } from './crowd.js';
 import { ORIGINAL, buildView, neighbourStreets } from './realms.js';
 import {
   makeTraffic,
@@ -21,6 +22,7 @@ import {
   handOver,
   route,
   busyTiles,
+  vehicleBoxes,
 } from './traffic.js';
 
 // streets with main roads (0 and 8 each way), side streets and junctions on land; see testStreets.js
@@ -435,8 +437,31 @@ describe('busyTiles', () => {
     const s = streetSpot(traffic, v);
     expect(busy.has(Math.floor(s.y) * W + Math.floor(s.x))).toBe(true);
     expect(busy.has(7 * W + 3)).toBe(true);
-    const parked = { ...v, parked: { bay: { x: 9, y: 9, dir: [1, 0] } } };
+    const parked = { ...v, parked: { bay: { x: 9, y: 9, cx: 8.9, cy: 9.5, dir: [1, 0] } } };
     expect(busyTiles({ ...traffic, vehicles: [parked] }).has(9 * W + 9)).toBe(true);
     expect(busyTiles({ ...traffic, vehicles: [{ ...v, off: true }] }).size).toBe(0);
   });
+});
+
+describe('vehicles and the crowd', () => {
+  it('never lets a vehicle touch a passer-by, driving straight on or turning', () => {
+    const key = KEYS[1];
+    const g = gen(0, key);
+    const traffic = makeTraffic(g, key, 2);
+    const crowd = makeCrowd(g, key, 2);
+    const RADIUS = 0.07; // half a person's width, tiles
+    for (let t = 0; t < 180; t += 0.1) {
+      stepCrowd(crowd, t, 0.1, [], vehicleBoxes(traffic));
+      stepTraffic(traffic, t, 0.1, crowdSpots(crowd));
+      const people = crowdSpots(crowd);
+      for (const v of traffic.vehicles) {
+        if (v.off) continue;
+        const s = vehicleSpot(traffic, v);
+        const [len, , width] = VEHICLES[v.type].size;
+        const [hx, hy] = s.dir[0] !== 0 ? [len / 2, width / 2] : [width / 2, len / 2];
+        for (const p of people)
+          expect(Math.abs(p.x - s.x) < hx + RADIUS && Math.abs(p.y - s.y) < hy + RADIUS).toBe(false);
+      }
+    }
+  }, 20000); // three minutes of traffic and crowd together
 });

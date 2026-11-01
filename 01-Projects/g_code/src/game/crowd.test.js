@@ -116,15 +116,18 @@ describe('people keep apart', () => {
       // and nobody is kept waiting by others for long: no gridlock at corners or crossings
       expect(crowd.people.filter((p) => !p.off && p.held > 40)).toEqual([]);
     }
-  });
+  }, 20000); // three streets, two minutes each, every pair checked
 
   it('wait at the kerb while a vehicle stands on the crossing', () => {
     const key = KEYS[1];
     const g = gen(0, key);
     const crowd = makeCrowd(g, key, 2);
-    const roads = new Set(g.map((c, i) => (c.n === NAMES.road ? i : -1)).filter((i) => i >= 0));
+    // a vehicle filling every road tile
+    const roads = g.flatMap((c, i) =>
+      c.n === NAMES.road ? [{ x: (i % W) + 0.5, y: Math.floor(i / W) + 0.5, hx: 0.5, hy: 0.5 }] : [],
+    );
     for (let t = 0; t < 120; t += 0.1) {
-      stepCrowd(crowd, t, 0.1, [], roads); // every road tile under a vehicle
+      stepCrowd(crowd, t, 0.1, [], roads);
       for (const p of crowd.people) {
         if (p.off) continue;
         const s = spotOf(crowd, p);

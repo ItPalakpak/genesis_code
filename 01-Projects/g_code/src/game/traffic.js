@@ -490,7 +490,20 @@ function decide(traffic, v) {
 
 // Moves v by `moved` along its lane, taking its planned turn if it passes the turn point and the turn is safe.
 // A vehicle that has driven right off the street is taken off it.
-function advance(traffic, v, moved) {
+// Turning drivers cross the road they turn into, and its crossing just past the junction: they wait for anyone on it.
+// A turn puts the vehicle onto the new lane centred on the junction, so its tail lands behind that point too.
+function peopleAlong(lane, from, to, people) {
+  return people.some(({ x, y }) => {
+    const across = lane.axis === 'ns' ? x : y,
+      along = lane.axis === 'ns' ? y : x;
+    if (Math.floor(across) !== lane.tile) return false;
+    const p = travel(lane, along);
+    return p >= from - 0.5 && p <= to + 0.5;
+  });
+}
+const CROSSING_REACH = 3;
+
+function advance(traffic, v, moved, people = []) {
   const lane = traffic.lanes[v.lane];
   const plan = v.plan;
   if (plan && plan.turn !== 'straight') {
@@ -498,7 +511,8 @@ function advance(traffic, v, moved) {
     if (toTurn >= 0 && toTurn <= moved + 1e-6) {
       const safe =
         fits(traffic, plan.to, plan.entry, v.len + 1, v) &&
-        (plan.turn !== 'left' || !oncomingNear(traffic, lane, plan.at));
+        (plan.turn !== 'left' || !oncomingNear(traffic, lane, plan.at)) &&
+        !peopleAlong(traffic.lanes[plan.to], plan.entry - v.len, plan.entry + CROSSING_REACH, people);
       if (safe) {
         Object.assign(v, { lane: plan.to, p: plan.entry + Math.max(0, moved - toTurn), plan: null });
         return;
@@ -631,7 +645,7 @@ export function stepTraffic(traffic, t, dt, streetPeople = []) {
       decide(traffic, v);
       const limit = room(traffic, v, t + done, people);
       v.v = Math.min(v.v + ACCEL * step, v.top, Math.sqrt(2 * BRAKE * limit));
-      advance(traffic, v, Math.min(v.v * step, limit));
+      advance(traffic, v, Math.min(v.v * step, limit), people);
       if (v.off) continue;
       if (v.trip && v.lane === v.trip.gate.li && Math.abs(v.p - v.trip.gate.p) <= AT_GATE)
         arrive(traffic, v, t + done);
@@ -645,8 +659,8 @@ export function stepTraffic(traffic, t, dt, streetPeople = []) {
 // streetSpot gives the same in the current street's tiles (negative or past its size in a neighbour).
 export function vehicleSpot(traffic, v) {
   if (v.parked) {
-    const { x, y, dir } = v.parked.bay;
-    return { x: x + 0.5, y: y + 0.5, dir };
+    const { cx, cy, dir } = v.parked.bay;
+    return { x: cx, y: cy, dir };
   }
   const lane = traffic.lanes[v.lane];
   const along = coordOf(lane, v.p),
@@ -713,6 +727,21 @@ export function carryOver(from, to, wrap = W * W) {
   return result;
 }
 
+// What every vehicle (parked ones too) covers, in street tiles: [{ x, y, hx, hy }] centre and half sizes. A moving
+// vehicle's box reaches on ahead of it by what it needs to stop, so nobody steps out in front of it.
+export function vehicleBoxes(traffic) {
+  return traffic.vehicles
+    .filter((v) => !v.off)
+    .map((v) => {
+      const s = streetSpot(traffic, v);
+      const [len, , width] = VEHICLES[v.type].size;
+      const ahead = v.parked ? 0 : (v.v * v.v) / (2 * BRAKE) + v.v * MAX_DT * 2;
+      const [dx, dy] = s.dir;
+      const [hx, hy] = dx !== 0 ? [(len + ahead) / 2, width / 2] : [width / 2, (len + ahead) / 2];
+      return { x: s.x + (dx * ahead) / 2, y: s.y + (dy * ahead) / 2, hx, hy };
+    });
+}
+
 // The current street's tiles that vehicles (parked ones too) and `walkers` ([{ x, y }] street tiles, e.g. the crowd)
 // stand on, as tile indexes: characters do not step onto them (state.js tileTaken).
 export function busyTiles(traffic, walkers = [], rows = H) {
@@ -720,14 +749,9 @@ export function busyTiles(traffic, walkers = [], rows = H) {
   const add = (x, y) => {
     if (x >= 0 && y >= 0 && x < W && y < rows) busy.add(y * W + x);
   };
-  for (const v of traffic.vehicles) {
-    if (v.off) continue;
-    const s = streetSpot(traffic, v);
-    const [len, , width] = VEHICLES[v.type].size;
-    const [hx, hy] = s.dir[0] !== 0 ? [len / 2, width / 2] : [width / 2, len / 2];
-    for (let y = Math.floor(s.y - hy); y <= Math.floor(s.y + hy - 1e-6); y++)
-      for (let x = Math.floor(s.x - hx); x <= Math.floor(s.x + hx - 1e-6); x++) add(x, y);
-  }
+  for (const b of vehicleBoxes(traffic))
+    for (let y = Math.floor(b.y - b.hy); y <= Math.floor(b.y + b.hy - 1e-6); y++)
+      for (let x = Math.floor(b.x - b.hx); x <= Math.floor(b.x + b.hx - 1e-6); x++) add(x, y);
   for (const w of walkers) add(Math.floor(w.x), Math.floor(w.y));
   return busy;
 }

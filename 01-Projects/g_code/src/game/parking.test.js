@@ -50,3 +50,23 @@ describe('car parks', () => {
     for (const b of lines) expect(b.h).toBeLessThan(0.05);
   });
 });
+
+describe('bays', () => {
+  const view = streetAt(33, 18);
+  const parks = carParks(view.g, W, streetFrame(view.seed));
+
+  it('take two car park tiles each, with the car set back clear of the sidewalk', () => {
+    for (const park of parks)
+      for (const bay of park.bays) {
+        const [dx, dy] = bay.dir;
+        for (const [x, y] of [
+          [bay.x, bay.y],
+          [bay.x - dx, bay.y - dy],
+        ])
+          expect(view.g[y * W + x]).toMatchObject({ label: CAR_PARK });
+        // from the car's nose to the front edge of its bay, along the way it faces
+        const nose = (bay.cx - (bay.x + 0.5)) * dx + (bay.cy - (bay.y + 0.5)) * dy + 0.75;
+        expect(0.5 - nose).toBeGreaterThanOrEqual(0.3);
+      }
+  });
+});
