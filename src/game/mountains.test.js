@@ -1,111 +1,132 @@
 import { describe, it, expect } from 'vitest';
-import { W, H, NAMES } from './world.js';
+import { W, H, NAMES, streetFrame } from './world.js';
 import {
   nearbyMountains,
-  horizonSkyline,
-  tilePeaks,
+  horizonTerrain,
+  pastDrawn,
   HORIZON_REACH,
-  LAYERS,
-  SLICES,
-  FOOT,
+  TERRAIN,
+  MOUNTAIN_HEIGHT,
+  DRAWN,
+  LAND_Y,
+  SEA_Y,
+  UNDER_Y,
 } from './mountains.js';
-import { biomeLook } from './space.js';
+import { biomeLook, withPeaks } from './space.js';
+import { getPlanetSea } from './coastalLine.js';
 
 const look = biomeLook('alpine');
-const sky = '#' + look.sky.toString(16).padStart(6, '0');
 const keys = Array.from({ length: 80 }, (_, i) => `road/planet/${(i * 7) % 40},${2 + ((i * 3) % 22)}`);
 const ranged = keys.filter((k) => nearbyMountains(k).length > 0);
-const tiltOf = (name) => LAYERS.find((l) => l.name === name).tilt;
-const gap = (a, b) =>
-  [16, 8, 0].reduce(
-    (s, k) => s + Math.abs(((parseInt(a.slice(1), 16) >> k) & 255) - ((parseInt(b.slice(1), 16) >> k) & 255)),
-    0,
-  );
-const angleGap = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+const busiest = ranged.reduce((best, k) =>
+  nearbyMountains(k).length > nearbyMountains(best).length ? k : best,
+);
+const points = (t) =>
+  Array.from({ length: t.positions.length / 3 }, (_, k) => ({
+    x: t.positions[k * 3],
+    y: t.positions[k * 3 + 1],
+    z: t.positions[k * 3 + 2],
+    rise: t.rise[k],
+    c: [0, 1, 2].map((n) => Math.round(t.colours[k * 3 + n] * 255)),
+  }));
+const rgbOf = (hex) => [16, 8, 0].map((s) => (parseInt(hex.slice(1), 16) >> s) & 255);
+// the planet tiles under the street's terrain, as the game sees them
+function planetAround(key) {
+  const f = streetFrame(key);
+  const g = withPeaks(getPlanetSea(f.base, f.wrap).planetG, f.base);
+  const kind = (gx, gy) => {
+    const py = Math.floor(gy / H);
+    return py < 0 || py >= H ? null : g[py * W + (((Math.floor(gx / W) % W) + W) % W)].n;
+  };
+  return { cx: f.gx0 + W / 2, cy: f.gy0 + H / 2, kind };
+}
+const terrain = horizonTerrain(busiest, look);
+const all = points(terrain);
 
-describe('horizon mountains', () => {
-  it("come from the planet's real mountain tiles round the street", () => {
+describe('horizon terrain', () => {
+  it("comes from the planet's real mountain tiles round the street", () => {
     expect(ranged.length).toBeGreaterThan(5);
-    for (const key of ranged.slice(0, 10))
-      for (const m of nearbyMountains(key)) {
-        expect(Math.max(Math.abs(m.dx), Math.abs(m.dy))).toBeLessThanOrEqual(HORIZON_REACH);
-        expect(m.h).toBeGreaterThanOrEqual(6);
-      }
-  });
-
-  it('stand in layers, far to near, no higher than real mountains look, feet sunk into the haze', () => {
-    for (const key of ranged.slice(0, 10)) {
-      const skyline = horizonSkyline(key, look);
-      const order = skyline.map((l) => LAYERS.findIndex((x) => x.name === l.layer));
-      expect(order).toEqual([...order].sort((a, b) => b - a)); // drawn far first
-      for (const layer of skyline)
-        for (const s of layer.slices) {
-          expect(s.top).toBeLessThanOrEqual(tiltOf(layer.layer) * 1.13);
-          expect(s.bands[0]).toMatchObject({ from: FOOT, to: 0, low: sky });
-          for (let i = 1; i < s.bands.length; i++) expect(s.bands[i].from).toBeCloseTo(s.bands[i - 1].to, 9);
-          expect(s.bands.at(-1).to).toBeCloseTo(s.top, 9);
-        }
+    for (const m of nearbyMountains(busiest)) {
+      expect(Math.max(Math.abs(m.dx), Math.abs(m.dy))).toBeLessThanOrEqual(HORIZON_REACH);
+      expect(m.h).toBeGreaterThanOrEqual(6);
     }
   });
 
-  it('point each mountain the way it lies on the planet', () => {
-    for (const key of ranged.slice(0, 8)) {
-      const slices = horizonSkyline(key, look)
-        .filter((l) => l.layer !== 'foothills')
-        .flatMap((l) => l.slices)
-        .filter((s) => s.top > 0.5);
-      for (const m of nearbyMountains(key)) {
-        const want = Math.atan2(m.dy * H, m.dx * W);
-        const spread = Math.atan(W / 2 / Math.hypot(m.dx * W, m.dy * H)) * 2;
-        expect(Math.min(...slices.map((s) => angleGap(s.angle, want)))).toBeLessThan(spread);
+  it('reaches from under the drawn streets out past where the haze turns to sky, as one closed mesh', () => {
+    const { rings, segments, inner, outer } = TERRAIN;
+    expect(all.length).toBe(rings * segments);
+    expect(terrain.index.length).toBe((rings - 1) * segments * 6);
+    expect(terrain.index.every((k) => k < all.length)).toBe(true);
+    const reach = all.map((p) => Math.hypot(p.x, p.z));
+    expect(reach.reduce((a, b) => Math.min(a, b))).toBeCloseTo(inner, 3);
+    expect(reach.reduce((a, b) => Math.max(a, b))).toBeCloseTo(outer, 0);
+  });
+
+  it('lies flat and low under the drawn streets, and flat at ground or sea level past them away from mountains', () => {
+    const planet = planetAround(busiest);
+    for (const p of all) {
+      if (Math.abs(p.x) < DRAWN.x && Math.abs(p.z) < DRAWN.z) {
+        expect(p.y).toBe(UNDER_Y);
+        continue;
+      }
+      if (pastDrawn(p.x, p.z) < 1) continue;
+      const gx = planet.cx + p.x,
+        gy = planet.cy + p.z;
+      const near = [-1, 0, 1].flatMap((i) => [-1, 0, 1].map((j) => planet.kind(gx + i * W, gy + j * H)));
+      if (near.every((n) => n !== NAMES.mtn && n !== NAMES.hills)) {
+        expect(p.rise).toBe(0);
+        expect(p.y).toBeCloseTo(planet.kind(gx, gy) === NAMES.ocean ? SEA_Y : LAND_Y, 5);
       }
     }
   });
 
-  it('rise to peaks with a sunlit side and a shadowed side, not flat bands', () => {
-    const key = ranged.reduce((best, k) =>
-      horizonSkyline(k, look).flat().length >= horizonSkyline(best, look).flat().length ? k : best,
-    );
-    for (const layer of horizonSkyline(key, look).filter((l) => l.layer !== 'foothills')) {
-      const tops = Array(SLICES).fill(0);
-      for (const s of layer.slices) tops[Math.floor((s.angle / (2 * Math.PI)) * SLICES)] = s.top;
-      const summits = tops.filter(
-        (t, i) => t > 1 && t > tops[(i + SLICES - 1) % SLICES] && t >= tops[(i + 1) % SLICES],
-      );
-      expect(summits.length).toBeGreaterThan(0);
-      expect(new Set(layer.slices.map((s) => s.lit))).toEqual(new Set([true, false]));
+  it('raises mountains where the planet has them, as tall as real distant ranges and no taller', () => {
+    expect(all.every((p) => p.rise <= MOUNTAIN_HEIGHT)).toBe(true);
+    const planet = planetAround(busiest);
+    const out = (m) => Math.abs(m.dx * W) > DRAWN.x + DRAWN.ramp || Math.abs(m.dy * H) > DRAWN.z + DRAWN.ramp;
+    const tall = nearbyMountains(busiest).filter(out);
+    expect(tall.length).toBeGreaterThan(0);
+    for (const m of tall) {
+      const tx = m.dx * W,
+        tz = m.dy * H; // the tile's middle, from the street's middle
+      const around = all.filter((p) => Math.hypot(p.x - tx, p.z - tz) < 14);
+      expect(Math.max(...around.map((p) => p.rise))).toBeGreaterThan(15);
     }
+    expect(planet).toBeTruthy();
   });
 
-  it('wear forest, rock and snow, paler the farther they stand; deserts keep no snow', () => {
-    const all = ranged.flatMap((k) => horizonSkyline(k, look));
-    expect(all.some((l) => l.slices.some((s) => s.bands.length === 4))).toBe(true); // foot, forest, rock, snow
-    const meanGap = (name) => {
-      const bands = all
-        .filter((l) => l.layer === name)
-        .flatMap((l) => l.slices.flatMap((s) => s.bands.slice(1)));
-      return bands.reduce((sum, b) => sum + gap(b.c, sky), 0) / bands.length;
-    };
-    expect(meanGap('near')).toBeGreaterThan(meanGap('far'));
+  it('shapes ranges into summits and saddles, not even domes', () => {
+    const { segments } = TERRAIN;
+    let summits = 0;
+    all.forEach((p, k) => {
+      if (p.rise < 10) return;
+      const ring = Math.floor(k / segments),
+        j = k % segments;
+      const around = [
+        all[ring * segments + ((j + 1) % segments)],
+        all[ring * segments + ((j + segments - 1) % segments)],
+        all[k + segments],
+        all[k - segments],
+      ].filter(Boolean);
+      if (around.every((q) => q.rise < p.rise)) summits++;
+    });
+    expect(summits).toBeGreaterThan(5);
+  });
+
+  it('wears forest, rock and snow on the heights, sea and land colours on the flats', () => {
+    const heights = ranged
+      .slice(0, 8)
+      .flatMap((k) => points(horizonTerrain(k, look)).filter((p) => p.rise > 2));
+    const colours = new Set(heights.map((p) => p.c.join()));
+    expect(colours.has(rgbOf(look.peakColour).join())).toBe(true); // snow on the tallest summits
+    expect(colours.has(rgbOf(look.rock).join())).toBe(true);
     const desert = biomeLook('desert');
-    for (const key of ranged.slice(0, 5))
-      for (const layer of horizonSkyline(key, desert))
-        for (const s of layer.slices) expect(s.bands.length).toBeLessThanOrEqual(2); // foot and rock
+    const dry = points(horizonTerrain(busiest, desert));
+    expect(dry.some((p) => p.rise > 2 && p.c.join() === rgbOf(desert.peakColour).join())).toBe(false);
   });
 
-  it('give each tile the same peaks whichever street looks at it, and mountains more than hills', () => {
-    expect(tilePeaks('road/planet', 5, 7, NAMES.mtn, 11)).toEqual(
-      tilePeaks('road/planet', 5, 7, NAMES.mtn, 11),
-    );
-    for (let i = 0; i < 50; i++) {
-      const peaks = tilePeaks('road/planet', i, 3, NAMES.mtn, 6 + (i % 8));
-      expect(peaks.filter((p) => p.layer === undefined).length).toBeGreaterThanOrEqual(1);
-      for (const p of tilePeaks('road/planet', i, 3, NAMES.hills)) expect(p.layer).toBe(0);
-    }
-    expect(horizonSkyline(ranged[1], look)).toEqual(horizonSkyline(ranged[1], look));
-  });
-
-  it('show nothing where there is no planet round the street', () => {
-    expect(horizonSkyline('a-street-of-its-own@gen', look)).toEqual([]);
+  it('is the same every visit, and absent where there is no planet round the street', () => {
+    expect(horizonTerrain(ranged[1], look).positions).toEqual(horizonTerrain(ranged[1], look).positions);
+    expect(horizonTerrain('a-street-of-its-own@gen', look)).toBeNull();
   });
 });

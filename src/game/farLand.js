@@ -38,16 +38,12 @@ export function farKeep(dx, dy, rect, key) {
 }
 
 // The ground of one far cell from the planet tile under it: { h (top, blocks), c, flat, water }.
-function ground(kind, colour, gx, gy, base, look) {
+function ground(kind, colour, look) {
   if (kind === NAMES.ocean || kind === NAMES.water)
     return { h: WATER_TOP, c: look.water, flat: false, water: true };
-  const bump = noise(base + ':far', gx, gy, 9);
-  if (kind === NAMES.mtn) {
-    const h = GROUND + 3 + Math.floor(bump * 7);
-    return { h, c: h >= GROUND + 7 ? look.peakColour : look.rock, flat: false, water: false };
-  }
-  if (kind === NAMES.hills)
-    return { h: GROUND + 1 + Math.floor(bump * 2), c: colour, flat: false, water: false };
+  // mountains and hills rise as the horizon terrain (mountains.js) out of this flat ground; nothing runs over them
+  if (kind === NAMES.mtn) return { h: GROUND, c: look.rock, flat: false, water: false };
+  if (kind === NAMES.hills) return { h: GROUND, c: colour, flat: false, water: false };
   return { h: GROUND, c: colour, flat: true, water: false };
 }
 
@@ -86,7 +82,7 @@ export function farLand(seed, look, civ, present, colours = {}) {
           z = dy * H + cy * CELL.d;
         const gx = frame.gx0 + x,
           gy = frame.gy0 + z;
-        const cell = tile ? ground(tile.n, tile.c, gx, gy, frame.base, look) : polarIce(gx, gy, frame.base);
+        const cell = tile ? ground(tile.n, tile.c, look) : polarIce(gx, gy, frame.base);
         land.set(`${dx},${dy},${cx},${cy}`, cell);
         boxes.push({
           x: x + CELL.w / 2,

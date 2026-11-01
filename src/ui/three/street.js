@@ -43,7 +43,7 @@ import { highwayGroup } from './highway.js';
 import { horizonGroup } from './horizon.js';
 import { boxMeshes } from './rails.js';
 import { farLand, farKeep } from '../../game/farLand.js';
-import { horizonSkyline, SLICES } from '../../game/mountains.js';
+import { horizonTerrain } from '../../game/mountains.js';
 import { parkingBoxes } from '../../game/parking.js';
 import { skyGroup } from './sky.js';
 import { elevatedLines, stationFootprints } from '../../game/elevated.js';
@@ -371,67 +371,16 @@ function addStreet(blocks, view, seed, civ, live = false, open = new Set()) {
   return { tops, movers: structures.flatMap((s) => s.movers), lights: roads.lights };
 }
 
-// The mountain panorama (game/mountains.js horizonSkyline): one mesh per layer, a ring of flat-coloured quads (half a
-// degree each, the foot shading up out of the sky colour) PANORAMA tiles round the camera. Like a sky it moves with
-// the camera, so the ranges stay on the horizon at any height; drawn first, far layers before near, without depth,
-// so everything in the world stands in front of it.
-const PANORAMA = 300; // inside the camera's far limit (400)
-function panoramaGroup(skyline) {
-  const group = new THREE.Group();
-  const step = (2 * Math.PI) / SLICES;
-  const lift = (deg) => PANORAMA * Math.tan((deg * Math.PI) / 180);
-  skyline.forEach((layer, i) => {
-    const positions = [],
-      colours = [];
-    for (const slice of layer.slices) {
-      const [a0, a1] = [slice.angle - step / 2, slice.angle + step / 2];
-      const [x0, z0, x1, z1] = [Math.cos(a0), Math.sin(a0), Math.cos(a1), Math.sin(a1)].map(
-        (v) => v * PANORAMA,
-      );
-      for (const band of slice.bands) {
-        const [y0, y1] = [lift(band.from), lift(band.to)];
-        const top = new THREE.Color(band.c),
-          bottom = new THREE.Color(band.low ?? band.c);
-        positions.push(x0, y0, z0, x1, y0, z1, x1, y1, z1, x0, y0, z0, x1, y1, z1, x0, y1, z0);
-        for (const c of [bottom, bottom, top, bottom, top, top]) colours.push(c.r, c.g, c.b);
-      }
-    }
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
-    const material = new THREE.MeshBasicMaterial({
-      vertexColors: true,
-      fog: false,
-      depthWrite: false,
-      depthTest: false,
-      side: THREE.DoubleSide,
-    });
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.renderOrder = -20 + i;
-    mesh.frustumCulled = false;
-    mesh.onBeforeRender = (renderer, scene, camera) => mesh.matrixWorld.makeTranslation(camera.position);
-    group.add(mesh);
-  });
-  return group;
-}
-
-// Past the fog's far end the land is all sky colour, the same as the background; it is cut away there instead of
-// painted, so it never hides the mountains on the horizon behind it. Materials that ignore fog are left alone.
-const FOG_CUT = `#include <fog_fragment>
-#ifdef USE_FOG
-  if (vFogDepth > fogFar) discard;
-#endif`;
-function cutPastFog(group) {
-  group.traverse((o) => {
-    for (const mat of o.material ? [o.material].flat() : []) {
-      if (!mat.fog || mat.userData.fogCut) continue;
-      mat.userData.fogCut = true;
-      mat.onBeforeCompile = (shader) => {
-        shader.fragmentShader = shader.fragmentShader.replace('#include <fog_fragment>', FOG_CUT);
-      };
-      mat.customProgramCacheKey = () => 'fogCut';
-    }
-  });
+// The land out to the horizon with the planet's mountains (game/mountains.js horizonTerrain): one lit, flat-shaded
+// mesh under the street's haze, rising out of the far land past the drawn streets.
+function terrainMesh(terrain) {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(terrain.positions, 3));
+  geometry.setAttribute('color', new THREE.BufferAttribute(terrain.colours, 3));
+  geometry.setIndex(terrain.index);
+  geometry.computeVertexNormals();
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  return new THREE.Mesh(geometry, material);
 }
 
 // A far street in low detail: one stretched plain block per tile, as high as what stands there (structures
@@ -644,8 +593,9 @@ export function buildStreet(view, seed, { around: listAround = () => [], civ = 0
   const rows = view.g.length / W;
   const far = new THREE.Group();
   boxMeshes(far, farBoxes, rows);
-  // the planet's mountain ranges on the horizon, seen where the land past the fog is cut away (see cutPastFog)
-  far.add(panoramaGroup(horizonSkyline(view.seed, look)));
+  // the land out to the horizon, the planet's mountains rising from it
+  const terrain = horizonTerrain(view.seed, look);
+  if (terrain) far.add(terrainMesh(terrain));
   const islands = skyIslandGroup(seed, look);
   world.add(
     far,
@@ -666,7 +616,6 @@ export function buildStreet(view, seed, { around: listAround = () => [], civ = 0
   const highways = highwayGroup(view, rows, GROUND, rings[1].length ? 0 : undefined);
   const neighbours = [1, 2].flatMap((ring) => rings[ring].map((n) => ({ ...n, ring })));
   world.add(highways, horizonGroup(neighbours, civ, GROUND, rows, highways.userData.crossings));
-  cutPastFog(world);
   return {
     world,
     underground: (on) => seeThrough(world, on),
@@ -680,7 +629,10 @@ export function buildStreet(view, seed, { around: listAround = () => [], civ = 0
     size: STREET_FIGURE_SIZE, // true scale: a 1.75 m person next to 3 m storeys
     look: {
       background: look.sky,
-      fog: [60, 140], // the neighbouring streets stay clear; the far ring fades into the horizon before its edge
+      // air that thickens with distance, like real haze: ~14% at the drawn streets' edge, half at 300 tiles, sky
+      // colour by ~800, before the terrain's edge (game/mountains.js TERRAIN.outer 1100, the camera up to 90 out)
+      haze: 0.0028,
+      far: 1200,
       camera: [0, 26, 30],
       target: [0, 2, 0],
       distance: [8, 90], // further out, the camera would leave the world and see its edge

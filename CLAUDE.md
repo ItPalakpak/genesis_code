@@ -44,7 +44,7 @@ g_code/
 │  │  ├─ highways.js       # elevated highways, decks, gantries, interchange land; interchange.js = stack ramps; highwayTraffic.js = cars
 │  │  ├─ skyTraffic.js     # flying cars in sky lanes over the roads, Type II+ (second tier from Type III)
 │  │  ├─ fields.js         # crop fields (2×2…10×14) on rural park land of civilized streets; fieldBoxes = 3D crop per tile
-│  │  ├─ mountains.js      # horizon mountains: the planet's real ranges round a street as a camera-centred panorama of layered peaks
+│  │  ├─ mountains.js      # horizon mountains: the planet's real ranges round a street as real 3D terrain out to the horizon under exponential haze
 │  │  ├─ islands.js        # floating island shapes; where they float over planets and in street skies; dressIsland, describeIsland
 │  │  ├─ motion.js         # steps that take time (from, at, ticks, motion); paths.js = Dijkstra routes round buildings/water
 │  │  ├─ behaviour.js      # activities with phases: idle, walk (wade/swim/climb out, row), run+breath, fight, fly (takeoff/cruise/land)
@@ -216,17 +216,16 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - **Mountains (2026-11-02):** `withPeaks(g, seed)` (space.js, in buildView for planets) gives each mountain tile `h`
   6–13 by how many mountains surround it (range interiors highest, small wobble); `planetHeight` uses it, so standing,
   pins and trees agree. planet.js narrows layers above 6 by `peakShape` (own uneven pace per tile, tip 25%) and leans
-  the summit off centre (`lean`), snow from layer 10. Street horizon (`horizonSkyline`, game/mountains.js, 2026-11-02 redesign after Rex's
-  reference pictures): a panorama like a sky, centred on the camera every frame (`panoramaGroup` in street.js,
-  `onBeforeRender` sets matrixWorld; radius 300, no depth, renderOrder -20.., far layers first), so ranges always sit
-  on the horizon at any camera height. Each mountain tile within 6 planet tiles raises 1–4 peaks + a foothill
-  (`tilePeaks`, seeded by the tile so neighbours agree) in its true direction; hills give gentle swells. Layers:
-  foothills ≤3°, near ≤13° (< 100 street tiles), middle ≤8° (< 180), far ≤5°, haze 0.12–0.56. Peaks: concave slopes,
-  own steepness each side, ridge roughness, sunlit vs shadowed side (`SUN` = daylight's azimuth), forest → ragged
-  tree line → rock → ragged snow line (blue-grey snow in shadow; deserts no snow; volcanic/desert rock to the foot).
-  Each range's foot runs to −10° fading into the sky colour, filling the haze below the horizon. `cutPastFog`
-  discards fogged fragments past the fog's end so the panorama shows there. 720 half-degree slices; ~5–10 ms per
-  street.
+  the summit off centre (`lean`), snow from layer 10. Street horizon (`horizonTerrain`, game/mountains.js; third design, after Rex's
+  screenshots): real 3D terrain at true planet positions, a polar grid (96 rings 90→1100 tiles, finer near, 320
+  segments) drawn as one flat-shaded lit mesh (`terrainMesh`, street.js). Height = blended mountain field (mountain
+  tiles by `h`, hills 0.3) ^1.2 × ridged noise (`ridges`, planet-wide, ^1.6) × 160 blocks max, flat at 0.5 under the
+  drawn streets (`DRAWN`, ramping up over 60 tiles past them), 1.9 on land / 0.9 on sea past them, so mountains rise
+  out of the far land (farLand.js mountain/hill cells are now flat). Colours: flats by planet tile (sea, sand, woods,
+  ice past the poles); forest to a ragged tree line (40), rock above and on steep faces, snow over 62 (none in
+  deserts; volcanic/desert bare rock). Streets use exponential haze (`look.haze` 0.0028 → `FogExp2`; ~14% at the drawn
+  edge, half at 300, sky by ~800) and `look.far` 1200 (scene.js `camera.far`, default 400). The fog-end cut, the
+  panorama and the plain ring are gone. ~55 ms per street to build the terrain.
 - **Sky islands (2026-11-01):** street sky islands are big (radius 15–30, top 48–96, 50–140 out), random (stretch, lobes, depth,
   hills; buried cubes left out) and dressed by `dressIsland` from the street look (ground/park colours, planet rock, planet liquid,
   sandy rims by the sea, alpine snow, the street's plants). Their materials ignore fog. ~50k instances and 0.2–0.35 s more per
@@ -244,7 +243,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   is shared by the monorail, suspended line and subway; subway tunnels run `startK`..`endK` with end walls and buffer stops; coastlines come from the planet's ocean tiles (`seaField`).
   Keys ending in '@gen' keep their own layout. The 3D street draws `neighbourStreets` round it: ring 1 in full (plain-block standing
   characters), ring 2 as one plain block per tile, all in one block set; the hills ring only fills gaps (poles, erased).
-  Neighbour views are built but never stored in `state.views`. Camera max distance 90 keeps the world's edge inside the fog.
+  Neighbour views are built but never stored in `state.views`. Camera max distance 90; past the far land the horizon terrain carries on into the haze.
   Neighbour blocks pick `{x, y, street: {dx, dy}}`: hover names the street, double-click runs `goToStreet` (actions.js; lands on
   that tile), a single click does nothing and Z ignores them.
 - **Traffic (2026-10-26):** `game/traffic.js` runs vehicles on civilized streets (none when natural/trails): right-hand lanes from
@@ -317,7 +316,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   3D too, so drawing and rules agree. `plantLook(kind, seed)`: size 0.8–1.3 (bushes 0.75–1.1), 5 leaf shades, 12% of oaks and
   bushes in autumn colours, blossom pinks, 3 barks.
 - **Far land (2026-10-30):** `game/farLand.js` fills every street round the drawn ones (and missing near ones past a pole)
-  out to 7 × 10 streets (280/260 tiles, past fog 140 + camera 90) with coarse cells (4 × 6.5 tiles) from the planet map, an
+  out to 7 × 10 streets (280/260 tiles; the horizon terrain carries on past it) with coarse cells (4 × 6.5 tiles) from the planet map, an
   ice cap past the poles, and road / highway (coastal-network stems) / elevated strips over flat dry land, so nothing is cut
   at the drawn edge. In ring 2 whole buildings thin out (`farKeep`: all at its inner edge, ~1% at its outer edge). The old
   14-tile landscape ring is only used off-planet (`farLand` returns []). Not done: ring-2 trains still vanish at street edges.
