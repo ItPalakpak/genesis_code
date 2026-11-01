@@ -1101,6 +1101,20 @@ export function planetPlants(g, seed) {
 }
 
 // Mountains far from the equator wear snow, and a few others too.
+// How a planet mountain tile's peak is shaped above the usual six layers: `width(level)` is the share of the tile a
+// layer covers (each tile narrows at its own uneven pace, never below PEAK_TIP), and `lean` [east, north] (-1…1)
+// is the corner its summit drifts toward, so peaks stand off-centre and a range looks ragged, not like a row of
+// stacks. Fixed per tile.
+export const PEAK_TIP = 0.25;
+export function peakShape(seed, x, y) {
+  const r = rng(hs(`${seed}:peakShape${x},${y}`));
+  const pace = 0.07 + r() * 0.07; // how much narrower each layer is
+  const lean = [r() * 2 - 1, r() * 2 - 1];
+  const jitter = Array.from({ length: PEAK_MAX }, () => (r() - 0.5) * 0.06);
+  const width = (level) => Math.max(PEAK_TIP, Math.min(1, 1 - (level - PEAK_MIN + 1) * pace + jitter[level]));
+  return { width, lean };
+}
+
 export const snowCap = (seed, x, y) =>
   Math.abs(y + 0.5 - H / 2) / (H / 2) > 0.35 || hs(seed + ':snow:' + x + ',' + y) % 3 === 0;
 

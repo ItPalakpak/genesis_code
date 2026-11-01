@@ -50,6 +50,8 @@ import {
   withPeaks,
   PEAK_MIN,
   PEAK_MAX,
+  PEAK_TIP,
+  peakShape,
 } from './space.js';
 
 const SEED = '12,8/25,14/19,9/23,12/20,13';
@@ -571,5 +573,29 @@ describe('planet mountains', () => {
   it('reads a mountain without a height, or a changed tile, at the usual height', () => {
     expect(planetHeight({ n: NAMES.mtn })).toBe(PEAK_MIN);
     expect(planetHeight({ n: NAMES.forest, h: 12 })).toBe(3);
+  });
+});
+
+describe('planet peak shapes', () => {
+  const shapes = Array.from({ length: 200 }, (_, i) => peakShape('peaks', i % 40, Math.floor(i / 40)));
+
+  it('narrow each peak at its own uneven pace, never wider than the tile or thinner than the tip', () => {
+    for (const s of shapes)
+      for (let level = PEAK_MIN; level < PEAK_MAX; level++) {
+        expect(s.width(level)).toBeLessThanOrEqual(1);
+        expect(s.width(level)).toBeGreaterThanOrEqual(PEAK_TIP);
+      }
+    expect(new Set(shapes.map((s) => s.width(PEAK_MAX - 2).toFixed(3))).size).toBeGreaterThan(50);
+  });
+
+  it('lean summits off centre toward every side, the same every visit', () => {
+    const leans = shapes.map((s) => s.lean);
+    for (const [e, n] of leans) {
+      expect(Math.abs(e)).toBeLessThanOrEqual(1);
+      expect(Math.abs(n)).toBeLessThanOrEqual(1);
+    }
+    for (const side of [(l) => l[0] > 0.5, (l) => l[0] < -0.5, (l) => l[1] > 0.5, (l) => l[1] < -0.5])
+      expect(leans.some(side)).toBe(true);
+    expect(peakShape('peaks', 3, 4).lean).toEqual(peakShape('peaks', 3, 4).lean);
   });
 });
