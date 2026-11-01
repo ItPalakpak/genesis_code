@@ -35,7 +35,7 @@ describe('streetLook', () => {
   it("follows a typed planet's biome and colours, whatever the tile", () => {
     const lava = streetLook(KEY, 'volcanic', NAMES.forest);
     expect(lava.biome).toBe('volcanic');
-    expect(lava.trees).toEqual([]);
+    expect(lava.trees).toEqual(['deadtree']); // only charred dead trees on lava land
     expect(lava.water).toBe(PLANET_TYPES.volcanic.colours[NAMES.ocean][0]);
     expect(lava.sky).toBe(parseInt(PLANET_TYPES.volcanic.sky.slice(1), 16));
     expect(streetLook(KEY, 'desert', NAMES.hills).biome).toBe('desert');

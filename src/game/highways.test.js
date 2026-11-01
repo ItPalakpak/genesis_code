@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { gen, NAMES, W, H, roadStart, streetFrame } from './world.js';
 import { planetCityClusters } from './planetTypes.js';
 import { TRAIL, streetLook, dressStreet, seaField } from './streetLook.js';
-import { streetPlants } from './space.js';
+import { streetPlants, WALK_THROUGH } from './space.js';
 import { parkFeatures } from './structures.js';
 import { makeTraffic, stepTraffic, rampFoot, landFromRamp } from './traffic.js';
 import {
@@ -266,7 +266,7 @@ describe('highwayBoxes', () => {
       const cell = land[p.y * W + p.x];
       expect(cell?.noPlant).toBeFalsy();
       if (cell?.noTree) {
-        expect(p.kind).toBe('flowers');
+        expect(WALK_THROUGH.has(p.kind)).toBe(true);
       }
     }
 

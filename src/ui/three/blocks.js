@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { tileCanvas } from '../pixelArt.js';
 import { NAMES, P, hs } from '../../game/world.js';
 import { BARK } from '../../game/pixelPatterns.js';
-import { plantVoxels, plantLook } from '../../game/space.js';
+import { plantVoxels, plantLook, giantVoxels } from '../../game/space.js';
 
 const textures = new Map(); // kept across views: the same few dozen textures come back on every visit
 
@@ -55,24 +55,34 @@ export function blockSet() {
 }
 
 // What each part of a plant is made of: [texture kind, colour]. Leaves use the treetop texture in the plant's own
-// shade (game/space.js plantLook).
-const FLOWER_COLOURS = ['#e85a5a', '#f4d35e', '#f7f3e8', '#b07ae0'];
-function material(part, look, seed) {
-  if (part === 'trunk') return [BARK, look.bark];
-  if (part === 'cactus') return [BARK, look.leaf];
-  if (part === 'snow') return [NAMES.ice, P.ice[0]];
-  if (part === 'blossom') return [NAMES.forest, look.blossom];
-  if (part === 'flower') return [NAMES.forest, FLOWER_COLOURS[hs(seed + ':flower') % FLOWER_COLOURS.length]];
-  return [NAMES.forest, look.leaf];
-}
+// shade (game/space.js plantLook); crystal trees glow.
+const PARTS = {
+  trunk: (look) => [BARK, look.bark],
+  cactus: (look) => [BARK, look.leaf],
+  stem: () => [BARK, STEM],
+  stalk: () => ['plain', STALK],
+  snow: () => [NAMES.ice, P.ice[0]],
+  blossom: (look) => [NAMES.forest, look.blossom],
+  flower: (look) => [NAMES.forest, look.petal],
+  cap: (look) => ['plain', look.cap],
+  crystal: (look) => ['glow', look.leaf],
+  seedhead: () => ['plain', SEEDHEAD],
+  reedtop: () => ['plain', REEDTOP],
+};
+const STEM = '#6f9a3c';
+const STALK = '#e8e0d0';
+const SEEDHEAD = '#5a3a1e';
+const REEDTOP = '#8a6a3a';
+const material = (part, look) => PARTS[part]?.(look) ?? [NAMES.forest, look.leaf];
 
 // Adds one plant's cubes to a block set. `place(x, y, z, m)` sets m to put a unit cube at that cube position
-// (it decides the cube size and which way is up); clicking the plant picks `tile`.
-export function addPlant(blocks, kind, seed, place, tile) {
+// (it decides the cube size and which way is up); clicking the plant picks `tile`. A giant (space.js giantVoxels)
+// has its own cubes; the caller sizes them with GIANT_CUBE.
+export function addPlant(blocks, kind, seed, place, tile, giant = false) {
   const m = new THREE.Matrix4();
   const look = plantLook(kind, seed);
-  for (const cube of plantVoxels(kind, seed)) {
-    const [name, colour] = material(cube.part, look, seed);
+  for (const cube of giant ? giantVoxels(kind, seed) : plantVoxels(kind, seed)) {
+    const [name, colour] = material(cube.part, look);
     blocks.add(name, colour, hs(seed) % 3, place(cube.x, cube.y, cube.z, m), tile);
   }
 }

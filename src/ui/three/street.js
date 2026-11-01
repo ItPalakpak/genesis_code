@@ -11,9 +11,12 @@ import {
   tileToWorld,
   streetPlants,
   plantLook,
+  WALK_THROUGH,
+  GIANT_CUBE,
   streetLandscape,
 } from '../../game/space.js';
 import { streetStructures, parkFeatures, featureCubes } from '../../game/structures.js';
+import { fieldBoxes } from '../../game/fields.js';
 import { streetRoads, BRIDGE_DECK, KERB_W, KERB_H } from '../../game/roads.js';
 import {
   onWater,
@@ -51,24 +54,28 @@ const PLAZA = ['stone', '#8a8a90']; // the paving under every structure
 const DECK = { ...BRIDGE_DECK, thick: 0.2 }; // a bridge lane's concrete deck, 60 cm
 
 // Trees, bushes and flowers on the park tiles, standing on top of each tile's column, each at its own size
-// (plantLook). Placed from the map's own seed, as game/obstacles.js does, so characters walk round exactly these.
-// Returns the set of planted tiles, so park features go elsewhere. Tiles opened down to a subway station (`open`)
-// get no plant and count as taken.
+// (plantLook, times a big tree's `size`; a giant has its own cubes). Placed from the map's own seed, as
+// game/obstacles.js does, so characters walk round exactly these. Returns the set of planted tiles (a wide trunk's
+// too), so park features go elsewhere. Tiles opened down to a subway station (`open`) get no plant and count as taken.
 function addPlants(blocks, view, seed, look, open) {
   const planted = new Set(open);
   for (const plant of streetPlants(view.g, view.seed, look)) {
     if (open.has(plant.y * W + plant.x)) continue;
     const cell = view.g[plant.y * W + plant.x];
     if (cell?.noPlant) continue;
-    if (cell?.noTree && plant.kind !== 'flowers') continue;
-    planted.add(plant.y * W + plant.x);
+    if (cell?.noTree && !WALK_THROUGH.has(plant.kind)) continue;
+    const foot = plant.foot ?? 0;
+    for (let dy = -foot; dy <= foot; dy++)
+      for (let dx = -foot; dx <= foot; dx++) planted.add((plant.y + dy) * W + plant.x + dx);
     const p = tileToWorld(plant.x, plant.y);
     const ground = streetHeight(view.g[plant.y * W + plant.x], plant.x, plant.y, seed);
     const plantSeed = view.seed + ':' + plant.x + ',' + plant.y;
-    const cube = PLANT_CUBE * plantLook(plant.kind, plantSeed).scale;
+    const cube = plant.giant
+      ? GIANT_CUBE
+      : PLANT_CUBE * plantLook(plant.kind, plantSeed).scale * (plant.size ?? 1);
     const place = (x, y, z, m) =>
       m.makeScale(cube, cube, cube).setPosition(p.x + x * cube, ground + (y + 0.5) * cube, p.z + z * cube);
-    addPlant(blocks, plant.kind, plantSeed, place, { x: plant.x, y: plant.y });
+    addPlant(blocks, plant.kind, plantSeed, place, { x: plant.x, y: plant.y }, plant.giant);
   }
   return planted;
 }
@@ -115,14 +122,28 @@ function skyIslandGroup(seed, look) {
         null,
       );
     for (const plant of plants) {
-      const cube = PLANT_CUBE * plantLook(plant.kind, plant.seed).scale;
+      const cube = plant.giant
+        ? GIANT_CUBE
+        : PLANT_CUBE * plantLook(plant.kind, plant.seed).scale * (plant.size ?? 1);
       const ground = isle.y + plant.y + 0.5; // the top face of the cube it stands on
       const place = (x, y, z, mm) =>
         mm
           .makeScale(cube, cube, cube)
           .setPosition(isle.x + plant.x + x * cube, ground + (y + 0.5) * cube, isle.z + plant.z + z * cube);
-      addPlant(blocks, plant.kind, plant.seed, place, null);
+      addPlant(blocks, plant.kind, plant.seed, place, null, plant.giant);
     }
+    for (const c of dressed.crop)
+      for (const b of fieldBoxes(c.crop, `${isle.seed}:f${c.x},${c.z}`, look.water)) {
+        const along = c.cropDir === 'x';
+        const [bx, bz] = along ? [b.u, b.v] : [b.v, b.u];
+        const [sx, sz] = along ? [b.wu, b.wv] : [b.wv, b.wu];
+        m.makeScale(sx, b.h, sz).setPosition(
+          isle.x + c.x - 0.5 + bx,
+          isle.y + c.y + 0.5 + b.y + b.h / 2,
+          isle.z + c.z - 0.5 + bz,
+        );
+        blocks.add(b.mat, b.c, 0, m, null);
+      }
   }
   const group = blocks.build();
   group.traverse((o) => {
@@ -130,6 +151,25 @@ function skyIslandGroup(seed, look) {
     if (o.material) for (const mat of [o.material].flat()) mat.fog = false;
   });
   return { group, sights };
+}
+
+// The crop on every field tile (game/fields.js), on top of the tile's column, its rows along the field's direction.
+function addCrops(blocks, view, seed, look) {
+  const m = new THREE.Matrix4();
+  view.g.forEach((cell, i) => {
+    if (!cell.crop) return;
+    const x = i % W,
+      y = (i - x) / W;
+    const p = tileToWorld(x, y);
+    const ground = streetHeight(cell, x, y, seed);
+    const along = cell.cropDir === 'x';
+    for (const b of fieldBoxes(cell.crop, `${view.seed}:${x},${y}`, look.water)) {
+      const [bx, bz] = along ? [b.u, b.v] : [b.v, b.u];
+      const [sx, sz] = along ? [b.wu, b.wv] : [b.wv, b.wu];
+      m.makeScale(sx, b.h, sz).setPosition(p.x - 0.5 + bx, ground + b.y + b.h / 2, p.z - 0.5 + bz);
+      blocks.add(b.mat, b.c, 0, m, { x, y });
+    }
+  });
 }
 
 // Fountains, lamp posts and benches on park tiles without a plant.
@@ -326,6 +366,7 @@ function addStreet(blocks, view, seed, civ, live = false, open = new Set()) {
   addIntersectionCurves(blocks, view.g, civ);
   const blockedPlants = stations.size ? new Set([...open, ...stations.keys()]) : open;
   addFeatures(blocks, view, seed, look, addPlants(blocks, view, seed, look, blockedPlants));
+  addCrops(blocks, view, seed, look);
   return { tops, movers: structures.flatMap((s) => s.movers), lights: roads.lights };
 }
 

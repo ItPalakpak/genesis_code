@@ -362,15 +362,50 @@ export function scatter(seed, count, { inner = 0, outer, height = 0 }) {
 // Every street sits in a biome, fixed per street: it decides its trees and the land round the city.
 // The first four are the plain picks (streetBiome); the rest come from the planet and the tile (streetLook.js).
 export const BIOMES = {
-  temperate: { trees: ['oak', 'pine', 'cherry'], ground: NAMES.grass, sky: 0x9fc6e8 },
-  desert: { trees: ['cactus', 'cactus', 'palm'], ground: NAMES.sand, sky: 0xf0d9a8 },
-  snowy: { trees: ['snowpine'], ground: NAMES.ice, sky: 0xcfdbe6 },
-  tropical: { trees: ['palm', 'jungle'], ground: NAMES.forest, sky: 0x8fd3e8 },
-  alpine: { trees: ['pine', 'snowpine'], ground: NAMES.hills, sky: 0xb8d0e8 },
-  beach: { trees: ['palm'], ground: NAMES.sand, sky: 0x8fd3e8 },
-  volcanic: { trees: [], ground: NAMES.mtn, sky: 0x7a3a2e },
-  toxic: { trees: ['jungle'], ground: NAMES.forest, sky: 0xb8c860 },
-  crystal: { trees: ['cherry'], ground: NAMES.forest, sky: 0xc8a8f0 },
+  temperate: {
+    trees: ['oak', 'pine', 'cherry', 'birch', 'maple', 'willow'],
+    small: ['bush', 'flowers', 'tulips', 'daisies', 'lavender', 'sunflowers', 'tallgrass', 'fern'],
+    ground: NAMES.grass,
+    sky: 0x9fc6e8,
+  },
+  desert: {
+    trees: ['cactus', 'cactus', 'palm', 'acacia', 'baobab'],
+    small: ['bush', 'tallgrass', 'flowers'],
+    ground: NAMES.sand,
+    sky: 0xf0d9a8,
+  },
+  snowy: {
+    trees: ['snowpine', 'snowpine', 'birch'],
+    small: ['bush', 'tallgrass'],
+    ground: NAMES.ice,
+    sky: 0xcfdbe6,
+  },
+  tropical: {
+    trees: ['palm', 'jungle', 'bamboo', 'baobab'],
+    small: ['bush', 'fern', 'flowers', 'tallgrass'],
+    ground: NAMES.forest,
+    sky: 0x8fd3e8,
+  },
+  alpine: {
+    trees: ['pine', 'snowpine', 'birch', 'cypress'],
+    small: ['bush', 'daisies', 'fern', 'tallgrass', 'lavender'],
+    ground: NAMES.hills,
+    sky: 0xb8d0e8,
+  },
+  beach: {
+    trees: ['palm', 'palm', 'jungle'],
+    small: ['bush', 'tallgrass', 'flowers', 'daisies'],
+    ground: NAMES.sand,
+    sky: 0x8fd3e8,
+  },
+  volcanic: { trees: ['deadtree'], small: [], ground: NAMES.mtn, sky: 0x7a3a2e },
+  toxic: { trees: ['jungle', 'mushroom'], small: ['fern', 'bush'], ground: NAMES.forest, sky: 0xb8c860 },
+  crystal: {
+    trees: ['cherry', 'crystal'],
+    small: ['flowers', 'lavender', 'tulips'],
+    ground: NAMES.forest,
+    sky: 0xc8a8f0,
+  },
 };
 export const streetBiome = (seed) => Object.keys(BIOMES)[hs(seed + ':biome') % 4];
 
@@ -394,6 +429,7 @@ export function biomeLook(biome) {
   return {
     biome,
     trees: b.trees,
+    small: b.small,
     flowers: biome !== 'volcanic',
     ground: b.ground,
     groundColour: LAND_COLOURS[b.ground],
@@ -420,47 +456,117 @@ export function tintParks(g, palette) {
   );
 }
 
-// Plants on a street's park tiles: about a third get a tree of the biome's kinds, some a bush or flowers.
-// Plants that fill their tile at people's height: on a tile beside a road they would grow over the sidewalk, so
-// there they give way to flowers.
+// Plants on a street's park tiles: about a third get a tree of the biome's kinds, some a small plant (bushes,
+// flowers, grasses, ferns; reeds by the water). Trees come in sizes: most ordinary, some big (2–4 times) where their
+// canopy has open park all round it, and now and then a giant as tall as a tower (giantSize) on a wide-open park,
+// never over a road, a building or water. Plants that fill their tile at people's height: on a tile beside a road
+// they would grow over the sidewalk, so there they give way to flowers. Crop fields (game/fields.js) grow none.
+// Each plant: { x, y, kind }, plus `size` (a big tree's multiple) or `giant`, and `foot` (how many tiles round
+// its own its trunk covers) when the trunk is wider than its tile.
 const LOW_AND_WIDE = new Set(['bush', 'cactus']);
+// Small enough to step through or over: they never block a path.
+export const WALK_THROUGH = new Set([
+  'flowers',
+  'tulips',
+  'daisies',
+  'lavender',
+  'sunflowers',
+  'tallgrass',
+  'fern',
+  'reeds',
+]);
+export const GIANT_CUBE = 0.5; // a giant tree's cubes, in tiles: small enough to keep a tree's detail at tower height
+const BIG_SHARE = 0.12; // of trees with room round them, grown 2–4 times the usual size
+const WIDE = new Set(['palm', 'acacia']); // reach two cubes out from the trunk, the rest one
 export function streetPlants(g, seed, look = plainLook(seed)) {
   const r = rng(hs(seed + ':plants'));
   const plants = [];
   const rows = g.length / W;
-  const byRoad = (x, y) =>
+  const at = (x, y) => (x >= 0 && x < W && y >= 0 && y < rows ? g[y * W + x] : null);
+  const beside = (x, y, n) =>
     [
       [1, 0],
       [-1, 0],
       [0, 1],
       [0, -1],
-    ].some(
-      ([dx, dy]) =>
-        g[(y + dy) * W + (x + dx)]?.n === NAMES.road && x + dx >= 0 && x + dx < W && y + dy < rows,
-    );
+    ].some(([dx, dy]) => at(x + dx, y + dy)?.n === n);
+  const open = (cell) => cell?.n === NAMES.grass && !cell.noPlant && !cell.noTree && !cell.crop;
+  // every tile within `reach` of (x, y) is open park, so a canopy that wide hangs over park only
+  const roomFor = (x, y, reach) => {
+    for (let dy = -reach; dy <= reach; dy++)
+      for (let dx = -reach; dx <= reach; dx++)
+        if (Math.hypot(dx, dy) <= reach + 0.5 && !open(at(x + dx, y + dy))) return false;
+    return true;
+  };
+  const taken = new Set();
+  const trees = look.trees || [];
+  const small = look.small || (look.flowers ? ['bush', 'flowers'] : []);
+  const soft = small.filter((k) => WALK_THROUGH.has(k));
+
+  // giants first: they need the most room, and nothing else grows round their trunks
+  const giantKinds = trees.filter((k) => GIANT_FORMS[k]);
+  const giants = [];
+  const want = giantKinds.length && r() < 0.45 ? (r() < 0.7 ? 1 : 2) : 0;
+  for (let tries = 0; tries < 80 && giants.length < want; tries++) {
+    const x = Math.floor(r() * W),
+      y = Math.floor(r() * rows);
+    const kind = giantKinds[Math.floor(r() * giantKinds.length)];
+    const { reach, foot } = giantSize(kind, `${seed}:${x},${y}`);
+    if (giants.some((o) => Math.hypot(o.x - x, o.y - y) < o.reach + reach)) continue;
+    if (!roomFor(x, y, reach)) continue;
+    giants.push({ x, y, reach });
+    plants.push({ x, y, kind, giant: true, foot });
+    for (let dy = -foot; dy <= foot; dy++)
+      for (let dx = -foot; dx <= foot; dx++) taken.add((y + dy) * W + x + dx);
+  }
+
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const cell = g[y * W + x];
-      if (cell.n !== NAMES.grass || cell.noPlant) continue;
+      if (cell.n !== NAMES.grass || cell.noPlant || cell.crop || taken.has(y * W + x)) continue;
       const roll = r();
       const pick = r();
       let kind = null;
+      let size = 1;
       if (cell.noTree) {
         // Under spirals and ramps: keep clear of trees and high bushes so they never phase through the roadway
-        if (roll < 0.35 && look.flowers) kind = 'flowers';
+        if (roll < 0.35 && soft.length) kind = soft[Math.floor(pick * soft.length)];
       } else if (roll < 0.35) {
-        if (look.trees.length) kind = look.trees[Math.floor(pick * look.trees.length)];
-      } else if (roll < 0.5 && look.flowers) kind = pick < 0.5 ? 'bush' : 'flowers';
-      if (kind && LOW_AND_WIDE.has(kind) && byRoad(x, y)) kind = look.flowers ? 'flowers' : null;
-      if (kind) plants.push({ x, y, kind });
+        if (trees.length) kind = trees[Math.floor(pick * trees.length)];
+        if (kind && r() < BIG_SHARE) {
+          const grown = 2 + r() * 2;
+          const scale = plantLook(kind, `${seed}:${x},${y}`).scale * grown;
+          const half = ((WIDE.has(kind) ? 2.5 : 1.5) * scale) / 3; // canopy half-width in tiles
+          if (roomFor(x, y, Math.ceil(half - 0.5))) size = grown;
+        }
+      } else if (roll < 0.5 && small.length) {
+        kind = small[Math.floor(pick * small.length)];
+        if (kind !== 'bush' && beside(x, y, NAMES.water) && hs(`${seed}:reed${x},${y}`) % 2) kind = 'reeds';
+      }
+      if (kind && LOW_AND_WIDE.has(kind) && beside(x, y, NAMES.road)) kind = soft[0] ?? null;
+      if (!kind) continue;
+      const plant = { x, y, kind };
+      if (size > 1) {
+        plant.size = size;
+        // a trunk wider than its tile covers the tiles round it too
+        if ((plantLook(kind, `${seed}:${x},${y}`).scale * size) / 3 > 1) plant.foot = 1;
+      }
+      plants.push(plant);
     }
-  return plants;
+  // nothing grows inside a wide trunk
+  const trunks = new Set();
+  for (const p of plants)
+    for (let dy = -(p.foot ?? 0); dy <= (p.foot ?? 0); dy++)
+      for (let dx = -(p.foot ?? 0); dx <= (p.foot ?? 0); dx++)
+        if (dx || dy) trunks.add((p.y + dy) * W + p.x + dx);
+  return plants.filter((p) => !trunks.has(p.y * W + p.x));
 }
 
-// How one plant looks: its size (trees 0.8–1.3 times the usual, bushes a little less), the shade of its leaves (a
-// few steps lighter or darker, and now and then an oak or a bush turned autumn orange, gold or red), its blossom's
-// pink and its bark. Picked from the plant's own seed, so a tree looks the same every visit. Colours come from a
-// short list, so a street's trees stay a few dozen kinds of block.
+// How one plant looks: its size (trees 0.6–1.6 times the usual, bushes a little less), the shade of its leaves (a
+// few steps lighter or darker, and now and then an oak, maple, birch or bush turned autumn orange, gold or red),
+// its blossom's pink, its bark (white on a birch, red on a sequoia), a mushroom's cap and a flower's petals. Picked
+// from the plant's own seed, so a tree looks the same every visit. Colours come from short lists, so a street's
+// plants stay a few dozen kinds of block.
 const LEAF = {
   oak: '#3f8a3c',
   pine: '#2d5a3c',
@@ -471,34 +577,72 @@ const LEAF = {
   cherry: '#3f8a3c',
   cactus: '#3f8a3c',
   flowers: '#3f8a3c',
+  birch: '#6fa83c',
+  maple: '#4f8a34',
+  willow: '#6a9a3c',
+  cypress: '#2a5232',
+  acacia: '#7a9a3c',
+  baobab: '#5a8a3c',
+  sequoia: '#2f5a30',
+  bamboo: '#7aa83a',
+  mushroom: '#3f8a3c',
+  crystal: '#7fd8f0',
+  deadtree: '#5a4a3a',
+  tallgrass: '#7a9a48',
+  fern: '#3f7a34',
+  reeds: '#7a8a42',
 };
 const AUTUMN = ['#c0782e', '#d4a33a', '#a8452c'];
-const TURNS = new Set(['oak', 'bush']); // the kinds that can show autumn colours
+const TURNS = { oak: 12, bush: 12, maple: 70, birch: 25 }; // % of each kind showing autumn colours
 const BLOSSOM = ['#e8a0c0', '#f4c2d6', '#d77fa8', '#f7f3e8'];
 const BARKS = ['#6b4a2b', '#5a3d24', '#7a5a38'];
+const BARK_OF = { birch: '#e6e2d6', sequoia: '#8a4a2e', deadtree: '#3e322a', baobab: '#8a7a68' };
+const CAPS = ['#c8382e', '#8a4ab8', '#3fa8a0', '#d8a03a'];
+const FLOWER_COLOURS = ['#e85a5a', '#f4d35e', '#f7f3e8', '#b07ae0'];
+const PETALS = {
+  tulips: ['#e03a3a', '#f4c430', '#f08cb8'],
+  daisies: ['#f7f3e8'],
+  lavender: ['#9a6ad0', '#8458c0'],
+  sunflowers: ['#f4c430'],
+};
 export const LEAF_SHADES = [0.82, 0.91, 1, 1.09, 1.18];
-export const PLANT_SIZES = { tree: [0.8, 1.3], bush: [0.75, 1.1], flowers: [1, 1] };
+export const PLANT_SIZES = { tree: [0.6, 1.6], bush: [0.75, 1.1], small: [1, 1] };
 const pickOf = (list, seed, salt) => list[hs(seed + salt) % list.length];
+const sizeClass = (kind) => (kind === 'bush' ? 'bush' : WALK_THROUGH.has(kind) ? 'small' : 'tree');
 export function plantLook(kind, seed) {
-  const [lo, hi] = PLANT_SIZES[kind === 'bush' || kind === 'flowers' ? kind : 'tree'];
+  const [lo, hi] = PLANT_SIZES[sizeClass(kind)];
   const scale = lo + ((hs(seed + ':size') % 1000) / 1000) * (hi - lo);
-  const turned = TURNS.has(kind) && hs(seed + ':autumn') % 100 < 12;
+  const turned = hs(seed + ':autumn') % 100 < (TURNS[kind] ?? 0);
   const leaf = turned
     ? pickOf(AUTUMN, seed, ':turned')
     : shade(LEAF[kind] ?? LEAF.oak, pickOf(LEAF_SHADES, seed, ':shade'));
-  return { scale, leaf, blossom: pickOf(BLOSSOM, seed, ':blossom'), bark: pickOf(BARKS, seed, ':bark') };
+  return {
+    scale,
+    leaf,
+    blossom: pickOf(BLOSSOM, seed, ':blossom'),
+    bark: BARK_OF[kind] ?? pickOf(BARKS, seed, ':bark'),
+    cap: pickOf(CAPS, seed, ':cap'),
+    petal: pickOf(PETALS[kind] ?? FLOWER_COLOURS, seed, ':flower'),
+  };
 }
 
-// A plant as small cubes ("voxels", a third of a tile wide): x and z run -1…1 across its tile (palm fronds reach
-// ±2), y counts up from the ground. part says what each cube is made of: trunk, leaves, snow, cactus or flower.
+// A plant as small cubes ("voxels", a third of a tile wide): x and z run -1…1 across its tile (palm and acacia
+// reach ±2), y counts up from the ground. part says what each cube is made of: trunk, leaves, blossom, snow,
+// cactus, flower, stem, stalk, cap, crystal, seedhead or reedtop.
 const blob = (y, rows) =>
   rows.flatMap((row, dz) => [...row].flatMap((c, dx) => (c === '#' ? [{ x: dx - 1, y, z: dz - 1 }] : [])));
 const FULL = ['###', '###', '###'];
 const PLUS = ['.#.', '###', '.#.'];
 const DOT = ['...', '.#.', '...'];
+const CORNERS = ['#.#', '...', '#.#'];
 const trunk = (from, to) =>
   Array.from({ length: to - from + 1 }, (_, i) => ({ x: 0, y: from + i, z: 0, part: 'trunk' }));
+const stalk = (x, z, from, to, part) =>
+  Array.from({ length: to - from + 1 }, (_, i) => ({ x, y: from + i, z, part }));
 const as = (part, cubes) => cubes.map((c) => ({ ...c, part }));
+const FLAT = [-2, -1, 0, 1, 2].flatMap((x) =>
+  [-2, -1, 0, 1, 2].filter((z) => Math.abs(x) + Math.abs(z) < 4).map((z) => ({ x, z })),
+);
 const PLANTS = {
   oak: (h) => [
     ...trunk(0, h),
@@ -552,6 +696,70 @@ const PLANTS = {
       { x: -1, y: 3, z: 0 },
     ]),
   ],
+  birch: (h) => [
+    ...trunk(0, h + 1),
+    ...as('leaves', [...blob(h, PLUS), ...blob(h + 1, FULL), ...blob(h + 2, PLUS), ...blob(h + 3, DOT)]),
+  ],
+  maple: (h) => [
+    ...trunk(0, h),
+    ...as('leaves', [...blob(h + 1, FULL), ...blob(h + 2, FULL), ...blob(h + 3, FULL), ...blob(h + 4, PLUS)]),
+  ],
+  willow: (h) => [
+    ...trunk(0, h),
+    ...as('leaves', [
+      ...blob(h + 1, FULL),
+      ...blob(h + 2, PLUS),
+      ...Array.from({ length: h }, (_, i) => blob(1 + i, CORNERS)).flat(), // hanging curtains of leaves
+    ]),
+  ],
+  cypress: (h) => [
+    ...trunk(0, 0),
+    ...as('leaves', [
+      ...Array.from({ length: h + 1 }, (_, i) => blob(1 + i, PLUS)).flat(),
+      ...stalk(0, 0, h + 2, h + 4, 'leaves'),
+    ]),
+  ],
+  acacia: (h) => [
+    ...trunk(0, h + 1),
+    ...FLAT.map(({ x, z }) => ({ x, y: h + 2, z, part: 'leaves' })),
+    ...as('leaves', blob(h + 3, DOT)),
+  ],
+  baobab: (h) => [
+    ...as('trunk', Array.from({ length: h + 1 }, (_, i) => blob(i, i < h ? FULL : PLUS)).flat()),
+    ...as('leaves', [...blob(h + 1, CORNERS), ...blob(h + 1, DOT), ...blob(h + 2, PLUS)]),
+  ],
+  sequoia: (h) => [
+    ...trunk(0, h + 3),
+    ...as('leaves', [...blob(h, PLUS), ...blob(h + 2, FULL), ...blob(h + 3, PLUS), ...blob(h + 4, DOT)]),
+  ],
+  bamboo: (h) => [
+    ...stalk(0, 0, 0, h + 3, 'stem'),
+    ...stalk(1, 1, 0, h + 1, 'stem'),
+    ...stalk(-1, 0, 0, h + 2, 'stem'),
+    ...stalk(0, -1, 0, h, 'stem'),
+    ...as('leaves', [
+      { x: 0, y: h + 4, z: 0 },
+      { x: 1, y: h + 2, z: 1 },
+      { x: -1, y: h + 3, z: 0 },
+      { x: 0, y: h + 1, z: -1 },
+    ]),
+  ],
+  mushroom: (h) => [
+    ...stalk(0, 0, 0, h, 'stalk'),
+    ...as('cap', [...blob(h + 1, FULL), ...blob(h + 2, PLUS)]),
+  ],
+  crystal: (h) => [
+    ...stalk(0, 0, 0, h + 2, 'crystal'),
+    ...stalk(1, 0, 0, 1, 'crystal'),
+    ...stalk(-1, 1, 0, 2, 'crystal'),
+    ...stalk(0, -1, 0, 0, 'crystal'),
+  ],
+  deadtree: (h) => [
+    ...trunk(0, h + 1),
+    { x: 1, y: h, z: 0, part: 'trunk' },
+    { x: -1, y: h + 1, z: 0, part: 'trunk' },
+    { x: 0, y: h - 1, z: 1, part: 'trunk' },
+  ],
   bush: () => as('leaves', [...blob(0, PLUS), { x: 0, y: 1, z: 0 }]),
   flowers: () =>
     as('flower', [
@@ -559,6 +767,35 @@ const PLANTS = {
       { x: 1, y: 0, z: 1 },
       { x: 0, y: 0, z: -1 },
     ]),
+  tulips: () => [
+    ...as('stem', [
+      { x: -1, y: 0, z: -1 },
+      { x: 1, y: 0, z: 0 },
+      { x: 0, y: 0, z: 1 },
+    ]),
+    ...as('flower', [
+      { x: -1, y: 1, z: -1 },
+      { x: 1, y: 1, z: 0 },
+      { x: 0, y: 1, z: 1 },
+    ]),
+  ],
+  daisies: () => as('flower', blob(0, CORNERS)),
+  lavender: () => [...as('leaves', blob(0, PLUS)), ...as('flower', blob(1, PLUS))],
+  sunflowers: () => [
+    ...stalk(0, 0, 0, 2, 'stem'),
+    ...stalk(1, 1, 0, 1, 'stem'),
+    { x: 0, y: 3, z: 0, part: 'seedhead' },
+    { x: 1, y: 2, z: 1, part: 'flower' },
+  ],
+  tallgrass: () => as('leaves', [...blob(0, CORNERS), { x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }]),
+  fern: () => as('leaves', blob(0, PLUS)),
+  reeds: () => [
+    ...stalk(-1, 0, 0, 1, 'stem'),
+    ...stalk(1, 1, 0, 2, 'stem'),
+    ...stalk(0, -1, 0, 1, 'stem'),
+    { x: -1, y: 2, z: 0, part: 'reedtop' },
+    { x: 1, y: 3, z: 1, part: 'reedtop' },
+  ],
 };
 export const PLANT_KINDS = Object.keys(PLANTS);
 
@@ -568,6 +805,207 @@ export function plantVoxels(kind, seed) {
   const cubes = new Map();
   for (const c of PLANTS[kind](2 + (hs(seed + ':h') % 3))) cubes.set(`${c.x},${c.y},${c.z}`, c);
   return [...cubes.values()];
+}
+
+// Giant trees: as tall as towers, built from GIANT_CUBE cubes in a shape of their own (a thick trunk with roots,
+// branches and a layered canopy), not a small tree blown up. Each kind grows in one form; bamboo never grows giant.
+export const GIANT_FORMS = {
+  oak: 'round',
+  maple: 'round',
+  cherry: 'round',
+  jungle: 'round',
+  birch: 'round',
+  willow: 'round',
+  baobab: 'round',
+  pine: 'cone',
+  snowpine: 'cone',
+  sequoia: 'cone',
+  cypress: 'cone',
+  acacia: 'flat',
+  palm: 'palm',
+  mushroom: 'dome',
+  crystal: 'spire',
+  deadtree: 'bare',
+  cactus: 'column',
+};
+// A giant's measure, in cubes: height 14–44 (7–22 blocks, under the free-flying cars at 26), trunk 2–4 thick (a
+// baobab's two more), canopy reaching 4–10 out. `reach` and `foot` are in tiles: how far its canopy and its trunk
+// (with the roots' flare) spread round its own tile.
+export function giantSize(kind, seed) {
+  const r = rng(hs(seed + ':giant'));
+  const height = 14 + Math.floor(r() * 31);
+  const trunkCubes = 2 + Math.floor(r() * 3) + (kind === 'baobab' ? 2 : 0);
+  const reachCubes = 4 + Math.floor(r() * 7);
+  return {
+    height,
+    trunk: trunkCubes,
+    reachCubes,
+    reach: Math.ceil((reachCubes + 1.5) * GIANT_CUBE),
+    foot: Math.max(0, Math.ceil((trunkCubes / 2 + 1) * GIANT_CUBE - 0.5)),
+  };
+}
+
+// The cubes of a giant tree, { x, y, z, part } in GIANT_CUBE units round its tile's centre; y = 0 is the ground.
+// Cubes buried on every side are left out.
+export function giantVoxels(kind, seed) {
+  const { height, trunk: t, reachCubes: R } = giantSize(kind, seed);
+  const r = rng(hs(seed + ':giantshape'));
+  const cubes = new Map();
+  const put = (x, y, z, part) => {
+    if (y < 0 || y >= height || Math.max(Math.abs(x), Math.abs(z)) > R + 1) return;
+    [x, y, z] = [x + 0, y + 0, z + 0]; // Math.round can give -0
+    cubes.set(`${x},${y},${z}`, { x, y, z, part });
+  };
+  const lo = -Math.floor(t / 2);
+  const column = (top, part = 'trunk', thick = t) => {
+    const from = -Math.floor(thick / 2);
+    for (let y = 0; y <= top; y++)
+      for (let x = from; x < from + thick; x++) for (let z = from; z < from + thick; z++) put(x, y, z, part);
+  };
+  const line = ([ax, ay, az], [bx, by, bz], part = 'trunk') => {
+    const steps = Math.ceil(Math.max(Math.abs(bx - ax), Math.abs(by - ay), Math.abs(bz - az))) || 1;
+    for (let i = 0; i <= steps; i++) {
+      const k = i / steps;
+      put(
+        Math.round(ax + (bx - ax) * k),
+        Math.round(ay + (by - ay) * k),
+        Math.round(az + (bz - az) * k),
+        part,
+      );
+    }
+  };
+  const ball = (cx, cy, cz, rx, ry, part) => {
+    for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++)
+      for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++)
+        for (let z = Math.floor(cz - rx); z <= Math.ceil(cz + rx); z++) {
+          const d = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 + ((z - cz) / rx) ** 2;
+          const ragged = ((hs(`${seed}:b${x},${y},${z}`) % 100) / 100) * 0.35; // leafy, uneven edges
+          if (d <= 1.15 - ragged) put(x, y, z, part);
+        }
+  };
+  const leaf = kind === 'cherry' ? 'blossom' : 'leaves';
+  const form = GIANT_FORMS[kind];
+  if (form === 'round') {
+    const ry = Math.min(R * (kind === 'baobab' ? 0.4 : 0.7), height * 0.3);
+    const cy = height - 1 - ry;
+    const trunkTop = Math.floor(kind === 'baobab' ? cy : height * 0.5);
+    const lobes = 3 + Math.floor(r() * 3);
+    for (let i = 0; i < lobes; i++) {
+      const a = (i / lobes) * 2 * Math.PI + r();
+      const at = [Math.cos(a) * R * 0.6, cy - ry * 0.3 + r() * ry * 0.3, Math.sin(a) * R * 0.6];
+      ball(...at, R * (0.45 + r() * 0.2), ry * 0.7, leaf);
+      line([0, trunkTop, 0], at);
+    }
+    ball(0, cy, 0, R * 0.7, ry, leaf);
+    if (kind === 'willow')
+      for (let i = 0; i < 28; i++) {
+        const a = r() * 2 * Math.PI;
+        const x = Math.round(Math.cos(a) * R * 0.9),
+          z = Math.round(Math.sin(a) * R * 0.9);
+        line([x, cy - ry * 0.4, z], [x, cy - ry * 0.4 - R * (0.6 + r() * 0.8), z], 'leaves');
+      }
+    column(Math.floor(cy));
+  } else if (form === 'cone') {
+    const from = Math.floor(height * (kind === 'sequoia' ? 0.4 : 0.2));
+    const wide = kind === 'cypress' ? 0.45 : kind === 'sequoia' ? 0.7 : 1;
+    for (let y = from; y < height; y++) {
+      const tier = y % 4 === 0 ? 0.75 : 1; // tiers of branches, like a real fir
+      const rad = R * wide * (1 - (y - from) / (height - from)) * tier + 0.6;
+      for (let x = -Math.ceil(rad); x <= Math.ceil(rad); x++)
+        for (let z = -Math.ceil(rad); z <= Math.ceil(rad); z++)
+          if (Math.hypot(x, z) <= rad + ((hs(`${seed}:c${x},${y},${z}`) % 100) / 100 - 0.5) * 0.8)
+            put(x, y, z, 'leaves');
+    }
+    column(height - 2, 'trunk', kind === 'cypress' ? Math.min(t, 2) : t);
+  } else if (form === 'flat') {
+    const top = height - 3;
+    ball(0, top + 1, 0, R, 1.6, 'leaves');
+    for (const side of [-1, 1]) line([0, Math.floor(height * 0.55), 0], [side * R * 0.4, top, 0]);
+    column(Math.floor(height * 0.55), 'trunk', Math.min(t, 3));
+  } else if (form === 'palm') {
+    const top = height - 3;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * 2 * Math.PI + r() * 0.3;
+      for (let d = 1; d <= R; d++)
+        put(
+          Math.round(Math.cos(a) * d),
+          top + 1 - Math.floor((d * d) / (R * 1.2)), // fronds droop toward their tips
+          Math.round(Math.sin(a) * d),
+          'leaves',
+        );
+    }
+    ball(0, top + 1, 0, 1.5, 1.2, 'leaves');
+    column(top, 'trunk', Math.min(t, 2));
+  } else if (form === 'dome') {
+    const capBase = Math.floor(height * 0.65);
+    ball(0, capBase, 0, R, height - 1 - capBase, 'cap');
+    for (const c of [...cubes.values()]) if (c.y < capBase) cubes.delete(`${c.x},${c.y},${c.z}`);
+    column(capBase - 1, 'stalk', t + 1);
+  } else if (form === 'spire') {
+    const spire = (cx, cz, tall, base) => {
+      for (let y = 0; y < tall; y++) {
+        const rad = base * (1 - y / tall) + 0.5;
+        for (let x = -Math.ceil(rad); x <= Math.ceil(rad); x++)
+          for (let z = -Math.ceil(rad); z <= Math.ceil(rad); z++)
+            if (Math.abs(x) + Math.abs(z) <= rad) put(cx + x, y, cz + z, 'crystal');
+      }
+    };
+    spire(0, 0, height, t);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * 2 * Math.PI + r();
+      spire(
+        Math.round(Math.cos(a) * R * 0.5),
+        Math.round(Math.sin(a) * R * 0.5),
+        Math.floor(height * 0.4),
+        1.5,
+      );
+    }
+  } else if (form === 'bare') {
+    for (let i = 0; i < 6; i++) {
+      const a = r() * 2 * Math.PI;
+      const from = [0, Math.floor(height * (0.35 + r() * 0.35)), 0];
+      const spread = R * (0.5 + r() * 0.5);
+      const to = [Math.cos(a) * spread, from[1] + 3 + r() * 6, Math.sin(a) * spread];
+      line(from, to);
+      line(to, [to[0] + (r() - 0.5) * 4, to[1] + 2 + r() * 3, to[2] + (r() - 0.5) * 4]);
+    }
+    column(Math.floor(height * 0.75));
+  } else if (form === 'column') {
+    const armAt = Math.floor(height * 0.4);
+    for (const side of [-1, 1]) {
+      const out = Math.round(side * R * 0.6);
+      line([0, armAt, 0], [out, armAt, 0], 'cactus');
+      line([out, armAt, 0], [out, Math.floor(height * 0.75), 0], 'cactus');
+    }
+    column(height - 1, 'cactus');
+  }
+  // roots flare a cube out round the foot of the trunk
+  if (form !== 'spire' && form !== 'column' && form !== 'dome')
+    for (let y = 0; y < 2; y++)
+      for (let i = lo; i < lo + t; i++) {
+        put(lo - 1, y, i, 'trunk');
+        put(lo + t, y, i, 'trunk');
+        put(i, y, lo - 1, 'trunk');
+        put(i, y, lo + t, 'trunk');
+      }
+  const has = (x, y, z) => cubes.has(`${x},${y},${z}`);
+  const list = [];
+  for (const c of cubes.values()) {
+    const { x, y, z } = c;
+    const buried =
+      has(x + 1, y, z) &&
+      has(x - 1, y, z) &&
+      has(x, y + 1, z) &&
+      has(x, y - 1, z) &&
+      has(x, y, z + 1) &&
+      has(x, y, z - 1);
+    if (buried) continue;
+    // snow settles on the tops of a snowy fir's branches
+    const snowy =
+      kind === 'snowpine' && c.part === 'leaves' && !has(x, y + 1, z) && hs(`${seed}:s${x},${z}`) % 3;
+    list.push(snowy ? { ...c, part: 'snow' } : c);
+  }
+  return list;
 }
 
 // The land round a street: a ring `width` tiles wide outside the map. Low hills and lakes near the city rise to

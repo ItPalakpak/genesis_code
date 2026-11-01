@@ -1,8 +1,9 @@
 // What stands in the way on a street besides buildings: trees, bushes and cacti (game/space.js streetPlants) and
-// fountains (structures.js parkFeatures). People walk round them; flyers go over. Flowers, lamps and benches are
-// small enough to step past. The same plants and features as the 3D street draws (both use the map's own seed).
+// fountains (structures.js parkFeatures). People walk round them; flyers go over. Flowers, grasses, ferns, reeds,
+// lamps and benches are small enough to step past. A trunk wider than its tile (a big or giant tree's `foot`)
+// blocks the tiles round it too. The same plants and features as the 3D street draws (both use the map's own seed).
 import { W, H, NAMES } from './world.js';
-import { streetPlants } from './space.js';
+import { streetPlants, WALK_THROUGH } from './space.js';
 import { parkFeatures } from './structures.js';
 
 const SOLID_FEATURES = new Set(['fountain']);
@@ -22,8 +23,20 @@ function solidOf(view) {
   if (cache.has(view.g)) return cache.get(view.g);
   const plants = streetPlants(view.g, view.seed, view.look);
   const planted = new Set(plants.map((p) => p.y * W + p.x));
-  const all = new Set(plants.filter((p) => p.kind !== 'flowers').map((p) => p.y * W + p.x));
-  const low = new Set(plants.filter((p) => LOW.has(p.kind)).map((p) => p.y * W + p.x));
+  const all = new Set();
+  const low = new Set();
+  for (const p of plants) {
+    if (WALK_THROUGH.has(p.kind)) continue;
+    const foot = p.foot ?? 0;
+    for (let dy = -foot; dy <= foot; dy++)
+      for (let dx = -foot; dx <= foot; dx++) {
+        const x = p.x + dx,
+          y = p.y + dy;
+        if (x < 0 || y < 0 || x >= W || y >= H) continue;
+        all.add(y * W + x);
+        if (foot || LOW.has(p.kind)) low.add(y * W + x); // a wide trunk reaches its tile's edges
+      }
+  }
   for (const f of parkFeatures(view.g, view.seed, planted))
     if (SOLID_FEATURES.has(f.kind)) for (const set of [all, low]) set.add(f.y * W + f.x);
   for (const set of [all, low]) for (const i of set) if (view.g[i].n !== NAMES.grass) set.delete(i); // park only
