@@ -13,7 +13,7 @@ import {
   LEVELS,
 } from '../../game/elevated.js';
 import { streetHighways, highwayBoxes, crossingKey } from '../../game/highways.js';
-import { makeHighwayTraffic, stepHighway, highwaySpot } from '../../game/highwayTraffic.js';
+import { highwaySpot } from '../../game/highwayTraffic.js';
 import { liveTraffic } from '../traffic.js';
 import { boxMeshes, railTrains } from './rails.js';
 import { MONORAIL, HANGING } from './elevated.js';
@@ -22,12 +22,12 @@ import { signMesh, vehicleMeshes } from './highway.js';
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 const moved = (boxes, ox, oz) => boxes.map((b) => ({ ...b, x: b.x + ox, z: b.z + oz }));
 
-// neighbours: [{ dx, dy, view, ring }]; drawn: crossing keys the current street already drew.
+// neighbours: [{ dx, dy, view, ring }]; drawn: crossing keys the current street already drew. Highway cars come from
+// the live traffic's network (ui/traffic.js), where they drive on from street to street.
 export function horizonGroup(neighbours, civ, ground, rows, drawn = new Set()) {
   const group = new THREE.Group();
   const boxes = [];
   const lines = [];
-  const sims = [];
   const done = new Set(drawn);
   for (const n of [...neighbours].sort((a, b) => a.ring - b.ring)) {
     const ox = n.dx * W,
@@ -49,13 +49,6 @@ export function horizonGroup(neighbours, civ, ground, rows, drawn = new Set()) {
     boxes.push(...moved(hwBoxes, ox, oz));
     for (const sign of signs) group.add(signMesh({ ...sign, x: sign.x + ox, z: sign.z + oz }, rows));
     for (const c of [...hw.crossings, ...(hw.coastalNodes ?? [])]) done.add(crossingKey(seed, c));
-    if (near && hw.lanes.length) {
-      // straight through on the main lanes: no ramps, so no vehicle leaves this street's own simulation
-      const lanes = hw.lanes.map((l) => ({ ...l, diverges: [] }));
-      const sim = makeHighwayTraffic({ ...hw, lanes, ramps: [] }, seed);
-      for (const v of sim.vehicles) v.offset = [ox, oz];
-      sims.push(sim);
-    }
   }
   if (boxes.length) boxMeshes(group, boxes, rows);
 
@@ -74,18 +67,17 @@ export function horizonGroup(neighbours, civ, ground, rows, drawn = new Set()) {
       rows,
     ),
   ];
-  const vehicles = sims.flatMap((sim) => sim.vehicles);
+  // the neighbours' highway cars (the current street's own are drawn by ./highway.js); each keeps its offset up to date
+  const vehicles = (liveTraffic()?.highways.sims ?? [])
+    .filter((s) => s.dx || s.dy)
+    .flatMap((s) => s.tr.vehicles);
   const meshes = vehicleMeshes(group, vehicles);
   const place = new THREE.Matrix4(),
     turn = new THREE.Matrix4(),
     tilt = new THREE.Matrix4(),
     m = new THREE.Matrix4();
-  let last = liveTraffic()?.t ?? 0;
   const update = () => {
-    const t = liveTraffic()?.t ?? last; // street time: stops when the tempo is 0
-    const dt = Math.max(0, Math.min(1, t - last));
-    last = t;
-    for (const sim of sims) stepHighway(sim, dt);
+    const t = liveTraffic()?.t ?? 0; // street time (moves the shared traffic on): stops when the tempo is 0
     for (const placeTrains of trains) placeTrains(t);
     for (const { mesh, vehicles: mine, part } of meshes) {
       mine.forEach((v, i) => {

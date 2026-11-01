@@ -95,7 +95,8 @@ export function highwayGroup(view, rows, ground, past) {
       vehicles.forEach((v, i) => {
         if (v.off) return mesh.setMatrixAt(i, HIDDEN);
         const p = highwaySpot(v);
-        place.makeTranslation(p.x - W / 2, ground + p.h, p.y - rows / 2);
+        const [ox, oz] = v.offset ?? [0, 0]; // it may have driven on into a neighbouring street
+        place.makeTranslation(p.x + ox - W / 2, ground + p.h, p.y + oz - rows / 2);
         turn.makeRotationY(-p.yaw);
         tilt.makeRotationZ(p.pitch);
         mesh.setMatrixAt(i, m.multiplyMatrices(place, turn).multiply(tilt).multiply(part));
