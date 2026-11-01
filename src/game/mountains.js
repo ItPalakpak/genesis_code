@@ -67,16 +67,41 @@ const tileAt = (g, gx, gy) => {
 };
 
 // How mountainous the planet is at planet-wide street tile (gx, gy), 0…1: a mountain tile by its height, hills a
-// little, blended smoothly between tile centres.
+// little, blended smoothly between neighbouring mountain and hill tiles. It is 0 on every other tile and rises from
+// 0 over EDGE tiles in from a mountain tile's border with flat land, so slopes never spill onto the flat tiles where
+// the far land lays roads, highways and railways.
+const EDGE = 12;
+const rises = (cell) => cell?.n === NAMES.mtn || cell?.n === NAMES.hills;
 function mountainField(g) {
+  const cellAt = (px, py) => (py < 0 || py >= H ? null : g[py * W + (((px % W) + W) % W)]);
   const at = (px, py) => {
-    if (py < 0 || py >= H) return 0;
-    const cell = g[py * W + (((px % W) + W) % W)];
-    if (cell.n === NAMES.mtn)
+    const cell = cellAt(px, py);
+    if (cell?.n === NAMES.mtn)
       return 0.55 + (0.45 * ((cell.h ?? PEAK_MIN) - PEAK_MIN)) / (PEAK_MAX - PEAK_MIN);
-    return cell.n === NAMES.hills ? HILLS : 0;
+    return cell?.n === NAMES.hills ? HILLS : 0;
   };
   return (gx, gy) => {
+    const px = Math.floor(gx / W),
+      py = Math.floor(gy / H);
+    if (!rises(cellAt(px, py))) return 0;
+    // how far in from the nearest border with land that stays flat (edges and corners), in tiles
+    const [fx, fy] = [gx - px * W, gy - py * H];
+    let inside = Infinity;
+    for (const [dx, dy] of [
+      [-1, 0],
+      [1, 0],
+      [0, -1],
+      [0, 1],
+      [-1, -1],
+      [1, -1],
+      [-1, 1],
+      [1, 1],
+    ]) {
+      if (rises(cellAt(px + dx, py + dy))) continue;
+      const ex = dx < 0 ? fx : dx > 0 ? W - fx : 0,
+        ey = dy < 0 ? fy : dy > 0 ? H - fy : 0;
+      inside = Math.min(inside, dx && dy ? Math.hypot(ex, ey) : ex + ey);
+    }
     const u = gx / W - 0.5,
       v = gy / H - 0.5;
     const i = Math.floor(u),
@@ -85,7 +110,8 @@ function mountainField(g) {
       b = smooth(v - j);
     const top = at(i, j) * (1 - a) + at(i + 1, j) * a;
     const bottom = at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a;
-    return top * (1 - b) + bottom * b;
+    const blend = Math.max(top * (1 - b) + bottom * b, at(px, py) * 0.5); // a lone tile still stands up
+    return blend * smooth(Math.min(1, inside / EDGE));
   };
 }
 
@@ -159,7 +185,7 @@ export function horizonTerrain(seed, look) {
         b = i * segments + ((j + 1) % segments),
         c = a + segments,
         d = b + segments;
-      index.push(a, c, b, b, c, d);
+      index.push(a, b, c, b, d, c); // counter-clockwise seen from above: the faces look up
     }
   return { positions, colours, index, rise };
 }

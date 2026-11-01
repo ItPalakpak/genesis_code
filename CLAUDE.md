@@ -219,7 +219,8 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   the summit off centre (`lean`), snow from layer 10. Street horizon (`horizonTerrain`, game/mountains.js; third design, after Rex's
   screenshots): real 3D terrain at true planet positions, a polar grid (96 rings 90→1100 tiles, finer near, 320
   segments) drawn as one flat-shaded lit mesh (`terrainMesh`, street.js). Height = blended mountain field (mountain
-  tiles by `h`, hills 0.3) ^1.2 × ridged noise (`ridges`, planet-wide, ^1.6) × 160 blocks max, flat at 0.5 under the
+  tiles by `h`, hills 0.3; 0 on every other tile, rising over 12 tiles in from a border with flat land, so nothing the
+  far land lays on flat tiles meets a slope; triangles wound to face up, a test checks) ^1.2 × ridged noise (`ridges`, planet-wide, ^1.6) × 160 blocks max, flat at 0.5 under the
   drawn streets (`DRAWN`, ramping up over 60 tiles past them), 1.9 on land / 0.9 on sea past them, so mountains rise
   out of the far land (farLand.js mountain/hill cells are now flat). Colours: flats by planet tile (sea, sand, woods,
   ice past the poles); forest to a ragged tree line (40), rock above and on steep faces, snow over 62 (none in
