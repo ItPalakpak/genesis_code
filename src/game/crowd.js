@@ -6,6 +6,7 @@
 import { hs, rng, W, NAMES, streetFrame, roadAt, ROAD_EVERY_X, ROAD_EVERY_Y, MAIN_WIDTH } from './world.js';
 import { junctionOffset, KERB_W } from './roads.js';
 import { signalAt } from './traffic.js';
+import { CAR_PARK } from './parking.js';
 
 const IN = KERB_W / 2; // a sidewalk line's distance in from the road's edge (middle of the sidewalk strip)
 const BY_CIV = [24, 32, 40]; // passers-by for Type 0, Type I, Type II and up
@@ -52,6 +53,15 @@ function sidewalkLines(first, count, every) {
   }
   return lines.sort((a, b) => a.at - b.at);
 }
+
+// Car parks are paved like roads, but people walk across them like pavement.
+const isRoad = (cell) => cell?.n === NAMES.road && cell.label !== CAR_PARK;
+// Whether a person at `at` would touch a vehicle (its box plus half a person's width).
+const PERSON_HALF = 0.1;
+const touchesVehicle = (at, vehicles) =>
+  vehicles.some(
+    (b) => Math.abs(at.x - b.x) < b.hx + PERSON_HALF && Math.abs(at.y - b.y) < b.hy + PERSON_HALF,
+  );
 
 const isTrail = (g) => g.some((cell) => cell.n === NAMES.road && cell.label === 'trail');
 
@@ -154,7 +164,7 @@ function cornerAt(crowd, p, pos) {
 
 // Steps p a little aside, away from the nearest person or character in the way, if that spot is free and on the
 // sidewalk. Returns whether it could.
-function dodge(crowd, p, others) {
+function dodge(crowd, p, others, vehicles) {
   const here = spotOf(crowd, p);
   const near = crowd.people
     .filter((q) => q !== p && !q.off)
@@ -168,6 +178,7 @@ function dodge(crowd, p, others) {
   if (side === p.side) return false;
   const moved = { ...p, side };
   if (!walkable(crowd, spotOf(crowd, moved)) || crowdedAt(crowd, moved, p, others)) return false;
+  if (touchesVehicle(spotOf(crowd, moved), vehicles)) return false;
   p.side = side;
   return true;
 }
@@ -175,7 +186,7 @@ function dodge(crowd, p, others) {
 // Whether p's spot at `pos` is on a road tile.
 const onRoad = (crowd, p, pos) => {
   const s = spotOf(crowd, { ...p, pos });
-  return cellAt(crowd, s.x, s.y)?.n === NAMES.road;
+  return isRoad(cellAt(crowd, s.x, s.y));
 };
 
 // Whether p may move on to `pos`: nobody (passer-by or character) would be too close or closer than now, the one
@@ -183,8 +194,7 @@ const onRoad = (crowd, p, pos) => {
 function clear(crowd, p, pos, others, vehicles) {
   const here = spotOf(crowd, p),
     there = spotOf(crowd, { ...p, pos });
-  const tile = Math.floor(there.y) * W + Math.floor(there.x);
-  if (cellAt(crowd, there.x, there.y)?.n === NAMES.road && vehicles.has(tile)) return false;
+  if (touchesVehicle(there, vehicles)) return false;
   // stepping into a corner's zone: only when nobody else is in it
   const corner = cornerAt(crowd, p, pos);
   if (corner && corner !== cornerAt(crowd, p, p.pos))
@@ -213,7 +223,7 @@ const cellAt = (crowd, x, y) => {
 // A sidewalk spot: on the map, not water, not the road itself and not through a bush or a fountain.
 function walkable(crowd, { x, y }) {
   const cell = cellAt(crowd, x, y);
-  if (!cell || cell.n === NAMES.water || cell.n === NAMES.road) return false;
+  if (!cell || cell.n === NAMES.water || isRoad(cell)) return false;
   return !crowd.blocked.has(Math.floor(y) * W + Math.floor(x));
 }
 
@@ -238,7 +248,7 @@ function segment(crowd, p) {
     if (!cell) return road ? null : 'out'; // nobody walks off the map across a road with no crossing
     if (cell.n === NAMES.water) return null;
     if (crowd.blocked.has(Math.floor(along(pos).y) * W + Math.floor(along(pos).x))) return null;
-    if (cell.n === NAMES.road) road = true;
+    if (isRoad(cell)) road = true;
   }
   return road ? 'cross' : 'walk';
 }
@@ -312,8 +322,8 @@ function comeBack(crowd, p, step) {
 }
 
 // Runs the crowd from time t for dt seconds. `others`: story characters as { x, y } (map tile units, centres at .5);
-// `vehicles`: road tiles a vehicle stands on (game/traffic.js busyTiles). People wait for both.
-export function stepCrowd(crowd, t, dt, others = [], vehicles = new Set()) {
+// `vehicles`: what every vehicle covers, as boxes { x, y, hx, hy } (game/traffic.js vehicleBoxes). People wait for both.
+export function stepCrowd(crowd, t, dt, others = [], vehicles = []) {
   for (let done = 0; done < dt; done += MAX_DT) {
     const step = Math.min(MAX_DT, dt - done);
     for (const p of crowd.people) {
@@ -339,9 +349,12 @@ export function stepCrowd(crowd, t, dt, others = [], vehicles = new Set()) {
       const next = p.pos + move * p.dir;
       if (p.crossing && onRoad(crowd, p, next) && !onRoad(crowd, p, p.pos) && !canCross(crowd, p, t + done))
         continue;
-      if (!clear(crowd, p, next, others, vehicles) || (turned && crowdedAt(crowd, turned, p, others))) {
+      if (
+        !clear(crowd, p, next, others, vehicles) ||
+        (turned && (crowdedAt(crowd, turned, p, others) || touchesVehicle(spotOf(crowd, turned), vehicles)))
+      ) {
         p.held += step;
-        if (!p.crossing && dodge(crowd, p, others)) continue; // stepped aside: try again next step
+        if (!p.crossing && dodge(crowd, p, others, vehicles)) continue; // stepped aside: try again next step
         const back = { ...p, dir: -p.dir };
         // back the way they came: along sidewalk, or back over the road they are crossing to the kerb they left
         const canTurn = ['walk', 'out', ...(p.crossing ? ['cross'] : [])].includes(segment(crowd, back));
