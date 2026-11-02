@@ -1,11 +1,21 @@
 import { describe, it, expect } from 'vitest';
 import { gen, W, NAMES, streetFrame } from './world.js';
 import { streetLook } from './streetLook.js';
-import { streetLift } from './mountains.js';
+import {
+  groundLift,
+  streetLift,
+  climbLimits,
+  roadLift,
+  URBAN_MAX,
+  ROAD_GRADE,
+  MOUNTAINSIDE,
+} from './mountains.js';
 import { elevatedLines } from './elevated.js';
 import { streetSubway } from './subway.js';
 import { streetHighways, interchangeLand } from './highways.js';
 import { getPlanetSea } from './coastalLine.js';
+import { findPath, stepRise, CLIFF } from './paths.js';
+import { makeSkyTraffic, stepSky, skySpot, CLEARANCE } from './skyTraffic.js';
 
 // Streets on planets' mountain tiles, where the ground rises in terraces (game/mountains.js streetLift)
 const tileOf = (key) => {
@@ -35,4 +45,126 @@ describe('transport on mountain streets', () => {
         }
     }
   });
+});
+
+describe('walking on mountain streets', () => {
+  // a dressed street on a mountain's terraces, as the game builds it
+  const viewOf = (key) => ({
+    L: 0,
+    seed: key,
+    g: gen(0, key),
+    look: streetLook(key, 'earthlike', NAMES.mtn),
+  });
+  const views = mountainStreets.map(viewOf);
+  const hasCliff = (v) => v.g.some((_, i) => i % W < W - 1 && Math.abs(stepRise(v, i, i + 1)) >= CLIFF);
+
+  it('climbs the terraces a step at a time and never walks up or down a cliff; flyers cross them', () => {
+    let routes = 0;
+    for (const v of views)
+      for (let n = 0; n < 12; n++) {
+        const from = { x: (n * 7) % W, y: (n * 5) % 26 },
+          to = { x: (n * 13 + 11) % W, y: (n * 3 + 9) % 26 };
+        const path = findPath(v, from, to, 'walk');
+        if (!path) continue;
+        routes++;
+        let at = from.y * W + from.x;
+        for (const p of path) {
+          const next = p.y * W + p.x;
+          expect(Math.abs(stepRise(v, at, next))).toBeLessThan(CLIFF);
+          at = next;
+        }
+      }
+    expect(routes).toBeGreaterThan(5); // few: tall mountains (Rex's choice) break steep streets into pockets
+    const steep = views.find(hasCliff);
+    const cliff = steep.g.findIndex((_, i) => i % W < W - 1 && Math.abs(stepRise(steep, i, i + 1)) >= CLIFF);
+    const [a, b] = [
+      { x: cliff % W, y: Math.floor(cliff / W) },
+      { x: (cliff % W) + 1, y: Math.floor(cliff / W) },
+    ];
+    expect(findPath(steep, a, b, 'fly')).toEqual([b]);
+  });
+
+  it('leaves level streets exactly as before', () => {
+    const flat = {
+      L: 0,
+      seed: 'road/planet/10,12',
+      g: gen(0, 'road/planet/10,12'),
+      look: streetLook('road/planet/10,12'),
+    };
+    for (let i = 0; i < flat.g.length - 1; i++) expect(stepRise(flat, i, i + 1)).toBe(0);
+  });
+});
+
+describe('towns on mountains', () => {
+  it('stop at 50 blocks: above it buildings, roads and car parks give way to mountainside', () => {
+    let wild = 0;
+    for (const key of mountainStreets) {
+      const look = streetLook(key, 'earthlike', NAMES.mtn);
+      const g = climbLimits(gen(0, key), key, look);
+      const lift = streetLift(key);
+      g.forEach((cell, i) => {
+        if (lift[i] > URBAN_MAX) expect([NAMES.bld, NAMES.road]).not.toContain(cell.n);
+        if (cell.label === MOUNTAINSIDE) wild++;
+      });
+    }
+    expect(wild).toBeGreaterThan(0);
+  });
+
+  it('keep only roads a car can drive: no step between road tiles steeper than a 50% grade', () => {
+    for (const key of mountainStreets) {
+      const g = climbLimits(gen(0, key), key, streetLook(key, 'earthlike', NAMES.mtn));
+      const f = streetFrame(key);
+      const h = (i) => roadLift(f.base, f.gx0 + (i % W), f.gy0 + Math.floor(i / W));
+      g.forEach((cell, i) => {
+        if (cell.n !== NAMES.road || !streetLift(key)[i]) return;
+        for (const j of [i + 1, i + W])
+          if (j < g.length && (j !== i + 1 || j % W) && g[j].n === NAMES.road)
+            expect(Math.abs(h(j) - h(i))).toBeLessThanOrEqual(ROAD_GRADE + 1e-9);
+      });
+    }
+  });
+
+  it('leave level streets untouched', () => {
+    const key = 'road/planet/10,12';
+    const g = gen(0, key);
+    expect(climbLimits(g, key, streetLook(key))).toBe(g);
+  });
+});
+
+describe('flying cars round mountains', () => {
+  it('fly level and never come within the clearance of the ground: they turn off before a mountain', () => {
+    let checked = 0,
+      walled = 0;
+    for (const key of mountainStreets.slice(0, 8)) {
+      const f = streetFrame(key);
+      // the mountain street and the land round it, as the game's traffic area (two rings of streets)
+      const area = {
+        cols: W * 5,
+        g: new Array(W * 5 * 26 * 5).fill({ n: NAMES.grass }),
+        frame: { ...f, gx0: f.gx0 - 2 * W, gy0: f.gy0 - 2 * 26 },
+        origin: [2 * W, 2 * 26],
+      };
+      const sky = makeSkyTraffic(gen(0, key), key, 3, area);
+      walled += sky.lanes.filter((l) => l.walls.length).length; // lanes a mountain cuts
+      const ground = (x, y) =>
+        groundLift(
+          f.base,
+          area.frame.gx0 + Math.floor(x) + 0.5,
+          area.frame.gy0 + Math.floor(y) + 0.5,
+          f.wrap,
+        );
+      for (let t = 0; t < 60; t += 0.5) {
+        stepSky(sky, 0.5);
+        for (const v of sky.vehicles) {
+          if (v.off) continue;
+          const p = skySpot(sky, v);
+          if (!v.free && !v.hold) expect(v.h).toBe(sky.lanes[v.lane].h); // level: no riding the terrain
+          expect(ground(p.x, p.y)).toBeLessThanOrEqual(p.h - CLEARANCE + 1e-9);
+          checked++;
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(100);
+    expect(walled).toBeGreaterThan(0);
+  }, 30000);
 });

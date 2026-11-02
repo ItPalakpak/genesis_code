@@ -43,7 +43,7 @@ import { highwayGroup } from './highway.js';
 import { horizonGroup } from './horizon.js';
 import { boxMeshes } from './rails.js';
 import { farLand, farKeep } from '../../game/farLand.js';
-import { horizonTerrain, streetLift, levelLots, liftAt } from '../../game/mountains.js';
+import { horizonTerrain, streetLift, levelLots, streetRoadLift, roadHeightAt } from '../../game/mountains.js';
 import { parkingBoxes } from '../../game/parking.js';
 import { skyGroup } from './sky.js';
 import { elevatedLines, stationFootprints } from '../../game/elevated.js';
@@ -203,16 +203,24 @@ function addStructures(blocks, structures, rows, lift) {
 }
 
 // A block set that raises everything added by the lift of the tile under it (the matrix's position), so it stands
-// on the street's terraced ground (game/mountains.js). `lift` is per tile (y * W + x), or null: the set itself.
-function liftedBlocks(blocks, lift, rows) {
-  if (!lift) return blocks;
+// on the street's terraced ground (game/mountains.js): `lift` per tile (y * W + x), or null. On road tiles it rides
+// the road's smooth ramp instead (`roadAt(x, y)`, in tiles, when the roads climb), so markings, kerbs and lamps
+// follow the deck. Neither: the set itself.
+function liftedBlocks(blocks, lift, rows, g, roadAt) {
+  if (!lift && !roadAt) return blocks;
   const up = new THREE.Matrix4(),
     m = new THREE.Matrix4();
   return {
     add: (name, colour, variant, matrix, tile) => {
-      const x = Math.floor(matrix.elements[12] + W / 2),
-        y = Math.floor(matrix.elements[14] + rows / 2);
-      const h = x >= 0 && y >= 0 && x < W && y < rows ? lift[y * W + x] : 0;
+      const px = matrix.elements[12] + W / 2,
+        pz = matrix.elements[14] + rows / 2;
+      const [x, y] = [Math.floor(px), Math.floor(pz)];
+      const inside = x >= 0 && y >= 0 && x < W && y < rows;
+      const h = !inside
+        ? 0
+        : roadAt && g[y * W + x].n === NAMES.road
+          ? roadAt(px, pz)
+          : (lift?.[y * W + x] ?? 0);
       blocks.add(
         name,
         colour,
@@ -222,6 +230,23 @@ function liftedBlocks(blocks, lift, rows) {
       );
     },
   };
+}
+
+// A road tile on a climbing road: soil up to just under the deck, and the deck itself, a thick slab tilted to the
+// road's smooth heights at the tile's corners (`roadAt`), with the road's own surface on top.
+const DECK_SLAB = 1.6; // thick enough to reach down past the soil's top under its lowest corner
+function addRoadDeck(blocks, p, x, y, colour, variant, tile, roadAt) {
+  const [nw, ne, sw, se] = [roadAt(x, y), roadAt(x + 1, y), roadAt(x, y + 1), roadAt(x + 1, y + 1)];
+  const low = Math.floor(Math.min(nw, ne, sw, se));
+  const m = new THREE.Matrix4();
+  for (let level = 0; level < GROUND + low; level++)
+    blocks.add(SOIL, '', variant, m.makeTranslation(p.x, level + 0.5, p.z), tile);
+  const [sx, sz] = [(ne + se - nw - sw) / 2, (sw + se - nw - ne) / 2]; // rise per tile east and south
+  const mid = (nw + ne + sw + se) / 4;
+  m.makeRotationFromEuler(new THREE.Euler(-Math.atan(sz), 0, Math.atan(sx), 'XZY'))
+    .scale(new THREE.Vector3(Math.hypot(1, sx), DECK_SLAB, Math.hypot(1, sz)))
+    .setPosition(p.x, GROUND + mid - DECK_SLAB / 2, p.z);
+  blocks.add(NAMES.road, colour, variant, m, tile);
 }
 
 // A block set for the neighbouring street (dx, dy) streets away: everything added lands that far on, and its tiles
@@ -370,7 +395,9 @@ function addStreet(blocks, view, seed, civ, live = false, open = new Set()) {
     streetLift(mapSeed, rows),
     structures.map((s) => s.rect),
   );
-  const onGround = liftedBlocks(blocks, lift, rows);
+  // roads ramp smoothly instead (game/mountains.js roadLift), where they climb at all
+  const roadAt = streetRoadLift(mapSeed, rows) ? roadHeightAt(mapSeed) : null;
+  const onGround = liftedBlocks(blocks, lift, rows, view.g, roadAt);
   const stations = stationFootprints(view.g, mapSeed, civ);
   const roads = streetRoads(view.g, seed, { live });
   const m = new THREE.Matrix4();
@@ -382,6 +409,10 @@ function addStreet(blocks, view, seed, civ, live = false, open = new Set()) {
     if (open.has(idx)) continue;
     if (roads.piers.has(idx)) {
       addPierTile(onGround, p, tile, look.water);
+      continue;
+    }
+    if (roadAt && col.n === NAMES.road) {
+      addRoadDeck(blocks, p, col.x, col.y, col.c, variant, tile, roadAt);
       continue;
     }
     const built = col.n === NAMES.bld || stations.has(idx);
@@ -401,7 +432,7 @@ function addStreet(blocks, view, seed, civ, live = false, open = new Set()) {
   const blockedPlants = stations.size ? new Set([...open, ...stations.keys()]) : open;
   addFeatures(onGround, view, seed, look, addPlants(onGround, view, seed, look, blockedPlants));
   addCrops(onGround, view, seed, look);
-  return { tops, lift, movers: structures.flatMap((s) => s.movers), lights: roads.lights };
+  return { tops, lift, roadAt, movers: structures.flatMap((s) => s.movers), lights: roads.lights };
 }
 
 // The land out to the horizon with the planet's mountains (game/mountains.js horizonTerrain): one lit, flat-shaded
@@ -449,8 +480,9 @@ function addFarStreet(blocks, view, seed, civ, dx, dy) {
 // The streets round this one (game/realms.js neighbourStreets), placed edge to edge: the 8 nearest in full, the
 // 16 beyond in low detail out to the fog. Returns the offsets that have a street.
 // How high a character on tile (x, y) stands: on top of a structure, else on the ground or water.
-function heightAt(view, seed, tops, x, y, lift) {
+function heightAt(view, seed, tops, x, y, lift, roadAt = null) {
   const i = y * W + x;
+  if (roadAt && view.g[i].n === NAMES.road) return GROUND + roadAt(x + 0.5, y + 0.5); // on the road's ramp
   const ground =
     view.g[i].n === NAMES.bld ? GROUND + (tops.get(i) ?? 0) : streetHeight(view.g[i], x, y, seed);
   return ground + (lift?.[i] ?? 0);
@@ -467,7 +499,7 @@ const seatedLeg = new THREE.Matrix4()
   .multiply(new THREE.Matrix4().makeTranslation(-hip.x, -hip.y, -hip.z));
 const seated = new THREE.Matrix4().makeTranslation(0, seatedDrop(), SEAT.z);
 
-function addStandingFigures(blocks, view, seed, tops, lift) {
+function addStandingFigures(blocks, view, seed, tops, lift, roadAt) {
   const m = new THREE.Matrix4();
   const place = new THREE.Matrix4();
   for (const c of view.npcs) {
@@ -476,7 +508,7 @@ function addStandingFigures(blocks, view, seed, tops, lift) {
     place
       .makeRotationY(idleTurn(c.name))
       .scale(new THREE.Vector3(STREET_FIGURE_SIZE, STREET_FIGURE_SIZE, STREET_FIGURE_SIZE))
-      .setPosition(p.x, heightAt(view, seed, tops, c.x, c.y, lift), p.z);
+      .setPosition(p.x, heightAt(view, seed, tops, c.x, c.y, lift, roadAt), p.z);
     const colours = figureColours(lookOf(c.name, c.col || view.fac[c.f].c));
     const tile = { x: c.x, y: c.y };
     for (const q of FIGURE_PARTS) {
@@ -502,8 +534,8 @@ function addSurroundings(blocks, around, civ) {
     for (const n of around(ring)) {
       const shifted = offsetBlocks(blocks, n.dx, n.dy);
       if (ring === 1) {
-        const { tops, lift } = addStreet(shifted, n.view, n.key, civ);
-        addStandingFigures(shifted, n.view, n.key, tops, lift);
+        const { tops, lift, roadAt } = addStreet(shifted, n.view, n.key, civ);
+        addStandingFigures(shifted, n.view, n.key, tops, lift, roadAt);
       } else addFarStreet(shifted, n.view, n.key, civ, n.dx, n.dy);
       present.add(n.dx + ',' + n.dy);
     }
@@ -622,8 +654,8 @@ export function buildStreet(view, seed, { around: listAround = () => [], civ = 0
   const around = (ring) => rings[ring];
   const blocks = blockSet();
   const subway = streetSubway(view.g, view.seed, civ); // the map's own seed, as the 2D map and traffic use
-  const { tops, lift, movers, lights } = addStreet(blocks, view, seed, civ, true, subway.openings);
-  const liftOf = liftAt(view.seed); // for things moving across streets
+  const { tops, lift, roadAt, movers, lights } = addStreet(blocks, view, seed, civ, true, subway.openings);
+  const liftOf = roadHeightAt(view.seed); // cars and passers-by ride the roads' smooth ramps, across streets too
   const rise = lift?.[Math.floor(view.g.length / W / 2) * W + W / 2] ?? 0;
   const present = addSurroundings(blocks, around, civ);
   // beyond the drawn streets: the land, roads, highways and elevated lines carry on into the fog (and fill streets
@@ -665,7 +697,7 @@ export function buildStreet(view, seed, { around: listAround = () => [], civ = 0
     // Where a character on tile (x, y) stands, and which way is up there.
     stand(x, y) {
       const p = tileToWorld(x, y);
-      const at = new THREE.Vector3(p.x, heightAt(view, seed, tops, x, y, lift), p.z);
+      const at = new THREE.Vector3(p.x, heightAt(view, seed, tops, x, y, lift, roadAt), p.z);
       return { at, up: UP, water: onWater(view.g[y * W + x]) };
     },
     size: STREET_FIGURE_SIZE, // true scale: a 1.75 m person next to 3 m storeys

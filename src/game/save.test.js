@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { snapshot, restore, SAVE_VERSION } from './save.js';
 import { keyP, mk } from './world.js';
 import { decorate } from './custom.js';
+import { clearSpot } from './obstacles.js';
 import { newChronicle, record, advance } from './story.js';
 import { ORIGINAL, addMultiverse, addRealm, editRealm, deleteRealm, realmKey, buildView } from './realms.js';
 
@@ -151,14 +152,15 @@ describe('custom characters (v2)', () => {
     const path = [...s.path, { x: 6, y: 11 }];
     const street = keyP(path);
     s.views[street] = buildView({ realms: {} }, ORIGINAL, path);
-    Object.assign(s.views[street].npcs[0], { x: 1, y: 2 });
+    const spot = clearSpot(s.views[street], 1, 2); // a free tile: older saves move anyone standing in a tree
+    Object.assign(s.views[street].npcs[0], spot);
     const data = JSON.parse(JSON.stringify(snapshot(worldOf(s), s.hero)));
     data.version = 9;
     data.views[street] = data.views[street].slice(0, 6);
     const npcs = restore(data).views[street].npcs;
     const fresh = buildView({ realms: {} }, ORIGINAL, path).npcs;
     expect(npcs).toHaveLength(10);
-    expect(npcs[0]).toMatchObject({ x: 1, y: 2 });
+    expect(npcs[0]).toMatchObject(spot);
     expect(npcs.slice(6)).toEqual(fresh.slice(6));
     data.version = 10;
     expect(() => restore(data)).toThrow(/must list 10 characters/);

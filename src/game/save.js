@@ -35,6 +35,9 @@
 // 'natural' or a level 0–5; game/civilization.js).
 // v20 has the same fields as v19; lava and acid seas and canals turned solid and frozen seas walkable (2026-11-02),
 // and open lava/acid seas got rock islets. Anyone a save puts in lava or acid is moved to the nearest safe tile.
+// v21 has the same fields as v20; streets on mountains rose in terraces, towns stopped at 50 blocks (above:
+// mountainside), steep roads became stairways and ponds on slopes went (2026-11-02), so a v20 save's characters may
+// stand where a tree now grows; they move to the nearest free tile.
 import { TIERS, W, H, NPCS, liquidOf, UNSAFE_LIQUIDS } from './world.js';
 import { clearSpot } from './obstacles.js';
 import { checkCustom, decorate, MAX_CUSTOM, STATS } from './custom.js';
@@ -50,7 +53,7 @@ import {
   checkRealmInput,
   realmKey,
 } from './realms.js';
-export const SAVE_VERSION = 20;
+export const SAVE_VERSION = 21;
 const MAX_RECORDS = 5000;
 const MAX_PAGES = 150; // same as game/book.js
 const MAX_STORY_BEATS = 200; // same as game/story.js
@@ -58,6 +61,9 @@ const MAX_TEXT = 4000;
 const MAX_DEPTH = 5;
 // Where someone a save puts in lava or acid stands instead (the nearest safe tile); anyone else stays put.
 const outOfLava = (v, c) => (UNSAFE_LIQUIDS.has(liquidOf(v.g[c.y * W + c.x])) ? clearSpot(v, c.x, c.y) : {});
+// Before v21 mountain streets had towns, roads and ponds right to the top: anyone such a save puts where a tree now
+// grows (or in lava) moves to the nearest free tile.
+const placed = (v, c, version) => (version < 21 ? clearSpot(v, c.x, c.y) : outOfLava(v, c));
 const body = (c) => ({ x: c.x, y: c.y, t: c.t, st: { ...c.st } });
 const moves = (n) => ({ rel: n.rel, tx: n.tx, ty: n.ty });
 
@@ -242,7 +248,9 @@ function readStory(story) {
 export function restore(data) {
   obj(data, 'save');
   if (
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, SAVE_VERSION].includes(data.version)
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, SAVE_VERSION].includes(
+      data.version,
+    )
   )
     fail('unknown save version ' + data.version);
   const v3 = data.version >= 3;
@@ -271,7 +279,7 @@ export function restore(data) {
       obj(n, what);
       Object.assign(v.npcs[i], readBody(n, what), readMoves(n, what));
     });
-    for (const c of v.npcs) Object.assign(c, outOfLava(v, c));
+    for (const c of v.npcs) Object.assign(c, placed(v, c, data.version));
   }
   if (data.version > 1)
     for (const [key, list] of Object.entries(obj(data.custom, 'custom'))) {
@@ -283,7 +291,7 @@ export function restore(data) {
       );
     }
   const here = views[realmKey(root, path)];
-  if (here) Object.assign(hero, outOfLava(here, hero));
+  if (here) Object.assign(hero, placed(here, hero, data.version));
   const story = data.version >= 4 && data.story !== null ? readStory(data.story) : null; // older saves: new story
   return { path, hero, views, root, multiverses, realms, story };
 }

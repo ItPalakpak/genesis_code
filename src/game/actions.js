@@ -1,5 +1,6 @@
 import { TIERS, tierLabel, LAYERS, BASE, W, H, NAMES } from './world.js';
 import { obstacles, clearSpot } from './obstacles.js';
+import { stepRise, CLIFF } from './paths.js';
 import { checkCustom, decorate, MAX_CUSTOM } from './custom.js';
 import { state, hero, currentView, characterAt, factionName, fullName, tell, tileTaken } from './state.js';
 import { fight, pick, clamp } from './sim.js';
@@ -90,6 +91,7 @@ export function move(dx, dy) {
     y = clamp(c.y + dy, 0, H - 1);
   // trees, bushes and fountains are solid (rooftops are not: the hero may stand on a building)
   if (state.view.L === 0 && c.act?.kind !== 'fly' && obstacles(state.view).has(y * W + x)) return;
+  if (c.act?.kind !== 'fly' && Math.abs(stepRise(state.view, c.y * W + c.x, y * W + x)) >= CLIFF) return; // a cliff
   if (tileTaken(c, x, y)) return; // someone, or a car, is already there
   if (x !== c.x || y !== c.y) startStep(c, x, y, state.frame, PACE.player);
 }

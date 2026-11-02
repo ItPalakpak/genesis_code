@@ -5,9 +5,13 @@
 // lane's height in place over the crossing, holding up the traffic behind it in both lanes, so it never passes
 // through another lane on the way. About one in five vehicles flies free instead: straight across the street on its
 // own heading, each at its own height above every lane and building, so free flyers never meet anything. They fly
-// off the street's edges and come back in where there is room. Never saved.
+// off the street's edges and come back in where there is room. Mountains (game/mountains.js): every lane flies
+// level; where the ground rises to within CLEARANCE of a lane, that stretch is walled off, and a car with a wall
+// anywhere ahead turns off at the next crossing onto a lane that can take it on, so the traffic goes round the
+// mountain. Free flyers only take straight lines that clear every mountain. Never saved.
 // Units: map tiles along, blocks (3 m) above the street's ground for heights.
 import { hs, rng, W, NAMES, streetFrame, roadAt, ROAD_EVERY_X, ROAD_EVERY_Y, MAIN_WIDTH } from './world.js';
+import { groundLift } from './mountains.js';
 
 export const SKY_FROM = 2; // Type II
 export const SKY_LEVEL = { ns: 13.5, ew: 15.5 }; // 40.5 m and 46.5 m: over the interchanges' top flyovers (34.5 m)
@@ -51,6 +55,10 @@ export const FREE_FROM = 26; // the lowest free flyer: over the tallest building
 const FREE_STEP = 1; // free flyers' heights apart: more than the tallest vehicle (0.9)
 const FREE_TURN = Math.PI / 3; // a free flyer's heading: up to 60° off straight in from its edge
 const BACK_IN = 0.5;
+export const CLEARANCE = 3; // blocks a flying car keeps above the ground; nearer, a mountain walls the lane off
+const WALL_SIDE = 2; // tiles either side of a lane (or a free flyer's line) the ground is checked under
+const SAMPLE = 0.5; // tiles between the checks along a lane
+const LEAVE_GAP = 2; // tiles a car needs between a crossing and a wall to stop there and turn
 const MAX_DT = 0.1;
 
 const isTrail = (g) => g.some((cell) => cell.n === NAMES.road && cell.label === 'trail');
@@ -87,6 +95,78 @@ function buildLanes(rows, frame, tiers, cols = W) {
     }
   }
   return lanes.filter((l) => l.across > 0 && l.across < (l.axis === 'ns' ? cols : rows));
+}
+
+// The highest ground (blocks) within WALL_SIDE tiles of each tile of the area round the street, as a grid (row by
+// row, `cols` wide), or null where nothing rises (every street off the mountains). Computed once per sky.
+function highGround(frame, cols, rows) {
+  if (!frame?.wrap) return null;
+  const ground = new Float32Array(cols * rows);
+  let any = false;
+  for (let y = 0; y < rows; y++)
+    for (let x = 0; x < cols; x++) {
+      const h = groundLift(frame.base, frame.gx0 + x + 0.5, frame.gy0 + y + 0.5, frame.wrap);
+      ground[y * cols + x] = h;
+      if (h > 0) any = true;
+    }
+  if (!any) return null;
+  const reach = Math.ceil(WALL_SIDE);
+  const high = new Float32Array(cols * rows);
+  for (let y = 0; y < rows; y++)
+    for (let x = 0; x < cols; x++) {
+      let top = 0;
+      for (let dy = -reach; dy <= reach; dy++)
+        for (let dx = -reach; dx <= reach; dx++) {
+          const [nx, ny] = [x + dx, y + dy];
+          if (nx >= 0 && ny >= 0 && nx < cols && ny < rows) top = Math.max(top, ground[ny * cols + nx]);
+        }
+      high[y * cols + x] = top;
+    }
+  return { high, cols, rows };
+}
+
+// Whether the ground comes within CLEARANCE of height h near area point (x, y).
+const tooHigh = (high, x, y, h) => {
+  if (!high) return false;
+  const [tx, ty] = [Math.floor(x), Math.floor(y)];
+  if (tx < 0 || ty < 0 || tx >= high.cols || ty >= high.rows) return false;
+  return high.high[ty * high.cols + tx] > h - CLEARANCE;
+};
+
+// Each lane's walls: the stretches [from, to] along its travel (p) where a mountain rises too near it.
+function wallLanes(sky, high) {
+  for (const lane of sky.lanes) {
+    lane.walls = [];
+    let open = null;
+    for (let p = 0; p <= lane.length; p += SAMPLE) {
+      const along = lane.dir > 0 ? p : lane.length - p;
+      const [x, y] = lane.axis === 'ns' ? [lane.across, along] : [along, lane.across];
+      const near = tooHigh(high, x, y, lane.h);
+      if (near && open === null) open = p;
+      if (!near && open !== null) {
+        lane.walls.push([open, p]);
+        open = null;
+      }
+    }
+    if (open !== null) lane.walls.push([open, lane.length + 1]);
+  }
+}
+// The start of the next wall ahead of p on a lane, or Infinity.
+const nextWall = (lane, p) => lane.walls?.find(([, to]) => to > p)?.[0] ?? Infinity;
+// Whether a car at p on lane li can leave before its next wall: none ahead, or a crossing comes first with room
+// to stop and turn there.
+function canGoOn(sky, li, p) {
+  const lane = sky.lanes[li];
+  const wall = nextWall(lane, p);
+  if (wall === Infinity) return true;
+  if (wall <= p) return false;
+  return sky.lanes.some(
+    (o) =>
+      o.axis !== lane.axis &&
+      o.tier === lane.tier &&
+      travel(lane, o.across) > p &&
+      travel(lane, o.across) < wall - LEAVE_GAP,
+  );
 }
 
 function pickType(roll) {
@@ -190,6 +270,10 @@ function launch(sky, v) {
   const length = Math.min(exit(x0, dx, -out, w + out), exit(y0, dy, -out, rows + out));
   v.free = { x0, y0, dx, dy, yaw, length };
   v.s = 0;
+  // over a mountain on this line: not this way (the caller tries again later)
+  for (let s = 0; s <= length; s += SAMPLE)
+    if (tooHigh(sky.high, x0 + dx * s, y0 + dy * s, v.h)) return false;
+  return true;
 }
 
 // The flying traffic of a street, or of `area` round it (game/traffic.js regionOf: the street and two rings of
@@ -201,7 +285,10 @@ export function makeSkyTraffic(g, seed, civ, area = null) {
   sky.cols = area?.cols ?? W;
   sky.rows = (area?.g ?? g).length / sky.cols;
   sky.origin = area?.origin ?? [0, 0];
-  sky.lanes = buildLanes(sky.rows, area?.frame ?? streetFrame(seed), TIERS_BY_CIV(civ), sky.cols);
+  const frame = area?.frame ?? streetFrame(seed);
+  sky.lanes = buildLanes(sky.rows, frame, TIERS_BY_CIV(civ), sky.cols);
+  sky.high = highGround(frame, sky.cols, sky.rows);
+  wallLanes(sky, sky.high);
   index(sky);
   const r = rng(hs(seed + ':sky'));
   let freeFlyers = 0;
@@ -227,10 +314,11 @@ export function makeSkyTraffic(g, seed, civ, area = null) {
       };
       if (r() < FREE_SHARE && freeFlyers < FREE_MAX) {
         Object.assign(v, { lane: -1, h: FREE_FROM + freeFlyers++ * FREE_STEP, v: v.top });
-        launch(sky, v);
-        v.s = r() * v.free.length; // already on its way
+        if (launch(sky, v))
+          v.s = r() * v.free.length; // already on its way
+        else v.off = true; // no clear line yet: it comes in later
         sky.vehicles.push(v);
-      } else if (fits(sky, li, k, v.len, null)) {
+      } else if (canGoOn(sky, li, k) && fits(sky, li, k, v.len, null)) {
         sky.vehicles.push(v);
         sky.onLane[li].add(v);
       }
@@ -269,16 +357,27 @@ function step(sky, v, dt) {
     const b = o.hold && blockAlong(lane, o.hold.zone); // a car hovering over a crossing ahead
     if (b && b[0] > v.p) limit = Math.min(limit, b[0] - v.p - v.len / 2 - GAP);
   }
+  const wall = nextWall(lane, v.p);
+  limit = Math.min(limit, wall - v.p - v.len / 2 - GAP); // never into a mountain
   limit = Math.max(0, limit);
   v.v = Math.min(v.v + ACCEL * dt, v.top, Math.sqrt(2 * BRAKE * limit));
   const moved = Math.min(v.v * dt, limit);
-  for (const { to } of crossingsAhead(sky, lane, v.p, moved)) {
-    if (v.r() >= TURN) continue;
+  const mustTurn = wall < Infinity; // a mountain ahead: off at the next crossing that can take it on
+  for (const { to, at } of crossingsAhead(sky, lane, v.p, moved)) {
+    if (!mustTurn && v.r() >= TURN) continue;
     const target = sky.lanes[to];
     const entry = travel(target, lane.across);
+    if (!canGoOn(sky, to, entry)) continue;
     const [x, y] = lane.axis === 'ns' ? [lane.across, target.across] : [target.across, lane.across];
     const zone = hoverZone(x, y, v.len, lane.h, target.h, SKY_VEHICLES[v.type].size[1]);
-    if (!zoneClear(sky, zone, v)) continue;
+    if (!zoneClear(sky, zone, v)) {
+      if (mustTurn) {
+        v.p = at; // wait over the crossing for room to turn
+        v.v = 0;
+        return;
+      }
+      continue;
+    }
     // stop over the crossing, then climb or drop to the new lane before going on (stepSky moves the height)
     relane(sky, v, to);
     Object.assign(v, { lane: to, p: entry, v: 0, hold: { zone } });
@@ -295,14 +394,13 @@ function step(sky, v, dt) {
 function comeBack(sky, v, dt) {
   if (v.r() >= BACK_IN * dt) return;
   if (v.free) {
-    launch(sky, v); // its own height, so there is always room
-    v.off = false;
+    if (launch(sky, v)) v.off = false; // its own height, so there is always room, if the line clears the mountains
     return;
   }
   if (!sky.lanes.length) return;
   const li = Math.floor(v.r() * sky.lanes.length);
   const p = -v.len / 2;
-  if (!fits(sky, li, p, v.len + GAP, v)) return;
+  if (!canGoOn(sky, li, 0) || !fits(sky, li, p, v.len + GAP, v)) return;
   Object.assign(v, { lane: li, p, h: sky.lanes[li].h, off: false });
   sky.onLane[li].add(v);
 }
