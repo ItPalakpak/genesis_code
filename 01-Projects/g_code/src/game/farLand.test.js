@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { W, H, streetFrame, roadStart, roadIndexOf } from './world.js';
+import { W, H, NAMES, streetFrame, roadStart, roadIndexOf } from './world.js';
+import { getPlanetSea } from './coastalLine.js';
 import { GROUND } from './space.js';
 import { streetLook } from './streetLook.js';
 import { farLand, farKeep, FAR_STREETS } from './farLand.js';
@@ -18,11 +19,18 @@ describe('farLand', () => {
   const land = boxes.filter((b) => b.kind === 'farland');
   const groundAt = (x, z) => land.find((b) => Math.abs(x - b.x) <= b.w / 2 && Math.abs(z - b.z) <= b.d / 2);
 
-  it('covers every street round the drawn ones out past the fog, and never a drawn street', () => {
+  it('covers every street round the drawn ones out past the fog but mountains, and never a drawn street', () => {
     const covered = new Set(land.map((b) => streetOf(b.x, b.z)));
+    const f = streetFrame(KEY);
+    const { planetG } = getPlanetSea(f.base, f.wrap);
+    const rising = (dx, dy) => {
+      const [px, py] = [(((f.gx0 / W + dx) % W) + W) % W, f.gy0 / H + dy];
+      const n = py >= 0 && py < H ? planetG[py * W + px].n : null;
+      return n === NAMES.mtn; // the horizon terrain is the ground there
+    };
     for (let dy = -FAR_STREETS.y; dy <= FAR_STREETS.y; dy++)
       for (let dx = -FAR_STREETS.x; dx <= FAR_STREETS.x; dx++)
-        expect(covered.has(`${dx},${dy}`)).toBe(!drawn().has(`${dx},${dy}`));
+        expect(covered.has(`${dx},${dy}`)).toBe(!drawn().has(`${dx},${dy}`) && !rising(dx, dy));
     for (const b of boxes) expect(drawn().has(streetOf(b.x, b.z))).toBe(false);
     // the land reaches further than the fog's far end (140) plus the camera's farthest pull-back (90)
     expect(FAR_STREETS.x * W).toBeGreaterThan(230);

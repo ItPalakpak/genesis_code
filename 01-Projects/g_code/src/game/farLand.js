@@ -1,7 +1,7 @@
 // The far land: what lies beyond the drawn streets (the street, its 8 neighbours in full and the 16 beyond in low
 // detail), out past the fog, so the world never shows an edge. Coarse ground follows the planet map (sea, hills,
 // mountains, the ice past the poles), and the planet-wide road grid, highways and elevated lines carry on over it as
-// plain strips: they run on into the fog, or end where the planet ends them (at a coast, a highway's end, a hill),
+// plain strips: they run on into the fog, or end where the planet ends them (at a coast, a highway's end, a mountain),
 // never cut off at the drawn streets' edge. No buildings stand out here: they thin out across the far ring of
 // streets (farKeep) to almost none at its outer edge. No DOM; nothing here is saved.
 // Boxes are { x, y, z, w, h, d, kind, c } in the street's map tiles (x, z from its top-left corner; y = bottom, in
@@ -25,6 +25,7 @@ const PYLON = { w: 0.6, every: 12 };
 const BEAM = { w: 0.4, pylon: 0.3, every: 8 };
 const ICE = ['#eef3f6', '#dde8ee', '#c9d9e3']; // the ice cap past the poles: snow, packed ice, blue ice
 const mod = (v, n) => ((v % n) + n) % n;
+const RISING = new Set([NAMES.mtn]); // land the horizon terrain (mountains.js) raises
 
 // Whether a building of a far street (offset dx, dy streets from this one) still stands: all of them at the drawn
 // rings' inner edge, fewer outwards, almost none at the outer edge. `rect` is its lot; fixed per building.
@@ -41,9 +42,8 @@ export function farKeep(dx, dy, rect, key) {
 function ground(kind, colour, look) {
   if (kind === NAMES.ocean || kind === NAMES.water)
     return { h: WATER_TOP, c: look.water, flat: false, water: true };
-  // mountains and hills rise as the horizon terrain (mountains.js) out of this flat ground; nothing runs over them
+  // mountains rise as the horizon terrain (mountains.js), so nothing runs over them; hills are level, as in streets
   if (kind === NAMES.mtn) return { h: GROUND, c: look.rock, flat: false, water: false };
-  if (kind === NAMES.hills) return { h: GROUND, c: colour, flat: false, water: false };
   return { h: GROUND, c: colour, flat: true, water: false };
 }
 
@@ -84,6 +84,7 @@ export function farLand(seed, look, civ, present, colours = {}) {
           gy = frame.gy0 + z;
         const cell = tile ? ground(tile.n, tile.c, look) : polarIce(gx, gy, frame.base);
         land.set(`${dx},${dy},${cx},${cy}`, cell);
+        if (tile && RISING.has(tile.n)) continue; // the horizon terrain is the ground there, rising as it does
         boxes.push({
           x: x + CELL.w / 2,
           z: z + CELL.d / 2,

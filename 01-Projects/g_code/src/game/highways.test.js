@@ -561,8 +561,9 @@ describe('highways across streets', () => {
 });
 
 describe('city highways', () => {
-  // p89/planet/36,5: the east-west highway through a one-street city (found by search), six lanes from x 5 to 35
-  const CITY = 'p89/planet/36,5';
+  // p86/planet/4,13: the east-west highway through a one-street city (found by search), six lanes from x 5 to 35
+  // (p89/planet/36,5 was, until 2026-11-02, when a highway began to end at a mountain's foot beside it)
+  const CITY = 'p86/planet/4,13';
   // p27/planet/30,5 and 31,5: a city two streets long on the same highway (x 1205 to 1275, the seam at 1240)
   const [SEAM, SEAM_NEXT] = ['p27/planet/30,5', 'p27/planet/31,5'];
   const hw = hwOf(CITY);

@@ -310,13 +310,16 @@ export function planetCoastalNetwork(base, civ, isOcean) {
   const seaFrame = { base, wrap };
   const seaGrid = new Uint8Array(wrap * maxGy);
 
+  const isMountainAt = (gx, gy) =>
+    planetG[Math.floor(gy / H) * W + Math.floor(mod(gx, wrap) / W)]?.n === NAMES.mtn;
   const isSeaAt = (gx, gy) => {
     if (gy < 0 || gy >= maxGy) return true;
     const wx = mod(gx, wrap);
     const idx = gy * wrap + wx;
     let v = seaGrid[idx];
     if (v === 0) {
-      v = isPlanetSeaWater(sea, wx, gy, seaFrame) ? 2 : 1;
+      // mountains count as sea: the ground rises there (mountains.js), so highways end at their foot
+      v = isMountainAt(wx, gy) || isPlanetSeaWater(sea, wx, gy, seaFrame) ? 2 : 1;
       seaGrid[idx] = v;
     }
     return v === 2;
@@ -962,7 +965,8 @@ export function planetCoastalNetwork(base, civ, isOcean) {
   const hasSeaInBox = (gx0, gy0, rows) => {
     for (let y = 0; y < rows; y += 2) {
       for (let x = 0; x < W; x += 2) {
-        if (isSeaAt(gx0 + x, gy0 + y)) return true;
+        // real sea only (not mountains): this tells a raw test map from a dressed street (getCoastalNetForGrid)
+        if (isSeaAt(gx0 + x, gy0 + y) && !isMountainAt(gx0 + x, gy0 + y)) return true;
       }
     }
     return false;
@@ -1828,6 +1832,8 @@ function planStandaloneHighway(g, axis, road, crossings, rows) {
     kMin = mid - 0.5;
     kMax = mid + 0.5;
   }
+  // the whole stretch lies in the next street (an end just past this one's edge): that street carries it
+  if (kMax <= 0 || kMin >= len) return { skipHighway: true };
   return { skipHighway: false, kMin, kMax, terminatesStart, terminatesEnd, startTerm, endTerm };
 }
 
