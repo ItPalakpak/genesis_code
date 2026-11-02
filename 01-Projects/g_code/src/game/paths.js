@@ -1,13 +1,25 @@
 // Routes across a map. On a street, people go along roads, sidewalks, parks and beaches and around buildings, trees,
-// bushes and fountains (game/obstacles.js); water
+// bushes and fountains (game/obstacles.js), and up a mountain's terraces a step at a time, never up or down a cliff;
+// water
 // can be crossed (swimming or rowing) but costs more, so a land route wins when there is one. Flyers go anywhere.
 // On the bigger layers (where characters are map pins) every tile is open. Paths are 8-way with no corner cutting
 // between two blocked tiles, found with Dijkstra on the 40 × 26 grid.
 import { NAMES, W, liquidOf } from './world.js';
 import { obstacles } from './obstacles.js';
+import { streetLift } from './mountains.js';
 
 const DIAGONAL = Math.SQRT2;
 const WATER_COST = 4;
+export const CLIFF = 3; // blocks: a step this high (up or down) between tiles is a cliff that walkers go round
+const CLIMB_COST = 0.5; // extra cost per block climbed or descended, so level routes win
+
+// How many blocks the ground rises from tile i to tile j on a dressed street on a mountain's terraces
+// (game/mountains.js streetLift); 0 on level ground, bare maps and the bigger layers.
+export function stepRise(view, i, j) {
+  if (view.L !== 0 || !view.look || !view.seed) return 0;
+  const lift = streetLift(view.seed, view.g.length / W);
+  return lift ? lift[j] - lift[i] : 0;
+}
 
 // What a tile costs to enter for `mode` ('walk' or 'fly'): a number, or Infinity when it can't be entered.
 export function tileCost(view, i, mode = 'walk') {
@@ -47,8 +59,13 @@ export function findPath(view, from, to, mode = 'walk') {
           ny = y + dy;
         if (nx < 0 || ny < 0 || nx >= W || ny >= h) continue;
         const j = ny * W + nx;
-        const cost = tileCost(view, j, mode);
+        let cost = tileCost(view, j, mode);
         if (cost === Infinity || done[j]) continue;
+        if (mode !== 'fly') {
+          const rise = Math.abs(stepRise(view, i, j));
+          if (rise >= CLIFF) continue; // a cliff: round it, or fly
+          cost += rise * CLIMB_COST;
+        }
         // no squeezing diagonally between two blocked tiles
         if (
           dx &&

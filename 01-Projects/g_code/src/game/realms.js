@@ -11,6 +11,7 @@ import { addCarParks } from './parking.js';
 import { addFields } from './fields.js';
 import { clearSpot } from './obstacles.js';
 import { withPeaks } from './space.js';
+import { climbLimits } from './mountains.js';
 import { streetLook, dressStreet, seaField, wildStreet, tagLiquid } from './streetLook.js';
 import { civLevel, isCivSetting } from './civilization.js';
 import { factionsFor, linkParents } from './factions.js';
@@ -139,6 +140,7 @@ function streetGround(world, root, path) {
   let g = tagLiquid(dressStreet(gen(0, seed), seed, look, seaField(planetG)), look);
   if (civ === null) g = wildStreet(g, look);
   else if (civ >= HIGHWAY_FROM) g = interchangeLand(g, seed, look, civ); // no buildings under the ramps
+  if (civ !== null) g = climbLimits(g, seed, look); // towns stop at 50 blocks up a mountain, roads at 50% grades
   g = addCarParks(g, seed, civ);
   if (civ !== null) g = addFields(g, seed, look); // farmland outside the cities; nobody farms a natural planet
   if (groundCache.size > 400) groundCache.delete(groundCache.keys().next().value);

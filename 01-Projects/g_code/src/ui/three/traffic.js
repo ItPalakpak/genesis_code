@@ -54,7 +54,7 @@ function bulbMesh(group, lights, rows) {
 }
 
 // `lights` are the street's live traffic lights (game/roads.js with { live: true }); rows = the map's height;
-// `liftOf(x, y)` = how far the ground is raised at a street tile (game/mountains.js liftAt), or null.
+// `liftOf(x, y)` = how high the road rides at a street point (game/mountains.js roadHeightAt), or null.
 export function trafficGroup(lights, rows, liftOf = null) {
   const group = new THREE.Group();
   group.userData.keepSolid = true; // stays solid in the underground view
