@@ -6,6 +6,7 @@ import { zoomIn, clickTile, streetAt, goToStreet } from '../game/actions.js';
 import { act } from './input.js';
 import { showHint, showStreetHint, showTip, clearHover } from './panels.js';
 import { $ } from './dom.js';
+import { bindCompass } from './compass.js';
 
 const DRAG_PX = 5; // a press that moves further than this rotated the view; it is not a click
 
@@ -23,6 +24,7 @@ async function loadScene() {
   if (!scene) {
     scene = await import('./three/scene.js');
     scene.bind3D($('c3'), show);
+    bindCompass(scene);
   }
   return scene;
 }

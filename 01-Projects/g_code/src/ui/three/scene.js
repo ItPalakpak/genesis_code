@@ -37,6 +37,8 @@ const FLY_TIME = 1.2; // seconds the camera takes to fly to an island and back
 let sight = -1; // the island on screen in the island viewer (-1 = none, the usual street camera)
 let home = null; // where the camera was before the viewer took it
 let fly = null; // the camera's flight under way: { from, fromTarget, to, toTarget, t, done }
+const TURN_TIME = 0.6; // seconds the camera takes to swing round to face north
+let turn = null; // the camera swinging round its target: { from, to (azimuths, radians), t }
 
 const FAR = 400; // the camera's far limit unless a layer asks for more
 
@@ -105,6 +107,36 @@ function stepFlight(dt) {
   }
 }
 
+// Which way the street camera looks, as a ground direction { dx, dz } (east, south), or null when there is no street
+// camera to ask: not in 3D, above the street layer, or away in the island viewer. Orbit azimuth θ puts the camera at
+// (sin θ, cos θ) from its target, so it looks the other way; that holds even looking straight down.
+export function viewHeading() {
+  if (!on3D || !layer || state.view.L !== 0 || sight >= 0 || fly) return null;
+  const theta = controls.getAzimuthalAngle();
+  return { dx: -Math.sin(theta), dz: -Math.cos(theta) };
+}
+
+// Swing the street camera round its target to face north (−z), keeping its height and distance.
+export function faceNorth() {
+  if (!viewHeading()) return;
+  // spend the drag's leftover spin first (one undamped update), or it keeps turning the camera past north
+  controls.enableDamping = false;
+  controls.update();
+  controls.enableDamping = true;
+  const from = controls.getAzimuthalAngle();
+  const to = from + Math.atan2(Math.sin(-from), Math.cos(-from)); // the short way round to 0
+  turn = { from, to, t: 0 };
+}
+
+function stepTurn(dt) {
+  turn.t = Math.min(1, turn.t + dt / TURN_TIME);
+  const k = turn.t * turn.t * (3 - 2 * turn.t);
+  const offset = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
+  offset.theta = turn.from + (turn.to - turn.from) * k;
+  camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(offset));
+  if (turn.t === 1) turn = null;
+}
+
 // The island viewer (ui/sights.js): step +1 / -1 flies to the next / previous sky island, 0 flies back to the
 // street. While it looks at islands the controls may go anywhere; the layer's limits come back once home.
 function goToSight(step) {
@@ -158,6 +190,7 @@ function rebuild() {
   builtFor = state.view;
   seeThroughOn = false;
   fly = null;
+  turn = null;
   if (sight >= 0) showSight(null, null); // a new layer starts on its usual camera
   sight = -1;
   applyLook(layer.look);
@@ -174,6 +207,7 @@ function frame() {
   const step = takeSightRequest();
   if (step !== null) goToSight(step);
   if (fly) stepFlight(dt);
+  if (turn) stepTurn(dt);
   layer.update?.(dt);
   for (const tick of ticks) tick(dt);
   cast.sync(state.view, layer);
