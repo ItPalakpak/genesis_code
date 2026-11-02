@@ -43,6 +43,7 @@ g_code/
 │  │  ├─ elevated.js       # monorails (north-south) and suspended trains (east-west) on pylons over roads, Type I+
 │  │  ├─ highways.js       # elevated highways, decks, gantries, interchange land; interchange.js = stack ramps; highwayTraffic.js = cars
 │  │  ├─ skyTraffic.js     # flying cars in sky lanes over the roads, Type II+ (second tier from Type III)
+│  │  ├─ compass.js        # heading (0 N = −z, 90 E = +x), 16 point names, heading-tape marks
 │  │  ├─ fields.js         # crop fields (2×2…10×14) on rural park land of civilized streets; fieldBoxes = 3D crop per tile
 │  │  ├─ mountains.js      # horizon mountains: the planet's real ranges round a street as real 3D terrain out to the horizon under exponential haze
 │  │  ├─ islands.js        # floating island shapes; where they float over planets and in street skies; dressIsland, describeIsland
@@ -69,6 +70,7 @@ g_code/
 │  │  ├─ realmPanel.js     # Realm panel: multiverse switcher, add/edit/delete realms, shared realm dialog
 │  │  ├─ search.js         # Search panel in the top strip ("/" opens it); clicking a result calls goTo()
 │  │  ├─ log.js            # the book: chapters, paragraphs, small notes (textContent); story.js = report()
+│  │  ├─ compass.js        # heading tape under the top bar on the street (game/compass.js); click = face north
 │  │  ├─ sights.js         # sky island viewer requests (I / Shift+I / Esc / Islands button); scene.js flies the camera
 │  │  ├─ theme.js          # Theme panel: palette + Auto/Light/Dark, saved as g_code-palette / g_code-mode
 │  │  └─ dom.js            # $(id)
@@ -94,10 +96,10 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - Opens at http://localhost:5173 (Vite default). Claude's preview uses `g-code` in the vault's `.claude/launch.json` (port 5190).
 - Opening `index.html` by double-click does **not** work (module script needs a server). The old prototype still opens that way.
 - Controls: WASD / arrows or the on-screen pad to move · `Z` or double-click a tile to zoom in · `X` to zoom out ·
-  click a character to select · buttons on the right for actions · Tempo slider 0–3 (0 = paused). · 3D view (drag rotate, wheel zooms to the cursor, right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map)
+  click a character to select · buttons on the right for actions · Tempo slider 0–3 (0 = paused). · 3D view (drag rotate, wheel zooms to the cursor, right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM). 560 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM). 564 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).

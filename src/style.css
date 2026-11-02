@@ -322,11 +322,92 @@
 }
 
 /* Phones: the side panel becomes a bottom sheet with a Story tab, sitting on the control bar */
+/* Compass (ui/compass.js): a heading tape under the top bar on the street, the 16 points sliding past a centre mark. */
+.compass {
+  position: fixed;
+  z-index: 10;
+  top: calc(var(--hud-top, 105px) - 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(340px, 34vw);
+  padding: 0 0 3px;
+  font: inherit;
+  font-family: var(--mono);
+  color: var(--ink);
+  background: color-mix(in srgb, var(--paper) 90%, transparent);
+  border: 2px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+  cursor: pointer;
+}
+.compass[hidden] {
+  display: none;
+}
+.compass:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.compass__tape {
+  position: relative;
+  display: block;
+  height: 26px;
+  overflow: hidden;
+}
+/* the centre mark: where the camera looks */
+.compass__tape::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  border: 6px solid transparent;
+  border-top-color: var(--accent);
+  transform: translateX(-50%);
+}
+.compass__tick {
+  position: absolute;
+  bottom: 0;
+  width: 1px;
+  height: 5px;
+  background: var(--muted);
+}
+.compass__tick--named {
+  height: 8px;
+  background: var(--ink);
+}
+.compass__label {
+  position: absolute;
+  bottom: 9px;
+  font-size: 0.62rem;
+  line-height: 1;
+  color: var(--muted);
+  transform: translateX(-50%);
+}
+.compass__label--main {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.compass__label--north {
+  color: var(--accent);
+}
+.compass__read {
+  display: block;
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+
 @media (max-width: 760px) {
   .hud.hud--top {
     top: 8px;
     left: 8px;
     right: 8px;
+  }
+  /* left of the minimap, which sits top-right on phones */
+  .compass {
+    top: var(--hud-top, 98px);
+    left: 8px;
+    transform: none;
+    width: calc(100vw - var(--minimap-w, 38vw) - 28px);
   }
   .hud--side {
     top: auto;
