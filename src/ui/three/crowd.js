@@ -12,7 +12,7 @@ import { liveTraffic } from '../traffic.js';
 
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 
-export function crowdGroup(rows) {
+export function crowdGroup(rows, liftOf = null) {
   const group = new THREE.Group();
   group.userData.keepSolid = true; // stays solid in the underground view
   const live = liveTraffic();
@@ -50,7 +50,7 @@ export function crowdGroup(rows) {
       // the figure faces +z; its map heading (x east, y south) is p.face
       body
         .makeRotationY(Math.atan2(Math.cos(p.face), Math.sin(p.face)))
-        .setPosition(x - W / 2, GROUND + up, y - rows / 2)
+        .setPosition(x - W / 2, GROUND + up + (liftOf?.(x, y) ?? 0), y - rows / 2)
         .multiply(scale);
       for (const { part, mesh, local } of parts) {
         if (!part.pivot) {

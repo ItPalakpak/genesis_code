@@ -3,14 +3,16 @@ import { W, H, NAMES, streetFrame } from './world.js';
 import {
   nearbyMountains,
   horizonTerrain,
-  pastDrawn,
+  groundLift,
+  streetLift,
+  underDrawn,
   HORIZON_REACH,
   TERRAIN,
   MOUNTAIN_HEIGHT,
   DRAWN,
   LAND_Y,
   SEA_Y,
-  UNDER_Y,
+  UNDER,
 } from './mountains.js';
 import { biomeLook, withPeaks } from './space.js';
 import { getPlanetSea } from './coastalLine.js';
@@ -62,14 +64,13 @@ describe('horizon terrain', () => {
     expect(reach.reduce((a, b) => Math.max(a, b))).toBeCloseTo(outer, 0);
   });
 
-  it('lies flat and low under the drawn streets, and flat at ground or sea level on every tile but mountains and hills', () => {
+  it('runs just under the drawn streets, and flat at ground or sea level on every tile but mountains and hills', () => {
     const planet = planetAround(busiest);
     for (const p of all) {
-      if (Math.abs(p.x) < DRAWN.x && Math.abs(p.z) < DRAWN.z) {
-        expect(p.y).toBe(UNDER_Y);
+      if (underDrawn(p.x, p.z)) {
+        expect(p.y).toBeCloseTo(UNDER + p.rise, 4); // below the streets' terraced ground (2 + rounded lift)
         continue;
       }
-      if (pastDrawn(p.x, p.z) < 1) continue;
       const gx = planet.cx + p.x,
         gy = planet.cy + p.z;
       const kind = planet.kind(gx, gy);
@@ -94,7 +95,10 @@ describe('horizon terrain', () => {
   it('raises mountains where the planet has them, as tall as real distant ranges and no taller', () => {
     expect(all.every((p) => p.rise <= MOUNTAIN_HEIGHT)).toBe(true);
     const planet = planetAround(busiest);
-    const out = (m) => Math.abs(m.dx * W) > DRAWN.x + DRAWN.ramp || Math.abs(m.dy * H) > DRAWN.z + DRAWN.ramp;
+    // past the drawn streets and the terrain's inner hole, so the mesh has points all round the tile's middle
+    const out = (m) =>
+      (Math.abs(m.dx * W) > DRAWN.x || Math.abs(m.dy * H) > DRAWN.z) &&
+      Math.hypot(m.dx * W, m.dy * H) > TERRAIN.inner + 14;
     const tall = nearbyMountains(busiest).filter(out);
     expect(tall.length).toBeGreaterThan(0);
     for (const m of tall) {
@@ -139,5 +143,41 @@ describe('horizon terrain', () => {
   it('is the same every visit, and absent where there is no planet round the street', () => {
     expect(horizonTerrain(ranged[1], look).positions).toEqual(horizonTerrain(ranged[1], look).positions);
     expect(horizonTerrain('a-street-of-its-own@gen', look)).toBeNull();
+  });
+});
+
+describe('ground lift', () => {
+  const mountainStreets = keys.filter((k) => streetLift(k));
+  const flatStreet = keys.find((k) => !streetLift(k));
+
+  it('lifts only streets on mountain tiles, in whole blocks, and leaves the rest (hills too) untouched', () => {
+    expect(mountainStreets.length).toBeGreaterThan(0);
+    expect(flatStreet).toBeDefined();
+    for (const key of mountainStreets.slice(0, 10)) {
+      const lift = streetLift(key);
+      const f = streetFrame(key);
+      const kind = planetAround(key).kind;
+      lift.forEach((v, i) => {
+        expect(Number.isInteger(v)).toBe(true);
+        expect(v).toBeGreaterThanOrEqual(0);
+        expect(v).toBeLessThanOrEqual(MOUNTAIN_HEIGHT);
+        const n = kind(f.gx0 + (i % W) + 0.5, f.gy0 + Math.floor(i / W) + 0.5);
+        if (n !== NAMES.mtn) expect(v).toBe(0);
+      });
+    }
+  });
+
+  it('is fixed to the planet: the same ground from any street, running on unbroken across street seams', () => {
+    const key = mountainStreets[0];
+    const f = streetFrame(key);
+    const east = key.replace(/(\d+),(\d+)$/, (_, x, y) => `${Number(x) + 1},${y}`);
+    const here = streetLift(key) ?? new Int16Array(W * H),
+      next = streetLift(east) ?? new Int16Array(W * H);
+    for (let y = 0; y < H; y++) expect(Math.abs(here[y * W + W - 1] - next[y * W])).toBeLessThanOrEqual(6);
+    for (let i = 0; i < 20; i++) {
+      const [gx, gy] = [f.gx0 + i * 3.3, f.gy0 + i * 1.7];
+      expect(groundLift(f.base, gx, gy)).toBe(groundLift(f.base, gx, gy));
+    }
+    expect(streetLift('a-street-of-its-own@gen')).toBeNull();
   });
 });

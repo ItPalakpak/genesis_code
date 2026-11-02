@@ -7,6 +7,7 @@ import { seaField, isPlanetSeaWater } from './streetLook.js';
 import { planetType, tintPlanet } from './planetTypes.js';
 
 const mod = (v, n) => ((v % n) + n) % n;
+const RISING = new Set([NAMES.mtn]); // where the ground rises (mountains.js): no lines run there
 
 // The track a train runs on: like the roads above, trains keep right (north-south: southbound in the west lane;
 // east-west: eastbound in the south lane). Returns the track's centre across the line.
@@ -118,13 +119,19 @@ export function planLineSpan(ctx) {
   const cellAt = (x, y) => (x < 0 || y < 0 || x >= W || y >= rows ? null : g[y * W + x]);
   const isSeaWaterCell = (c) => Boolean(c && c.n === NAMES.water && c.label && c.label !== 'canal');
 
+  const risingAt = (tx, ty) => {
+    if (!planetG || !frame.wrap) return false;
+    const [gx, gy] = [frame.gx0 + tx, frame.gy0 + ty];
+    const py = Math.floor(gy / H);
+    return py >= 0 && py < H && RISING.has(planetG[py * W + mod(Math.floor(gx / W), W)]?.n);
+  };
   const isViaductTile = (k) => {
     for (let off = 0; off < width; off++) {
       const tx = ns ? road + off : k;
       const ty = ns ? k : road + off;
       if (tx < 0 || tx >= W || ty < 0 || ty >= rows) continue;
       const cell = cellAt(tx, ty);
-      if (!cell || cell.n !== NAMES.road) return false;
+      if (!cell || cell.n !== NAMES.road || risingAt(tx, ty)) return false;
       if (
         isSeaWaterCell(cellAt(tx + 1, ty)) ||
         isSeaWaterCell(cellAt(tx - 1, ty)) ||
@@ -172,7 +179,8 @@ export function planLineSpan(ctx) {
       if (gy < 0 || gy >= maxNs) return true;
       const tpx = mod(Math.floor(gx / W), W);
       const tpy = Math.floor(gy / H);
-      if (planetG[tpy * W + tpx]?.n === NAMES.ocean) return true;
+      // a line ends at a mountain's foot as at a coast: the ground rises there (mountains.js)
+      if (RISING.has(planetG[tpy * W + tpx]?.n)) return true;
       return isPlanetSeaWater(sea, gx, gy, frame);
     };
     const isClearTile = (gx, gy) =>

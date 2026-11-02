@@ -53,8 +53,9 @@ function bulbMesh(group, lights, rows) {
   return mesh;
 }
 
-// `lights` are the street's live traffic lights (game/roads.js with { live: true }); rows = the map's height.
-export function trafficGroup(lights, rows) {
+// `lights` are the street's live traffic lights (game/roads.js with { live: true }); rows = the map's height;
+// `liftOf(x, y)` = how far the ground is raised at a street tile (game/mountains.js liftAt), or null.
+export function trafficGroup(lights, rows, liftOf = null) {
   const group = new THREE.Group();
   group.userData.keepSolid = true; // stays solid in the underground view
   const live = liveTraffic();
@@ -74,7 +75,7 @@ export function trafficGroup(lights, rows) {
           return;
         }
         const { x, y } = streetSpot(traffic, v); // in a neighbouring street too
-        place.makeTranslation(x - W / 2, GROUND, y - rows / 2);
+        place.makeTranslation(x - W / 2, GROUND + (liftOf?.(x, y) ?? 0), y - rows / 2); // up a mountain's terraces
         turn.makeRotationY(-v.face); // map heading (x east, y south) → turn about the up axis
         mesh.setMatrixAt(i, m.multiplyMatrices(place, turn).multiply(part));
       });

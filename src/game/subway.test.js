@@ -17,7 +17,8 @@ import {
 } from './subway.js';
 
 // north-south lines run under even roads, east-west ones under roads 1, 4, 7 … (subway.js hasLine)
-const KEYS = [keyAt(0, 1), keyAt(2, 1), keyAt(2, 4), keyAt(12, 4)];
+// keyAt(2, 3) replaced keyAt(2, 4) on 2026-11-02: that street sits on a mountain tile, where no lines run any more
+const KEYS = [keyAt(0, 1), keyAt(2, 1), keyAt(2, 3), keyAt(12, 4)];
 const INLAND = KEYS[3]; // its lines run the whole street, clear of any coast
 const subwayOf = (key, civ = 0) => streetSubway(gen(0, key), key, civ);
 

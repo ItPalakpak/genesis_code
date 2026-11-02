@@ -1,9 +1,10 @@
 // The land round a street out to the horizon, with its planet's mountains as real 3D terrain: a polar grid centred
 // on the street, finest near it and coarser outward, out past where the haze turns everything to sky. Heights come
 // from where the planet's mountain tiles really are (blended between tile centres, so neighbouring tiles join into
-// ranges; hills make foothills), shaped by ridged noise in planet-wide coordinates (crests, saddles, summits; the
-// same land seen from any street). Under the drawn streets it lies flat and low, out of sight; past them it rises
-// out of the far land, so the mountains stand on the same ground as the city. Colours from the street's look and the
+// ranges; each rises from its border with level land), shaped by ridged noise in planet-wide coordinates (crests, saddles, summits; the
+// same land seen from any street). The same height lifts the streets on mountain and hill tiles (groundLift,
+// streetLift): under the drawn streets the terrain runs just below their terraced ground, out of sight, and past them
+// it is the ground, so the mountains and the streets on their slopes are one landscape. Colours from the street's look and the
 // planet tile under each point: sea, beach, fields and woods on the flats; forest up the slopes, bare rock above a
 // ragged tree line and on steep faces, snow over a ragged snow line (none in deserts; volcanic worlds bare rock).
 // The 3D view lights it (sun and shadow sides) and fogs it with the street's long haze. No DOM; nothing is saved.
@@ -14,14 +15,13 @@ import { getPlanetSea } from './coastalLine.js';
 export const HORIZON_REACH = 6; // planet tiles out each way counted as "round the street" (nearbyMountains)
 export const TERRAIN = { inner: 90, outer: 1100, rings: 96, segments: 320 }; // tiles from the street's middle
 export const MOUNTAIN_HEIGHT = 160; // blocks: the tallest summits could reach (480 m)
-// The drawn streets (the street and two rings round it): the terrain stays flat under them and rises past them.
-export const DRAWN = { x: 2.5 * W, z: 2.5 * H, ramp: 60 };
+// The drawn streets (the street and two rings round it), whose own ground hides the terrain under them.
+export const DRAWN = { x: 2.5 * W, z: 2.5 * H };
 export const LAND_Y = 1.9; // flat land just under the far land's tops (GROUND = 2)…
 export const SEA_Y = 0.9; // …sea just under its water (1)…
-export const UNDER_Y = 0.5; // …and under the drawn streets, below their canals
+export const UNDER = -1.5; // …and under the drawn streets this far below the lift (below canals, and below terraces)
 const PEAK_FLOOR = 0.15; // the share of a range's height its lowest saddles keep
 const SHARP = 1.6; // above 1 lifts the summits clear of the saddles
-const HILLS = 0.3; // how high hills reach against the tallest mountains
 const TREE_LINE = 40; // blocks: forest gives way to rock…
 const SNOW_LINE = 62; // …and rock to snow…
 const RAGGED = 9; // …each line wandering this much up and down
@@ -37,12 +37,52 @@ export function fade(c, to, t) {
 }
 const smooth = (t) => t * t * (3 - 2 * t);
 
+// A planet's map with mountain heights and its mountain field, kept per planet.
+const lands = new Map();
+function landOf(base, wrap) {
+  if (!lands.has(base)) {
+    const g = withPeaks(getPlanetSea(base, wrap).planetG, base);
+    lands.set(base, { g, field: mountainField(g) });
+  }
+  return lands.get(base);
+}
+
 // The planet round the street at `seed`, with mountain heights, or null when the street has no planet round it.
 function planetOf(seed) {
   const frame = streetFrame(seed);
   if (!frame.wrap) return null;
-  const g = withPeaks(getPlanetSea(frame.base, frame.wrap).planetG, frame.base);
-  return { g, frame, px: Math.floor(frame.gx0 / W), py: Math.floor(frame.gy0 / H) };
+  const { g, field } = landOf(frame.base, frame.wrap);
+  return { g, field, frame, px: Math.floor(frame.gx0 / W), py: Math.floor(frame.gy0 / H) };
+}
+
+// How high the ground stands (blocks above the flat land) at planet-wide street tile (gx, gy) on planet `base`:
+// 0 off mountain and hill tiles, up to MOUNTAIN_HEIGHT on the tallest summits. The same from every street.
+export function groundLift(base, gx, gy, wrap = W * W) {
+  const m = landOf(base, wrap).field(gx, gy);
+  if (m <= 0) return 0;
+  const crest = ridges(base, gx, gy, wrap) ** SHARP;
+  return MOUNTAIN_HEIGHT * m ** 1.2 * (PEAK_FLOOR + (1 - PEAK_FLOOR) * crest);
+}
+
+// A street's lift per tile in whole blocks (3 m terraces), measured at each tile's middle: an Int16Array indexed
+// y * W + x, or null where nothing rises (most streets, and streets with no planet round them). Kept per street.
+const lifts = new Map();
+export function streetLift(seed, rows = H) {
+  const key = seed + '|' + rows;
+  if (lifts.has(key)) return lifts.get(key);
+  const frame = streetFrame(seed);
+  let out = null;
+  if (frame.wrap)
+    for (let y = 0; y < rows; y++)
+      for (let x = 0; x < W; x++) {
+        const lift = Math.round(groundLift(frame.base, frame.gx0 + x + 0.5, frame.gy0 + y + 0.5, frame.wrap));
+        if (!lift) continue;
+        out ??= new Int16Array(W * rows);
+        out[y * W + x] = lift;
+      }
+  if (lifts.size > 400) lifts.delete(lifts.keys().next().value);
+  lifts.set(key, out);
+  return out;
 }
 
 // The mountain tiles of the planet round the street at `seed`: { dx, dy, h } in planet tiles from its own tile.
@@ -66,19 +106,19 @@ const tileAt = (g, gx, gy) => {
   return py < 0 || py >= H ? null : g[py * W + (((Math.floor(gx / W) % W) + W) % W)];
 };
 
-// How mountainous the planet is at planet-wide street tile (gx, gy), 0…1: a mountain tile by its height, hills a
-// little, blended smoothly between neighbouring mountain and hill tiles. It is 0 on every other tile and rises from
-// 0 over EDGE tiles in from a mountain tile's border with flat land, so slopes never spill onto the flat tiles where
-// the far land lays roads, highways and railways.
+// How mountainous the planet is at planet-wide street tile (gx, gy), 0…1: a mountain tile by its height, blended
+// smoothly between neighbouring mountain tiles. It is 0 on every other tile (hills too: level ground, as roads and
+// railways cross them) and rises from 0 over EDGE tiles in from a mountain tile's border with level land, so slopes
+// never spill onto the tiles where roads, highways and railways run.
 const EDGE = 12;
-const rises = (cell) => cell?.n === NAMES.mtn || cell?.n === NAMES.hills;
+const rises = (cell) => cell?.n === NAMES.mtn; // hills stay level ground: roads and railways cross them
 function mountainField(g) {
   const cellAt = (px, py) => (py < 0 || py >= H ? null : g[py * W + (((px % W) + W) % W)]);
   const at = (px, py) => {
     const cell = cellAt(px, py);
     if (cell?.n === NAMES.mtn)
       return 0.55 + (0.45 * ((cell.h ?? PEAK_MIN) - PEAK_MIN)) / (PEAK_MAX - PEAK_MIN);
-    return cell?.n === NAMES.hills ? HILLS : 0;
+    return 0;
   };
   return (gx, gy) => {
     const px = Math.floor(gx / W),
@@ -133,11 +173,40 @@ export function ridges(base, gx, gy, wrap) {
   return sum / weight;
 }
 
-// 0 inside the drawn streets, rising to 1 a ramp's width past them.
-export function pastDrawn(x, z) {
-  const out = Math.max(Math.abs(x) - DRAWN.x, (Math.abs(z) - DRAWN.z) * (DRAWN.x / DRAWN.z));
-  return smooth(Math.min(1, Math.max(0, out / DRAWN.ramp)));
+// The lift (whole blocks) at street tile (x, y) of the street at `seed`, for any tile, its neighbours' too (x < 0,
+// x ≥ W…): a function, or null when the street has no planet round it. For things that move across streets.
+export function liftAt(seed) {
+  const frame = streetFrame(seed);
+  if (!frame.wrap) return null;
+  const cache = new Map();
+  return (x, y) => {
+    const [tx, ty] = [Math.floor(x), Math.floor(y)];
+    const key = tx * 4096 + ty;
+    if (!cache.has(key))
+      cache.set(
+        key,
+        Math.round(groundLift(frame.base, frame.gx0 + tx + 0.5, frame.gy0 + ty + 0.5, frame.wrap)),
+      );
+    return cache.get(key);
+  };
 }
+
+// A street's lift with every building lot (`rects`, { x, y, w, h }) levelled to its lowest tile, so a building
+// stands whole on one level, cut into the slope; null stays null.
+export function levelLots(lift, rects) {
+  if (!lift) return null;
+  const out = lift.slice();
+  for (const r of rects) {
+    let low = Infinity;
+    for (let y = r.y; y < r.y + r.h; y++)
+      for (let x = r.x; x < r.x + r.w; x++) low = Math.min(low, lift[y * W + x]);
+    for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) out[y * W + x] = low;
+  }
+  return out;
+}
+
+// Whether (x, z) from the street's middle lies under the drawn streets.
+export const underDrawn = (x, z) => Math.abs(x) < DRAWN.x && Math.abs(z) < DRAWN.z;
 
 // The terrain round the street: { positions, colours (0…1 rgb), index, rise } for an indexed triangle mesh, in world
 // units centred on the street's middle (x east, z south, y up; `rise` = each point's height above the flat land),
@@ -146,7 +215,6 @@ export function horizonTerrain(seed, look) {
   const planet = planetOf(seed);
   if (!planet) return null;
   const { g, frame } = planet;
-  const field = mountainField(g);
   const cx = frame.gx0 + W / 2,
     cy = frame.gy0 + H / 2;
   const { inner, outer, rings, segments } = TERRAIN;
@@ -165,14 +233,8 @@ export function horizonTerrain(seed, look) {
       const gx = cx + x,
         gy = cy + z;
       const cell = tileAt(g, gx, gy);
-      const m = field(gx, gy);
-      const out = pastDrawn(x, z);
-      let h = 0;
-      if (m > 0 && out > 0) {
-        const crest = ridges(frame.base, gx, gy, frame.wrap) ** SHARP;
-        h = MOUNTAIN_HEIGHT * m ** 1.2 * (PEAK_FLOOR + (1 - PEAK_FLOOR) * crest) * out;
-      }
-      const flat = out > 0 ? (cell?.n === NAMES.ocean ? SEA_Y : LAND_Y) : UNDER_Y;
+      const h = groundLift(frame.base, gx, gy, frame.wrap);
+      const flat = underDrawn(x, z) ? UNDER : cell?.n === NAMES.ocean ? SEA_Y : LAND_Y;
       positions.set([x, flat + h, z], k * 3);
       rise[k] = h;
       kinds[k] = cell?.n ?? NAMES.ice; // past a pole: the ice cap

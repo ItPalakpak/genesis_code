@@ -76,9 +76,16 @@ function put(v, path, s) {
 export function makeHighwayTraffic(hw, seed) {
   const tr = { hw, vehicles: [] };
   const r = rng(hs(seed + ':highway'));
+  // only on this street's own stretch: a stub reaching past its edge belongs to the street next door, which seeds it
+  const inStreet = (lane, s) => {
+    const [a, b] = lane.pts;
+    const t = s / lane.length;
+    const [x, y] = [a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t];
+    return x >= 0 && x <= W && y >= 0 && y <= H;
+  };
   hw.lanes.forEach((lane, li) => {
     for (let s = 1; s < lane.length - 1; s += 1) {
-      if (r() >= DENSITY) continue;
+      if (r() >= DENSITY || !inStreet(lane, s)) continue;
       const v = newVehicle(r, hs(`${seed}:hwv:${li}:${s}`));
       if (!fits(tr, lane, s, v.len, null)) continue;
       put(v, lane, s);
