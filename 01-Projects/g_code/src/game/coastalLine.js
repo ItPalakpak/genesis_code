@@ -5,6 +5,7 @@ import { gen, W, H, NAMES, ROAD_EVERY_X, ROAD_EVERY_Y, roadStart, roadWidth, cit
 import { roadKind } from './roads.js';
 import { seaField, isPlanetSeaWater } from './streetLook.js';
 import { planetType, tintPlanet } from './planetTypes.js';
+import { airportAt } from './airports.js';
 
 const mod = (v, n) => ((v % n) + n) % n;
 const RISING = new Set([NAMES.mtn]); // where the ground rises (mountains.js): no lines run there
@@ -179,8 +180,9 @@ export function planLineSpan(ctx) {
       if (gy < 0 || gy >= maxNs) return true;
       const tpx = mod(Math.floor(gx / W), W);
       const tpy = Math.floor(gy / H);
-      // a line ends at a mountain's foot as at a coast: the ground rises there (mountains.js)
+      // a line ends at a mountain's foot as at a coast: the ground rises there (mountains.js); and at an airport's fence
       if (RISING.has(planetG[tpy * W + tpx]?.n)) return true;
+      if (airportAt(frame.base, gx, gy)) return true;
       return isPlanetSeaWater(sea, gx, gy, frame);
     };
     const isClearTile = (gx, gy) =>

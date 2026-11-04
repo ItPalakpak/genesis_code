@@ -4,7 +4,7 @@
 // own slice of it. Sites keep clear of every highway and interchange, of mountains, ice and the cities themselves;
 // up to 30% of one may stand on land reclaimed from the sea. The layout depends on the planet alone (its cities as a Type I planet has them, as world.js
 // cityStreetAt does), so every street agrees; a natural planet builds none. Nothing here is saved.
-import { W, H, NAMES, roadStart, MAIN_WIDTH, planetCityClusters } from './world.js';
+import { W, H, NAMES, roadStart, MAIN_WIDTH, planetCityClusters, streetFrame } from './world.js';
 import { EVERY } from './highways.js';
 import { getPlanetSea } from './coastalLine.js';
 import { PLANET_SIZES, planetSize } from './planetTypes.js';
@@ -126,4 +126,82 @@ export function airportAt(base, gx, gy) {
   return (
     planetAirports(base).find((a) => gy >= a.gy && gy < a.gy + a.h && mod(gx - a.gx, PLANET_W) < a.w) ?? null
   );
+}
+
+// The airport's plan, in tiles from its fence's north-west corner (u east, v south): runway, its grass strip,
+// a parallel taxiway with four links, the apron by the terminal (stands for six airliners), remote stands to the
+// west, a cargo and hangar apron to the east, then the buildings and the car park on the landside edge.
+export const LAYOUT = {
+  runway: { u: [30, 330], v: [22, 37] },
+  taxiway: { u: [30, 330], v: [55, 63] },
+  links: [30, 120, 230, 322].map((u) => ({ u: [u, u + 8], v: [37, 55] })),
+  apron: { u: [90, 280], v: [63, 95] },
+  remote: { u: [30, 90], v: [63, 88] },
+  cargo: { u: [280, 330], v: [63, 92] },
+  terminal: { u: [110, 250], v: [95, 108] },
+  tower: { u: [262, 270], v: [97, 105] },
+  hangars: { u: [285, 325], v: [92, 108] },
+  fuel: { u: [40, 75], v: [92, 110] },
+  parking: { u: [100, 260], v: [108, 118] },
+};
+const inside = (r, u, v) => u >= r.u[0] && u < r.u[1] && v >= r.v[0] && v < r.v[1];
+
+// What covers tile (u, v) of an airport: 'runway', 'taxiway', 'apron' (stands, remote, cargo), a building's
+// footprint ('terminal', 'tower', 'hangar', 'fuel'), 'parking' or plain 'airfield' grass.
+export function airportPart(u, v) {
+  if (inside(LAYOUT.runway, u, v)) return 'runway';
+  if (inside(LAYOUT.taxiway, u, v) || LAYOUT.links.some((r) => inside(r, u, v))) return 'taxiway';
+  if (inside(LAYOUT.apron, u, v) || inside(LAYOUT.remote, u, v) || inside(LAYOUT.cargo, u, v)) return 'apron';
+  if (inside(LAYOUT.terminal, u, v)) return 'terminal';
+  if (inside(LAYOUT.tower, u, v)) return 'tower';
+  if (inside(LAYOUT.hangars, u, v)) return 'hangar';
+  if (inside(LAYOUT.fuel, u, v)) return 'fuel';
+  if (inside(LAYOUT.parking, u, v)) return 'parking';
+  return 'airfield';
+}
+
+// How each part's tiles look: park tiles (so the road, traffic and crowd systems leave them alone, as they do the
+// stairs up a mountain) where nothing grows, drawn with `tex` instead of grass where they are paved.
+const PART_CELLS = {
+  runway: { tex: NAMES.road, c: '#3c3d42', label: 'runway' },
+  taxiway: { tex: NAMES.road, c: '#4b4b52', label: 'taxiway' },
+  apron: { tex: 'stone', c: '#b2afa6', label: 'apron' },
+  terminal: { tex: 'stone', c: '#9c968a', label: 'airport terminal' },
+  tower: { tex: 'stone', c: '#9c968a', label: 'control tower' },
+  hangar: { tex: 'stone', c: '#9c968a', label: 'hangar' },
+  fuel: { tex: 'stone', c: '#9c968a', label: 'fuel farm' },
+  parking: { tex: NAMES.road, c: '#4a4a52', label: 'airport car park' },
+  airfield: { c: '#6f9a4c', label: 'airfield' },
+};
+
+// A street's ground with its slice of any airport laid over it: everything inside a fence (lots, roads, parks,
+// fields) gives way to the airfield. Roads cut at the fence are trimmed back to their junctions later
+// (roads.js trimRoadStubs). `civ` null (a natural planet): no airports.
+export function airportLand(g, seed, civ) {
+  if (civ === null || civ === undefined) return g;
+  const frame = streetFrame(seed);
+  if (!frame.wrap) return g;
+  const rows = g.length / W;
+  const near = planetAirports(frame.base).filter(
+    (a) =>
+      frame.gy0 < a.gy + a.h &&
+      frame.gy0 + rows > a.gy &&
+      (mod(frame.gx0 - a.gx, PLANET_W) < a.w || mod(a.gx - frame.gx0, PLANET_W) < W),
+  );
+  if (!near.length) return g;
+  return g.map((cell, i) => {
+    const gx = frame.gx0 + (i % W),
+      gy = frame.gy0 + Math.floor(i / W);
+    const a = near.find((q) => gy >= q.gy && gy < q.gy + q.h && mod(gx - q.gx, PLANET_W) < q.w);
+    if (!a) return cell;
+    const part = airportPart(mod(gx - a.gx, PLANET_W), gy - a.gy);
+    return {
+      n: NAMES.grass,
+      ...PART_CELLS[part],
+      airport: part,
+      noPlant: true,
+      noTree: true,
+      noFeature: true,
+    };
+  });
 }

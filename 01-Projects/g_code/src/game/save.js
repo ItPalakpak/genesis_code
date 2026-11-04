@@ -38,6 +38,8 @@
 // v21 has the same fields as v20; streets on mountains rose in terraces, towns stopped at 50 blocks (above:
 // mountainside), steep roads became stairways and ponds on slopes went (2026-11-02), so a v20 save's characters may
 // stand where a tree now grows; they move to the nearest free tile.
+// v22 has the same fields as v21; airports and sea ports were laid out on civilized planets (2026-11-04), clearing
+// the land inside their fences, so a v21 save's characters may stand on an airfield where a block stood.
 import { TIERS, W, H, NPCS, liquidOf, UNSAFE_LIQUIDS } from './world.js';
 import { clearSpot } from './obstacles.js';
 import { checkCustom, decorate, MAX_CUSTOM, STATS } from './custom.js';
@@ -53,7 +55,7 @@ import {
   checkRealmInput,
   realmKey,
 } from './realms.js';
-export const SAVE_VERSION = 21;
+export const SAVE_VERSION = 22;
 const MAX_RECORDS = 5000;
 const MAX_PAGES = 150; // same as game/book.js
 const MAX_STORY_BEATS = 200; // same as game/story.js
@@ -248,7 +250,7 @@ function readStory(story) {
 export function restore(data) {
   obj(data, 'save');
   if (
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, SAVE_VERSION].includes(
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, SAVE_VERSION].includes(
       data.version,
     )
   )
