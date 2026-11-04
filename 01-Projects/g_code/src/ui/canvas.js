@@ -1,5 +1,6 @@
 // Map rendering: pixel-art tiles (flat colour in space), then characters with a tier ring, sprite, selection box and name label.
 import { parkingBoxes } from '../game/parking.js';
+import { airportBoxes } from '../game/airports.js';
 import { TIERS, BASE, W, H, T } from '../game/world.js';
 import { state, characters, colourOf } from '../game/state.js';
 import { clamp } from '../game/sim.js';
@@ -199,6 +200,8 @@ function paintRoads(view, key) {
   const ctx = canvas.getContext('2d');
   const { boxes, piers } = streetRoads(view.g, key);
   boxes.push(...parkingBoxes(view.g, key)); // car park bay lines
+  // runway and taxiway paint (only civilized streets have airport tiles)
+  boxes.push(...airportBoxes(key, view.g.some((c) => c.airport) ? 0 : null));
   ctx.fillStyle = BRIDGE;
   for (const i of piers) ctx.fillRect((i % W) * T, Math.floor(i / W) * T, T, T);
   for (const b of boxes) {
