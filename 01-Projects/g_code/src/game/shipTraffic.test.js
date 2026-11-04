@@ -43,7 +43,11 @@ const touching = (p, q) => {
 };
 
 describe('portTraffic', { timeout: 60_000 }, () => {
-  it('brings every kind of vessel in, moors it, and sends it out again', () => {
+  it('tests full and short ports', () => {
+    expect(new Set(cases.map(([, p]) => p.size))).toEqual(new Set(['full', 'short']));
+  });
+
+  it('brings the vessels of each berth in, moors them, and sends them out again', () => {
     expect(cases.length).toBeGreaterThan(0);
     for (const [base, p] of cases) {
       const phases = new Set(),
@@ -54,7 +58,8 @@ describe('portTraffic', { timeout: 60_000 }, () => {
           kinds.add(v.kind);
         }
       expect([...phases].sort()).toEqual(['arriving', 'berthing', 'leaving', 'moored', 'unberthing']);
-      for (const kind of Object.keys(SHIPS)) expect(kinds.has(kind)).toBe(true);
+      const visitors = portLayout(p).berths.flatMap((b) => b.visitors);
+      expect([...kinds].sort()).toEqual([...new Set([...visitors, 'tug'])].sort()); // each berth's own, and the tugs
     }
   });
 
