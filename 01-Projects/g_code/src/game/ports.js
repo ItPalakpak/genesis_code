@@ -2,7 +2,7 @@
 // (like the airports and highways; 1 tile = 3 m): a straight quay along the edge between a row of coast streets and
 // the open sea streets beside them, long enough for three berths (a feeder container ship is about 50 tiles long).
 // The land side is the port's yard (cranes, containers, tanks, terminals), the sea side its basin, with open sea
-// straight out for five streets so ships can come and go. The layout depends on the planet alone, so every street agrees; a natural planet, or one
+// straight out for four streets so ships can come and go. The layout depends on the planet alone, so every street agrees; a natural planet, or one
 // whose seas are lava, acid or ice, has none. Nothing here is saved.
 import { W, H, NAMES, hs, roadStart, MAIN_WIDTH, planetCityClusters, streetFrame } from './world.js';
 import { EVERY } from './highways.js';
@@ -12,8 +12,7 @@ import { PLANET_W, PLANET_H, planetAirports, sliceToStreet } from './airports.js
 
 // Streets along the quay: 4 side by side when it runs east-west (480 m), 6 when it runs north-south (468 m).
 export const QUAY_STREETS = { ew: 4, ns: 6 };
-const SEA_OUT = 5; // streets of open sea straight out from the quay, under the shipping lanes
-export const LANES = [0.3, 0.7]; // the inbound and outbound lanes, as shares of the quay's length
+export const SEA_OUT = 4; // streets of open sea straight out from the quay: the basin and the ships' lanes
 // Which way the sea lies from the land, as planet-tile steps.
 const SEAWARD = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] };
 const COAST_LAND = new Set([NAMES.sand, NAMES.forest, NAMES.hills]);
@@ -89,11 +88,9 @@ export function planetPorts(base) {
           ok = isLand(lx, ly) && isWater(lx + dx, ly + dy) && isWater(lx + 2 * dx, ly + 2 * dy);
           if (nearCity(lx, ly)) city++;
         }
-        // the shipping lanes run straight out to sea over open water
-        for (const share of LANES) {
-          const i = Math.floor(streets * share);
+        // the port's waters (game/shipTraffic.js lanes and turns) are open sea, a street past each end too
+        for (let i = -1; i <= streets && ok; i++)
           for (let k = 1; k <= SEA_OUT && ok; k++) ok = isWater(px + sx * i + dx * k, py + sy * i + dy * k);
-        }
         if (!ok || !city) continue;
         const shape = portShape(px, py, facing, streets);
         if (shape.gy < 0 || shape.gy + shape.h > PLANET_H || !clearOfHighways(shape)) continue;
@@ -150,21 +147,36 @@ export function portLayout(p) {
   const L = p.length;
   return {
     apron: 12,
-    breakwater: 2,
+    breakwater: 2, // tiles thick
+    breakwaterLength: 20, // tiles out from the quay (60 m)
     berths: [
-      { kind: 'container', a: [3, 53] },
-      { kind: 'tanker', a: [56, 102] },
-      { kind: 'cruise', a: [105, L - 3] },
+      { kind: 'container', a: [4, 54] },
+      { kind: 'tanker', a: [57, 101] },
+      { kind: 'cruise', a: [104, L - 4] },
     ],
     yard: { container: [0, 55], tanks: [55, 104], terminal: [104, L] },
   };
 }
 
+// The port's waters in its own frame: the basin and the open sea round it out to SEA_OUT depths and a street past
+// each end of the quay, where ships come, turn and go. Kept open: no islets, rowboats or floating cities there.
+export function portWaters(p) {
+  const pad = p.along === 'ew' ? W : H;
+  return { a0: -pad, a1: p.length + pad, d1: SEA_OUT * portDepth(p) };
+}
+const inWaters = (p, a, d) => {
+  const w = portWaters(p);
+  return d > 0 && d < w.d1 && a >= w.a0 && a < w.a1;
+};
+
 // What covers tile (a, d) of a port (d < 0 on land): 'quay', 'container yard', 'tank farm', 'ferry terminal',
 // 'breakwater' or 'harbour' (the basin's water).
 export function portPart(p, a, d) {
   const plan = portLayout(p);
-  if (d >= 0) return a < plan.breakwater || a >= p.length - plan.breakwater ? 'breakwater' : 'harbour';
+  if (d >= 0) {
+    const end = a < plan.breakwater || a >= p.length - plan.breakwater;
+    return end && d < plan.breakwaterLength ? 'breakwater' : 'harbour';
+  }
   if (d >= -plan.apron) return 'quay';
   if (a < plan.yard.container[1]) return 'container yard';
   if (a < plan.yard.tanks[1]) return 'tank farm';
@@ -185,18 +197,28 @@ export function portLand(g, seed, civ, look) {
   const frame = streetFrame(seed);
   if (!frame.wrap) return g;
   const rows = g.length / W;
+  const centre = (gx, gy) => (q) => {
+    const { a, d } = toPort(q, gx, gy);
+    return inWaters(q, a, d) || portAt(frame.base, gx, gy) === q;
+  };
   const near = planetPorts(frame.base).filter(
-    (p) =>
-      frame.gy0 < p.gy + p.h &&
-      frame.gy0 + rows > p.gy &&
-      (mod(frame.gx0 - p.gx, PLANET_W) < p.w || mod(p.gx - frame.gx0, PLANET_W) < W),
+    (q) =>
+      centre(frame.gx0 + W / 2, frame.gy0 + rows / 2)(q) ||
+      [0, W - 1].some((x) => [0, rows - 1].some((y) => centre(frame.gx0 + x + 0.5, frame.gy0 + y + 0.5)(q))),
   );
   if (!near.length) return g;
   return g.map((cell, i) => {
     const gx = frame.gx0 + (i % W),
       gy = frame.gy0 + Math.floor(i / W);
     const p = near.find((q) => gy >= q.gy && gy < q.gy + q.h && mod(gx - q.gx, PLANET_W) < q.w);
-    if (!p) return cell;
+    if (!p) {
+      // open water out in the port's waters: no islet, pier or rowboat in the ships' way
+      const q = near.find((r) => {
+        const { a, d } = toPort(r, gx + 0.5, gy + 0.5);
+        return inWaters(r, a, d);
+      });
+      return q ? { n: NAMES.water, c: look.water, label: 'harbour', port: 'waters' } : cell;
+    }
     const { a, d } = toPort(p, gx + 0.5, gy + 0.5);
     const part = portPart(p, Math.floor(a), Math.floor(d));
     if (part === 'harbour') return { n: NAMES.water, c: look.water, label: 'harbour', port: part };
@@ -231,12 +253,12 @@ export function portColourAt(base, gx, gy) {
   return LAND_CELLS[portPart(p, Math.floor(a), Math.floor(d))]?.c ?? null;
 }
 
-// Whether the street at planet tile (px, py) is one of a port's basin streets (its sea is open water, never a
-// floating or underwater city).
+// Whether the street at planet tile (px, py) lies in a port's waters (its sea is open water, never a floating or
+// underwater city).
 export function isPortBasin(base, px, py) {
   return planetPorts(base).some((p) => {
-    const { d } = toPort(p, px * W + W / 2, py * H + H / 2);
-    return d > 0 && portAt(base, px * W + 1, py * H + 1) === p;
+    const { a, d } = toPort(p, px * W + W / 2, py * H + H / 2);
+    return inWaters(p, a, d);
   });
 }
 
