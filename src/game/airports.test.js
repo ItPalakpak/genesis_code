@@ -1,13 +1,26 @@
 import { describe, it, expect } from 'vitest';
-import { W, H, NAMES, roadStart, MAIN_WIDTH, planetCityClusters } from './world.js';
+import { W, H, NAMES, roadStart, MAIN_WIDTH, planetCityClusters, gen, streetFrame } from './world.js';
 import { EVERY } from './highways.js';
 import { getPlanetSea } from './coastalLine.js';
-import { planetAirports, airportAt, AIRPORT, RUNWAY, PLANET_W, PLANET_H } from './airports.js';
+import { streetSubway } from './subway.js';
+import { elevatedLines } from './elevated.js';
+import {
+  planetAirports,
+  airportAt,
+  airportLand,
+  airportPart,
+  LAYOUT,
+  AIRPORT,
+  RUNWAY,
+  PLANET_W,
+  PLANET_H,
+} from './airports.js';
 import { planetPorts, portAt } from './ports.js';
 
 const KEYS = Array.from({ length: 40 }, (_, i) => 'p' + i);
 const START = '12,8/25,14/19,9/23,12'; // the planet the game starts on
 const mod = (v, n) => ((v % n) + n) % n;
+const frameRow = (key) => streetFrame(key).gy0;
 const planetTiles = (r) => {
   const out = [];
   for (let py = Math.floor(r.gy / H); py <= Math.floor((r.gy + r.h - 1) / H); py++)
@@ -107,5 +120,74 @@ describe('planetPorts', () => {
       expect(portAt(START, p.gx + 1, p.gy + 1)).toBe(p);
       expect(p.length).toBe(p.along === 'ew' ? p.w : p.h);
     }
+  });
+});
+
+describe('airportLand', () => {
+  const [a] = planetAirports(START);
+  // the street holding the runway's middle, and one away from any airport
+  const px = Math.floor((a.runway.gx + RUNWAY.length / 2) / W),
+    py = Math.floor(a.runway.gy / H);
+  const KEY = `${START}/${px},${py}`;
+
+  it('lays the runway, taxiway and airfield over a street inside the fence, with nothing growing there', () => {
+    const g = airportLand(gen(0, KEY), KEY, 1);
+    const parts = new Set(g.map((c) => c.airport).filter(Boolean));
+    expect(parts.has('runway')).toBe(true);
+    for (const c of g.filter((q) => q.airport)) {
+      expect(c.n).toBe(NAMES.grass); // not a road: traffic, markings and the crowd leave it alone
+      expect(c.noPlant && c.noTree && c.noFeature).toBe(true);
+    }
+    // the runway is a straight band 15 tiles deep, the same in every column
+    for (let x = 0; x < W; x++) {
+      const rows = g
+        .map((c, i) => (i % W === x && c.airport === 'runway' ? Math.floor(i / W) : null))
+        .filter((v) => v !== null);
+      expect(rows).toHaveLength(Math.min(RUNWAY.width, frameRow(KEY) + H - a.runway.gy));
+      expect(rows[0] + frameRow(KEY)).toBe(Math.max(a.runway.gy, frameRow(KEY)));
+    }
+  });
+
+  it('has the same plan in every street: a tile is the same part whichever street asks', () => {
+    for (const [u, v, part] of [
+      [LAYOUT.runway.u[0] + 5, LAYOUT.runway.v[0] + 1, 'runway'],
+      [LAYOUT.apron.u[0] + 3, LAYOUT.apron.v[0] + 3, 'apron'],
+      [LAYOUT.terminal.u[0] + 3, LAYOUT.terminal.v[0] + 3, 'terminal'],
+      [2, 2, 'airfield'],
+    ])
+      expect(airportPart(u, v)).toBe(part);
+  });
+
+  it('leaves natural planets and streets away from airports as they were', () => {
+    const g = gen(0, KEY);
+    expect(airportLand(g, KEY, null)).toBe(g);
+    const far = `${START}/${(px + 20) % W},${py}`;
+    const h = gen(0, far);
+    if (!planetAirports(START).some((q) => airportAt(START, ((px + 20) % W) * W + 1, py * H + 1) === q))
+      expect(airportLand(h, far, 1)).toBe(h);
+  });
+});
+
+describe('rail lines at an airport', () => {
+  it('end at the fence: no subway or elevated line runs across the airfield', () => {
+    const [a] = planetAirports(START);
+    let streets = 0;
+    for (let px = Math.floor(a.gx / W) - 1; px <= Math.floor((a.gx + a.w) / W) + 1; px++)
+      for (let py = Math.floor(a.gy / H) - 1; py <= Math.floor((a.gy + a.h) / H) + 1; py++) {
+        const key = `${START}/${mod(px, W)},${py}`;
+        const g = airportLand(gen(0, key), key, 1);
+        const { gx0, gy0 } = streetFrame(key);
+        for (const line of [...streetSubway(g, key, 1).lines, ...elevatedLines(g, key, 1)]) {
+          streets++;
+          const from = Math.max(0, Math.floor(line.startK ?? 0)),
+            to = Math.min(line.length ?? W, Math.ceil(line.endK ?? W));
+          for (let k = from; k < to; k++) {
+            const [x, y] = line.axis === 'ns' ? [line.road, k] : [k, line.road];
+            if (x < 0 || y < 0 || x >= W || y >= H) continue;
+            expect(airportAt(START, gx0 + x, gy0 + y)).toBe(null);
+          }
+        }
+      }
+    expect(streets).toBeGreaterThan(0);
   });
 });

@@ -6,6 +6,7 @@
 // Seeds: same as the key, except a realm re-made with "Add realm" carries '@gen', so its whole subtree is regenerated.
 import { keyP, mk, gen, placeName, P, NAMES, W, H } from './world.js';
 import { interchangeLand, HIGHWAY_FROM } from './highways.js';
+import { airportLand } from './airports.js';
 import { trimRoadStubs } from './roads.js';
 import { addCarParks } from './parking.js';
 import { addFields } from './fields.js';
@@ -143,6 +144,7 @@ function streetGround(world, root, path) {
   if (civ !== null) g = climbLimits(g, seed, look); // towns stop at 50 blocks up a mountain, roads at 50% grades
   g = addCarParks(g, seed, civ);
   if (civ !== null) g = addFields(g, seed, look); // farmland outside the cities; nobody farms a natural planet
+  g = airportLand(g, seed, civ); // an airfield's slice clears whatever was there
   if (groundCache.size > 400) groundCache.delete(groundCache.keys().next().value);
   const ground = { g, look };
   groundCache.set(id, ground);

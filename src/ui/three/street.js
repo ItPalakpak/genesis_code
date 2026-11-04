@@ -422,7 +422,7 @@ function addStreet(blocks, view, seed, civ, live = false, open = new Set()) {
     const h = (built ? GROUND : col.h) + (lift?.[idx] ?? 0);
     for (let level = 0; level < h; level++) {
       const top = level === h - 1;
-      const [name, colour] = !top ? [SOIL, ''] : built ? PLAZA : [col.n, col.c];
+      const [name, colour] = !top ? [SOIL, ''] : built ? PLAZA : [col.tex, col.c];
       m.makeTranslation(p.x, level + 0.5, p.z);
       blocks.add(name, colour, variant, m, tile);
     }

@@ -549,7 +549,7 @@ function drawFrame(ctx) {
     for (let x = 0; x < W; x++) {
       const cell = v.g[y * W + x];
       if (hasPattern(cell.n))
-        ctx.drawImage(tileCanvas(cell.n, 'top', cell.c, tileVariant(x, y)), x * T, y * T, T, T); // 32 px art, drawn at the map's 16
+        ctx.drawImage(tileCanvas(cell.tex ?? cell.n, 'top', cell.c, tileVariant(x, y)), x * T, y * T, T, T); // 32 px art, drawn at the map's 16
       else {
         ctx.fillStyle = cell.c;
         ctx.fillRect(x * T, y * T, T, T);

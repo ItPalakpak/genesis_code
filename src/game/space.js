@@ -24,7 +24,8 @@ function columns(g, height) {
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const cell = g[y * W + x];
-      cols.push({ x, y, h: height(cell, x, y), c: cell.c, n: cell.liquid === 'ice' ? NAMES.ice : cell.n });
+      const n = cell.liquid === 'ice' ? NAMES.ice : cell.n;
+      cols.push({ x, y, h: height(cell, x, y), c: cell.c, n, tex: cell.tex ?? n }); // tex: a paved airfield's look
     }
   return cols;
 }
