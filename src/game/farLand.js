@@ -14,6 +14,7 @@ import { LEVELS } from './elevated.js';
 import { LEVEL, DECK, HIGHWAY_FROM, planetCoastalNetwork } from './highways.js';
 import { MAIN_HALF } from './interchange.js';
 import { planetType } from './planetTypes.js';
+import { airportColourAt } from './airports.js';
 
 export const FAR_STREETS = { x: 7, y: 10 }; // streets out each way: 280 and 260 tiles, past the fog (140) at full zoom
 const DRAWN = 2; // the drawn rings: streets this far out are drawn in their own detail
@@ -82,9 +83,16 @@ export function farLand(seed, look, civ, present, colours = {}) {
           z = dy * H + cy * CELL.d;
         const gx = frame.gx0 + x,
           gy = frame.gy0 + z;
-        const cell = tile ? ground(tile.n, tile.c, look) : polarIce(gx, gy, frame.base);
+        // an airfield (game/airports.js) is level open ground with nothing laid over it
+        const airfield =
+          civ === null || civ === undefined ? null : airportColourAt(frame.base, gx + 2, gy + 3);
+        const cell = airfield
+          ? { h: GROUND, c: airfield, flat: false, water: false, airfield: true }
+          : tile
+            ? ground(tile.n, tile.c, look)
+            : polarIce(gx, gy, frame.base);
         land.set(`${dx},${dy},${cx},${cy}`, cell);
-        if (tile && RISING.has(tile.n)) continue; // the horizon terrain is the ground there, rising as it does
+        if (tile && RISING.has(tile.n) && !airfield) continue; // the horizon terrain is the ground there, rising as it does
         boxes.push({
           x: x + CELL.w / 2,
           z: z + CELL.d / 2,
@@ -127,7 +135,7 @@ export function farLand(seed, look, civ, present, colours = {}) {
     return out;
   };
   const flatLand = (c) => c.flat && !c.water;
-  const dryLand = (c) => !c.water;
+  const dryLand = (c) => !c.water && !c.airfield; // elevated lines: nothing over the sea or an airfield
 
   for (const { dx, dy } of streets) {
     const gxs = frame.gx0 + dx * W,

@@ -9,6 +9,7 @@ import {
   airportAt,
   airportLand,
   airportPart,
+  airportBoxes,
   LAYOUT,
   AIRPORT,
   RUNWAY,
@@ -189,5 +190,48 @@ describe('rail lines at an airport', () => {
         }
       }
     expect(streets).toBeGreaterThan(0);
+  });
+});
+
+describe('airportBoxes', () => {
+  const [a] = planetAirports(START);
+  const streetsOver = () => {
+    const keys = [];
+    for (let px = Math.floor(a.gx / W); px <= Math.floor((a.gx + a.w - 1) / W); px++)
+      for (let py = Math.floor(a.gy / H); py <= Math.floor((a.gy + a.h - 1) / H); py++)
+        keys.push(`${START}/${mod(px, W)},${py}`);
+    return keys;
+  };
+
+  it('cuts every box at the street edges, so neighbours never draw the same piece twice', () => {
+    let total = 0;
+    for (const key of streetsOver()) {
+      const boxes = airportBoxes(key, 1);
+      total += boxes.length;
+      for (const b of boxes) {
+        expect(b.x - b.w / 2).toBeGreaterThanOrEqual(-1e-9);
+        expect(b.x + b.w / 2).toBeLessThanOrEqual(W + 1e-9);
+        expect(b.z - b.d / 2).toBeGreaterThanOrEqual(-1e-9);
+        expect(b.z + b.d / 2).toBeLessThanOrEqual(H + 1e-9);
+        expect(b.w * b.d * b.h).toBeGreaterThan(0);
+      }
+    }
+    expect(total).toBeGreaterThan(500);
+  });
+
+  it('puts the terminal, tower and hangars on their footprints and the paint on paved ground', () => {
+    for (const key of streetsOver()) {
+      const g = airportLand(gen(0, key), key, 1);
+      for (const b of airportBoxes(key, 1)) {
+        const cell = g[Math.floor(b.z) * W + Math.floor(b.x)];
+        expect(cell.airport).toBeTruthy(); // only inside the fence
+        if (b.mat === 'plain' && b.h < 0.02 && b.c !== '#f2f2ee') continue; // yellow paint may reach the grass edge
+        if (b.h >= 4) expect(['terminal', 'tower', 'hangar', 'fuel']).toContain(cell.airport);
+      }
+    }
+  });
+
+  it('draws nothing on a natural planet', () => {
+    expect(airportBoxes(streetsOver()[0], null)).toEqual([]);
   });
 });

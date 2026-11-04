@@ -205,3 +205,174 @@ export function airportLand(g, seed, civ) {
     };
   });
 }
+
+// The colour of the airport ground at planet-wide tile (gx, gy), or null outside every fence: what the far land
+// (game/farLand.js) paints there.
+export function airportColourAt(base, gx, gy) {
+  const a = airportAt(base, gx, gy);
+  return a ? PART_CELLS[airportPart(mod(gx - a.gx, PLANET_W), gy - a.gy)].c : null;
+}
+
+// Gates at the terminal: stand middles (u) along its airside face, one airliner each.
+export const GATES = [124, 146, 168, 190, 212, 234];
+const WHITE = '#f2f2ee',
+  YELLOW = '#e8c040';
+const COLOURS = {
+  glass: '#7fb8d8',
+  roof: '#8c939b',
+  wall: '#d9d6cf',
+  bridge: '#b9bec4',
+  hangar: '#a9b2ba',
+  door: '#7d868f',
+  tank: '#eceae4',
+  tower: '#cfccc4',
+  cab: '#5fa0c8',
+  sock: '#ff7a1a',
+  post: '#6a7078',
+  fence: '#8e959c',
+};
+
+// Everything that stands on an airport, as boxes { x, y, z, w, h, d, mat, c } in its own tiles (x = u, z = v; y up
+// from the ground, in blocks): runway and taxiway paint, lights, the terminal with its jet bridges, the control
+// tower, hangars, fuel tanks, a windsock and the fence. Cached per airport; every street takes its own slice.
+const fittingsCache = new Map();
+function airportFittings(a, base) {
+  const key = `${base}#${a.id}`;
+  if (fittingsCache.has(key)) return fittingsCache.get(key);
+  const out = [];
+  const box = (u0, u1, v0, v1, y, h, mat, c) =>
+    out.push({ x: (u0 + u1) / 2, z: (v0 + v1) / 2, w: u1 - u0, d: v1 - v0, y, h, mat, c });
+  const paint = (u0, u1, v0, v1, c) => box(u0, u1, v0, v1, 0, 0.015, 'plain', c);
+  const lamp = (u, v, c) => box(u - 0.15, u + 0.15, v - 0.15, v + 0.15, 0, 0.12, 'glow', c);
+  const span = (p, q) => [Math.min(p, q), Math.max(p, q)];
+  const R = LAYOUT.runway,
+    T = LAYOUT.taxiway;
+  const mid = (R.v[0] + R.v[1]) / 2;
+  // runway: edge lines, centre-line dashes (30 m on, 20 m off), threshold bars, aiming points, touchdown zones
+  paint(R.u[0], R.u[1], R.v[0] + 0.3, R.v[0] + 0.6, WHITE);
+  paint(R.u[0], R.u[1], R.v[1] - 0.6, R.v[1] - 0.3, WHITE);
+  for (let u = R.u[0] + 22; u + 10 <= R.u[1] - 22; u += 17) paint(u, u + 10, mid - 0.15, mid + 0.15, WHITE);
+  for (const [end, dir] of [
+    [R.u[0], 1],
+    [R.u[1], -1],
+  ]) {
+    const at = (d) => end + dir * d;
+    for (let i = 0; i < 8; i++) {
+      const v = R.v[0] + 1.5 + i * 1.6 + (i >= 4 ? 1.2 : 0);
+      paint(...span(at(2), at(12)), v, v + 0.6, WHITE); // piano keys
+    }
+    for (const side of [-1, 1]) {
+      paint(...span(at(100), at(115)), mid + side * 3.5 - 0.65, mid + side * 3.5 + 0.65, WHITE);
+      for (const d of [50, 67])
+        paint(...span(at(d), at(d + 7)), mid + side * 3 - 0.3, mid + side * 3 + 0.3, WHITE);
+    }
+    // threshold lights in green across the end, approach light bars out on the grass before it
+    for (let v = R.v[0] + 0.5; v < R.v[1]; v += 1.5) lamp(end - dir * 0.3, v, '#3fe07a');
+    for (let d = 4; d <= 28; d += 4) {
+      const u = end - dir * d;
+      box(u - 0.1, u + 0.1, mid - 0.1, mid + 0.1, 0, 0.6, 'metal', COLOURS.post);
+      box(u - 0.15, u + 0.15, mid - 2, mid + 2, 0.6, 0.12, 'glow', '#fff2c0');
+    }
+  }
+  // runway edge lights every 60 m, taxiway centre line and blue edge lights
+  for (let u = R.u[0]; u <= R.u[1]; u += 20)
+    for (const v of [R.v[0] - 0.4, R.v[1] + 0.4]) lamp(u, v, '#fff8e0');
+  paint(T.u[0], T.u[1], (T.v[0] + T.v[1]) / 2 - 0.08, (T.v[0] + T.v[1]) / 2 + 0.08, YELLOW);
+  for (const l of LAYOUT.links) {
+    const lu = (l.u[0] + l.u[1]) / 2;
+    paint(lu - 0.08, lu + 0.08, l.v[0], l.v[1], YELLOW);
+    paint(l.u[0] + 0.5, l.u[1] - 0.5, l.v[0] + 2, l.v[0] + 2.3, YELLOW); // holding point before the runway
+    for (let v = l.v[0]; v <= l.v[1]; v += 6)
+      for (const u of [l.u[0] - 0.3, l.u[1] + 0.3]) lamp(u, v, '#3f7fff');
+  }
+  for (let u = T.u[0]; u <= T.u[1]; u += 15)
+    for (const v of [T.v[0] - 0.3, T.v[1] + 0.3]) lamp(u, v, '#3f7fff');
+  // stands: a yellow lead-in line from the taxiway to each gate, a stop bar
+  const A = LAYOUT.apron;
+  for (const u of GATES) {
+    paint(u - 0.08, u + 0.08, A.v[0], A.v[1] - 4, YELLOW);
+    paint(u - 1.5, u + 1.5, A.v[1] - 4.2, A.v[1] - 4, YELLOW);
+  }
+  // the terminal: a glass hall under a metal roof, a taller middle, jet bridges out to the stands
+  const B = LAYOUT.terminal;
+  box(B.u[0], B.u[1], B.v[0], B.v[1], 0, 4, 'glass', COLOURS.glass);
+  box(B.u[0] - 0.5, B.u[1] + 0.5, B.v[0] - 0.5, B.v[1] + 0.5, 4, 0.3, 'metal', COLOURS.roof);
+  box(160, 200, B.v[0] + 2, B.v[1] - 2, 4.3, 2.2, 'glass', COLOURS.glass);
+  box(159.5, 200.5, B.v[0] + 1.5, B.v[1] - 1.5, 6.5, 0.3, 'metal', COLOURS.roof);
+  box(B.u[0], B.u[1], B.v[1] - 0.2, B.v[1], 0, 4, 'plaster', COLOURS.wall); // the landside wall
+  for (const u of GATES) {
+    box(u + 3, u + 4.2, B.v[0] - 8, B.v[0], 0.9, 0.9, 'metal', COLOURS.bridge); // the jet bridge
+    box(u + 3.1, u + 4.1, B.v[0] - 7.5, B.v[0] - 6.5, 0, 0.9, 'metal', COLOURS.post); // its wheeled leg
+  }
+  // control tower: shaft, glass cab, roof and mast
+  const tw = LAYOUT.tower;
+  const tu = (tw.u[0] + tw.u[1]) / 2,
+    tv = (tw.v[0] + tw.v[1]) / 2;
+  box(tu - 1.5, tu + 1.5, tv - 1.5, tv + 1.5, 0, 11, 'stone', COLOURS.tower);
+  box(tu - 2.6, tu + 2.6, tv - 2.6, tv + 2.6, 11, 1.4, 'glass', COLOURS.cab);
+  box(tu - 2.8, tu + 2.8, tv - 2.8, tv + 2.8, 12.4, 0.25, 'metal', COLOURS.roof);
+  box(tu - 0.1, tu + 0.1, tv - 0.1, tv + 0.1, 12.65, 1.5, 'metal', COLOURS.post);
+  // hangars with their doors to the apron, fuel tanks behind a low bund, a windsock by the runway
+  const HG = LAYOUT.hangars;
+  for (const [u0, u1] of [
+    [HG.u[0], HG.u[0] + 19],
+    [HG.u[0] + 21, HG.u[1]],
+  ]) {
+    box(u0, u1, HG.v[0], HG.v[1], 0, 6, 'metal', COLOURS.hangar);
+    box(u0 + 1, u1 - 1, HG.v[0] - 0.02, HG.v[0] + 0.05, 0, 5, 'metal', COLOURS.door);
+  }
+  const F = LAYOUT.fuel;
+  for (let i = 0; i < 4; i++) {
+    const u = F.u[0] + 5 + (i % 2) * 14,
+      v = F.v[0] + 5 + Math.floor(i / 2) * 9;
+    box(u - 3, u + 3, v - 3, v + 3, 0, 4, 'plaster', COLOURS.tank);
+  }
+  box(F.u[0], F.u[1], F.v[0], F.v[0] + 0.3, 0, 0.4, 'stone', '#9c968a');
+  box(F.u[0], F.u[1], F.v[1] - 0.3, F.v[1], 0, 0.4, 'stone', '#9c968a');
+  box(R.u[0] + 40, R.u[0] + 40.15, R.v[1] + 6, R.v[1] + 6.15, 0, 2, 'metal', COLOURS.post);
+  box(R.u[0] + 40.15, R.u[0] + 41.5, R.v[1] + 5.9, R.v[1] + 6.25, 1.6, 0.35, 'plain', COLOURS.sock);
+  // car park bays in two rows
+  const P = LAYOUT.parking;
+  for (let u = P.u[0] + 1; u < P.u[1]; u += 1) {
+    paint(u, u + 0.06, P.v[0] + 1, P.v[0] + 3, WHITE);
+    paint(u, u + 0.06, P.v[1] - 3, P.v[1] - 1, WHITE);
+  }
+  // the perimeter fence: posts every 5 tiles, two rails between
+  const fence = (u0, u1, v0, v1) => {
+    box(u0, u1, v0, v1, 0.75, 0.03, 'metal', COLOURS.fence);
+    box(u0, u1, v0, v1, 0.4, 0.03, 'metal', COLOURS.fence);
+  };
+  fence(0, a.w, 0.1, 0.2);
+  fence(0, a.w, a.h - 0.2, a.h - 0.1);
+  fence(0.1, 0.2, 0, a.h);
+  fence(a.w - 0.2, a.w - 0.1, 0, a.h);
+  const post = (u, v) => box(u - 0.05, u + 0.05, v - 0.05, v + 0.05, 0, 0.8, 'metal', COLOURS.post);
+  for (let u = 0.15; u < a.w; u += 5) for (const v of [0.15, a.h - 0.15]) post(u, v);
+  for (let v = 0.15; v < a.h; v += 5) for (const u of [0.15, a.w - 0.15]) post(u, v);
+  fittingsCache.set(key, out);
+  return out;
+}
+
+// A street's slice of the airports round it: their boxes (airportFittings) moved into the street's own tiles and
+// cut at its edges, so the street and its drawn neighbours together show each building whole, none drawn twice.
+// Same box format as roads.js (x, z from the street's top-left; y above its ground).
+export function airportBoxes(seed, civ, rows = H) {
+  if (civ === null || civ === undefined) return [];
+  const frame = streetFrame(seed);
+  if (!frame.wrap) return [];
+  const out = [];
+  for (const a of planetAirports(frame.base)) {
+    const ox = mod(a.gx - frame.gx0 + PLANET_W / 2, PLANET_W) - PLANET_W / 2, // the fence's corner, street tiles
+      oz = a.gy - frame.gy0;
+    if (ox > W || ox + a.w < 0 || oz > rows || oz + a.h < 0) continue;
+    for (const b of airportFittings(a, frame.base)) {
+      const x0 = Math.max(0, ox + b.x - b.w / 2),
+        x1 = Math.min(W, ox + b.x + b.w / 2),
+        z0 = Math.max(0, oz + b.z - b.d / 2),
+        z1 = Math.min(rows, oz + b.z + b.d / 2);
+      if (x1 - x0 < 1e-6 || z1 - z0 < 1e-6) continue;
+      out.push({ ...b, x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0 });
+    }
+  }
+  return out;
+}
