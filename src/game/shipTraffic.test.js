@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { W, H, NAMES } from './world.js';
 import { getPlanetSea } from './coastalLine.js';
 import { PLANET_W } from './airports.js';
-import { planetPorts, portLayout, portWaters, fromPort } from './ports.js';
+import { planetPorts, portLayout, portWaters, inWaters, fromPort } from './ports.js';
 import { portTraffic, planetShips, shipParts, SHIP_KINDS, SHIPS, CYCLE } from './shipTraffic.js';
 
 const START = '12,8/25,14/19,9/23,12';
@@ -71,15 +71,11 @@ describe('portTraffic', { timeout: 60_000 }, () => {
   it('keeps every hull on the water: clear of the quay and breakwaters, inside the port waters', () => {
     for (const [base, p] of cases) {
       const { breakwater, breakwaterLength } = portLayout(p);
-      const waters = portWaters(p);
       for (const { t, all } of sample(base, p, 2))
         for (const v of all)
           for (const [a, d] of corners(v)) {
             const where = `t=${t} ${v.kind} ${v.phase}`;
-            expect(d, where).toBeGreaterThan(0); // seaward of the quay's face
-            expect(d, where).toBeLessThan(waters.d1);
-            expect(a, where).toBeGreaterThan(waters.a0);
-            expect(a, where).toBeLessThan(waters.a1);
+            expect(inWaters(p, a, d), where).toBe(true); // seaward of the quay, inside the port waters
             if (d < breakwaterLength) {
               expect(a, where).toBeGreaterThan(breakwater);
               expect(a, where).toBeLessThan(p.length - breakwater);
@@ -94,6 +90,7 @@ describe('portTraffic', { timeout: 60_000 }, () => {
       const w = portWaters(p);
       for (let a = w.a0 + 1; a < w.a1; a += 10)
         for (let d = 1; d < w.d1; d += 10) {
+          if (!inWaters(p, a, d)) continue;
           const { gx, gy } = fromPort(p, a, d);
           expect(planetG[Math.floor(gy / H) * W + mod(Math.floor(gx / W), W)].n).toBe(NAMES.ocean);
         }

@@ -1,8 +1,10 @@
 // Map rendering: pixel-art tiles (flat colour in space), then characters with a tier ring, sprite, selection box and name label.
 import { parkingBoxes } from '../game/parking.js';
-import { airportBoxes } from '../game/airports.js';
-import { portBoxes } from '../game/ports.js';
-import { TIERS, BASE, W, H, T } from '../game/world.js';
+import { airportBoxes, planetAirports, hasAirports, PLANET_W } from '../game/airports.js';
+import { airportTraffic, vehicleParts, LIVERIES } from '../game/airTraffic.js';
+import { planetShips, shipParts } from '../game/shipTraffic.js';
+import { portBoxes, hasPorts } from '../game/ports.js';
+import { TIERS, BASE, W, H, T, streetFrame } from '../game/world.js';
 import { state, characters, colourOf } from '../game/state.js';
 import { clamp } from '../game/sim.js';
 import { THEME_EVENT } from './theme.js';
@@ -548,6 +550,54 @@ function drawSky(ctx) {
   }
 }
 
+const mod = (v, n) => ((v % n) + n) % n;
+// Planes at the airports and ships at the ports seen from above, their model parts lowest first (the same
+// timetables and models as the 3D view: game/airTraffic.js, game/shipTraffic.js). Planes high up are left out.
+const partsOf = new Map();
+const topParts = (kind, make) => {
+  if (!partsOf.has(kind))
+    partsOf.set(
+      kind,
+      [...make(kind)].sort((a, b) => a.y + a.h / 2 - (b.y + b.h / 2)),
+    );
+  return partsOf.get(kind);
+};
+function drawAirAndSea(ctx, view) {
+  const civ = civLevel(state.root, state.path, state.realms);
+  const frame = streetFrame(view.seed);
+  if (!frame.wrap) return;
+  const t = liveTraffic()?.t ?? 0;
+  const near = (gx, gy, reach) => {
+    const x = mod(gx - frame.gx0 + PLANET_W / 2, PLANET_W) - PLANET_W / 2,
+      y = gy - frame.gy0;
+    return x > -reach && x < W + reach && y > -reach && y < H + reach ? { x, y } : null;
+  };
+  const draw = (at, heading, parts, colourOf) => {
+    ctx.save();
+    ctx.translate(at.x * T, at.y * T);
+    ctx.rotate(heading);
+    for (const p of parts) {
+      ctx.fillStyle = colourOf(p.c);
+      ctx.fillRect((p.x - p.l / 2) * T, (p.z - p.w / 2) * T, p.l * T, p.w * T);
+    }
+    ctx.restore();
+  };
+  if (hasAirports(civ))
+    for (const a of planetAirports(frame.base))
+      for (const p of airportTraffic(a, frame.base, t)) {
+        const at = p.y < 12 && near(a.gx + p.u, a.gy + p.v, 20);
+        if (at)
+          draw(at, p.heading, topParts(p.kind, vehicleParts), (c) =>
+            c === 'livery' ? LIVERIES[p.livery ?? 0] : c,
+          );
+      }
+  if (hasPorts(civ))
+    for (const v of planetShips(frame.base, t)) {
+      const at = near(v.gx, v.gy, 40);
+      if (at) draw(at, v.mapHeading, topParts(v.kind, shipParts), (c) => (c === 'hull' ? v.hull : c));
+    }
+}
+
 function drawFrame(ctx) {
   const v = state.view;
   for (let y = 0; y < H; y++) {
@@ -567,6 +617,7 @@ function drawFrame(ctx) {
     drawSubway(ctx, v);
     drawElevated(ctx, v);
     drawHighways(ctx);
+    drawAirAndSea(ctx, v);
     drawSky(ctx);
   }
   if (showTerritory) drawTerritory(ctx, v);

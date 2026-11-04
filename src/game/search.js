@@ -1,7 +1,8 @@
 // Search across what the player has seen or made. The world is practically infinite (1,040 realms per map),
 // so the index covers: every multiverse, every visited realm, the realm on every tile of a seen map, every
 // player-made realm record, every character in a visited realm (plus the hero), and the notable places in every
-// visited realm: interchanges, stations and landmark buildings on streets, bases and spaceports on planets.
+// visited realm: interchanges, stations, landmark buildings, airport and port buildings on streets; bases,
+// spaceports, airports and sea ports on planets.
 // Erased realms are left out.
 import { W, H, tierLabel } from './world.js';
 import { realmKey, parseKey, realmName, isErased } from './realms.js';
@@ -12,6 +13,10 @@ import { streetSubway } from './subway.js';
 import { elevatedLines } from './elevated.js';
 import { civSites } from './planetCiv.js';
 import { planetCities } from './planetTypes.js';
+import { planetAirports, hasAirports } from './airports.js';
+import { planetPorts, hasPorts, fromPort } from './ports.js';
+
+const mod = (v, n) => ((v % n) + n) % n;
 
 export const MAX_RESULTS = 30;
 const MIN_QUERY = 2;
@@ -58,6 +63,18 @@ function stationTile(line, s) {
   return line.axis === 'ns' ? { x: line.road, y: along } : { x: along, y: line.road };
 }
 
+const AIRPORT_PLACES = {
+  terminal: 'Airport terminal',
+  tower: 'Control tower',
+  runway: 'Runway',
+  hangar: 'Hangars',
+};
+const PORT_PLACES = {
+  'container yard': 'Container terminal',
+  'tank farm': 'Oil terminal',
+  'ferry terminal': 'Ferry and cruise terminal',
+};
+
 // The notable places in a street view: [{ name, kind, x, y }], using the same calls as the 3D street.
 function streetPlaces(view, civ) {
   const rows = view.g.length / W;
@@ -72,6 +89,14 @@ function streetPlaces(view, civ) {
     if (LANDMARKS[kind])
       add(LANDMARKS[kind], 'landmark', rect.x + rect.w / 2 - 0.5, rect.y + rect.h / 2 - 0.5);
   if (civ === null || civ === undefined) return out; // a natural street: no transport
+  // an airport's or port's buildings on this street, each once (game/airports.js, game/ports.js)
+  const seen = new Set();
+  view.g.forEach((cell, i) => {
+    const name = AIRPORT_PLACES[cell.airport] ?? PORT_PLACES[cell.port];
+    if (!name || seen.has(name)) return;
+    seen.add(name);
+    add(name, cell.airport ? 'airport' : 'port', i % W, Math.floor(i / W));
+  });
   const hw = streetHighways(view.g, seed, civ);
   for (const c of hw.crossings) add('Interchange', 'highway', c.x, c.y);
   for (const c of hw.coastalNodes) add('Coastal interchange', 'highway', c.x, c.y);
@@ -88,9 +113,26 @@ function streetPlaces(view, civ) {
 function planetPlaces(view, key, civ) {
   if (civ === null || civ === undefined) return [];
   const { bases, ports } = civSites(view.g, key, civ, planetCities(view.g, key, civ));
+  // the planet tile under each airport's terminal and each port's quay middle
+  const tileOf = (gx, gy) => ({ x: mod(Math.floor(gx / W), W), y: Math.floor(gy / H) });
+  const airports = hasAirports(civ)
+    ? planetAirports(key).map((a) => ({
+        name: 'Airport',
+        kind: 'airport',
+        ...tileOf(a.gx + a.w / 2, a.gy + a.h - 20),
+      }))
+    : [];
+  const seaPorts = hasPorts(civ)
+    ? planetPorts(key).map((p) => {
+        const at = fromPort(p, p.length / 2, -2);
+        return { name: 'Sea port', kind: 'port', ...tileOf(at.gx, at.gy) };
+      })
+    : [];
   return [
     ...bases.map((t) => ({ name: 'Base', kind: 'base', ...t })),
     ...ports.map((t) => ({ name: 'Spaceport', kind: 'spaceport', ...t })),
+    ...airports,
+    ...seaPorts,
   ];
 }
 

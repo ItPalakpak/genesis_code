@@ -10,7 +10,7 @@ import { $, isTyping } from './dom.js';
 
 const DEBOUNCE_MS = 120;
 const HINT =
-  'Type at least 2 letters. Covers everything you have visited or made, the realms on maps you have seen, and places in visited realms (interchanges, stations, landmarks, spaceports).';
+  'Type at least 2 letters. Covers everything you have visited or made, the realms on maps you have seen, and places in visited realms (interchanges, stations, landmarks, airports, ports, spaceports).';
 let results = [];
 let timer = 0;
 let waiting = 0; // visited realms whose places are not indexed yet

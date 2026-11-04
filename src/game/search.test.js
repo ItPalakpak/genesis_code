@@ -64,6 +64,24 @@ describe('search: places in visited realms', () => {
     expect(places('base').some((r) => r.name === 'Base')).toBe(true);
   });
 
+  it('finds the airport, the sea port and their buildings on a Type I planet and its streets', () => {
+    // the starting planet made Type I: it has one airport and two ports (game/airports.test.js)
+    const w2 = {
+      root: ORIGINAL,
+      multiverses: [ORIGINAL],
+      realms: { [realmKey(ORIGINAL, START)]: { civ: 1 } },
+      views: {},
+      path: START,
+    };
+    const terminal = START.concat({ x: 20, y: 10 }); // the street with the airport terminal (airports.test.js)
+    for (const p of [START, terminal]) w2.views[realmKey(ORIGINAL, p)] = buildView(w2, ORIGINAL, p);
+    indexPlaces(w2, Infinity);
+    const placesIn = (q) => find(w2, q).filter((r) => r.type === 'Place');
+    expect(placesIn('airport').find((r) => r.name === 'Airport')?.path).toEqual(START);
+    expect(placesIn('sea port').some((r) => r.name === 'Sea port')).toBe(true);
+    expect(placesIn('airport terminal')[0]).toMatchObject({ name: 'Airport terminal' });
+  });
+
   it('finds no transport in natural realms', () => {
     expect(find(world(), 'interchange')).toEqual([]); // the starting planet has no civilization
   });

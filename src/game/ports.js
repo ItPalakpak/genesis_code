@@ -13,6 +13,7 @@ import { PLANET_W, PLANET_H, planetAirports, sliceToStreet } from './airports.js
 // Streets along the quay: 4 side by side when it runs east-west (480 m), 6 when it runs north-south (468 m).
 export const QUAY_STREETS = { ew: 4, ns: 6 };
 export const SEA_OUT = 4; // streets of open sea straight out from the quay: the basin and the ships' lanes
+const NEAR_OUT = 2; // and past each end of the quay, out as far as the ships' turns reach
 // Which way the sea lies from the land, as planet-tile steps.
 const SEAWARD = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] };
 const COAST_LAND = new Set([NAMES.sand, NAMES.forest, NAMES.hills]);
@@ -89,8 +90,10 @@ export function planetPorts(base) {
           if (nearCity(lx, ly)) city++;
         }
         // the port's waters (game/shipTraffic.js lanes and turns) are open sea, a street past each end too
-        for (let i = -1; i <= streets && ok; i++)
-          for (let k = 1; k <= SEA_OUT && ok; k++) ok = isWater(px + sx * i + dx * k, py + sy * i + dy * k);
+        for (let i = -1; i <= streets && ok; i++) {
+          const out = i < 0 || i === streets ? NEAR_OUT : SEA_OUT; // past the ends only where ships turn
+          for (let k = 1; k <= out && ok; k++) ok = isWater(px + sx * i + dx * k, py + sy * i + dy * k);
+        }
         if (!ok || !city) continue;
         const shape = portShape(px, py, facing, streets);
         if (shape.gy < 0 || shape.gy + shape.h > PLANET_H || !clearOfHighways(shape)) continue;
@@ -158,16 +161,18 @@ export function portLayout(p) {
   };
 }
 
-// The port's waters in its own frame: the basin and the open sea round it out to SEA_OUT depths and a street past
-// each end of the quay, where ships come, turn and go. Kept open: no islets, rowboats or floating cities there.
+// The port's waters in its own frame, where ships come, turn and go: straight out from the quay SEA_OUT depths
+// (d1), and a street past each end of it (a0, a1) out to NEAR_OUT depths (near), where the turns reach. Kept open:
+// no islets, rowboats or floating cities there.
 export function portWaters(p) {
   const pad = p.along === 'ew' ? W : H;
-  return { a0: -pad, a1: p.length + pad, d1: SEA_OUT * portDepth(p) };
+  return { a0: -pad, a1: p.length + pad, d1: SEA_OUT * portDepth(p), near: NEAR_OUT * portDepth(p) };
 }
-const inWaters = (p, a, d) => {
+export function inWaters(p, a, d) {
   const w = portWaters(p);
-  return d > 0 && d < w.d1 && a >= w.a0 && a < w.a1;
-};
+  if (d <= 0 || d >= w.d1) return false;
+  return d < w.near ? a >= w.a0 && a < w.a1 : a >= 0 && a < p.length;
+}
 
 // What covers tile (a, d) of a port (d < 0 on land): 'quay', 'container yard', 'tank farm', 'ferry terminal',
 // 'breakwater' or 'harbour' (the basin's water).
