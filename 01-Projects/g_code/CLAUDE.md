@@ -291,8 +291,11 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   station end as fits, `e.from`), glass canopy, low walls, lit sign post; 30° stairs (`STAIR_ANGLE`, `entranceFlights`) to a
   ticket hall (`HALL`, floor 0.1–1.4, inside the ground columns, under the entrance row + road, 6 tiles) with fare gates and
   ticket machines; then stairs + an up escalator at 30° to the platform (roof cut over it, concrete shaft on east-west lines).
-  Platforms: tiled walls with a line-colour band, name signs, lights, benches, centre pillars. Only ~38% of stations find
-  4 open tiles in a row (rest: skylights, no entrance). Characters still walk over opened tiles (not obstacles). Trains follow one
+  Platforms: tiled walls with a line-colour band, name signs, lights, benches, centre pillars. Open-ground runs are tried
+  first, then runs mixing park/coast and building tiles (`e.indoor`: those stay closed; a street-end building tile gets a
+  facade sign + small canopy over the sidewalk instead of the open canopy). Entrance, hall and lower flight must stay on
+  the street's own tiles. Real Type I streets: ~64% of stations get one, every station fully inside its street; the rest
+  are cut by the street edge (the neighbour's half is drawn without a subway). Characters still walk over opened tiles. Trains follow one
   timetable from planet-wide places (7 s run, 5 s dwell, cosine start/stop) on the street's live clock. Underground view (`ui/underground.js`):
   `layer.underground(on)` makes every material not under a `keepSolid` group faint (opacity 0.07, no depth write) and lifts the tunnel roofs.
 - **Elevated railways (2026-10-26):** `game/elevated.js`, Type I+ only, on the roads the subway leaves out (odd north-south roads:

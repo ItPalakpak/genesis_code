@@ -87,7 +87,7 @@ export function entranceFlights(floor, ground, from = -STATION.half) {
 // before the middle, so the stairs go down toward +along; -1: the end after it).
 const tileAt = (centre, dir, t) => (dir > 0 ? centre + t : centre - t - 1);
 
-// A station's entrances (one per platform side at most, wherever it has open ground) and the skylights over the
+// A station's entrances (one per platform side at most, wherever there is open ground or a building) and the skylights over the
 // platforms' middle tiles that the entrance's stairs leave free. Openings list every opened tile: the entrance's
 // stairwell tiles ('stairs', as many as it takes) and 'skylight' tiles.
 function openingsFor(g, rows, axis, road, width, centre, floor) {
@@ -96,6 +96,7 @@ function openingsFor(g, rows, axis, road, width, centre, floor) {
     return x < 0 || y < 0 || x >= W || y >= rows ? null : g[y * W + x];
   };
   const run = entranceFlights(floor, 2, 0)[1].t1 - ENTRANCE_LEN; // the lower flight's length
+  const length = axis === 'ns' ? rows : W; // tiles along the line on this street
   const entrances = [];
   const openings = [];
   const flat = (k, across) => (axis === 'ns' ? { x: across, y: k } : { x: k, y: across });
@@ -104,18 +105,30 @@ function openingsFor(g, rows, axis, road, width, centre, floor) {
     [road + width, 1],
   ]) {
     // from the station's end inward, either end, until the lower flight would run off the platform
+    // Open ground first (a stairwell open to the sky); else a run of open ground and buildings, where the stairs
+    // start indoors or pass under the building (`indoor` per tile), as many real entrances do.
     const tries = [];
-    for (let from = -STATION.half; from + ENTRANCE_LEN + run <= STATION.half; from++)
-      for (const dir of side < 0 ? [1, -1] : [-1, 1]) tries.push({ from, dir });
-    for (const { from, dir } of tries) {
+    for (const mixed of [false, true])
+      for (let from = -STATION.half; from + ENTRANCE_LEN + run <= STATION.half; from++)
+        for (const dir of side < 0 ? [1, -1] : [-1, 1]) tries.push({ from, dir, mixed });
+    for (const { from, dir, mixed } of tries) {
       const tiles = [];
       for (let t = from; t < from + ENTRANCE_LEN; t++) tiles.push(tileAt(centre, dir, t));
-      if (!tiles.every((k) => OPEN_GROUND.has(at(k, across)?.n))) continue;
+      const kinds = tiles.map((k) => at(k, across)?.n);
+      const fits = (n) => OPEN_GROUND.has(n) || (mixed && n === NAMES.bld);
+      if (!kinds.every(fits)) continue;
+      // the hall and the lower flight stay on this street, where its station box is drawn
+      const reach = Math.max(HALL_LEN, ENTRANCE_LEN + Math.ceil(run));
+      const inMap = (t) => tileAt(centre, dir, t) >= 0 && tileAt(centre, dir, t) < length;
+      if (![from, from + reach - 1].every(inMap)) continue;
       const below = [];
       for (let t = from + ENTRANCE_LEN; t < from + ENTRANCE_LEN + run; t++)
         below.push(tileAt(centre, dir, t));
-      entrances.push({ side, dir, from, across, centre, tiles, below });
-      for (const k of tiles) openings.push({ ...flat(k, across), kind: 'stairs', side });
+      const indoor = kinds.map((n) => n === NAMES.bld);
+      entrances.push({ side, dir, from, across, centre, tiles, below, indoor });
+      tiles.forEach((k, i) => {
+        if (!indoor[i]) openings.push({ ...flat(k, across), kind: 'stairs', side });
+      });
       break;
     }
     const busy = new Set(entrances.filter((e) => e.side === side).flatMap((e) => [...e.tiles, ...e.below]));
@@ -459,17 +472,39 @@ function addEntrance(put, boxes, line, e, roofAt, ground) {
   const first = e.tiles[0];
   const tile = { tile: ns ? { x: a, y: first } : { x: first, y: a } };
 
-  // On the street: the top landing, low walls round the stairwell, a canopy over its top and a lit sign post.
+  // On the street: the top landing, low walls round the open part of the stairwell, and a canopy with a lit sign
+  // post over its top; an entrance that starts inside a building gets a sign and a small canopy on its front instead.
+  const open = (i) => !e.indoor?.[i]; // tile i of the entrance (from its street end) is open to the sky
   box(well.from, upper.t0, mid, ground - 0.3, 0.3, 1, 'stairs', tile);
-  box(well.from, well.to, outer, ground, RAIL_H, 0.08, 'concrete');
-  box(well.from, well.to, inner, ground, RAIL_H, 0.08, 'concrete');
-  box(well.to - 0.04, well.to, mid, ground, RAIL_H, 1, 'concrete');
-  for (const t of [well.from + 0.05, well.from + 1.95])
-    for (const side of [outer, inner]) box(t - 0.03, t + 0.03, side, ground, 0.95, 0.05, 'metal');
-  box(well.from, well.from + 2, mid, ground + 0.95, 0.04, 1.04, 'glass');
-  box(well.from + 0.1, well.from + 0.2, outer, ground, 1.2, 0.08, 'metal'); // sign post
-  box(well.from + 0.05, well.from + 0.25, outer, ground + 1.0, 0.25, 0.2, 'sign');
-  box(well.from + 0.07, well.from + 0.23, outer, ground + 1.25, 0.04, 0.16, 'light');
+  for (let i = 0; i < ENTRANCE_LEN; i++) {
+    if (!open(i)) continue;
+    const t = well.from + i;
+    box(t, t + 1, outer, ground, RAIL_H, 0.08, 'concrete');
+    box(t, t + 1, inner, ground, RAIL_H, 0.08, 'concrete');
+    if (i === ENTRANCE_LEN - 1) box(t + 0.96, t + 1, mid, ground, RAIL_H, 1, 'concrete');
+  }
+  if (open(0)) {
+    const roofed = open(1) ? 2 : 1;
+    for (const t of [well.from + 0.05, well.from + roofed - 0.05])
+      for (const side of [outer, inner]) box(t - 0.03, t + 0.03, side, ground, 0.95, 0.05, 'metal');
+    box(well.from, well.from + roofed, mid, ground + 0.95, 0.04, 1.04, 'glass');
+    box(well.from + 0.1, well.from + 0.2, outer, ground, 1.2, 0.08, 'metal'); // sign post
+    box(well.from + 0.05, well.from + 0.25, outer, ground + 1.0, 0.25, 0.2, 'sign');
+    box(well.from + 0.07, well.from + 0.23, outer, ground + 1.25, 0.04, 0.16, 'light');
+  } else {
+    const front = inner + (e.side < 0 ? 0.08 : -0.08); // just out from the building's road-side wall
+    box(well.from + 0.15, well.from + 0.85, front, ground + 0.7, 0.25, 0.06, 'sign');
+    box(
+      well.from + 0.2,
+      well.from + 0.8,
+      front + (e.side < 0 ? 0.04 : -0.04),
+      ground + 0.8,
+      0.05,
+      0.02,
+      'light',
+    );
+    box(well.from, well.from + 1, front + (e.side < 0 ? 0.12 : -0.12), ground + 1.0, 0.04, 0.3, 'glass');
+  }
 
   // The street stairs, the stairwell's walls down to the hall, and handrails.
   steps(upper.t0, upper.y0, upper.t1, upper.y1, mid, 0.8, HALL.floor);
