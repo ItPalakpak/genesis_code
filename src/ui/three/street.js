@@ -53,6 +53,7 @@ import {
 } from '../../game/mountains.js';
 import { parkingBoxes } from '../../game/parking.js';
 import { airportBoxes } from '../../game/airports.js';
+import { airTrafficGroup } from './airTraffic.js';
 import { skyGroup } from './sky.js';
 import { elevatedLines, stationFootprints } from '../../game/elevated.js';
 
@@ -683,6 +684,7 @@ export function buildStreet(view, seed, { around: listAround = () => [], civ = 0
     trafficGroup(lights, rows, liftOf),
     crowdGroup(rows, liftOf),
     subwayGroup(subway, rows, GROUND),
+    airTrafficGroup(view.seed, civ, rows), // planes landing, taxiing, parked and taking off
     elevatedGroup(elevatedLines(view.g, view.seed, civ), rows, GROUND),
     skyGroup(rows, GROUND),
   );

@@ -115,7 +115,7 @@ export function streetSea(g, frame) {
 export function planLineSpan(ctx) {
   const { g, rows, frame, axis, road, start, width, index, first, length } = ctx;
   const { pSea, planetG, rawOceanTest, hasCoastalTiles, isOceanStreet } = ctx;
-  const { spacing, stationAt, half, crossesPerp } = ctx;
+  const { spacing, stationAt, half, crossesPerp, airports } = ctx;
   const ns = axis === 'ns';
   const cellAt = (x, y) => (x < 0 || y < 0 || x >= W || y >= rows ? null : g[y * W + x]);
   const isSeaWaterCell = (c) => Boolean(c && c.n === NAMES.water && c.label && c.label !== 'canal');
@@ -182,7 +182,7 @@ export function planLineSpan(ctx) {
       const tpy = Math.floor(gy / H);
       // a line ends at a mountain's foot as at a coast: the ground rises there (mountains.js); and at an airport's fence
       if (RISING.has(planetG[tpy * W + tpx]?.n)) return true;
-      if (airportAt(frame.base, gx, gy)) return true;
+      if (airports && airportAt(frame.base, gx, gy)) return true;
       return isPlanetSeaWater(sea, gx, gy, frame);
     };
     const isClearTile = (gx, gy) =>
