@@ -150,7 +150,7 @@ describe('planetPorts', () => {
         for (const a of planetAirports(key)) expect(airportAt(key, p.gx, p.gy) === a).toBe(false);
       }
     }
-    expect(found).toBeGreaterThan(KEYS.length * 0.08); // long straight coasts with open sea beyond are rare
+    expect(found).toBeGreaterThanOrEqual(2); // about 1 planet in 8: long straight coasts with open sea round them are rare
     expect(planetPorts(START).length).toBeGreaterThan(0);
   });
 

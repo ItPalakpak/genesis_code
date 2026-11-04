@@ -47,6 +47,8 @@ g_code/
 │  │  ├─ fields.js         # crop fields (2×2…10×14) on rural park land of civilized streets; fieldBoxes = 3D crop per tile
 │  │  ├─ mountains.js      # horizon mountains: the planet's real ranges round a street as real 3D terrain out to the horizon under exponential haze
 │  │  ├─ islands.js        # floating island shapes over planets (islandVoxels, planetIslands); skyIslands.js = the wide street-sky islands: shape, ring placement, land by civilization, describeSkyIsland
+│  │  ├─ airports.js       # planet-wide airport sites (fence, runway, 5° approach corridor), airportLand, LAYOUT, airportBoxes (terminal, tower, paint, lights); airTraffic.js = planes' timetable, gate scheduler, plane models
+│  │  ├─ ports.js          # planet-wide sea port sites (quay, yard, basin, port waters), portLand, portBoxes (cranes, containers, tanks); shipTraffic.js = ships' timetable, tugs, ship models
 │  │  ├─ motion.js         # steps that take time (from, at, ticks, motion); paths.js = Dijkstra routes round buildings/water
 │  │  ├─ behaviour.js      # activities with phases: idle, walk (wade/swim/climb out, row), run+breath, fight, fly (takeoff/cruise/land)
 │  │  ├─ poses.js          # pitch, drop, twist and limb angles for each activity/step (3D figures)
@@ -71,6 +73,7 @@ g_code/
 │  │  ├─ search.js         # Search panel in the top strip ("/" opens it); clicking a result calls goTo()
 │  │  ├─ log.js            # the book: chapters, paragraphs, small notes (textContent); story.js = report()
 │  │  ├─ compass.js        # heading tape under the top bar on the street (game/compass.js); click = face north
+│  │  │                    # three/airTraffic.js, three/shipTraffic.js: planes and ships in 3D (instanced parts, live clock); canvas.js drawAirAndSea = the same from above
 │  │  ├─ sights.js         # sky island viewer requests (I / Shift+I / Esc / Islands button); scene.js flies the camera
 │  │  ├─ theme.js          # Theme panel: palette + Auto/Light/Dark, saved as g_code-palette / g_code-mode
 │  │  └─ dom.js            # $(id)
@@ -99,7 +102,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider 0–3 (0 = paused). · 3D view (drag rotate, wheel zooms to the cursor, right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM). 573 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM). 623 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -246,6 +249,26 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   each. Land by civ: natural = woods (canopy blocks) / meadow / lakes; Type 0 farms + village; I town; II+ city on a road grid
   (taller and wider with civ, neon tops from III). ≤400 real trees per island. ~34k boxes, ~55 ms per street. Fog off on them;
   street `look.far` 3600. Viewer: `I`/`Shift+I`/`Esc` (`ui/sights.js` → scene.js `goToSight`, frames `reach × 1.9`).
+- **Airports and sea ports (2026-11-04):** both are laid out once per planet (like highways) and every street takes its
+  slice: `airportLand` / `portLand` (in streetGround, after addFields) turn the tiles into park cells with a `tex`
+  override (asphalt, concrete, rock; `noPlant`), so roads, traffic and crowd ignore them; `airportBoxes` / `portBoxes`
+  cut one cached box list to the street (`sliceToStreet`). Subway and elevated lines end at both fences
+  (`planLineSpan` ctx `airports`/`ports`); far land paints them with no strips. Save v22.
+  Airports: Type 0 and I only (`hasAirports`; Type II+ sky lanes would cross the approach). Fence 360 × 120 round a
+  900 m runway, between highways (8 tiles from an east-west deck, 35 from a north-south one), ≤ 30% reclaimed sea,
+  no city or mountain under it; planes land from the side with ≥ 120 tiles to the next highway on a 5° glide (London
+  City style) over a 245-tile corridor where buildings become 'approach zone' grass; no mountains within 400 tiles
+  of either end; ~35% of planets have one (the starting planet one). Planes: 6 gates, a runway movement every 60 s
+  (landings even slots), a scheduler gives each take-off the first odd slot whose pushback/taxi touches nobody
+  (`schedule(dir)`, footprints + 1 tile); 12° climb-out; remote stands and a freighter stay parked.
+  Ports: any civilized level (`hasPorts`). A straight quay on the planet-tile edge between 4 (east-west) or 6
+  (north-south) coast streets and the sea; yard one street deep (apron, container yard with 3 ship-to-shore cranes,
+  tank farm, ferry/cruise terminal), basin one street deep with 60 m breakwater arms; port waters (open sea out to 4
+  basin depths and a street past each end) are kept clear of islets, rowboats and sea cities (`isPortBasin` → oceanMode
+  'open'). ~12% of planets (long straight coasts with open sea round them are rare; the starting planet has two). Ships: 3 berths, one vessel each
+  per 18 min, each berth its own in/out lanes 36 tiles apart, a wide turn (R 18) ending 20 out (past the breakwaters),
+  crabbed alongside by 2 tugs; the last berth is mirrored so end berths swing away from their breakwater.
+  Cost: < 0.06 ms a frame; up to 131 extra draw calls (one InstancedMesh per model part) on streets near them.
 - **Seamless streets and horizon (2026-10-26):** a street is a 40×26 window onto one planet-wide layout (`streetFrame` in world.js:
   roads via `roadAt`/`roadLane`/`roadStart(index, 'x'|'y')`: blocks of 16, 32 or 64 tiles in a seeded shuffle of 48 roads per
   1600 tiles, the same on every planet (since 2026-10-30, save v14); every 8th road is a 4-lane main road (one tile wider each
