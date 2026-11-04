@@ -46,7 +46,7 @@ g_code/
 │  │  ├─ compass.js        # heading (0 N = −z, 90 E = +x), 16 point names, heading-tape marks
 │  │  ├─ fields.js         # crop fields (2×2…10×14) on rural park land of civilized streets; fieldBoxes = 3D crop per tile
 │  │  ├─ mountains.js      # horizon mountains: the planet's real ranges round a street as real 3D terrain out to the horizon under exponential haze
-│  │  ├─ islands.js        # floating island shapes; where they float over planets and in street skies; dressIsland, describeIsland
+│  │  ├─ islands.js        # floating island shapes over planets (islandVoxels, planetIslands); skyIslands.js = the wide street-sky islands: shape, ring placement, land by civilization, describeSkyIsland
 │  │  ├─ motion.js         # steps that take time (from, at, ticks, motion); paths.js = Dijkstra routes round buildings/water
 │  │  ├─ behaviour.js      # activities with phases: idle, walk (wade/swim/climb out, row), run+breath, fight, fly (takeoff/cruise/land)
 │  │  ├─ poses.js          # pitch, drop, twist and limb angles for each activity/step (3D figures)
@@ -240,11 +240,12 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   mountain feet. Sky: lanes level, walled where ground comes within `CLEARANCE` 3 (`highGround` grid, `canGoOn`):
   cars turn off before a wall; free flyers only on clear lines. Walking: `stepRise`, `CLIFF` 3, climb cost 0.5.
   Steep mountain streets break into pockets (accepted with tall mountains). Far land skips mountain cells.
-- **Sky islands (2026-11-01):** street sky islands are big (radius 15–30, top 48–96, 50–140 out), random (stretch, lobes, depth,
-  hills; buried cubes left out) and dressed by `dressIsland` from the street look (ground/park colours, planet rock, planet liquid,
-  sandy rims by the sea, alpine snow, the street's plants). Their materials ignore fog. ~50k instances and 0.2–0.35 s more per
-  street on lush worlds. Viewer: `I`/`Shift+I`/`Esc` or the Islands button (`ui/sights.js` request → scene.js `goToSight`, camera
-  flies 1.2 s, controls unlocked while away, layer limits back once home); `layer.sights` from street.js; streets only.
+- **Sky islands (2026-11-04, game/skyIslands.js):** 20× wider than before (radius 300–600 blocks), same depth and height
+  (top 48–96; raised over mountains via `terrainHeightAt` so the point clears them by 12). Gaps kept: 50–95 blocks from the city,
+  60–120 between neighbours, so only ~2–3 fit round a city. Built from 12-block cells (`CELL`): a rock column + a 1-block top
+  each. Land by civ: natural = woods (canopy blocks) / meadow / lakes; Type 0 farms + village; I town; II+ city on a road grid
+  (taller and wider with civ, neon tops from III). ≤400 real trees per island. ~34k boxes, ~55 ms per street. Fog off on them;
+  street `look.far` 3600. Viewer: `I`/`Shift+I`/`Esc` (`ui/sights.js` → scene.js `goToSight`, frames `reach × 1.9`).
 - **Seamless streets and horizon (2026-10-26):** a street is a 40×26 window onto one planet-wide layout (`streetFrame` in world.js:
   roads via `roadAt`/`roadLane`/`roadStart(index, 'x'|'y')`: blocks of 16, 32 or 64 tiles in a seeded shuffle of 48 roads per
   1600 tiles, the same on every planet (since 2026-10-30, save v14); every 8th road is a 4-lane main road (one tile wider each
