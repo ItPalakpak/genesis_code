@@ -68,6 +68,17 @@ export function groundLift(base, gx, gy, wrap = W * W) {
   return MOUNTAIN_HEIGHT * m ** 1.2 * (PEAK_FLOOR + (1 - PEAK_FLOOR) * crest);
 }
 
+// The horizon terrain's height at (x, z) blocks from the street's middle (the flat land plus groundLift), so sky
+// islands can keep clear of the mountains. Null when the street has no planet round it.
+export function terrainHeightAt(seed) {
+  const planet = planetOf(seed);
+  if (!planet) return null;
+  const { frame } = planet;
+  const cx = frame.gx0 + W / 2,
+    cy = frame.gy0 + H / 2;
+  return (x, z) => LAND_Y + groundLift(frame.base, cx + x, cy + z, frame.wrap);
+}
+
 // The ground's lift at the middle of planet-wide tile (tx, ty), kept per planet: roads ask for many tiles, often.
 const tileLifts = new Map();
 function tileLift(base, tx, ty, wrap) {

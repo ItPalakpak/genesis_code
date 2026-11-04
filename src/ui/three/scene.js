@@ -156,10 +156,10 @@ function goToSight(step) {
   // look at the island from the city's side, a little above it, far enough back to see it whole
   const target = new THREE.Vector3(isle.x, isle.y - isle.depth * 0.35, isle.z);
   const away = new THREE.Vector3(isle.x, 0, isle.z).normalize();
-  const reach = isle.radius * 3.4;
+  const reach = isle.reach * 1.9; // far enough back to see the whole island in the view
   const to = target.clone().addScaledVector(away, -reach * 0.9);
   to.y += reach * 0.45;
-  [controls.minDistance, controls.maxDistance, controls.maxPolarAngle] = [4, 1000, Math.PI];
+  [controls.minDistance, controls.maxDistance, controls.maxPolarAngle] = [4, 3000, Math.PI];
   flyTo(to, target);
   showSight(isle.label, `${isle.label}. I next, Shift+I back, Esc to the street.`);
 }

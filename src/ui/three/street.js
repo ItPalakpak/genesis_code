@@ -30,7 +30,7 @@ import {
   idleTurn,
 } from '../../game/figure.js';
 import { streetLook } from '../../game/streetLook.js';
-import { islandVoxels, skyIslands, dressIsland, describeIsland } from '../../game/islands.js';
+import { skyIslands, dressSkyIsland, describeSkyIsland } from '../../game/skyIslands.js';
 import { SOIL, tileVariant, lookOf } from '../../game/pixelPatterns.js';
 import { blockSet, addPlant } from './blocks.js';
 import { daylight } from './env.js';
@@ -43,7 +43,14 @@ import { highwayGroup } from './highway.js';
 import { horizonGroup } from './horizon.js';
 import { boxMeshes } from './rails.js';
 import { farLand, farKeep } from '../../game/farLand.js';
-import { horizonTerrain, streetLift, levelLots, streetRoadLift, roadHeightAt } from '../../game/mountains.js';
+import {
+  horizonTerrain,
+  terrainHeightAt,
+  streetLift,
+  levelLots,
+  streetRoadLift,
+  roadHeightAt,
+} from '../../game/mountains.js';
 import { parkingBoxes } from '../../game/parking.js';
 import { skyGroup } from './sky.js';
 import { elevatedLines, stationFootprints } from '../../game/elevated.js';
@@ -100,51 +107,46 @@ function addLandscape(blocks, seed, look, present) {
   }
 }
 
-// Floating islands far out in the sky, dressed for this street and its planet (game/islands.js dressIsland). They
-// are landmarks: the fog leaves them clear. Scenery: no pick, so clicks pass through to whatever is behind.
-// `sights` tells the island viewer (ui/sights.js) where each one hangs, how far down it reaches and what it is.
-function skyIslandGroup(seed, look) {
+// Floating islands far out in the sky, 20 times wider than they are deep, their land dressed for this street's
+// planet and civilization (game/skyIslands.js). They are landmarks: the fog leaves them clear. Scenery: no pick, so
+// clicks pass through to whatever is behind. `sights` tells the island viewer (ui/sights.js) where each one hangs,
+// how far it reaches and what it is.
+function skyIslandGroup(seed, look, civ, groundAt) {
   const blocks = blockSet();
   const m = new THREE.Matrix4();
-  const isles = skyIslands(seed, look.typeName || 'earthlike');
+  const isles = skyIslands(seed, look.typeName || 'earthlike', groundAt);
   const sights = [];
   for (const [i, isle] of isles.entries()) {
-    const voxels = islandVoxels(isle.seed, isle.radius);
-    const dressed = dressIsland(isle.seed, voxels, look);
-    const { cubes, plants } = dressed;
-    const depth = -Math.min(...voxels.map((c) => c.y));
-    sights.push({ ...isle, depth, label: describeIsland(i, isles.length, isle, voxels, dressed, look) });
-    for (const c of cubes)
+    const dressed = dressSkyIsland(isle, look, civ);
+    const depth = -Math.min(...isle.shape.cells.map((c) => c.bottom));
+    sights.push({
+      x: isle.x,
+      y: isle.y,
+      z: isle.z,
+      depth,
+      reach: isle.reach,
+      label: describeSkyIsland(i, isles.length, isle, dressed, look),
+    });
+    for (const b of dressed.boxes)
       blocks.add(
-        c.name,
-        c.colour,
-        c.variant,
-        m.makeTranslation(isle.x + c.x, isle.y + c.y, isle.z + c.z),
+        b.name,
+        b.colour,
+        b.variant,
+        m.makeScale(b.sx, b.sy, b.sz).setPosition(isle.x + b.x, isle.y + b.y, isle.z + b.z),
         null,
       );
-    for (const plant of plants) {
-      const cube = plant.giant
-        ? GIANT_CUBE
-        : PLANT_CUBE * plantLook(plant.kind, plant.seed).scale * (plant.size ?? 1);
-      const ground = isle.y + plant.y + 0.5; // the top face of the cube it stands on
+    for (const plant of dressed.plants) {
+      const cube = PLANT_CUBE * plantLook(plant.kind, plant.seed).scale * plant.size;
       const place = (x, y, z, mm) =>
         mm
           .makeScale(cube, cube, cube)
-          .setPosition(isle.x + plant.x + x * cube, ground + (y + 0.5) * cube, isle.z + plant.z + z * cube);
-      addPlant(blocks, plant.kind, plant.seed, place, null, plant.giant);
+          .setPosition(
+            isle.x + plant.x + x * cube,
+            isle.y + plant.y + (y + 0.5) * cube,
+            isle.z + plant.z + z * cube,
+          );
+      addPlant(blocks, plant.kind, plant.seed, place, null);
     }
-    for (const c of dressed.crop)
-      for (const b of fieldBoxes(c.crop, `${isle.seed}:f${c.x},${c.z}`, look.water)) {
-        const along = c.cropDir === 'x';
-        const [bx, bz] = along ? [b.u, b.v] : [b.v, b.u];
-        const [sx, sz] = along ? [b.wu, b.wv] : [b.wv, b.wu];
-        m.makeScale(sx, b.h, sz).setPosition(
-          isle.x + c.x - 0.5 + bx,
-          isle.y + c.y + 0.5 + b.y + b.h / 2,
-          isle.z + c.z - 0.5 + bz,
-        );
-        blocks.add(b.mat, b.c, 0, m, null);
-      }
   }
   const group = blocks.build();
   group.traverse((o) => {
@@ -670,7 +672,7 @@ export function buildStreet(view, seed, { around: listAround = () => [], civ = 0
   // the land out to the horizon, the planet's mountains rising from it
   const terrain = horizonTerrain(view.seed, look);
   if (terrain) far.add(terrainMesh(terrain));
-  const islands = skyIslandGroup(seed, look);
+  const islands = skyIslandGroup(seed, look, civ, terrainHeightAt(view.seed));
   world.add(
     far,
     daylight(),
@@ -706,7 +708,7 @@ export function buildStreet(view, seed, { around: listAround = () => [], civ = 0
       // air that thickens with distance, like real haze: ~14% at the drawn streets' edge, half at 300 tiles, sky
       // colour by ~800, before the terrain's edge (game/mountains.js TERRAIN.outer 1100, the camera up to 90 out)
       haze: 0.0028,
-      far: 1200,
+      far: 3600, // the wide sky islands hang up to ~2000 out, and the island viewer looks across them
       // up with the ground at the middle of the map, where the hero arrives (a mountain street's terraces)
       camera: [0, 26 + rise, 30],
       target: [0, 2 + rise, 0],
