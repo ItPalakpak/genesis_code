@@ -54,6 +54,7 @@ import {
 import { parkingBoxes } from '../../game/parking.js';
 import { airportBoxes } from '../../game/airports.js';
 import { airTrafficGroup } from './airTraffic.js';
+import { portBoxes } from '../../game/ports.js';
 import { skyGroup } from './sky.js';
 import { elevatedLines, stationFootprints } from '../../game/elevated.js';
 
@@ -433,6 +434,7 @@ function addStreet(blocks, view, seed, civ, live = false, open = new Set()) {
   addRoadBoxes(onGround, roads.boxes, rows);
   addRoadBoxes(onGround, parkingBoxes(view.g, mapSeed), rows); // car park bay lines
   addRoadBoxes(onGround, airportBoxes(mapSeed, civ, rows), rows); // runway paint, lights, terminal, tower, hangars
+  addRoadBoxes(onGround, portBoxes(mapSeed, civ, rows), rows); // cranes, containers, tanks, terminal, lighthouse
   addIntersectionCurves(onGround, view.g, civ);
   const blockedPlants = stations.size ? new Set([...open, ...stations.keys()]) : open;
   addFeatures(onGround, view, seed, look, addPlants(onGround, view, seed, look, blockedPlants));

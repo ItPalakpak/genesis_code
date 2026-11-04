@@ -23,6 +23,7 @@ import { roadKind } from './roads.js';
 import { LINE_COLOURS, SUBWAY_PERIOD, ELEVATED_EVERY, ELEVATED_AT } from './subway.js';
 import { planLineSpan, streetSea, trackPose } from './coastalLine.js';
 import { hasAirports } from './airports.js';
+import { hasPorts } from './ports.js';
 
 export const ELEVATED_FROM = 1; // Type I: a planetary civilization builds over its roads
 export const ELEVATED_TRAIN = { cars: 3, carLen: 2.6, gap: 0.1, height: 0.95, width: 0.8 };
@@ -117,6 +118,7 @@ export function elevatedLines(g, seed, civ) {
     const span = planLineSpan({
       g,
       airports: hasAirports(civ), // lines end at an airport's fence
+      ports: hasPorts(civ), // and at a port's
       rows,
       frame,
       axis,

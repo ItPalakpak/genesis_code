@@ -1,22 +1,24 @@
 // Sea ports: a civilized planet's harbours, on the coast of its cities. A port is laid out once for the whole planet
 // (like the airports and highways; 1 tile = 3 m): a straight quay along the edge between a row of coast streets and
-// the open sea streets beside them, long enough for real ships (a container ship is about 70 tiles long). The land
-// side is the port's yard (cranes, containers, tanks, terminals), the sea side its basin, with open sea beyond for
-// ships to come and go. The layout depends on the planet alone, so every street agrees; a natural planet, or one
+// the open sea streets beside them, long enough for three berths (a feeder container ship is about 50 tiles long).
+// The land side is the port's yard (cranes, containers, tanks, terminals), the sea side its basin, with open sea
+// straight out for five streets so ships can come and go. The layout depends on the planet alone, so every street agrees; a natural planet, or one
 // whose seas are lava, acid or ice, has none. Nothing here is saved.
-import { W, H, NAMES, roadStart, MAIN_WIDTH, planetCityClusters } from './world.js';
+import { W, H, NAMES, hs, roadStart, MAIN_WIDTH, planetCityClusters, streetFrame } from './world.js';
 import { EVERY } from './highways.js';
 import { getPlanetSea } from './coastalLine.js';
 import { PLANET_SIZES, planetSize } from './planetTypes.js';
-import { PLANET_W, PLANET_H, planetAirports } from './airports.js';
+import { PLANET_W, PLANET_H, planetAirports, sliceToStreet } from './airports.js';
 
-// Streets along the quay: 3 side by side when it runs east-west (360 m), 4 when it runs north-south (312 m).
-export const QUAY_STREETS = { ew: 3, ns: 4 };
+// Streets along the quay: 4 side by side when it runs east-west (480 m), 6 when it runs north-south (468 m).
+export const QUAY_STREETS = { ew: 4, ns: 6 };
+const SEA_OUT = 5; // streets of open sea straight out from the quay, under the shipping lanes
+export const LANES = [0.3, 0.7]; // the inbound and outbound lanes, as shares of the quay's length
 // Which way the sea lies from the land, as planet-tile steps.
 const SEAWARD = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] };
 const COAST_LAND = new Set([NAMES.sand, NAMES.forest, NAMES.hills]);
 const HIGHWAY_CLEAR = 8; // tiles from a highway deck, as for airports
-const CITY_NEAR = 1; // planet tiles: a port is in a city or right beside one
+const CITY_NEAR = 2; // planet tiles: a port serves a city at most this far away
 const mod = (v, n) => ((v % n) + n) % n;
 // Whether two rectangles of planet-wide tiles overlap, the globe wrapping east-west.
 const overlaps = (a, b) =>
@@ -87,6 +89,11 @@ export function planetPorts(base) {
           ok = isLand(lx, ly) && isWater(lx + dx, ly + dy) && isWater(lx + 2 * dx, ly + 2 * dy);
           if (nearCity(lx, ly)) city++;
         }
+        // the shipping lanes run straight out to sea over open water
+        for (const share of LANES) {
+          const i = Math.floor(streets * share);
+          for (let k = 1; k <= SEA_OUT && ok; k++) ok = isWater(px + sx * i + dx * k, py + sy * i + dy * k);
+        }
         if (!ok || !city) continue;
         const shape = portShape(px, py, facing, streets);
         if (shape.gy < 0 || shape.gy + shape.h > PLANET_H || !clearOfHighways(shape)) continue;
@@ -117,4 +124,236 @@ export function portAt(base, gx, gy) {
   return (
     planetPorts(base).find((p) => gy >= p.gy && gy < p.gy + p.h && mod(gx - p.gx, PLANET_W) < p.w) ?? null
   );
+}
+
+// Every civilized planet with a port uses it, from Type 0 up (ships still carry the freight).
+export const hasPorts = (civ) => civ !== null && civ !== undefined;
+// How deep the yard and the basin are: one street (26 tiles from a quay that runs east-west, 40 north-south).
+export const portDepth = (p) => (p.along === 'ew' ? H : W);
+
+// A point of a port in its own frame: `a` along the quay from its west or north end, `d` out from the quay
+// (negative on land, positive over the basin). Continuous planet-wide coordinates both ways.
+export function toPort(p, gx, gy) {
+  const x = p.gx + mod(gx - p.gx + PLANET_W / 2, PLANET_W) - PLANET_W / 2; // gx unwrapped near the port
+  if (p.along === 'ew') return { a: x - p.gx, d: p.facing === 'S' ? gy - p.quay : p.quay - gy };
+  return { a: gy - p.gy, d: p.facing === 'E' ? x - p.quay : p.quay - x };
+}
+export function fromPort(p, a, d) {
+  if (p.along === 'ew') return { gx: p.gx + a, gy: p.facing === 'S' ? p.quay + d : p.quay - d };
+  return { gx: p.facing === 'E' ? p.quay + d : p.quay - d, gy: p.gy + a };
+}
+
+// The port's plan along its quay (tiles from the start) and out from it: three berths, each with its own yard
+// behind the 12-tile quay apron: containers with their cranes, a tank farm for the tanker, a ferry and cruise
+// terminal. A rock breakwater closes each end of the basin.
+export function portLayout(p) {
+  const L = p.length;
+  return {
+    apron: 12,
+    breakwater: 2,
+    berths: [
+      { kind: 'container', a: [3, 53] },
+      { kind: 'tanker', a: [56, 102] },
+      { kind: 'cruise', a: [105, L - 3] },
+    ],
+    yard: { container: [0, 55], tanks: [55, 104], terminal: [104, L] },
+  };
+}
+
+// What covers tile (a, d) of a port (d < 0 on land): 'quay', 'container yard', 'tank farm', 'ferry terminal',
+// 'breakwater' or 'harbour' (the basin's water).
+export function portPart(p, a, d) {
+  const plan = portLayout(p);
+  if (d >= 0) return a < plan.breakwater || a >= p.length - plan.breakwater ? 'breakwater' : 'harbour';
+  if (d >= -plan.apron) return 'quay';
+  if (a < plan.yard.container[1]) return 'container yard';
+  if (a < plan.yard.tanks[1]) return 'tank farm';
+  return 'ferry terminal';
+}
+
+const LAND_CELLS = {
+  quay: { tex: 'stone', c: '#b4b0a6' },
+  'container yard': { tex: NAMES.road, c: '#5a5a60' },
+  'tank farm': { tex: 'stone', c: '#a8a49a' },
+  'ferry terminal': { tex: 'stone', c: '#bcb8ae' },
+};
+
+// A street's ground with its slice of any port laid over it: the yard's paving on land (park tiles drawn as
+// paving, where nothing grows, as at airports) and open water in the basin, whatever the coast was before.
+export function portLand(g, seed, civ, look) {
+  if (!hasPorts(civ)) return g;
+  const frame = streetFrame(seed);
+  if (!frame.wrap) return g;
+  const rows = g.length / W;
+  const near = planetPorts(frame.base).filter(
+    (p) =>
+      frame.gy0 < p.gy + p.h &&
+      frame.gy0 + rows > p.gy &&
+      (mod(frame.gx0 - p.gx, PLANET_W) < p.w || mod(p.gx - frame.gx0, PLANET_W) < W),
+  );
+  if (!near.length) return g;
+  return g.map((cell, i) => {
+    const gx = frame.gx0 + (i % W),
+      gy = frame.gy0 + Math.floor(i / W);
+    const p = near.find((q) => gy >= q.gy && gy < q.gy + q.h && mod(gx - q.gx, PLANET_W) < q.w);
+    if (!p) return cell;
+    const { a, d } = toPort(p, gx + 0.5, gy + 0.5);
+    const part = portPart(p, Math.floor(a), Math.floor(d));
+    if (part === 'harbour') return { n: NAMES.water, c: look.water, label: 'harbour', port: part };
+    if (part === 'breakwater')
+      return {
+        n: NAMES.grass,
+        tex: NAMES.mtn,
+        c: look.rock,
+        label: part,
+        port: part,
+        noPlant: true,
+        noTree: true,
+        noFeature: true,
+      };
+    return {
+      n: NAMES.grass,
+      ...LAND_CELLS[part],
+      label: part,
+      port: part,
+      noPlant: true,
+      noTree: true,
+      noFeature: true,
+    };
+  });
+}
+
+// The colour of a port's yard at planet-wide tile (gx, gy), or null (also over its basin): for the far land.
+export function portColourAt(base, gx, gy) {
+  const p = portAt(base, gx, gy);
+  if (!p) return null;
+  const { a, d } = toPort(p, gx, gy);
+  return LAND_CELLS[portPart(p, Math.floor(a), Math.floor(d))]?.c ?? null;
+}
+
+// Whether the street at planet tile (px, py) is one of a port's basin streets (its sea is open water, never a
+// floating or underwater city).
+export function isPortBasin(base, px, py) {
+  return planetPorts(base).some((p) => {
+    const { d } = toPort(p, px * W + W / 2, py * H + H / 2);
+    return d > 0 && portAt(base, px * W + 1, py * H + 1) === p;
+  });
+}
+
+const COLOURS = {
+  crane: '#d23a2a',
+  craneWhite: '#f2f2ee',
+  tank: '#eceae4',
+  pipe: '#8e959c',
+  shed: '#9aa3ab',
+  roof: '#7d868f',
+  glass: '#7fb8d8',
+  bollard: '#2a2d33',
+  fender: '#16181c',
+  post: '#6a7078',
+  lighthouse: '#f4f1e8',
+  band: '#c0392b',
+};
+const CONTAINERS = ['#c0392b', '#2e6fb5', '#2f8a4c', '#e8b030', '#7a4a9a', '#d9822b', '#8a8a90', '#1a2a4a'];
+
+// Everything standing in a port, as boxes in its own frame: { a, d, la, ld, y, h, mat, c } (middle a, d; la along
+// the quay, ld out from it; y up from the ground, in blocks). Cached per port.
+const fittingsCache = new Map();
+function portFittings(p, base) {
+  const key = `${base}#port${p.id}`;
+  if (fittingsCache.has(key)) return fittingsCache.get(key);
+  const plan = portLayout(p);
+  const D = portDepth(p);
+  const out = [];
+  const box = (a0, a1, d0, d1, y, h, mat, c) =>
+    out.push({ a: (a0 + a1) / 2, d: (d0 + d1) / 2, la: a1 - a0, ld: d1 - d0, y, h, mat, c });
+  const pick = (salt, list) => list[hs(key + salt) % list.length];
+  // quay edge: fenders on its face, bollards every 6 tiles, the crane rails
+  box(0, p.length, -0.05, 0.12, -0.6, 0.6, 'plain', COLOURS.fender);
+  for (let a = 3; a < p.length - 2; a += 6)
+    box(a - 0.15, a + 0.15, -0.6, -0.3, 0, 0.25, 'metal', COLOURS.bollard);
+  for (const d of [-2, -11])
+    box(0, plan.yard.container[1], d - 0.05, d + 0.05, 0, 0.03, 'metal', COLOURS.pipe);
+  // ship-to-shore cranes over the container berth: four legs on the rails, the boom out over the water
+  for (const a of [12, 28, 44]) {
+    for (const [da, dd] of [
+      [-3, -2],
+      [3, -2],
+      [-3, -11],
+      [3, -11],
+    ])
+      box(a + da - 0.3, a + da + 0.3, dd - 0.3, dd + 0.3, 0, 11, 'metal', COLOURS.crane);
+    box(a - 3.3, a + 3.3, -11.3, -1.7, 10, 1, 'metal', COLOURS.crane); // the portal beam
+    box(a - 0.8, a + 0.8, -15, 16, 13, 0.9, 'metal', COLOURS.craneWhite); // boom and back-reach
+    box(a - 1.6, a + 1.6, -14, -10, 13.9, 1.4, 'metal', COLOURS.crane); // machinery house
+    box(a - 0.5, a + 0.5, 6, 7.2, 12.2, 0.8, 'metal', COLOURS.bollard); // the trolley
+  }
+  // container stacks: 20-foot boxes (2 tiles by 0.8), one to four high, in rows behind the cranes
+  for (let a = 2; a + 2 <= plan.yard.container[1] - 2; a += 2.3)
+    for (let row = 0; row < 7; row++) {
+      const d = -14 - row * 0.95;
+      const tiers = 1 + (hs(`${key}:stack${a.toFixed(1)},${row}`) % 4);
+      for (let t = 0; t < tiers; t++)
+        box(a, a + 2, d - 0.8, d, t * 0.87, 0.85, 'metal', pick(`:c${a.toFixed(1)},${row},${t}`, CONTAINERS));
+    }
+  box(3, plan.yard.container[1] - 3, -D + 1, -D + 6, 0, 4, 'metal', COLOURS.shed); // the warehouse at the back
+  box(2.6, plan.yard.container[1] - 2.6, -D + 0.6, -D + 6.4, 4, 0.3, 'metal', COLOURS.roof);
+  // tank farm: four tanks in a bund, a pipe rack to the tanker's berth with its loading arms
+  const [t0, t1] = plan.yard.tanks;
+  const back = -12 - Math.min(14, D - 14);
+  for (let i = 0; i < 4; i++) {
+    const a = t0 + 6 + i * ((t1 - t0 - 12) / 3);
+    box(a - 4, a + 4, back - 4, back + 4, 0, 5, 'plaster', COLOURS.tank);
+  }
+  box(t0 + 1, t1 - 1, back - 5, back - 4.7, 0, 0.5, 'stone', '#9c968a');
+  box(t0 + 2, t1 - 2, -8.5, -7.5, 1, 0.3, 'metal', COLOURS.pipe);
+  for (const a of [t0 + 15, t0 + 23, t0 + 31])
+    box(a - 0.2, a + 0.2, -1.5, -0.8, 0, 2.5, 'metal', COLOURS.pipe);
+  // ferry and cruise terminal: glass hall, roof, a raised gangway out to the quay
+  const [c0, c1] = plan.yard.terminal;
+  box(c0 + 4, c1 - 6, -20, -13, 0, 4, 'glass', COLOURS.glass);
+  box(c0 + 3.5, c1 - 5.5, -20.5, -12.5, 4, 0.3, 'metal', COLOURS.roof);
+  box(c0 + 20, c0 + 21.4, -13, -1, 2, 0.8, 'metal', COLOURS.shed);
+  // a lighthouse on one breakwater's tip, a green light on the other's
+  const tip = D - 1;
+  const lightA = p.length - 1;
+  box(lightA - 0.6, lightA + 0.6, tip - 0.6, tip + 0.6, 0, 6, 'plaster', COLOURS.lighthouse);
+  box(lightA - 0.62, lightA + 0.62, tip - 0.62, tip + 0.62, 3, 0.8, 'plaster', COLOURS.band);
+  box(lightA - 0.4, lightA + 0.4, tip - 0.4, tip + 0.4, 6, 0.6, 'glow', '#fff2c0');
+  box(0.7, 1.3, tip - 0.3, tip + 0.3, 0, 2, 'metal', COLOURS.post);
+  box(0.6, 1.4, tip - 0.4, tip + 0.4, 2, 0.4, 'glow', '#3fe07a');
+  // the fence along the landward edge
+  for (const y of [0.4, 0.75]) box(0, p.length, -D + 0.1, -D + 0.2, y, 0.03, 'metal', COLOURS.post);
+  for (let a = 0.15; a < p.length; a += 5)
+    box(a - 0.05, a + 0.05, -D + 0.1, -D + 0.2, 0, 0.8, 'metal', COLOURS.post);
+  fittingsCache.set(key, out);
+  return out;
+}
+
+// A street's slice of the ports round it, cut at its edges, in the roads.js box format.
+export function portBoxes(seed, civ, rows = H) {
+  if (!hasPorts(civ)) return [];
+  const frame = streetFrame(seed);
+  if (!frame.wrap) return [];
+  const boxes = [];
+  for (const p of planetPorts(frame.base)) {
+    const ox = mod(p.gx - frame.gx0 + PLANET_W / 2, PLANET_W) - PLANET_W / 2,
+      oz = p.gy - frame.gy0;
+    if (ox > W || ox + p.w < 0 || oz > rows || oz + p.h < 0) continue;
+    for (const b of portFittings(p, frame.base)) {
+      const { gx, gy } = fromPort(p, b.a, b.d);
+      const ew = p.along === 'ew';
+      boxes.push({
+        x: ox + (gx - p.gx), // street tiles east of the street's corner (fromPort's gx is unwrapped)
+        z: gy - frame.gy0,
+        w: ew ? b.la : b.ld,
+        d: ew ? b.ld : b.la,
+        y: b.y,
+        h: b.h,
+        mat: b.mat,
+        c: b.c,
+      });
+    }
+  }
+  return sliceToStreet(boxes, rows);
 }
