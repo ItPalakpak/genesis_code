@@ -285,8 +285,14 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - **Subway (2026-10-26):** `game/subway.js`, civilized streets only. Lines under every 2nd north-south road and every 3rd east-west road
   (planet-wide, so they run on into neighbours); north-south one level down (floor −1.6), east-west below (−3.3): everything is under
   y = 0, the bottom of the ground columns, so nothing shows from above. Stations every 24/30 tiles, centred mid-block; openings
-  (stairs + up to 2 glass skylights per side) only on park/coast tiles beside the platform: those tiles' ground columns, plants and
-  park features are left out (`open` in street.js). East-west shafts never pass through a north-south box. Trains follow one
+  (an entrance + up to 2 glass skylights per side) only on park/coast tiles beside the platform: those tiles' ground columns, plants and
+  park features are left out (`open` in street.js). East-west shafts never pass through a north-south box.
+  Entrances (2026-11-04, Rex's photo of a ~75° one-tile stair): 4 opened tiles in the platform row (`ENTRANCE_LEN`, as near the
+  station end as fits, `e.from`), glass canopy, low walls, lit sign post; 30° stairs (`STAIR_ANGLE`, `entranceFlights`) to a
+  ticket hall (`HALL`, floor 0.1–1.4, inside the ground columns, under the entrance row + road, 6 tiles) with fare gates and
+  ticket machines; then stairs + an up escalator at 30° to the platform (roof cut over it, concrete shaft on east-west lines).
+  Platforms: tiled walls with a line-colour band, name signs, lights, benches, centre pillars. Only ~38% of stations find
+  4 open tiles in a row (rest: skylights, no entrance). Characters still walk over opened tiles (not obstacles). Trains follow one
   timetable from planet-wide places (7 s run, 5 s dwell, cosine start/stop) on the street's live clock. Underground view (`ui/underground.js`):
   `layer.underground(on)` makes every material not under a `keepSolid` group faint (opacity 0.07, no depth write) and lifts the tunnel roofs.
 - **Elevated railways (2026-10-26):** `game/elevated.js`, Type I+ only, on the roads the subway leaves out (odd north-south roads:
