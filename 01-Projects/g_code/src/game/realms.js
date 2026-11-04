@@ -11,7 +11,7 @@ import { portLand, isPortBasin, hasPorts } from './ports.js';
 import { trimRoadStubs } from './roads.js';
 import { addCarParks } from './parking.js';
 import { addFields } from './fields.js';
-import { clearSpot } from './obstacles.js';
+import { clearSpot, settle } from './obstacles.js';
 import { withPeaks } from './space.js';
 import { climbLimits } from './mountains.js';
 import { streetLook, dressStreet, seaField, wildStreet, tagLiquid } from './streetLook.js';
@@ -192,6 +192,7 @@ export function buildView(world, root, path) {
     npc.home = view.name;
     npc.id = `${key}#${i}`; // stable across reloads: the story chronicle remembers characters by id
   });
+  settle(view); // nobody on a runway or in a harbour basin
   return view;
 }
 

@@ -42,6 +42,17 @@ function flipUnderground() {
 // The Islands button: start the island viewer, or end it when it is on.
 const flipSights = () => askSight(sightShown() ? 0 : 1);
 
+// A step by the controlled character. A refusal worth telling (private ground at an airport or port) goes to the
+// log, at most once every few seconds so a held key does not fill it.
+let toldAt = -Infinity;
+function walk(dx, dy) {
+  const note = move(dx, dy);
+  if (note && performance.now() - toldAt > 4000) {
+    toldAt = performance.now();
+    report(note);
+  }
+}
+
 export function bindInput({ isTyping }) {
   const canvas = $('c');
   canvas.addEventListener('mousemove', (e) => {
@@ -68,7 +79,7 @@ export function bindInput({ isTyping }) {
     const key = e.key.toLowerCase();
     const step = KEY_MOVES[key];
     if (step) {
-      move(...step);
+      walk(...step);
       e.preventDefault();
     } else if (key === 'z') act(zoomIn)();
     else if (key === 'x') act(zoomOut)();
@@ -84,7 +95,7 @@ export function bindInput({ isTyping }) {
   });
 
   document.querySelectorAll('.pad button').forEach((b) => {
-    b.onclick = () => move(...b.dataset.d.split(',').map(Number));
+    b.onclick = () => walk(...b.dataset.d.split(',').map(Number));
   });
   $('crumb').addEventListener('click', (e) => {
     const link = e.target.closest('[data-depth]');

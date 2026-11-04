@@ -241,11 +241,13 @@ export function portLand(g, seed, civ, look) {
         const { a, d } = toPort(r, gx + 0.5, gy + 0.5);
         return inWaters(r, a, d);
       });
-      return q ? { n: NAMES.water, c: look.water, label: 'harbour', port: 'waters' } : cell;
+      return q ? { n: NAMES.water, c: look.water, label: 'harbour', port: 'waters', private: true } : cell;
     }
     const { a, d } = toPort(p, gx + 0.5, gy + 0.5);
     const part = portPart(p, Math.floor(a), Math.floor(d));
-    if (part === 'harbour') return { n: NAMES.water, c: look.water, label: 'harbour', port: part };
+    // nobody swims in the shipping lanes; only the ferry terminal is open to the public
+    if (part === 'harbour')
+      return { n: NAMES.water, c: look.water, label: 'harbour', port: part, private: true };
     if (part === 'breakwater')
       return {
         n: NAMES.grass,
@@ -253,6 +255,7 @@ export function portLand(g, seed, civ, look) {
         c: look.rock,
         label: part,
         port: part,
+        private: true,
         noPlant: true,
         noTree: true,
         noFeature: true,
@@ -262,6 +265,7 @@ export function portLand(g, seed, civ, look) {
       ...LAND_CELLS[part],
       label: part,
       port: part,
+      private: part !== 'ferry terminal',
       noPlant: true,
       noTree: true,
       noFeature: true,
@@ -370,6 +374,16 @@ function portFittings(p, base) {
   box(lightA - 0.4, lightA + 0.4, tip - 0.4, tip + 0.4, 6, 0.6, 'glow', '#fff2c0');
   box(0.7, 1.3, tip - 0.3, tip + 0.3, 0, 2, 'metal', COLOURS.post);
   box(0.6, 1.4, tip - 0.4, tip + 0.4, 2, 0.4, 'glow', '#3fe07a');
+  // dock workers on the quay at each berth and in the container yard: the only people allowed on the docks
+  const worker = (a, d) => {
+    box(a - 0.07, a + 0.07, d - 0.11, d + 0.11, 0, 0.3, 'plain', '#2a3040'); // legs
+    box(a - 0.09, a + 0.09, d - 0.14, d + 0.14, 0.3, 0.22, 'plain', '#ff8a1a'); // hi-vis vest
+    box(a - 0.07, a + 0.07, d - 0.07, d + 0.07, 0.52, 0.06, 'plain', '#e8c8a8'); // face
+    box(a - 0.08, a + 0.08, d - 0.08, d + 0.08, 0.58, 0.05, 'plain', '#f4f1e8'); // helmet
+  };
+  for (const b of plan.berths)
+    for (const a of [b.a[0] + 4, (b.a[0] + b.a[1]) / 2, b.a[1] - 4]) worker(a, -1.4);
+  for (const a of [6, 20, 34]) worker(a, -13);
   // the fence along the landward edge
   for (const y of [0.4, 0.75]) box(0, p.length, -D + 0.1, -D + 0.2, y, 0.03, 'metal', COLOURS.post);
   for (let a = 0.15; a < p.length; a += 5)

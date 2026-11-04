@@ -219,6 +219,9 @@ export function airportPart(u, v) {
   return 'airfield';
 }
 
+// Where the public may go: into the terminal and the car park. Everything else inside the fence is airside.
+const PUBLIC_PARTS = new Set(['terminal', 'parking']);
+
 // How each part's tiles look: park tiles (so the road, traffic and crowd systems leave them alone, as they do the
 // stairs up a mountain) where nothing grows, drawn with `tex` instead of grass where they are paved.
 const PART_CELLS = {
@@ -265,6 +268,7 @@ export function airportLand(g, seed, civ) {
       n: NAMES.grass,
       ...PART_CELLS[part],
       airport: part,
+      private: !PUBLIC_PARTS.has(part), // airside: authorized personnel only (game/obstacles.js)
       noPlant: true,
       noTree: true,
       noFeature: true,

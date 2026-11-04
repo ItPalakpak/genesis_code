@@ -216,6 +216,7 @@ function characterEntries(world, hero) {
     const { root, path } = parseKey(key);
     if (isErased(world, root, path)) continue;
     for (const c of view.npcs) {
+      if (c.away) continue; // not on the map: a street closed to them (obstacles.js settle)
       const faction = c.f < 0 ? 'Independent' : view.fac[c.f].n;
       out.push({
         type: 'Character',

@@ -43,7 +43,19 @@ export const PLANES = {
   },
 };
 // Ground vehicles round a parked plane: [length, width, height] in tiles/blocks.
-export const SERVICE = { tug: [1.6, 0.8, 0.5], fuel: [3, 0.9, 1], bags: [3.4, 0.5, 0.45] };
+export const SERVICE = {
+  tug: [1.6, 0.8, 0.5],
+  fuel: [3, 0.9, 1],
+  bags: [3.4, 0.5, 0.45],
+  crew: [0.25, 0.3, 0.58],
+};
+// Ground crew in hi-vis vests and white helmets: the only people allowed airside (game/obstacles.js).
+export const CREW_PARTS = [
+  { x: 0, y: 0.15, z: 0, l: 0.14, h: 0.3, w: 0.22, c: '#2a3040' }, // legs
+  { x: 0, y: 0.4, z: 0, l: 0.18, h: 0.22, w: 0.28, c: '#ff8a1a' }, // vest
+  { x: 0, y: 0.53, z: 0, l: 0.12, h: 0.06, w: 0.12, c: '#e8c8a8' }, // face
+  { x: 0, y: 0.56, z: 0, l: 0.15, h: 0.04, w: 0.15, c: '#f4f1e8' }, // helmet
+];
 export const LIVERIES = ['#d23a2a', '#2e6fb5', '#2f8a4c', '#e8b030', '#7a4a9a', '#1a2a4a', '#d9822b'];
 
 export const SLOT = 60; // seconds between runway movements
@@ -351,6 +363,8 @@ export function airportTraffic(a, base, t) {
       at('fuel', pose.u + span * 0.3, pose.v + len * 0.05);
       at('bags', pose.u - body - 1, pose.v - len * 0.2);
       at('tug', pose.u, pose.v + len / 2 + 1.2);
+      at('crew', pose.u + 1, pose.v + len / 2 - 1, -Math.PI / 2); // at the nose, by the headset point
+      at('crew', pose.u - body - 2, pose.v - len * 0.25); // loading the bags
     }
     if (l?.back) {
       const nose = len / 2 + 0.9; // the tug pushing at the nose
@@ -360,6 +374,9 @@ export function airportTraffic(a, base, t) {
         pose.v + Math.sin(pose.heading) * nose,
         pose.heading + Math.PI,
       );
+      // a wing walker by the wing tip, watching the clearance
+      const [c, s] = [Math.cos(pose.heading), Math.sin(pose.heading)];
+      at('crew', pose.u - s * (span / 2 + 1), pose.v + c * (span / 2 + 1), pose.heading);
     }
     const { u, v, y, heading, pitch } = pose;
     out.push({ kind: p.kind, u, v, y, heading, pitch, livery, phase });
@@ -382,6 +399,7 @@ const WHITE = '#f1f1ee',
   DARK = '#2a3644',
   GEAR = '#3a3f48';
 export function vehicleParts(kind) {
+  if (kind === 'crew') return CREW_PARTS;
   if (SERVICE[kind]) {
     const [l, w, h] = SERVICE[kind];
     const c = { tug: '#e8b030', fuel: '#f4f1e8', bags: '#8e959c' }[kind];

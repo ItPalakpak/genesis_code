@@ -11,7 +11,8 @@ const LOW = new Set(['bush', 'cactus']); // fill their tile at people's height, 
 const cache = new WeakMap(); // per street map: { all, low } sets of blocked tile indices
 const NONE = { all: new Set(), low: new Set() };
 
-// Tiles nobody walks onto (trees, bushes, cacti, fountains, lava and acid).
+// Tiles nobody walks onto (trees, bushes, cacti, fountains, lava and acid, and the private premises of airports and
+// ports: game/airports.js, game/ports.js).
 export const obstacles = (view) => solidOf(view).all;
 // The ones that reach a tile's edges at people's height (bushes, cacti, fountains): passers-by on the sidewalk strip
 // at a tile's edge keep clear of these, while a tree's trunk stands in the middle under a high canopy.
@@ -41,6 +42,7 @@ function solidOf(view) {
     if (SOLID_FEATURES.has(f.kind)) for (const set of [all, low]) set.add(f.y * W + f.x);
   for (const set of [all, low]) for (const i of set) if (view.g[i].n !== NAMES.grass) set.delete(i); // park only
   view.g.forEach((cell, i) => UNSAFE_LIQUIDS.has(liquidOf(cell)) && all.add(i)); // nobody wades into lava or acid
+  view.g.forEach((cell, i) => cell.private && all.add(i)); // airside and port premises: authorized personnel only
   const sets = { all, low };
   cache.set(view.g, sets);
   return sets;
@@ -61,4 +63,15 @@ export function clearSpot(view, x, y) {
         if (!solid.has(ny * W + nx)) return { x: nx, y: ny };
       }
   return { x, y };
+}
+
+// Puts a street's characters off the private premises of airports and ports: anyone standing there moves to the
+// nearest free tile, and where the whole street is closed to them (a runway, a harbour basin) they are `away`:
+// kept, so saves still match them, but not drawn and not moving until the street opens to them again.
+export function settle(view) {
+  const closed = (c) => view.g[c.y * W + c.x]?.private;
+  for (const c of view.npcs) {
+    if (closed(c)) Object.assign(c, clearSpot(view, c.x, c.y));
+    c.away = Boolean(closed(c));
+  }
 }

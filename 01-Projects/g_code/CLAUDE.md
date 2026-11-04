@@ -102,7 +102,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider 0–3 (0 = paused). · 3D view (drag rotate, wheel zooms to the cursor, right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM). 625 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM). 633 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -271,6 +271,14 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   per 18 min, each berth its own in/out lanes 36 tiles apart, a wide turn (R 18) ending 20 out (past the breakwaters),
   crabbed alongside by 2 tugs; the last berth is mirrored so end berths swing away from their breakwater.
   Cost: < 0.06 ms a frame; up to 131 extra draw calls (one InstancedMesh per model part) on streets near them.
+  Private premises (2026-11-04, Rex's screenshot of crowds on a runway): cells inside fences carry `private` (all but
+  the airport terminal and car park and the port's ferry terminal; harbour and port waters too). `obstacles()` blocks
+  them (walking, paths, landing flyers, starting spots), the sidewalk crowd keeps off them (crowd.js walkable/segment),
+  the hero gets `PRIVATE_NOTE` (shown at most every 4 s). `settle(view)` (buildView and restore) moves characters
+  off private tiles, or marks them `away` where a street is all private (runway band, basin): kept in `view.npcs` so
+  saves match, skipped by `characters()`, the sim, neighbour figures and search. Not saved. Authorized personnel:
+  ground crew (`crew`, at parked planes and a wing walker at pushback) and dock workers (static, in portFittings).
+  The hero is still placed on private ground when arriving on an all-private street (nowhere else to stand).
 - **Seamless streets and horizon (2026-10-26):** a street is a 40×26 window onto one planet-wide layout (`streetFrame` in world.js:
   roads via `roadAt`/`roadLane`/`roadStart(index, 'x'|'y')`: blocks of 16, 32 or 64 tiles in a seeded shuffle of 48 roads per
   1600 tiles, the same on every planet (since 2026-10-30, save v14); every 8th road is a 4-lane main road (one tile wider each
