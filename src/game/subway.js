@@ -69,6 +69,7 @@ const hasLine = (axis, start) => {
 
 import { stationCentres, trackAt, trackPose, planLineSpan, streetSea } from './coastalLine.js';
 import { hasAirports } from './airports.js';
+import { hasPorts } from './ports.js';
 export { stationCentres, trackAt };
 
 // The two flights of a station entrance, each { t0, y0, t1, y1 }: from the street (at `ground`) down to the ticket
@@ -160,6 +161,7 @@ export function streetSubway(g, seed, civ) {
     const span = planLineSpan({
       g,
       airports: hasAirports(civ), // lines end at an airport's fence
+      ports: hasPorts(civ), // and at a port's
       rows,
       frame,
       axis,

@@ -4,9 +4,10 @@
 // Keys: a realm is identified by its multiverse and zoom path. The original multiverse keeps the old bare keys
 // ('root', '12,8', '12,8/25,14'…) so existing saves and maps stay identical; added multiverses are prefixed ('mv2:root').
 // Seeds: same as the key, except a realm re-made with "Add realm" carries '@gen', so its whole subtree is regenerated.
-import { keyP, mk, gen, placeName, P, NAMES, W, H } from './world.js';
+import { keyP, mk, gen, placeName, P, NAMES, W, H, streetFrame } from './world.js';
 import { interchangeLand, HIGHWAY_FROM } from './highways.js';
 import { airportLand } from './airports.js';
+import { portLand, isPortBasin, hasPorts } from './ports.js';
 import { trimRoadStubs } from './roads.js';
 import { addCarParks } from './parking.js';
 import { addFields } from './fields.js';
@@ -133,10 +134,14 @@ function streetGround(world, root, path) {
   if (groundCache.has(id)) return groundCache.get(id);
   const { typeName, tileN, planetG } = streetSetting(world, root, path);
   const tile = path[path.length - 1];
+  // a port's basin is open water: no floating or underwater city there
+  const basin = tileN === NAMES.ocean && hasPorts(civ) && isPortBasin(streetFrame(seed).base, tile.x, tile.y);
   const oceanMode =
-    tileN === NAMES.ocean
-      ? oceanTileMode(planetG, tile.x, tile.y, realmKey(root, path.slice(0, -1)), civ)
-      : null;
+    tileN !== NAMES.ocean
+      ? null
+      : basin
+        ? 'open'
+        : oceanTileMode(planetG, tile.x, tile.y, realmKey(root, path.slice(0, -1)), civ);
   const look = streetLook(key, typeName, tileN, oceanMode);
   let g = tagLiquid(dressStreet(gen(0, seed), seed, look, seaField(planetG)), look);
   if (civ === null) g = wildStreet(g, look);
@@ -145,6 +150,7 @@ function streetGround(world, root, path) {
   g = addCarParks(g, seed, civ);
   if (civ !== null) g = addFields(g, seed, look); // farmland outside the cities; nobody farms a natural planet
   g = airportLand(g, seed, civ); // an airfield's slice clears whatever was there
+  g = portLand(g, seed, civ, look); // a port's yard and basin, likewise
   if (groundCache.size > 400) groundCache.delete(groundCache.keys().next().value);
   const ground = { g, look };
   groundCache.set(id, ground);

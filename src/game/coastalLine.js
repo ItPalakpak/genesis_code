@@ -6,6 +6,7 @@ import { roadKind } from './roads.js';
 import { seaField, isPlanetSeaWater } from './streetLook.js';
 import { planetType, tintPlanet } from './planetTypes.js';
 import { airportAt } from './airports.js';
+import { portAt } from './ports.js';
 
 const mod = (v, n) => ((v % n) + n) % n;
 const RISING = new Set([NAMES.mtn]); // where the ground rises (mountains.js): no lines run there
@@ -115,7 +116,7 @@ export function streetSea(g, frame) {
 export function planLineSpan(ctx) {
   const { g, rows, frame, axis, road, start, width, index, first, length } = ctx;
   const { pSea, planetG, rawOceanTest, hasCoastalTiles, isOceanStreet } = ctx;
-  const { spacing, stationAt, half, crossesPerp, airports } = ctx;
+  const { spacing, stationAt, half, crossesPerp, airports, ports } = ctx;
   const ns = axis === 'ns';
   const cellAt = (x, y) => (x < 0 || y < 0 || x >= W || y >= rows ? null : g[y * W + x]);
   const isSeaWaterCell = (c) => Boolean(c && c.n === NAMES.water && c.label && c.label !== 'canal');
@@ -183,6 +184,7 @@ export function planLineSpan(ctx) {
       // a line ends at a mountain's foot as at a coast: the ground rises there (mountains.js); and at an airport's fence
       if (RISING.has(planetG[tpy * W + tpx]?.n)) return true;
       if (airports && airportAt(frame.base, gx, gy)) return true;
+      if (ports && portAt(frame.base, gx, gy)) return true;
       return isPlanetSeaWater(sea, gx, gy, frame);
     };
     const isClearTile = (gx, gy) =>

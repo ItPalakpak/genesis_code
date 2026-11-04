@@ -419,26 +419,33 @@ function airportFittings(a, base) {
   return out;
 }
 
+// Boxes in a street's own tiles cut at its edges, so the street and its drawn neighbours together show each
+// building whole, with none drawn twice (airports here, ports in game/ports.js).
+export function sliceToStreet(boxes, rows = H) {
+  const out = [];
+  for (const b of boxes) {
+    const x0 = Math.max(0, b.x - b.w / 2),
+      x1 = Math.min(W, b.x + b.w / 2),
+      z0 = Math.max(0, b.z - b.d / 2),
+      z1 = Math.min(rows, b.z + b.d / 2);
+    if (x1 - x0 < 1e-6 || z1 - z0 < 1e-6) continue;
+    out.push({ ...b, x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0 });
+  }
+  return out;
+}
+
 // A street's slice of the airports round it: their boxes (airportFittings) moved into the street's own tiles and
-// cut at its edges, so the street and its drawn neighbours together show each building whole, none drawn twice.
-// Same box format as roads.js (x, z from the street's top-left; y above its ground).
+// cut at its edges. Same box format as roads.js (x, z from the street's top-left; y above its ground).
 export function airportBoxes(seed, civ, rows = H) {
   if (!hasAirports(civ)) return [];
   const frame = streetFrame(seed);
   if (!frame.wrap) return [];
-  const out = [];
+  const boxes = [];
   for (const a of planetAirports(frame.base)) {
     const ox = mod(a.gx - frame.gx0 + PLANET_W / 2, PLANET_W) - PLANET_W / 2, // the fence's corner, street tiles
       oz = a.gy - frame.gy0;
     if (ox > W || ox + a.w < 0 || oz > rows || oz + a.h < 0) continue;
-    for (const b of airportFittings(a, frame.base)) {
-      const x0 = Math.max(0, ox + b.x - b.w / 2),
-        x1 = Math.min(W, ox + b.x + b.w / 2),
-        z0 = Math.max(0, oz + b.z - b.d / 2),
-        z1 = Math.min(rows, oz + b.z + b.d / 2);
-      if (x1 - x0 < 1e-6 || z1 - z0 < 1e-6) continue;
-      out.push({ ...b, x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0 });
-    }
+    for (const b of airportFittings(a, frame.base)) boxes.push({ ...b, x: ox + b.x, z: oz + b.z });
   }
-  return out;
+  return sliceToStreet(boxes, rows);
 }
