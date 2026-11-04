@@ -85,11 +85,34 @@ describe('streetSubway', () => {
             // inside the station, its lower flight too
             expect(Math.max(...tiles.map((k) => Math.abs(k + 0.5 - s.centre)))).toBeLessThan(STATION.half);
             for (const k of e.below) expect(Math.abs(k + 0.5 - s.centre)).toBeLessThan(STATION.half);
+            // on this street, where its station box is drawn
+            const length = line.axis === 'ns' ? g.length / W : W;
+            for (const k of [...e.tiles, ...e.below]) expect(k >= 0 && k < length).toBe(true);
           }
         }
     }
     expect(entrances).toBeGreaterThan(0);
     expect(skylights).toBeGreaterThan(0);
+  });
+
+  it('starts some entrances inside buildings: those tiles stay closed, the rest open onto park or coast', () => {
+    let indoor = 0;
+    for (const key of KEYS) {
+      const g = gen(0, key);
+      for (const line of subwayOf(key).lines)
+        for (const s of line.stations)
+          for (const e of s.entrances)
+            e.tiles.forEach((k, i) => {
+              const [x, y] = line.axis === 'ns' ? [e.across, k] : [k, e.across];
+              const opened = s.openings.some((o) => o.x === x && o.y === y);
+              expect(opened).toBe(!e.indoor[i]);
+              if (e.indoor[i]) {
+                indoor++;
+                expect(g[y * W + x].n).toBe(NAMES.bld);
+              } else expect([NAMES.grass, NAMES.sand]).toContain(g[y * W + x].n);
+            });
+    }
+    expect(indoor).toBeGreaterThan(0);
   });
 
   it('slopes every flight at 30°, from the street to the ticket hall and from the hall to the platform', () => {
@@ -213,18 +236,26 @@ describe('subway at the coast', () => {
 });
 
 describe('subwayBoxes', () => {
-  it('keeps everything under the street except on opened tiles, where entrances rise above it', () => {
+  it('keeps everything under the street except at entrances, where they rise above it', () => {
     let above = 0;
     for (const key of KEYS) {
       const subway = subwayOf(key);
       const boxes = subwayBoxes(subway, 2);
       expect(boxes.length).toBeGreaterThan(0);
+      // the tiles an entrance stands on, and the sidewalk edge in front of an indoor one's sign
+      const near = new Set([...subway.openings]);
+      for (const line of subway.lines)
+        for (const s of line.stations)
+          for (const e of s.entrances)
+            for (const k of e.tiles)
+              for (const a of [e.across, e.across - e.side])
+                near.add(line.axis === 'ns' ? k * W + a : a * W + k);
       for (const b of boxes) {
         for (const v of [b.w, b.h, b.d]) expect(v).toBeGreaterThan(0);
         expect(b.c).toMatch(/^#[0-9a-f]{6}$/i);
         if (b.y + b.h <= 2 + 1e-9) continue; // under the street (2 = its surface here)
         above++;
-        expect(subway.openings.has(Math.floor(b.z) * W + Math.floor(b.x))).toBe(true);
+        expect(near.has(Math.floor(b.z) * W + Math.floor(b.x))).toBe(true);
         expect(b.y + b.h).toBeLessThan(2 + 1.4); // canopy and sign post stay low
       }
       // the ticket halls stay inside the ground, under the street's surface
