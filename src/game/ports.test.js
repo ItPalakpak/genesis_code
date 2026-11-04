@@ -16,9 +16,14 @@ import {
 import { streetLook } from './streetLook.js';
 import { streetSubway } from './subway.js';
 import { elevatedLines } from './elevated.js';
+import { SHIPS } from './shipTraffic.js';
 
 const START = '12,8/25,14/19,9/23,12';
 const PORTS = planetPorts(START);
+// short ports, on the planets that have no room for a full one
+const SHORT = Array.from({ length: 30 }, (_, i) => 'p' + i)
+  .flatMap((k) => planetPorts(k).map((p) => ({ ...p, base: k })))
+  .filter((p) => p.size === 'short');
 const mod = (v, n) => ((v % n) + n) % n;
 const look = streetLook('x', 'earthlike');
 // the streets a port covers, with its yard (land) and basin (sea) apart
@@ -76,14 +81,15 @@ describe('ports', () => {
     }
   });
 
-  it('fits each berth along the quay, one after another', () => {
-    for (const p of PORTS) {
+  it('fits each berth along the quay, one after another, long enough for every vessel it takes', () => {
+    for (const p of [...PORTS, ...SHORT]) {
       const { berths } = portLayout(p);
       berths.forEach((b, i) => {
         expect(b.a[0]).toBeGreaterThanOrEqual(2);
         expect(b.a[1]).toBeLessThanOrEqual(p.length - 2);
         if (i) expect(b.a[0]).toBeGreaterThan(berths[i - 1].a[1]);
         expect(portPart(p, (b.a[0] + b.a[1]) / 2, 1)).toBe('harbour');
+        for (const kind of b.visitors) expect(SHIPS[kind].len).toBeLessThanOrEqual(b.a[1] - b.a[0]);
       });
     }
   });
@@ -133,5 +139,25 @@ describe('ports', () => {
           }
         }
       }
+  });
+
+  it('gives planets with no room for a full port a short one: two berths, cranes, a ferry terminal, no tanks', () => {
+    expect(SHORT.length).toBeGreaterThan(3);
+    for (const p of SHORT) {
+      expect(p.length).toBe(p.along === 'ew' ? 2 * W : 4 * H);
+      const plan = portLayout(p);
+      expect(plan.berths).toHaveLength(2);
+      expect(plan.yard.tanks).toBe(null);
+      const parts = new Set();
+      for (let a = 0.5; a < p.length; a += 3)
+        for (let d = -portDepth(p) + 0.5; d < portDepth(p); d += 3) parts.add(portPart(p, a, d));
+      expect([...parts].sort()).toEqual([
+        'breakwater',
+        'container yard',
+        'ferry terminal',
+        'harbour',
+        'quay',
+      ]);
+    }
   });
 });

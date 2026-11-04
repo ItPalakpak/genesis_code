@@ -102,7 +102,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider 0–3 (0 = paused). · 3D view (drag rotate, wheel zooms to the cursor, right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM). 623 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM). 625 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -265,7 +265,9 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   (north-south) coast streets and the sea; yard one street deep (apron, container yard with 3 ship-to-shore cranes,
   tank farm, ferry/cruise terminal), basin one street deep with 60 m breakwater arms; port waters (open sea out to 4
   basin depths and a street past each end) are kept clear of islets, rowboats and sea cities (`isPortBasin` → oceanMode
-  'open'). ~12% of planets (long straight coasts with open sea round them are rare; the starting planet has two). Ships: 3 berths, one vessel each
+  'open'). Where no full port fits, a short one (2026-11-04): 2 streets east-west / 4 north-south, a cargo berth
+  (2 cranes; barges, ferries) and a ferry berth, no tank farm; berths 5 tiles in from the ends. Ports on ~35% of
+  planets (full ones ~12%; the starting planet has two full). Each berth lists its `visitors` in turn (portLayout). Ships: 3 berths, one vessel each
   per 18 min, each berth its own in/out lanes 36 tiles apart, a wide turn (R 18) ending 20 out (past the breakwaters),
   crabbed alongside by 2 tugs; the last berth is mirrored so end berths swing away from their breakwater.
   Cost: < 0.06 ms a frame; up to 131 extra draw calls (one InstancedMesh per model part) on streets near them.

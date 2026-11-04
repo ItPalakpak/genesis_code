@@ -14,17 +14,12 @@ export const SHIPS = {
   container: { len: 48, beam: 7.5, hull: 2.2, draft: 1.2, label: 'container ship' },
   tanker: { len: 44, beam: 7, hull: 1.8, draft: 1.4, label: 'tanker' },
   cruise: { len: 46, beam: 7.8, hull: 2.4, draft: 1, decks: 5, label: 'cruise ship' },
-  ferry: { len: 34, beam: 6, hull: 2, draft: 0.9, decks: 3, label: 'ferry' },
+  ferry: { len: 32, beam: 6, hull: 2, draft: 0.9, decks: 3, label: 'ferry' }, // 96 m
   barge: { len: 32, beam: 4.5, hull: 0.9, draft: 0.8, label: 'barge with its pusher' }, // 26 m of pusher included
   tug: { len: 8, beam: 3, hull: 1.1, draft: 0.6, label: 'tug' },
 };
 export const HULLS = ['#1a2a4a', '#8a2a24', '#2a5a3a', '#3a3f48', '#c9a030'];
-// What each berth (in portLayout's order) takes, turn by turn.
-const BERTH_KINDS = [
-  ['container', 'container', 'barge'],
-  ['tanker', 'barge', 'tanker'],
-  ['cruise', 'ferry', 'ferry'],
-];
+const mod = (v, n) => ((v % n) + n) % n;
 export const CYCLE = 1080; // seconds (18 minutes): one vessel per berth
 const SPEED = { lane: 2.4, turn: 0.8, crab: 0.16 }; // tiles a second: 14 knots out at sea, a slow crawl alongside
 const R = 18; // turning radius, tiles
@@ -105,7 +100,7 @@ export function portTraffic(p, base, t) {
     const start = (i * CYCLE) / plan.berths.length;
     const turn = Math.floor((t - start) / CYCLE);
     const since = t - start - turn * CYCLE;
-    const kind = BERTH_KINDS[i][((turn % 3) + 3) % 3];
+    const kind = b.visitors[mod(turn, b.visitors.length)]; // the berth's vessels in turn (portLayout)
     const v = visit((b.a[0] + b.a[1]) / 2, depth, kind, i === plan.berths.length - 1 ? -1 : 1);
     const hull = HULLS[hs(`${base}#port${p.id}:${i}:${turn}`) % HULLS.length];
     let pose, phase;

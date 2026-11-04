@@ -10,8 +10,9 @@ import { getPlanetSea } from './coastalLine.js';
 import { PLANET_SIZES, planetSize } from './planetTypes.js';
 import { PLANET_W, PLANET_H, planetAirports, sliceToStreet } from './airports.js';
 
-// Streets along the quay: 4 side by side when it runs east-west (480 m), 6 when it runs north-south (468 m).
-export const QUAY_STREETS = { ew: 4, ns: 6 };
+// Streets along the quay: a full port's three berths take 4 side by side when it runs east-west (480 m), 6 when it
+// runs north-south (468 m); a short port's two berths take 2 (240 m) or 4 (312 m), where no full one fits.
+export const QUAY_STREETS = { full: { ew: 4, ns: 6 }, short: { ew: 2, ns: 4 } };
 export const SEA_OUT = 4; // streets of open sea straight out from the quay: the basin and the ships' lanes
 const NEAR_OUT = 2; // and past each end of the quay, out as far as the ships' turns reach
 // Which way the sea lies from the land, as planet-tile steps.
@@ -57,7 +58,8 @@ function clearOfHighways(p) {
 }
 
 const cache = new Map();
-// A planet's ports: [{ id, gx, gy, w, h, along, facing, quay, length }] in planet-wide street tiles. `quay` is the
+// A planet's ports: [{ id, gx, gy, w, h, along, facing, quay, length, size }] in planet-wide street tiles; size
+// 'full' (three berths) or 'short' (two). `quay` is the
 // planet-wide row (along 'ew') or column ('ns') of the quay edge; the sea lies toward `facing`. Medium and small
 // planets get one at most, large and giant ones two.
 export function planetPorts(base) {
@@ -73,47 +75,51 @@ export function planetPorts(base) {
     );
   const airports = planetAirports(base);
   const sites = [];
-  for (let py = 1; py < H - 1; py++)
-    for (let px = 0; px < W; px++)
-      for (const facing of Object.keys(SEAWARD)) {
-        const [dx, dy] = SEAWARD[facing];
-        const along = dy !== 0 ? 'ew' : 'ns';
-        const streets = QUAY_STREETS[along];
-        const [sx, sy] = along === 'ew' ? [1, 0] : [0, 1]; // step along the quay
-        let ok = true,
-          city = 0;
-        for (let i = 0; i < streets && ok; i++) {
-          const lx = px + sx * i,
-            ly = py + sy * i;
-          // land on the quay, open sea two streets out for the ships' way in
-          ok = isLand(lx, ly) && isWater(lx + dx, ly + dy) && isWater(lx + 2 * dx, ly + 2 * dy);
-          if (nearCity(lx, ly)) city++;
+  for (const size of ['full', 'short'])
+    for (let py = 1; py < H - 1; py++)
+      for (let px = 0; px < W; px++)
+        for (const facing of Object.keys(SEAWARD)) {
+          const [dx, dy] = SEAWARD[facing];
+          const along = dy !== 0 ? 'ew' : 'ns';
+          const streets = QUAY_STREETS[size][along];
+          const [sx, sy] = along === 'ew' ? [1, 0] : [0, 1]; // step along the quay
+          let ok = true,
+            city = 0;
+          for (let i = 0; i < streets && ok; i++) {
+            const lx = px + sx * i,
+              ly = py + sy * i;
+            // land on the quay, open sea two streets out for the ships' way in
+            ok = isLand(lx, ly) && isWater(lx + dx, ly + dy) && isWater(lx + 2 * dx, ly + 2 * dy);
+            if (nearCity(lx, ly)) city++;
+          }
+          // the port's waters (game/shipTraffic.js lanes and turns) are open sea, a street past each end too
+          for (let i = -1; i <= streets && ok; i++) {
+            const out = i < 0 || i === streets ? NEAR_OUT : SEA_OUT; // past the ends only where ships turn
+            for (let k = 1; k <= out && ok; k++) ok = isWater(px + sx * i + dx * k, py + sy * i + dy * k);
+          }
+          if (!ok || !city) continue;
+          const shape = portShape(px, py, facing, streets);
+          if (shape.gy < 0 || shape.gy + shape.h > PLANET_H || !clearOfHighways(shape)) continue;
+          if (airports.some((a) => overlaps(a, shape))) continue;
+          sites.push({ ...shape, size, city });
         }
-        // the port's waters (game/shipTraffic.js lanes and turns) are open sea, a street past each end too
-        for (let i = -1; i <= streets && ok; i++) {
-          const out = i < 0 || i === streets ? NEAR_OUT : SEA_OUT; // past the ends only where ships turn
-          for (let k = 1; k <= out && ok; k++) ok = isWater(px + sx * i + dx * k, py + sy * i + dy * k);
-        }
-        if (!ok || !city) continue;
-        const shape = portShape(px, py, facing, streets);
-        if (shape.gy < 0 || shape.gy + shape.h > PLANET_H || !clearOfHighways(shape)) continue;
-        if (airports.some((a) => overlaps(a, shape))) continue;
-        sites.push({ ...shape, city });
-      }
-  sites.sort((a, b) => b.city - a.city || a.gy - b.gy || a.gx - b.gx);
+  // full ports first, then the ones beside the most city streets
+  const rank = (q) => (q.size === 'full' ? 0 : 1);
+  sites.sort((a, b) => rank(a) - rank(b) || b.city - a.city || a.gy - b.gy || a.gx - b.gx);
   const want = PLANET_SIZES[planetSize(base)].cities >= 5 ? 2 : 1;
   const chosen = [];
   for (const s of sites) {
     if (chosen.length >= want) break;
     const apart = chosen.every(
       (o) =>
-        Math.abs(o.gy - s.gy) > H * 4 ||
-        Math.min(mod(o.gx - s.gx, PLANET_W), mod(s.gx - o.gx, PLANET_W)) > W * 6,
+        !overlaps(o, s) &&
+        (Math.abs(o.gy - s.gy) > H * 4 ||
+          Math.min(mod(o.gx - s.gx, PLANET_W), mod(s.gx - o.gx, PLANET_W)) > W * 6),
     );
     if (apart) chosen.push(s);
   }
-  const ports = chosen.map(({ along, facing, gx, gy, w, h, quay, length }, id) => {
-    return { id, along, facing, gx, gy, w, h, quay, length };
+  const ports = chosen.map(({ along, facing, gx, gy, w, h, quay, length, size }, id) => {
+    return { id, along, facing, gx, gy, w, h, quay, length, size };
   });
   cache.set(base, ports);
   return ports;
@@ -146,17 +152,30 @@ export function fromPort(p, a, d) {
 // The port's plan along its quay (tiles from the start) and out from it: three berths, each with its own yard
 // behind the 12-tile quay apron: containers with their cranes, a tank farm for the tanker, a ferry and cruise
 // terminal. A rock breakwater closes each end of the basin.
+// Each berth lists the vessels it takes in turn (game/shipTraffic.js), all short enough for it. A short port has a
+// cargo berth with two cranes for barges and small ferries, and a ferry berth by its terminal; no tank farm.
 export function portLayout(p) {
   const L = p.length;
+  const common = { apron: 12, breakwater: 2, breakwaterLength: 20 }; // breakwaters 2 tiles thick, 60 m out
+  if (p.size === 'short')
+    return {
+      ...common,
+      berths: [
+        // 5 tiles in from each end, so a turning hull's corner keeps off the breakwater tips
+        { kind: 'cargo', a: [5, L / 2 - 1], visitors: ['barge', 'ferry', 'barge'] },
+        { kind: 'ferry', a: [L / 2 + 1, L - 5], visitors: ['ferry', 'ferry', 'barge'] },
+      ],
+      cranes: [12, 28],
+      yard: { container: [0, L / 2], tanks: null, terminal: [L / 2, L] },
+    };
   return {
-    apron: 12,
-    breakwater: 2, // tiles thick
-    breakwaterLength: 20, // tiles out from the quay (60 m)
+    ...common,
     berths: [
-      { kind: 'container', a: [4, 54] },
-      { kind: 'tanker', a: [57, 101] },
-      { kind: 'cruise', a: [104, L - 4] },
+      { kind: 'container', a: [4, 54], visitors: ['container', 'container', 'barge'] },
+      { kind: 'tanker', a: [57, 101], visitors: ['tanker', 'barge', 'tanker'] },
+      { kind: 'cruise', a: [104, L - 4], visitors: ['cruise', 'ferry', 'ferry'] },
     ],
+    cranes: [12, 28, 44],
     yard: { container: [0, 55], tanks: [55, 104], terminal: [104, L] },
   };
 }
@@ -184,7 +203,7 @@ export function portPart(p, a, d) {
   }
   if (d >= -plan.apron) return 'quay';
   if (a < plan.yard.container[1]) return 'container yard';
-  if (a < plan.yard.tanks[1]) return 'tank farm';
+  if (plan.yard.tanks && a < plan.yard.tanks[1]) return 'tank farm';
   return 'ferry terminal';
 }
 
@@ -302,7 +321,7 @@ function portFittings(p, base) {
   for (const d of [-2, -11])
     box(0, plan.yard.container[1], d - 0.05, d + 0.05, 0, 0.03, 'metal', COLOURS.pipe);
   // ship-to-shore cranes over the container berth: four legs on the rails, the boom out over the water
-  for (const a of [12, 28, 44]) {
+  for (const a of plan.cranes) {
     for (const [da, dd] of [
       [-3, -2],
       [3, -2],
@@ -326,16 +345,18 @@ function portFittings(p, base) {
   box(3, plan.yard.container[1] - 3, -D + 1, -D + 6, 0, 4, 'metal', COLOURS.shed); // the warehouse at the back
   box(2.6, plan.yard.container[1] - 2.6, -D + 0.6, -D + 6.4, 4, 0.3, 'metal', COLOURS.roof);
   // tank farm: four tanks in a bund, a pipe rack to the tanker's berth with its loading arms
-  const [t0, t1] = plan.yard.tanks;
-  const back = -12 - Math.min(14, D - 14);
-  for (let i = 0; i < 4; i++) {
-    const a = t0 + 6 + i * ((t1 - t0 - 12) / 3);
-    box(a - 4, a + 4, back - 4, back + 4, 0, 5, 'plaster', COLOURS.tank);
+  if (plan.yard.tanks) {
+    const [t0, t1] = plan.yard.tanks;
+    const back = -12 - Math.min(14, D - 14);
+    for (let i = 0; i < 4; i++) {
+      const a = t0 + 6 + i * ((t1 - t0 - 12) / 3);
+      box(a - 4, a + 4, back - 4, back + 4, 0, 5, 'plaster', COLOURS.tank);
+    }
+    box(t0 + 1, t1 - 1, back - 5, back - 4.7, 0, 0.5, 'stone', '#9c968a');
+    box(t0 + 2, t1 - 2, -8.5, -7.5, 1, 0.3, 'metal', COLOURS.pipe);
+    for (const a of [t0 + 15, t0 + 23, t0 + 31])
+      box(a - 0.2, a + 0.2, -1.5, -0.8, 0, 2.5, 'metal', COLOURS.pipe);
   }
-  box(t0 + 1, t1 - 1, back - 5, back - 4.7, 0, 0.5, 'stone', '#9c968a');
-  box(t0 + 2, t1 - 2, -8.5, -7.5, 1, 0.3, 'metal', COLOURS.pipe);
-  for (const a of [t0 + 15, t0 + 23, t0 + 31])
-    box(a - 0.2, a + 0.2, -1.5, -0.8, 0, 2.5, 'metal', COLOURS.pipe);
   // ferry and cruise terminal: glass hall, roof, a raised gangway out to the quay
   const [c0, c1] = plan.yard.terminal;
   box(c0 + 4, c1 - 6, -20, -13, 0, 4, 'glass', COLOURS.glass);
