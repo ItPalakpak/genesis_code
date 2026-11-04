@@ -14,6 +14,9 @@ import {
   TRAIN_LEN,
   DWELL,
   SUBWAY_PERIOD,
+  entranceFlights,
+  STAIR_ANGLE,
+  HALL,
 } from './subway.js';
 
 // north-south lines run under even roads, east-west ones under roads 1, 4, 7 … (subway.js hasLine)
@@ -52,28 +55,58 @@ describe('streetSubway', () => {
     for (const l of a) expect(roadIndexOf(gx0 + l.road, 'x') % 2).toBe(0);
   });
 
-  it('opens stations only on park or coast beside the line, stairs first on each side', () => {
-    let openings = 0;
+  it('opens stations only on park or coast beside the line: a 4-tile entrance at one end, skylights mid-way', () => {
+    let entrances = 0,
+      skylights = 0;
     for (const key of KEYS) {
       const g = gen(0, key);
       for (const line of subwayOf(key).lines)
         for (const s of line.stations) {
-          const sides = new Map();
           for (const o of s.openings) {
-            openings++;
             expect([NAMES.grass, NAMES.sand]).toContain(g[o.y * W + o.x].n);
             const across = line.axis === 'ns' ? o.x : o.y,
               along = line.axis === 'ns' ? o.y : o.x;
             expect([line.road - 1, line.road + line.width]).toContain(across);
-            expect(Math.abs(along - s.centre)).toBeLessThanOrEqual(STATION.half);
-            if (!sides.has(o.side)) {
-              sides.set(o.side, true);
-              expect(o.kind).toBe('stairs');
-            } else expect(o.kind).toBe('skylight');
+            expect(Math.abs(along + 0.5 - s.centre)).toBeLessThan(STATION.half);
+            if (o.kind === 'skylight') {
+              skylights++;
+              expect(Math.abs(along - s.centre)).toBeLessThanOrEqual(2);
+              // never over the stairs coming down
+              for (const e of s.entrances.filter((q) => q.side === o.side))
+                expect(e.below).not.toContain(along);
+            } else expect(o.kind).toBe('stairs');
+          }
+          expect(new Set(s.entrances.map((e) => e.side)).size).toBe(s.entrances.length); // one a side at most
+          for (const e of s.entrances) {
+            entrances++;
+            const tiles = [...e.tiles].sort((a, b) => a - b);
+            expect(tiles).toHaveLength(4);
+            expect(tiles[3] - tiles[0]).toBe(3);
+            // inside the station, its lower flight too
+            expect(Math.max(...tiles.map((k) => Math.abs(k + 0.5 - s.centre)))).toBeLessThan(STATION.half);
+            for (const k of e.below) expect(Math.abs(k + 0.5 - s.centre)).toBeLessThan(STATION.half);
           }
         }
     }
-    expect(openings).toBeGreaterThan(0);
+    expect(entrances).toBeGreaterThan(0);
+    expect(skylights).toBeGreaterThan(0);
+  });
+
+  it('slopes every flight at 30°, from the street to the ticket hall and from the hall to the platform', () => {
+    for (const axis of ['ns', 'ew']) {
+      const [upper, lower] = entranceFlights(FLOORS[axis], 2);
+      for (const f of [upper, lower]) {
+        const angle = (Math.atan2(f.y0 - f.y1, f.t1 - f.t0) * 180) / Math.PI;
+        expect(angle).toBeCloseTo(STAIR_ANGLE, 6);
+        expect(STAIR_ANGLE).toBeLessThanOrEqual(35); // the steepest real fixed stairs; old ones were ~75°
+      }
+      expect(upper.y0).toBe(2);
+      expect(upper.y1).toBe(HALL.floor);
+      expect(lower.y0).toBe(HALL.floor);
+      expect(lower.y1).toBeCloseTo(FLOORS[axis] + TUNNEL.slab + STATION.platformUp, 9);
+      expect(upper.t1).toBeLessThanOrEqual(lower.t0); // the street stairs end in the entrance's 4 tiles
+      expect(lower.t1).toBeLessThan(STATION.half); // and the lower flight on the platform
+    }
   });
 
   it('has no subway on natural streets or trails', () => {
@@ -180,7 +213,8 @@ describe('subway at the coast', () => {
 });
 
 describe('subwayBoxes', () => {
-  it('builds tunnels and stations under the ground, and stairs or glass only on opened tiles', () => {
+  it('keeps everything under the street except on opened tiles, where entrances rise above it', () => {
+    let above = 0;
     for (const key of KEYS) {
       const subway = subwayOf(key);
       const boxes = subwayBoxes(subway, 2);
@@ -188,22 +222,38 @@ describe('subwayBoxes', () => {
       for (const b of boxes) {
         for (const v of [b.w, b.h, b.d]) expect(v).toBeGreaterThan(0);
         expect(b.c).toMatch(/^#[0-9a-f]{6}$/i);
-        if (['stairs', 'glass', 'metal', 'sign'].includes(b.kind)) continue;
-        expect(b.y + b.h).toBeLessThanOrEqual(1e-9); // everything else stays under the street
-      }
-      for (const b of boxes.filter((b) => b.kind === 'glass' || b.kind === 'stairs'))
+        if (b.y + b.h <= 2 + 1e-9) continue; // under the street (2 = its surface here)
+        above++;
         expect(subway.openings.has(Math.floor(b.z) * W + Math.floor(b.x))).toBe(true);
+        expect(b.y + b.h).toBeLessThan(2 + 1.4); // canopy and sign post stay low
+      }
+      // the ticket halls stay inside the ground, under the street's surface
+      for (const b of boxes.filter((q) => q.kind === 'hall' || q.kind === 'roof'))
+        expect(b.y + b.h).toBeLessThanOrEqual(HALL.floor + HALL.height + HALL.slab + 1e-9);
     }
+    expect(above).toBeGreaterThan(0);
+  });
+
+  it('tilts handrails and escalators at the stairs 30°', () => {
+    const boxes = KEYS.flatMap((key) => subwayBoxes(subwayOf(key), 2));
+    const tilted = boxes.filter((b) => b.pitch !== undefined);
+    expect(tilted.some((b) => b.kind === 'escalator')).toBe(true);
+    for (const b of tilted) expect((-b.pitch * 180) / Math.PI).toBeCloseTo(STAIR_ANGLE, 6);
   });
 
   it('never digs an east-west shaft through a north-south tunnel or station', () => {
     for (const key of KEYS) {
       const { lines } = subwayOf(key);
       for (const ew of lines.filter((l) => l.axis === 'ew'))
-        for (const s of ew.stations)
+        for (const s of ew.stations) {
           for (const o of s.openings)
             for (const ns of lines.filter((l) => l.axis === 'ns'))
               expect(inSection(ns, o.y, o.x)).toBe(false);
+          for (const e of s.entrances)
+            for (const k of e.below)
+              for (const ns of lines.filter((l) => l.axis === 'ns'))
+                expect(inSection(ns, e.across, k)).toBe(false);
+        }
     }
   });
 });

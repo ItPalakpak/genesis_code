@@ -1,8 +1,9 @@
 // Subways under civilized streets. Lines run under roads picked from the planet-wide road grid (every second
 // north-south road, every third east-west one, one past the highways'), so a line carries on from one street into the next. North-south
 // lines run one level down, east-west lines a level below them, so they cross without meeting.
-// A station is a 36 m box under its road with a platform each side; it reaches the street through stairs and glass
-// skylights on the open ground (park or coast) beside the road. Trains keep a timetable from planet-wide places:
+// A station is a 36 m box under its road with a platform each side. Like a real cut-and-cover station, a street
+// entrance on the open ground (park or coast) beside the road leads down 30° stairs to a ticket hall just under the
+// street, and stairs beside an escalator carry on down to the platform; glass skylights light the platforms. Trains keep a timetable from planet-wide places:
 // every street works out the same trains, so one leaving a street's edge is the one arriving at the next.
 // Units: map tiles (1 tile = 3 m) along the street, blocks (3 m) up from the street's ground (0 = bottom of the
 // ground columns, so the subway is below everything else). Nothing here is saved.
@@ -26,7 +27,19 @@ export const TRAIN = { cars: 4, carLen: 2.9, gap: 0.1, height: 1.05, width: 0.8 
 export const TRAIN_LEN = TRAIN.cars * TRAIN.carLen + (TRAIN.cars - 1) * TRAIN.gap;
 export const LINE_COLOURS = ['#d23a2a', '#2e6fb5', '#2f8a4c', '#e8b030', '#7a4a9a', '#d9822b', '#4aa3a2'];
 const OPEN_GROUND = new Set([NAMES.grass, NAMES.sand]); // where a hole down to a station can be dug
-const SKYLIGHTS = 2; // per platform side, after the stairs
+const SKYLIGHTS = 2; // per platform side
+
+// Stairs and escalators slope at 30°, as in real stations. A street entrance takes ENTRANCE_LEN tiles of open ground
+// beside a platform, as near the station's end as it fits; the ticket hall under it and the road runs HALL_LEN tiles
+// from the entrance's start, and the lower flight starts where the entrance ends and must land on the platform.
+// `t` counts tiles from the station's middle, negative toward the end the entrance is nearer.
+export const STAIR_ANGLE = 30;
+const SLOPE = Math.tan((STAIR_ANGLE * Math.PI) / 180);
+export const HALL = { floor: 0.1, height: 1.3, slab: 0.1 }; // 3.9 m high, its floor on the bottom of the ground
+const ENTRANCE_LEN = 4; // opened tiles: a 1.9-block drop at 30° runs 3.3
+const HALL_LEN = 6; // the hall reaches 2 tiles past the entrance, over the top of the lower flight
+const LANDING = 0.3; // flat at the top of the street stairs
+const RISE = 0.1; // a 30 cm step
 
 // Stations every 24 tiles down a north-south line and every 30 across an east-west one, always in the middle of a
 // block (centre ≡ 1 within the road stretch), so their openings never land on a road.
@@ -57,20 +70,63 @@ const hasLine = (axis, start) => {
 import { stationCentres, trackAt, trackPose, planLineSpan, streetSea } from './coastalLine.js';
 export { stationCentres, trackAt };
 
-// Stairs then skylights on open ground beside the platforms, in the middle five tiles of the station.
-function openingsFor(g, rows, axis, road, width, centre) {
+// The two flights of a station entrance, each { t0, y0, t1, y1 }: from the street (at `ground`) down to the ticket
+// hall, then from the hall down to the platform of a line whose floor is at `floor`. Both slope at STAIR_ANGLE.
+// `from` is where the entrance starts (t).
+export function entranceFlights(floor, ground, from = -STATION.half) {
+  const platform = floor + TUNNEL.slab + STATION.platformUp;
+  const top = from + LANDING,
+    end = from + ENTRANCE_LEN;
+  return [
+    { t0: top, y0: ground, t1: top + (ground - HALL.floor) / SLOPE, y1: HALL.floor },
+    { t0: end, y0: HALL.floor, t1: end + (HALL.floor - platform) / SLOPE, y1: platform },
+  ];
+}
+
+// Tile k of a station with middle `centre` that covers [t, t + 1) toward an end in direction `dir` (+1: the end
+// before the middle, so the stairs go down toward +along; -1: the end after it).
+const tileAt = (centre, dir, t) => (dir > 0 ? centre + t : centre - t - 1);
+
+// A station's entrances (one per platform side at most, wherever it has open ground) and the skylights over the
+// platforms' middle tiles that the entrance's stairs leave free. Openings list every opened tile: the entrance's
+// stairwell tiles ('stairs', as many as it takes) and 'skylight' tiles.
+function openingsFor(g, rows, axis, road, width, centre, floor) {
+  const at = (along, across) => {
+    const [x, y] = axis === 'ns' ? [across, along] : [along, across];
+    return x < 0 || y < 0 || x >= W || y >= rows ? null : g[y * W + x];
+  };
+  const run = entranceFlights(floor, 2, 0)[1].t1 - ENTRANCE_LEN; // the lower flight's length
+  const entrances = [];
   const openings = [];
-  const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= rows ? null : g[y * W + x]);
-  for (const side of [road - 1, road + width]) {
+  const flat = (k, across) => (axis === 'ns' ? { x: across, y: k } : { x: k, y: across });
+  for (const [across, side] of [
+    [road - 1, -1],
+    [road + width, 1],
+  ]) {
+    // from the station's end inward, either end, until the lower flight would run off the platform
+    const tries = [];
+    for (let from = -STATION.half; from + ENTRANCE_LEN + run <= STATION.half; from++)
+      for (const dir of side < 0 ? [1, -1] : [-1, 1]) tries.push({ from, dir });
+    for (const { from, dir } of tries) {
+      const tiles = [];
+      for (let t = from; t < from + ENTRANCE_LEN; t++) tiles.push(tileAt(centre, dir, t));
+      if (!tiles.every((k) => OPEN_GROUND.has(at(k, across)?.n))) continue;
+      const below = [];
+      for (let t = from + ENTRANCE_LEN; t < from + ENTRANCE_LEN + run; t++)
+        below.push(tileAt(centre, dir, t));
+      entrances.push({ side, dir, from, across, centre, tiles, below });
+      for (const k of tiles) openings.push({ ...flat(k, across), kind: 'stairs', side });
+      break;
+    }
+    const busy = new Set(entrances.filter((e) => e.side === side).flatMap((e) => [...e.tiles, ...e.below]));
     let count = 0;
-    for (let k = centre - 2; k <= centre + 2 && count <= SKYLIGHTS; k++) {
-      const [x, y] = axis === 'ns' ? [side, k] : [k, side];
-      if (!OPEN_GROUND.has(at(x, y)?.n)) continue;
-      openings.push({ x, y, kind: count === 0 ? 'stairs' : 'skylight', side: side < road ? -1 : 1 });
+    for (let k = centre - 2; k <= centre + 2 && count < SKYLIGHTS; k++) {
+      if (busy.has(k) || !OPEN_GROUND.has(at(k, across)?.n)) continue;
+      openings.push({ ...flat(k, across), kind: 'skylight', side });
       count++;
     }
   }
-  return openings;
+  return { entrances, openings };
 }
 
 // A street's subway: its lines (with stations and openings) and the set of tiles opened down to a station.
@@ -107,7 +163,7 @@ export function streetSubway(g, seed, civ) {
     if (!span) return;
     const stations = span.stations.map((s) => ({
       ...s,
-      openings: openingsFor(g, rows, axis, road, width, s.centre),
+      ...openingsFor(g, rows, axis, road, width, s.centre, FLOORS[axis]),
     }));
     lines.push({
       axis,
@@ -140,12 +196,23 @@ export function streetSubway(g, seed, civ) {
   for (let r = 1 - MAIN_WIDTH; r < rows; r++)
     if (roadLane(frame.gy0 + r, ROAD_EVERY_Y) === 0 && hasLine('ew', frame.gy0 + r))
       add('ew', r, frame.gx0, frame.gy0, W);
-  // An east-west station's shaft passes the north-south level on its way down: never through a north-south box.
+  // An east-west station's shafts pass the north-south level on their way down: never through a north-south box.
+  // Its ticket halls sit at the same level as north-south ones, so they keep apart too.
   const nsBoxes = lines.filter((l) => l.axis === 'ns');
+  const nsHalls = new Set(nsBoxes.flatMap((l) => l.stations.flatMap((s) => hallTiles(l, s))));
+  const underNs = (x, y) => nsBoxes.some((ns) => inSection(ns, y, x));
   for (const line of lines)
     if (line.axis === 'ew')
-      for (const s of line.stations)
-        s.openings = s.openings.filter((o) => !nsBoxes.some((ns) => inSection(ns, o.y, o.x)));
+      for (const s of line.stations) {
+        const clashes = (e) =>
+          e.below.some((k) => underNs(k, e.across)) ||
+          hallTiles(line, { entrances: [e] }).some((key) => nsHalls.has(key));
+        const dropped = new Set(s.entrances.filter(clashes).map((e) => e.side));
+        s.entrances = s.entrances.filter((e) => !dropped.has(e.side));
+        s.openings = s.openings.filter(
+          (o) => !(o.kind === 'stairs' && dropped.has(o.side)) && !underNs(o.x, o.y),
+        );
+      }
   const openings = new Set();
   for (const line of lines)
     for (const s of line.stations) for (const o of s.openings) openings.add(o.y * W + o.x);
@@ -153,6 +220,19 @@ export function streetSubway(g, seed, civ) {
 }
 
 const stationAt = (line, along) => line.stations.find((s) => Math.abs(along - s.centre) < STATION.half);
+// The map tiles ('x,y') a station's ticket halls take: the entrance's row and the road beside it, HALL tiles long.
+function hallTiles(line, s) {
+  const keys = [];
+  for (const e of s.entrances) {
+    const [from, to] = e.side < 0 ? [e.across, line.road + line.width] : [line.road, e.across + 1];
+    for (let t = e.from; t < e.from + HALL_LEN; t++)
+      for (let a = from; a < to; a++) {
+        const k = tileAt(e.centre, e.dir, t);
+        keys.push(line.axis === 'ns' ? `${a},${k}` : `${k},${a}`);
+      }
+  }
+  return keys;
+}
 // The across-tiles a line's box takes at `along`: its two lanes, plus a platform each side at a station.
 const sectionAt = (line, along) =>
   stationAt(line, along) ? [line.road - 1, line.road + line.width + 1] : [line.road, line.road + line.width];
@@ -178,9 +258,15 @@ export const SUBWAY_COLOURS = {
   metal: '#3a3f48',
   glass: '#9ad0e6',
   buffer: '#d23a2a',
+  hall: '#c9c4b8', // ticket hall floor
+  tiles: '#e4e0d6', // tiled walls in the hall and on the platforms
+  escalator: '#2a2d33',
+  rubber: '#16181c', // handrails
+  machine: '#3a3f48',
+  board: '#f4f1e8', // the white of a station-name sign
+  bench: '#7a5a3a',
 };
 const GAUGE = 0.48; // 1.435 m between the rails
-const STEPS = 12;
 const RAIL_H = 0.3; // 90 cm railing round a stairwell
 
 export function subwayBoxes(subway, ground) {
@@ -202,13 +288,20 @@ export function subwayBoxes(subway, ground) {
       });
     const floorTop = line.floor + TUNNEL.slab;
     const roofAt = floorTop + TUNNEL.interior;
-    const opened = (along, across) => subway.openings.has(ns ? along * W + across : across * W + along);
+    const platformTop = floorTop + STATION.platformUp;
+    // the roof stays on except under a skylight and over the lower flights of stairs
+    const cut = new Set();
+    for (const s of line.stations) {
+      for (const o of s.openings) if (o.kind === 'skylight') cut.add(ns ? `${o.y},${o.x}` : `${o.x},${o.y}`);
+      for (const e of s.entrances) for (const k of e.below) cut.add(`${k},${e.across}`);
+    }
+    const busy = (k, a) => cut.has(`${k},${a}`); // a platform tile under stairs or a skylight shaft
     for (let k = Math.max(0, Math.floor(line.startK)); k < Math.min(line.length, Math.ceil(line.endK)); k++) {
       const mid = k + 0.5;
       const station = stationAt(line, mid);
       const [from, to] = sectionAt(line, mid);
       put(mid, (from + to) / 2, line.floor, 1, TUNNEL.slab, to - from, 'concrete'); // floor
-      for (let a = from; a < to; a++) if (!opened(k, a)) put(mid, a + 0.5, roofAt, 1, TUNNEL.slab, 1, 'roof');
+      for (let a = from; a < to; a++) if (!busy(k, a)) put(mid, a + 0.5, roofAt, 1, TUNNEL.slab, 1, 'roof');
       put(mid, from + 0.05, floorTop, 1, TUNNEL.interior, 0.1, 'concrete'); // side walls
       put(mid, to - 0.05, floorTop, 1, TUNNEL.interior, 0.1, 'concrete');
       for (const dir of [1, -1]) {
@@ -224,19 +317,23 @@ export function subwayBoxes(subway, ground) {
       }
       if (!station) continue;
       put(mid, line.road + line.width / 2, roofAt - 0.03, 0.6, 0.03, 0.15, 'light');
-      for (const [a, edge] of [
-        [line.road - 1, line.road - 0.06],
-        [line.road + line.width, line.road + line.width + 0.06],
+      if (k % 2 === 0) put(mid, line.road + line.width / 2, floorTop, 0.1, TUNNEL.interior, 0.1, 'tiles'); // pillar
+      for (const [a, edge, wall] of [
+        [line.road - 1, line.road - 0.06, from + 0.11],
+        [line.road + line.width, line.road + line.width + 0.06, to - 0.11],
       ]) {
         put(mid, a + 0.5, floorTop, 1, STATION.platformUp, 1, 'platform');
         put(mid, edge, floorTop + STATION.platformUp, 1, 0.01, 0.12, 'edge');
+        dressPlatform(put, k, a, wall, platformTop, roofAt, busy(k, a), k - Math.round(station.centre));
         // the platform's ends, where the box narrows back to the tunnel
         if (!stationAt(line, mid - 1)) put(k + 0.05, a + 0.5, floorTop, 0.1, TUNNEL.interior, 1, 'concrete');
         if (!stationAt(line, mid + 1)) put(k + 0.95, a + 0.5, floorTop, 0.1, TUNNEL.interior, 1, 'concrete');
       }
     }
-    for (const s of line.stations)
-      for (const o of s.openings) addOpening(put, line, o, floorTop, roofAt, ground);
+    for (const s of line.stations) {
+      for (const o of s.openings) if (o.kind === 'skylight') addSkylight(put, line, o, roofAt, ground);
+      for (const e of s.entrances) addEntrance(put, boxes, line, e, roofAt, ground);
+    }
     // A terminal's end: the tunnel closed by a wall, with buffer stops on both tracks.
     for (const [ends, at, inward] of [
       [line.terminatesStart, line.startK, 1],
@@ -275,46 +372,155 @@ function crossoverPoints(line, k) {
   return points;
 }
 
-// Stairs down to the platform with a railing and a sign in the line's colour, or a walk-on glass skylight.
-function addOpening(put, line, o, floorTop, roofAt, ground) {
+// A platform tile's fittings: tiled wall with a band in the line's colour, a light over it, a station-name sign every
+// 4 tiles and a bench every 3 (not where stairs come down). `wall` is the across-middle of the wall's tiled face.
+function dressPlatform(put, k, a, wall, platformTop, roofAt, underStairs, fromMiddle) {
+  const mid = k + 0.5;
+  put(mid, wall, platformTop, 1, roofAt - platformTop, 0.02, 'tiles');
+  put(mid, wall, platformTop + 0.55, 1, 0.1, 0.03, 'band');
+  put(mid, a + 0.5, roofAt - 0.03, 0.8, 0.03, 0.12, 'light');
+  if (fromMiddle % 4 === 0) {
+    put(mid, wall, platformTop + 0.75, 0.6, 0.16, 0.04, 'board');
+    put(mid, wall, platformTop + 0.79, 0.12, 0.08, 0.05, 'sign');
+  }
+  if (!underStairs && Math.abs(fromMiddle % 3) === 1) {
+    const seat = a + 0.5 + (wall - (a + 0.5)) * 0.55; // against the wall
+    put(mid, seat, platformTop + 0.13, 0.5, 0.04, 0.15, 'bench');
+    put(mid, seat, platformTop, 0.06, 0.13, 0.12, 'metal');
+  }
+}
+
+// A walk-on glass skylight over a platform, its shaft lined down to the station's roof on a deeper line.
+function addSkylight(put, line, o, roofAt, ground) {
   const ns = line.axis === 'ns';
   const along = ns ? o.y : o.x,
     across = ns ? o.x : o.y;
-  const tile = { tile: { x: o.x, y: o.y } };
-  const platform = floorTop + STATION.platformUp;
   const roofTop = roofAt + TUNNEL.slab;
   if (roofTop < -1e-9) {
-    // a deeper line: the shaft is lined from the bottom of the ground down to the station's roof
     put(along + 0.5, across + 0.05, roofTop, 1, -roofTop, 0.1, 'concrete');
     put(along + 0.5, across + 0.95, roofTop, 1, -roofTop, 0.1, 'concrete');
     put(along + 0.05, across + 0.5, roofTop, 0.1, -roofTop, 1, 'concrete');
     put(along + 0.95, across + 0.5, roofTop, 0.1, -roofTop, 1, 'concrete');
   }
-  if (o.kind === 'skylight') {
-    put(along + 0.5, across + 0.5, ground - 0.04, 1, 0.04, 1, 'glass', tile);
-    put(along + 0.5, across + 0.02, ground, 1, 0.03, 0.04, 'metal');
-    put(along + 0.5, across + 0.98, ground, 1, 0.03, 0.04, 'metal');
-    return;
+  const tile = { tile: { x: o.x, y: o.y } };
+  put(along + 0.5, across + 0.5, ground - 0.04, 1, 0.04, 1, 'glass', tile);
+  put(along + 0.5, across + 0.02, ground, 1, 0.03, 0.04, 'metal');
+  put(along + 0.5, across + 0.98, ground, 1, 0.03, 0.04, 'metal');
+}
+
+// A station entrance (see openingsFor): on the street a stairwell with low walls, a glass canopy and a sign post in
+// the line's colour; 30° stairs down to the ticket hall (fare gates, ticket machines, lights) under the street and
+// the road; then stairs beside an up escalator, also at 30°, down to the platform.
+function addEntrance(put, boxes, line, e, roofAt, ground) {
+  const ns = line.axis === 'ns';
+  const { dir, across: a, centre } = e;
+  const at = (t) => centre + dir * t; // along-position of local t
+  const span = (t0, t1) => [(at(t0) + at(t1)) / 2, Math.abs(t1 - t0)]; // middle and length of [t0, t1]
+  const box = (t0, t1, across, y, h, acrossLen, kind, extra) => {
+    const [mid, len] = span(t0, t1);
+    put(mid, across, y, len, h, acrossLen, kind, extra);
+  };
+  // a slim box sloping down along the stairs from (t0, y0) to (t1, y1), centred at `across`
+  const slope = (t0, y0, t1, y1, across, h, acrossLen, kind) => {
+    const [mid, len] = span(t0, t1);
+    boxes.push({
+      x: ns ? across : mid,
+      z: ns ? mid : across,
+      y: (y0 + y1) / 2 - h / 2,
+      w: Math.hypot(len, y0 - y1),
+      h,
+      d: acrossLen,
+      kind,
+      c: SUBWAY_COLOURS[kind] ?? line.colour,
+      yaw: ns ? (dir > 0 ? Math.PI / 2 : -Math.PI / 2) : dir > 0 ? 0 : Math.PI,
+      pitch: -Math.atan2(y0 - y1, len),
+    });
+  };
+  // steps from (t0, y0) down to (t1, y1), each a solid block down to `base`, `width` wide at `across`
+  const steps = (t0, y0, t1, y1, across, width, base, extra = {}) => {
+    const n = Math.max(1, Math.round((y0 - y1) / RISE));
+    for (let i = 0; i < n; i++) {
+      const top = y0 - ((i + 0.5) * (y0 - y1)) / n; // half a step under the top, half above the bottom
+      const from = t0 + (i * (t1 - t0)) / n,
+        to = t0 + ((i + 1) * (t1 - t0)) / n;
+      box(from, to, across, base, top - base, width, 'stairs', i ? {} : extra);
+    }
+  };
+  const [upper, lower] = entranceFlights(line.floor, ground, e.from);
+  const well = { from: e.from, to: e.from + ENTRANCE_LEN }; // the opened stairwell tiles (t)
+  const hallEnd = e.from + HALL_LEN;
+  const mid = a + 0.5;
+  const outer = e.side < 0 ? a + 0.05 : a + 0.95; // the stairwell's side away from the road
+  const inner = e.side < 0 ? a + 0.95 : a + 0.05;
+  const far = e.side < 0 ? line.road + line.width - 0.05 : line.road + 0.05; // the hall's wall across the road
+  const hallMid = (inner + far) / 2,
+    hallWide = Math.abs(far - inner);
+  const ceiling = HALL.floor + HALL.height;
+  const first = e.tiles[0];
+  const tile = { tile: ns ? { x: a, y: first } : { x: first, y: a } };
+
+  // On the street: the top landing, low walls round the stairwell, a canopy over its top and a lit sign post.
+  box(well.from, upper.t0, mid, ground - 0.3, 0.3, 1, 'stairs', tile);
+  box(well.from, well.to, outer, ground, RAIL_H, 0.08, 'concrete');
+  box(well.from, well.to, inner, ground, RAIL_H, 0.08, 'concrete');
+  box(well.to - 0.04, well.to, mid, ground, RAIL_H, 1, 'concrete');
+  for (const t of [well.from + 0.05, well.from + 1.95])
+    for (const side of [outer, inner]) box(t - 0.03, t + 0.03, side, ground, 0.95, 0.05, 'metal');
+  box(well.from, well.from + 2, mid, ground + 0.95, 0.04, 1.04, 'glass');
+  box(well.from + 0.1, well.from + 0.2, outer, ground, 1.2, 0.08, 'metal'); // sign post
+  box(well.from + 0.05, well.from + 0.25, outer, ground + 1.0, 0.25, 0.2, 'sign');
+  box(well.from + 0.07, well.from + 0.23, outer, ground + 1.25, 0.04, 0.16, 'light');
+
+  // The street stairs, the stairwell's walls down to the hall, and handrails.
+  steps(upper.t0, upper.y0, upper.t1, upper.y1, mid, 0.8, HALL.floor);
+  box(well.from, well.to, outer, HALL.floor, ground - HALL.floor, 0.08, 'tiles');
+  box(well.from, well.to, inner, ceiling, ground - ceiling, 0.08, 'tiles');
+  box(well.from, well.from + 0.05, mid, HALL.floor, ground - HALL.floor, 1, 'tiles');
+  for (const side of [mid - 0.36, mid + 0.36])
+    slope(upper.t0, upper.y0 + 0.3, upper.t1, upper.y1 + 0.3, side, 0.03, 0.03, 'metal');
+
+  // The ticket hall: from the station's end to its middle, under the entrance's row and the road beside it.
+  box(well.from, well.to, mid, 0, HALL.floor, 1, 'hall');
+  box(well.from, hallEnd, hallMid, 0, HALL.floor, hallWide, 'hall');
+  box(well.from, hallEnd, far, HALL.floor, HALL.height, 0.08, 'tiles');
+  box(well.from, hallEnd, far, HALL.floor + 0.5, 0.1, 0.1, 'band');
+  box(well.from, well.from + 0.05, hallMid, HALL.floor, HALL.height, hallWide, 'tiles');
+  box(hallEnd - 0.05, hallEnd, hallMid, HALL.floor, HALL.height, hallWide, 'tiles');
+  box(well.to, hallEnd, outer, HALL.floor, HALL.height, 0.08, 'tiles');
+  box(well.from, hallEnd, hallMid, ceiling, HALL.slab, hallWide, 'roof');
+  box(well.to, hallEnd, mid, ceiling, HALL.slab, 1, 'roof');
+  for (let t = well.from + 1; t < hallEnd; t += 2)
+    box(t - 0.3, t + 0.3, hallMid, ceiling - 0.03, 0.03, hallWide * 0.4, 'light');
+  const toWall = e.side < 0 ? -1 : 1; // from the far wall back into the hall
+  for (const t of [well.from + 1.4, well.from + 2.2]) {
+    box(t - 0.15, t + 0.15, far - toWall * 0.12, HALL.floor, 0.55, 0.14, 'machine');
+    box(t - 0.1, t + 0.1, far - toWall * 0.2, HALL.floor + 0.35, 0.12, 0.02, 'light');
   }
-  const drop = ground - platform;
-  for (let i = 0; i < STEPS; i++) {
-    const top = ground - ((i + 0.5) * drop) / STEPS; // half a step below the street, half a step above the platform
-    put(
-      along + (i + 0.5) / STEPS,
-      across + 0.5,
-      platform,
-      1 / STEPS,
-      top - platform,
-      0.8,
-      'stairs',
-      i ? {} : tile,
-    );
+  // fare gates across the landing between the flights
+  for (const off of [-0.4, -0.13, 0.13, 0.4])
+    box(well.to - 0.3, well.to - 0.12, mid + off, HALL.floor, 0.33, 0.06, 'metal');
+
+  // Down to the platform: stairs on the wall side, an up escalator beside them.
+  const stairsAt = (outer + mid) / 2,
+    liftAt = (inner + mid) / 2;
+  steps(lower.t0, lower.y0, lower.t1, lower.y1, stairsAt, 0.4, lower.y1);
+  for (const side of [stairsAt - 0.2, stairsAt + 0.2])
+    slope(lower.t0, lower.y0 + 0.3, lower.t1, lower.y1 + 0.3, side, 0.03, 0.03, 'metal');
+  slope(lower.t0, lower.y0 - 0.06, lower.t1, lower.y1 - 0.06, liftAt, 0.12, 0.3, 'escalator');
+  for (const side of [liftAt - 0.18, liftAt + 0.18]) {
+    slope(lower.t0, lower.y0 + 0.12, lower.t1, lower.y1 + 0.12, side, 0.24, 0.02, 'glass');
+    slope(lower.t0, lower.y0 + 0.26, lower.t1, lower.y1 + 0.26, side, 0.04, 0.05, 'rubber');
   }
-  put(along + 0.5, across + 0.08, ground, 1, RAIL_H, 0.04, 'metal'); // railings on both long sides
-  put(along + 0.5, across + 0.92, ground, 1, RAIL_H, 0.04, 'metal');
-  put(along + 0.98, across + 0.5, ground, 0.04, RAIL_H, 0.84, 'metal'); // and across the deep end
-  put(along + 0.04, across + 0.08, ground, 0.04, 0.9, 0.04, 'metal'); // sign post
-  put(along + 0.04, across + 0.08, ground + 0.9, 0.2, 0.2, 0.06, 'sign');
+  box(lower.t0 - 0.3, lower.t0, liftAt, HALL.floor - 0.02, 0.03, 0.34, 'metal'); // comb plates
+  box(lower.t1, lower.t1 + 0.3, liftAt, lower.y1 - 0.02, 0.03, 0.34, 'metal');
+  // the shaft from the hall's floor down to a deeper station's roof, lined in concrete
+  const roofTop = roofAt + TUNNEL.slab;
+  if (roofTop < -1e-9) {
+    const end = Math.ceil(lower.t1);
+    box(well.to, end, outer, roofTop, -roofTop, 0.08, 'concrete');
+    box(well.to, end, inner, roofTop, -roofTop, 0.08, 'concrete');
+    box(end - 0.05, end, mid, roofTop, -roofTop, 1, 'concrete');
+  }
 }
 
 // Distance a train has come since t = 0: one station gap per period, waiting first, then a smooth run.
