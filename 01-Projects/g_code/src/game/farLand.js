@@ -14,7 +14,7 @@ import { LEVELS } from './elevated.js';
 import { LEVEL, DECK, HIGHWAY_FROM, planetCoastalNetwork } from './highways.js';
 import { MAIN_HALF } from './interchange.js';
 import { planetType } from './planetTypes.js';
-import { airportColourAt } from './airports.js';
+import { airportColourAt, hasAirports } from './airports.js';
 
 export const FAR_STREETS = { x: 7, y: 10 }; // streets out each way: 280 and 260 tiles, past the fog (140) at full zoom
 const DRAWN = 2; // the drawn rings: streets this far out are drawn in their own detail
@@ -84,8 +84,7 @@ export function farLand(seed, look, civ, present, colours = {}) {
         const gx = frame.gx0 + x,
           gy = frame.gy0 + z;
         // an airfield (game/airports.js) is level open ground with nothing laid over it
-        const airfield =
-          civ === null || civ === undefined ? null : airportColourAt(frame.base, gx + 2, gy + 3);
+        const airfield = hasAirports(civ) ? airportColourAt(frame.base, gx + 2, gy + 3) : null;
         const cell = airfield
           ? { h: GROUND, c: airfield, flat: false, water: false, airfield: true }
           : tile

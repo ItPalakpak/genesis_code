@@ -12,6 +12,8 @@ import {
   airportBoxes,
   LAYOUT,
   AIRPORT,
+  APPROACH,
+  hasAirports,
   RUNWAY,
   PLANET_W,
   PLANET_H,
@@ -35,11 +37,49 @@ const highwayRows = [0, 1, 2, 3, 4, 5, 6, 7]
 const highwayCols = [0, 1, 2, 3].map((k) => roadStart(k * EVERY.ns, 'x'));
 
 describe('planetAirports', () => {
-  it('finds airports on about half the planets, and two on the starting one', () => {
+  it('finds airports on about a third of the planets, and one on the starting one', () => {
     const counts = KEYS.map((k) => planetAirports(k).length);
-    expect(counts.filter(Boolean).length).toBeGreaterThan(KEYS.length * 0.3);
+    expect(counts.filter(Boolean).length).toBeGreaterThan(KEYS.length * 0.25);
     expect(Math.max(...counts)).toBeLessThanOrEqual(2);
-    expect(planetAirports(START)).toHaveLength(2);
+    expect(planetAirports(START)).toHaveLength(1);
+  });
+
+  it('lands planes from the side with room for a 5° approach, over a corridor clear of cities and mountains', () => {
+    for (const key of KEYS)
+      for (const a of planetAirports(key)) {
+        const c = a.approach;
+        const { planetG } = getPlanetSea(key, PLANET_W);
+        const city = new Set(
+          planetCityClusters(planetG, key, 1).flatMap((t) => t.tiles.map((q) => q.y * W + q.x)),
+        );
+        expect(Math.abs(c.dir)).toBe(1);
+        expect(c.gx1 - c.gx0).toBe(APPROACH.length - 30); // from the fence out to 245 past the threshold
+        for (const { px, py } of planetTiles({ gx: c.gx0, gy: c.gy0, w: c.gx1 - c.gx0, h: c.gy1 - c.gy0 })) {
+          expect(city.has(py * W + px)).toBe(false);
+          expect(planetG[py * W + px].n).not.toBe(NAMES.mtn);
+        }
+        // no highway within 120 tiles of the fence on the approach side
+        const edge = c.dir > 0 ? a.gx : a.gx + a.w;
+        for (const s0 of highwayCols)
+          for (const s of [s0 - PLANET_W, s0, s0 + PLANET_W]) {
+            const gap = c.dir > 0 ? edge - (s + MAIN_WIDTH) : s - edge;
+            if (gap >= 0) expect(gap).toBeGreaterThanOrEqual(APPROACH.highway);
+          }
+        // 5 blocks over the threshold, 3 over the tallest building at the corridor's far end
+        expect(APPROACH.over + APPROACH.length * Math.tan(APPROACH.glide)).toBeGreaterThan(23.25 + 3);
+      }
+  });
+
+  it('builds airports on Type 0 and Type I planets only', () => {
+    expect([null, 0, 1, 2, 3, 4, 5].map(hasAirports)).toEqual([
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+    ]);
   });
 
   it('puts the runway inside the fence, on flat dry or reclaimed land beside a city but not in it', () => {
@@ -233,5 +273,27 @@ describe('airportBoxes', () => {
 
   it('draws nothing on a natural planet', () => {
     expect(airportBoxes(streetsOver()[0], null)).toEqual([]);
+  });
+});
+
+describe('the approach corridor', () => {
+  it('has no buildings left under it in the streets it crosses', () => {
+    const [a] = planetAirports(START);
+    const c = a.approach;
+    let cleared = 0;
+    for (let px = Math.floor(c.gx0 / W); px <= Math.floor((c.gx1 - 1) / W); px++)
+      for (let py = Math.floor(c.gy0 / H); py <= Math.floor((c.gy1 - 1) / H); py++) {
+        const key = `${START}/${mod(px, W)},${py}`;
+        const { gx0, gy0 } = streetFrame(key);
+        const g = airportLand(gen(0, key), key, 1);
+        g.forEach((cell, i) => {
+          const gx = gx0 + (i % W),
+            gy = gy0 + Math.floor(i / W);
+          if (gy < c.gy0 || gy >= c.gy1 || mod(gx - c.gx0, PLANET_W) >= c.gx1 - c.gx0) return;
+          expect(cell.n).not.toBe(NAMES.bld);
+          if (cell.label === 'approach zone') cleared++;
+        });
+      }
+    expect(cleared).toBeGreaterThan(0);
   });
 });

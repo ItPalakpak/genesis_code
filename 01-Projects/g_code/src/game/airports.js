@@ -2,8 +2,12 @@
 // rectangle in planet-wide street tiles (1 tile = 3 m) round an east-west runway 900 m long, far longer than a
 // street (40 × 26 tiles), so it is laid out once for the whole planet, like the highways, and every street shows its
 // own slice of it. Sites keep clear of every highway and interchange, of mountains, ice and the cities themselves;
-// up to 30% of one may stand on land reclaimed from the sea. The layout depends on the planet alone (its cities as a Type I planet has them, as world.js
-// cityStreetAt does), so every street agrees; a natural planet builds none. Nothing here is saved.
+// up to 30% of one may stand on land reclaimed from the sea. Planes land into the wind from the side with room for a
+// steep 5° approach (as at London City): at least 120 tiles to the next highway, and a corridor clear of buildings,
+// cities and mountains under the glide path. The layout depends on the planet alone (its cities as a Type I planet
+// has them, as world.js cityStreetAt does), so every street agrees. Type 0 and Type I planets fly from them; a natural
+// planet has none, and from Type II flying cars and spaceports take over (their sky lanes would cross the approach).
+// Nothing here is saved.
 import { W, H, NAMES, roadStart, MAIN_WIDTH, planetCityClusters, streetFrame } from './world.js';
 import { EVERY } from './highways.js';
 import { getPlanetSea } from './coastalLine.js';
@@ -20,6 +24,13 @@ const SEA_SHARE = 0.3; // of the planet tiles under the fence, at most this many
 const LAND_MARGIN = 13; // half a street round the fence must be flat dry land too (mountain slopes reach 12)
 const CITY_NEAR = 3; // planet tiles: an airport serves a city at most this far away
 const STEP = { x: 20, y: 13 }; // where sites are tried
+// The approach: a 5° glide down to 5 blocks (15 m) over the threshold, which stands 30 tiles in from the fence. Under
+// it, a corridor 15 tiles each side of the centre line and 245 tiles out from the threshold keeps no buildings, so
+// the glide stays 3 blocks over the tallest (23.25); the next highway is at least 120 tiles past the fence.
+export const APPROACH = { glide: (5 * Math.PI) / 180, over: 5, length: 245, half: 15, highway: 120 };
+export const hasAirports = (civ) => civ === 0 || civ === 1;
+// Planes are seen from 400 tiles out on the approach and climb out at 12° until 400 tiles past the far end.
+export const FLIGHT = { visible: 400, climb: (12 * Math.PI) / 180 };
 const BUILDABLE = new Set([NAMES.sand, NAMES.forest, NAMES.hills]);
 const mod = (v, n) => ((v % n) + n) % n;
 
@@ -36,14 +47,39 @@ function highwayLines() {
   return { rows, cols };
 }
 
-// Whether a fence with its top-left at (gx, gy) keeps clear of every highway.
+// Whether a fence with its top-left at (gx, gy) keeps clear of every highway: null if not, else how many tiles lie
+// between it and the nearest north-south highway to the west and to the east.
 function clearOfHighways(gx, gy, lines) {
   const near = (start, from, to, clear) => start + MAIN_WIDTH + clear > from && start - clear < to;
-  if (lines.rows.some((s) => near(s, gy, gy + AIRPORT.h, HIGHWAY_CLEAR.rows))) return false;
+  if (lines.rows.some((s) => near(s, gy, gy + AIRPORT.h, HIGHWAY_CLEAR.rows))) return null;
+  let west = Infinity,
+    east = Infinity;
   for (const s of lines.cols)
-    for (const shift of [-PLANET_W, 0, PLANET_W])
-      if (near(s + shift, gx, gx + AIRPORT.w, HIGHWAY_CLEAR.cols)) return false;
-  return true;
+    for (const shift of [-PLANET_W, 0, PLANET_W]) {
+      const start = s + shift;
+      if (near(start, gx, gx + AIRPORT.w, HIGHWAY_CLEAR.cols)) return null;
+      if (start + MAIN_WIDTH <= gx) west = Math.min(west, gx - start - MAIN_WIDTH);
+      if (start >= gx + AIRPORT.w) east = Math.min(east, start - gx - AIRPORT.w);
+    }
+  return { west, east };
+}
+
+// The approach corridor (planet-wide tiles; gx0 may lie west of 0 or past PLANET_W) for a fence at (gx, gy) whose
+// planes land heading `dir` (+1 east: they come in from the west).
+function approachOf(gx, gy, dir) {
+  const centre = gy + (LAYOUT.runway.v[0] + LAYOUT.runway.v[1]) / 2;
+  const threshold = gx + (dir > 0 ? LAYOUT.runway.u[0] : LAYOUT.runway.u[1]);
+  const [x0, x1] =
+    dir > 0 ? [threshold - APPROACH.length, gx] : [gx + AIRPORT.w, threshold + APPROACH.length];
+  return {
+    gx0: x0,
+    gx1: x1,
+    gy0: centre - APPROACH.half,
+    gy1: centre + APPROACH.half,
+    dir,
+    threshold,
+    centre,
+  };
 }
 
 // The planet tiles (streets) a rectangle of street tiles touches, the globe wrapping east-west.
@@ -56,8 +92,8 @@ function planetTilesUnder(gx, gy, w, h) {
 }
 
 const cache = new Map();
-// A planet's airports: [{ id, gx, gy, w, h, runway: { gx, gy, length, width } }] in planet-wide street tiles, nearest
-// its cities first. Medium and small planets get one at most, large and giant ones two.
+// A planet's airports: [{ id, gx, gy, w, h, approach, runway: { gx, gy, length, width } }] in planet-wide street
+// tiles, nearest its cities first; `approach.dir` is the way planes land and take off (+1 east, -1 west). Medium and small planets get one at most, large and giant ones two.
 export function planetAirports(base) {
   if (cache.has(base)) return cache.get(base);
   const { planetG } = getPlanetSea(base, PLANET_W);
@@ -68,7 +104,8 @@ export function planetAirports(base) {
   const sites = [];
   for (let gy = 0; gy + AIRPORT.h <= PLANET_H; gy += STEP.y)
     for (let gx = 0; gx < PLANET_W; gx += STEP.x) {
-      if (!clearOfHighways(gx, gy, lines)) continue;
+      const clear = clearOfHighways(gx, gy, lines);
+      if (!clear) continue;
       const under = planetTilesUnder(
         gx - LAND_MARGIN,
         gy - LAND_MARGIN,
@@ -91,7 +128,20 @@ export function planetAirports(base) {
           Math.hypot(Math.min(Math.abs(t.x + 0.5 - mx), W - Math.abs(t.x + 0.5 - mx)), t.y + 0.5 - my),
         ),
       );
-      if (away <= CITY_NEAR + AIRPORT.w / W / 2) sites.push({ gx, gy, away });
+      if (away > CITY_NEAR + AIRPORT.w / W / 2) continue;
+      // land from the side with room for the approach, under a corridor clear of cities and mountains
+      const dirs = [1, -1].filter((d) => (d > 0 ? clear.west : clear.east) >= APPROACH.highway);
+      const dir = dirs.find((d) => {
+        const c = approachOf(gx, gy, d);
+        return planetTilesUnder(c.gx0, c.gy0, c.gx1 - c.gx0, c.gy1 - c.gy0).every(
+          ({ px, py }) => py >= 0 && py < H && !city.has(py * W + px) && planetG[py * W + px].n !== NAMES.mtn,
+        );
+      });
+      // planes fly low for 400 tiles beyond either runway end: no mountain rises there
+      const reach = FLIGHT.visible;
+      const lowFlight = planetTilesUnder(gx - reach, gy, AIRPORT.w + 2 * reach, AIRPORT.h);
+      if (lowFlight.some(({ px, py }) => py < 0 || py >= H || planetG[py * W + px].n === NAMES.mtn)) continue;
+      if (dir) sites.push({ gx, gy, away, dir });
     }
   sites.sort((a, b) => a.away - b.away || a.gy - b.gy || a.gx - b.gx);
   const chosen = [];
@@ -104,12 +154,13 @@ export function planetAirports(base) {
     );
     if (!overlaps) chosen.push(s);
   }
-  const airports = chosen.map(({ gx, gy }, id) => ({
+  const airports = chosen.map(({ gx, gy, dir }, id) => ({
     id,
     gx,
     gy,
     w: AIRPORT.w,
     h: AIRPORT.h,
+    approach: approachOf(gx, gy, dir),
     runway: {
       gx: gx + (AIRPORT.w - RUNWAY.length) / 2,
       gy: gy + 22,
@@ -119,6 +170,14 @@ export function planetAirports(base) {
   }));
   cache.set(base, airports);
   return airports;
+}
+
+// Whether planet-wide tile (gx, gy) lies under an airport's approach corridor, outside its fence.
+export function inApproach(base, gx, gy) {
+  return planetAirports(base).some(({ approach: c }) => {
+    if (gy < c.gy0 || gy >= c.gy1) return false;
+    return mod(gx - c.gx0, PLANET_W) < c.gx1 - c.gx0;
+  });
 }
 
 // The airport whose fence holds planet-wide tile (gx, gy), or null.
@@ -178,22 +237,29 @@ const PART_CELLS = {
 // fields) gives way to the airfield. Roads cut at the fence are trimmed back to their junctions later
 // (roads.js trimRoadStubs). `civ` null (a natural planet): no airports.
 export function airportLand(g, seed, civ) {
-  if (civ === null || civ === undefined) return g;
+  if (!hasAirports(civ)) return g;
   const frame = streetFrame(seed);
   if (!frame.wrap) return g;
   const rows = g.length / W;
+  const touches = (gx0, gx1, gy0, gy1) =>
+    frame.gy0 < gy1 &&
+    frame.gy0 + rows > gy0 &&
+    (mod(frame.gx0 - gx0, PLANET_W) < gx1 - gx0 || mod(gx0 - frame.gx0, PLANET_W) < W);
   const near = planetAirports(frame.base).filter(
     (a) =>
-      frame.gy0 < a.gy + a.h &&
-      frame.gy0 + rows > a.gy &&
-      (mod(frame.gx0 - a.gx, PLANET_W) < a.w || mod(a.gx - frame.gx0, PLANET_W) < W),
+      touches(a.gx, a.gx + a.w, a.gy, a.gy + a.h) ||
+      touches(a.approach.gx0, a.approach.gx1, a.approach.gy0, a.approach.gy1),
   );
   if (!near.length) return g;
   return g.map((cell, i) => {
     const gx = frame.gx0 + (i % W),
       gy = frame.gy0 + Math.floor(i / W);
     const a = near.find((q) => gy >= q.gy && gy < q.gy + q.h && mod(gx - q.gx, PLANET_W) < q.w);
-    if (!a) return cell;
+    if (!a) {
+      // under the approach no building stands: its lot is open grass, nothing tall grows there
+      if (cell.n !== NAMES.bld || !inApproach(frame.base, gx, gy)) return cell;
+      return { n: NAMES.grass, c: PART_CELLS.airfield.c, label: 'approach zone', noTree: true };
+    }
     const part = airportPart(mod(gx - a.gx, PLANET_W), gy - a.gy);
     return {
       n: NAMES.grass,
@@ -357,7 +423,7 @@ function airportFittings(a, base) {
 // cut at its edges, so the street and its drawn neighbours together show each building whole, none drawn twice.
 // Same box format as roads.js (x, z from the street's top-left; y above its ground).
 export function airportBoxes(seed, civ, rows = H) {
-  if (civ === null || civ === undefined) return [];
+  if (!hasAirports(civ)) return [];
   const frame = streetFrame(seed);
   if (!frame.wrap) return [];
   const out = [];
