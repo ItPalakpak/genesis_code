@@ -249,10 +249,11 @@ const cellAt = (crowd, x, y) => {
     ty = Math.floor(y);
   return tx < 0 || ty < 0 || tx >= W || ty >= crowd.rows ? null : crowd.g[ty * W + tx];
 };
-// A sidewalk spot: on the map, not water, not the road itself and not through a bush or a fountain.
+// A sidewalk spot: on the map, not water, not the road itself, not through a bush or a fountain, and not on an
+// airport's or port's private ground (game/airports.js, game/ports.js).
 function walkable(crowd, { x, y }) {
   const cell = cellAt(crowd, x, y);
-  if (!cell || cell.n === NAMES.water || isRoad(cell)) return false;
+  if (!cell || cell.n === NAMES.water || cell.private || isRoad(cell)) return false;
   return !crowd.blocked.has(Math.floor(y) * W + Math.floor(x));
 }
 
@@ -287,7 +288,7 @@ function segment(crowd, p) {
     const pos = p.pos + ((to - p.pos) * k) / samples;
     const cell = cellAt(crowd, along(pos).x, along(pos).y);
     if (!cell) return road ? null : 'out'; // nobody walks off the map across a road with no crossing
-    if (cell.n === NAMES.water) return null;
+    if (cell.n === NAMES.water || cell.private) return null; // no way through water or private premises
     if (crowd.blocked.has(Math.floor(along(pos).y) * W + Math.floor(along(pos).x))) return null;
     if (isRoad(cell)) {
       if (lengthwise(pos)) return null;

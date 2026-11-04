@@ -511,6 +511,7 @@ function addStandingFigures(blocks, view, seed, tops, lift, roadAt) {
   const m = new THREE.Matrix4();
   const place = new THREE.Matrix4();
   for (const c of view.npcs) {
+    if (c.away) continue; // nobody stands on a runway or in a harbour basin (obstacles.js settle)
     const p = tileToWorld(c.x, c.y);
     const afloat = onWater(view.g[c.y * W + c.x]);
     place

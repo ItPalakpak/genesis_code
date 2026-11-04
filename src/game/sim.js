@@ -269,7 +269,7 @@ export function tick(speed) {
   advance(state.chronicle); // story time only passes while the world runs
   const lines = [];
   const all = characters();
-  for (const c of state.view.npcs) moveNpc(c);
+  for (const c of state.view.npcs) if (!c.away) moveNpc(c);
   const free = (c) => !fighting(c) && !flying(c) && c.act?.kind !== 'run';
   for (let i = 0; i < all.length; i++) {
     for (let j = i + 1; j < all.length; j++) {

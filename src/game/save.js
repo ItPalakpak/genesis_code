@@ -41,7 +41,7 @@
 // v22 has the same fields as v21; airports and sea ports were laid out on civilized planets (2026-11-04), clearing
 // the land inside their fences, so a v21 save's characters may stand on an airfield where a block stood.
 import { TIERS, W, H, NPCS, liquidOf, UNSAFE_LIQUIDS } from './world.js';
-import { clearSpot } from './obstacles.js';
+import { clearSpot, settle } from './obstacles.js';
 import { checkCustom, decorate, MAX_CUSTOM, STATS } from './custom.js';
 import {
   ORIGINAL,
@@ -282,6 +282,7 @@ export function restore(data) {
       Object.assign(v.npcs[i], readBody(n, what), readMoves(n, what));
     });
     for (const c of v.npcs) Object.assign(c, placed(v, c, data.version));
+    settle(v); // off an airport's or port's private ground (v21 saves predate them), or away if it is all private
   }
   if (data.version > 1)
     for (const [key, list] of Object.entries(obj(data.custom, 'custom'))) {

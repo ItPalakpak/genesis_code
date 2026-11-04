@@ -54,7 +54,7 @@ export function currentView() {
   return state.views[key] || (state.views[key] = buildView(state, state.root, state.path));
 }
 
-export const characters = () => [...state.view.npcs, hero];
+export const characters = () => [...state.view.npcs.filter((c) => !c.away), hero]; // `away`: obstacles.js settle
 export const characterAt = (x, y) => characters().find((c) => c.x === x && c.y === y);
 // Whether `c` may step onto tile (x, y): nobody else stands there or is stepping into it (a step sets x, y to where
 // it goes), and no vehicle or passer-by is on it. Flyers cruising overhead pass over everyone and nobody minds them;

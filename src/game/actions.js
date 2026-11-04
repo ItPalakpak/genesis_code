@@ -85,12 +85,15 @@ export function goToStreet(dx, dy, x, y) {
   return enter(x, y);
 }
 
+export const PRIVATE_NOTE = 'Authorized personnel only: the airside and the docks are closed to the public.';
 export function move(dx, dy) {
   const c = state.controlled;
   const x = clamp(c.x + dx, 0, W - 1),
     y = clamp(c.y + dy, 0, H - 1);
-  // trees, bushes and fountains are solid (rooftops are not: the hero may stand on a building)
-  if (state.view.L === 0 && c.act?.kind !== 'fly' && obstacles(state.view).has(y * W + x)) return;
+  // trees, bushes and fountains are solid (rooftops are not: the hero may stand on a building), and so are an
+  // airport's airside and a port's premises: walking up to them, you are turned back
+  if (state.view.L === 0 && c.act?.kind !== 'fly' && obstacles(state.view).has(y * W + x))
+    return state.view.g[y * W + x].private ? PRIVATE_NOTE : undefined;
   if (c.act?.kind !== 'fly' && Math.abs(stepRise(state.view, c.y * W + c.x, y * W + x)) >= CLIFF) return; // a cliff
   if (tileTaken(c, x, y)) return; // someone, or a car, is already there
   if (x !== c.x || y !== c.y) startStep(c, x, y, state.frame, PACE.player);
