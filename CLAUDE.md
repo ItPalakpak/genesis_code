@@ -271,6 +271,9 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   per 18 min, each berth its own in/out lanes 36 tiles apart, a wide turn (R 18) ending 20 out (past the breakwaters),
   crabbed alongside by 2 tugs; the last berth is mirrored so end berths swing away from their breakwater.
   Cost: < 0.06 ms a frame; up to 131 extra draw calls (one InstancedMesh per model part) on streets near them.
+  Entrance road (2026-11-05): `entranceOf` picks the north-south grid road meeting the car park's south side nearest its middle, over
+  buildable land down to the next east-west road (a site with none is rejected). `airportLand` keeps it as public road through the fence
+  (a gap with gate posts) and on to that junction; car-park cells carry `endsRoad`, so `trimRoadStubs` leaves it. Other roads still stop at the fence.
   Private premises (2026-11-04, Rex's screenshot of crowds on a runway): cells inside fences carry `private` (all but
   the airport terminal and car park and the port's ferry terminal; harbour and port waters too). `obstacles()` blocks
   them (walking, paths, landing flyers, starting spots), the sidewalk crowd keeps off them (crowd.js walkable/segment),

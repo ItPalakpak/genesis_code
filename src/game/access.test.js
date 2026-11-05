@@ -1,7 +1,9 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { W } from './world.js';
+import { W, H, NAMES } from './world.js';
+import { planetAirports, airportBoxes, LAYOUT } from './airports.js';
+import { roadKind } from './roads.js';
 import { state, hero, currentView, characters } from './state.js';
-import { ORIGINAL, realmKey, buildView } from './realms.js';
+import { ORIGINAL, realmKey, buildView, seedKey } from './realms.js';
 import { obstacles, clearSpot } from './obstacles.js';
 import { move, PRIVATE_NOTE } from './actions.js';
 import { snapshot, restore } from './save.js';
@@ -124,5 +126,55 @@ describe('passers-by at an airport', () => {
       }
     }
     expect(seen).toBeGreaterThan(0);
+  });
+});
+
+describe('the road to the airport entrance', () => {
+  const base = seedKey({}, ORIGINAL, PLANET);
+  const [airport] = planetAirports(base);
+  const { entrance } = airport;
+  const streets = new Map();
+  const cellAt = (gx, gy) => {
+    const sx = Math.floor(gx / W),
+      sy = Math.floor(gy / H),
+      id = `${sx},${sy}`;
+    if (!streets.has(id)) streets.set(id, viewAt(PLANET.concat({ x: sx, y: sy })).g);
+    return streets.get(id)[(gy - sy * H) * W + gx - sx * W];
+  };
+  const south = airport.gy + airport.h;
+  const parkingEnd = airport.gy + LAYOUT.parking.v[1];
+
+  it('runs as public road from the car park through the fence to a junction, trimming and all', () => {
+    expect(cellAt(entrance.gx, parkingEnd - 1).airport).toBe('parking');
+    for (let gy = parkingEnd; gy < entrance.row; gy++)
+      for (let lane = 0; lane < entrance.width; lane++) {
+        const cell = cellAt(entrance.gx + lane, gy);
+        expect(cell.n).toBe(NAMES.road);
+        expect(cell.private).toBeFalsy();
+      }
+    expect(roadKind(entrance.gx, entrance.row + 1, base)?.dir).toBe('junction');
+    expect(cellAt(entrance.gx, entrance.row + 1).n).toBe(NAMES.road);
+  });
+
+  it('leaves the other roads cut at the fence: no road runs on beside the runway', () => {
+    expect(cellAt(entrance.gx, parkingEnd - 1).n).not.toBe(NAMES.road);
+    for (let gx = airport.gx; gx < airport.gx + airport.w; gx++)
+      if (gx < entrance.gx || gx >= entrance.gx + entrance.width)
+        expect(cellAt(gx, south - 1).n).not.toBe(NAMES.road);
+  });
+
+  it('opens the south fence at the road and nowhere else', () => {
+    const sx = Math.floor((entrance.gx + 0.5) / W),
+      sy = Math.floor((south - 1) / H);
+    const seed = seedKey({}, ORIGINAL, PLANET.concat({ x: sx, y: sy }));
+    const ox = sx * W,
+      oz = sy * H;
+    const rails = airportBoxes(seed, 1).filter(
+      (b) => b.c === '#8e959c' && Math.abs(b.z + oz - (south - 0.15)) < 0.1,
+    );
+    const across = (gx) => rails.some((b) => gx > b.x + ox - b.w / 2 && gx < b.x + ox + b.w / 2);
+    for (let lane = 0; lane < entrance.width; lane++) expect(across(entrance.gx + lane + 0.5)).toBe(false);
+    if (entrance.gx - 1 >= ox) expect(across(entrance.gx - 0.5)).toBe(true);
+    if (entrance.gx + entrance.width < ox + W) expect(across(entrance.gx + entrance.width + 0.5)).toBe(true);
   });
 });

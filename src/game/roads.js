@@ -246,7 +246,7 @@ function addPierEdge(out, x, y, dx, dy) {
 // tile goes when, looking along its road either way, something other than road comes before the next junction. The
 // look may run on into the streets round this one: `around(dx, dy)` gives a neighbour's ground before its own
 // trimming (null when there is none, e.g. past a pole), and each street trims only its own tiles, so the two halves
-// of a cut road go together. With no `around`, or where it gives null, the road is taken to carry on. The freed
+// of a cut road go together. A road into a cell marked `endsRoad` has somewhere to go and stays. With no `around`, or where it gives null, the road is taken to carry on. The freed
 // tiles become a grass verge.
 export function trimRoadStubs(g, seed, look, around = null) {
   const frame = streetFrame(seed);
@@ -264,6 +264,7 @@ export function trimRoadStubs(g, seed, look, around = null) {
     for (let cx = x + sx, cy = y + sy; ; cx += sx, cy += sy) {
       const cell = cellAt(cx, cy);
       if (!cell) return false; // past what we know: it carries on
+      if (cell.endsRoad) return false; // it leads somewhere: an airport's car park
       if (cell.n !== NAMES.road) return true;
       if (isJunction(cx, cy)) return false;
     }
