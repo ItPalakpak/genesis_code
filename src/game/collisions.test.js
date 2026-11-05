@@ -4,7 +4,16 @@ import { streetThrough } from './testStreets.js';
 import { streetLook, dressStreet, seaField } from './streetLook.js';
 import { makeTraffic, stepTraffic, streetSpot, regionOf, rampFoot, VEHICLES } from './traffic.js';
 import { streetHighways, interchangeLand } from './highways.js';
-import { makeHighwayTraffic, stepHighway, highwaySpot } from './highwayTraffic.js';
+import {
+  makeHighwayTraffic,
+  stepHighway,
+  stepHighways,
+  linkHighways,
+  mainLanesOf,
+  highwaySpot,
+} from './highwayTraffic.js';
+import { ORIGINAL, realmKey, buildView, neighbourStreets } from './realms.js';
+import { state } from './state.js';
 
 // No vehicle ever drives through another: on the roads (junctions included, where crossing traffic, turns and
 // changing lights meet), on the highway decks and ramps, and where ramps meet the roads below.
@@ -137,8 +146,8 @@ describe('ramps that come down at a crossing road', () => {
       for (const v of ground.vehicles) {
         const was = before.get(v);
         if (v.off || v.parked) {
-          // went up: it stood at a ramp's foot and left the roads
-          if (was && !was.off && ups.some((f) => f.li === was.lane && Math.abs(was.p - f.p) <= 0.2)) {
+          // went up: it came to a ramp's foot and left the roads
+          if (was && !was.off && ups.some((f) => f.li === was.lane && Math.abs(was.p - f.p) <= 1.5)) {
             wentUp++;
             if ((history.get(v) ?? []).some((axis) => axis !== ground.lanes[was.lane].axis)) turnedUp++;
           }
@@ -164,5 +173,74 @@ describe('ramps that come down at a crossing road', () => {
     expect(turnedUp).toBeGreaterThan(0);
     expect(g.length).toBe(W * H);
     expect(g.some((cell) => cell.n === NAMES.road)).toBe(true);
+  }, 60000);
+});
+
+describe('ramps over a street and the streets round it', () => {
+  // the starting galaxy's planet with two coastal interchanges: this one's ramps stand in the next street east, the
+  // lane they join in the street south-east of that, so every link between roads, ramps and decks crosses a seam
+  const PLANET = [
+    { x: 12, y: 8 },
+    { x: 25, y: 14 },
+    { x: 19, y: 9 },
+    { x: 22, y: 13 },
+  ];
+  const PATH = PLANET.concat({ x: 39, y: 23 });
+  const SEEN = 60; // tiles round the street that a player sees
+
+  it('takes every driver from the road up to the deck and back without vanishing or appearing', () => {
+    const world = {
+      root: ORIGINAL,
+      multiverses: [ORIGINAL],
+      realms: { [realmKey(ORIGINAL, PLANET)]: { civ: 1 } },
+      views: {},
+    };
+    Object.assign(state, {
+      root: ORIGINAL,
+      multiverses: [ORIGINAL],
+      realms: world.realms,
+      views: {},
+      path: PATH,
+    });
+    const view = buildView(world, ORIGINAL, PATH);
+    const near = [1, 2].flatMap((ring) => neighbourStreets(state, ORIGINAL, PATH, ring));
+    const ground = makeTraffic(view.g, view.seed, 1, regionOf(view, near, 2));
+    const sims = [{ dx: 0, dy: 0, tr: makeHighwayTraffic(streetHighways(view.g, view.seed, 1), view.seed) }];
+    for (const n of near) {
+      const hw = streetHighways(n.view.g, n.view.seed, 1);
+      if (hw.lanes.length)
+        sims.push({ dx: n.dx, dy: n.dy, tr: makeHighwayTraffic(mainLanesOf(hw), n.view.seed) });
+    }
+    const net = linkHighways(sims);
+    const all = () => sims.flatMap((s) => s.tr.vehicles);
+    const spot = (v) => {
+      const p = highwaySpot(v);
+      return { x: p.x + v.offset[0], y: p.y + v.offset[1], h: p.h };
+    };
+    const seen = ({ x, y }) => Math.abs(x - W / 2) < SEEN && Math.abs(y - H / 2) < SEEN;
+    expect(all().some((v) => v.path.kind === 'ramp')).toBe(false); // nobody starts on a ramp
+    let up = 0,
+      down = 0;
+    for (let t = 0; t < 240; t += 0.1) {
+      const before = new Map(all().map((v) => [v, v.off ? null : { path: v.path, at: spot(v) }]));
+      stepTraffic(ground, t, 0.1);
+      stepHighways(net, 0.1, ground);
+      for (const v of all()) {
+        const was = before.get(v);
+        if (was && v.off && seen(was.at)) {
+          expect(was.path.ground).toBeTruthy(); // the only way off in sight: down a ramp, onto the road
+          down++;
+        }
+        if (was === null && !v.off) {
+          if (v.path.kind === 'ramp') {
+            expect(v.path.fromGround).toBeTruthy(); // the only way on in sight: up from the road
+            expect(v.s).toBeLessThanOrEqual(0);
+            up++;
+          } else expect(seen(spot(v))).toBe(false);
+        }
+      }
+    }
+    expect(up).toBeGreaterThan(0);
+    expect(down).toBeGreaterThan(0);
   }, 60000);
 });

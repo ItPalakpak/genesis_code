@@ -60,6 +60,10 @@ const fits = (tr, path, s, len, self) =>
     (o) => o === self || o.off || o.path !== path || Math.abs(o.s - s) >= (len + o.len) / 2 + GAP,
   );
 
+// Whether v could stand at s on `path`, or on the copy of it another street runs (see linkHighways).
+const fitsOn = (tr, path, s, len, self) =>
+  path.canon ? fits(path.canon.tr, path.canon.path, s, len, self) : fits(tr, path, s, len, self);
+
 // A driver on a main lane picks, now and then, a ramp further along it to leave by.
 function plan(v) {
   const ahead = v.path.diverges.filter((d) => d.at > v.s + 4);
@@ -71,6 +75,13 @@ function put(v, path, s) {
   v.plan = null;
   v.branch = path.next.length ? path.next[Math.floor(v.r() * path.next.length)] : null; // where a split takes them
   if (path.kind === 'main') plan(v);
+}
+
+// v drives on onto `path` at s; when another street runs that ramp, it waits a moment for stepHighways to pass it on.
+function driveOn(v, path, s) {
+  if (!path.canon) return put(v, path, s);
+  v.atSeam = true;
+  v.seamTo = { ...path.canon, s };
 }
 
 export function makeHighwayTraffic(hw, seed) {
@@ -93,18 +104,7 @@ export function makeHighwayTraffic(hw, seed) {
       tr.vehicles.push(v);
     }
   });
-  hw.ramps.forEach((ramp, ri) => {
-    if (!ramp.fromGround) return;
-    for (let s = 2; s < ramp.length - 2; s += 2) {
-      if (r() >= DENSITY) continue;
-      const v = newVehicle(r, hs(`${seed}:hwr:${ri}:${s}`));
-      if (!fits(tr, ramp, s, v.len, null)) continue;
-      put(v, ramp, s);
-      v.v = ramp.speed * 0.8;
-      tr.vehicles.push(v);
-    }
-  });
-  return tr;
+  return tr; // nobody starts on a ramp: drivers reach them from a lane or from the road below
 }
 
 // Where a ramp vehicle's body reaches into a main lane (ramps leave and join the decks at an angle, so a long
@@ -182,8 +182,9 @@ function room(tr, v) {
     if (o !== v && s > v.s) limit = Math.min(limit, s - v.s - (v.len + len) / 2 - GAP);
   const { merge } = v.path;
   const blocked =
-    (v.branch && !fits(tr, v.branch, 0, v.len, v)) || (merge && !fits(tr, merge.lane, merge.at, v.len, v));
-  if (v.path.kind === 'ramp' && blocked) limit = Math.min(limit, v.path.length - v.s);
+    (v.branch && !fitsOn(tr, v.branch, 0, v.len, v)) ||
+    (merge && !fitsOn(tr, merge.lane, merge.at, v.len, v));
+  if ((v.path.kind === 'ramp' || v.branch) && blocked) limit = Math.min(limit, v.path.length - v.s);
   const me = v.path.kind === 'ramp' && tr.bodies?.find((b) => b.v === v);
   if (me)
     for (const over of lanesUnderAll(tr, me))
@@ -220,7 +221,8 @@ function footOf(tr, ground, ramp) {
   if (tr.feet.has(ramp)) return tr.feet.get(ramp);
   const up = !ramp.ground;
   const link = up ? ramp.fromGround : ramp.ground;
-  const foot = rampFoot(ground, link);
+  const where = shiftedLink(tr, link);
+  const foot = rampFoot(ground, where);
   let info = null;
   if (foot) {
     const off = (pt) => Math.abs((link.axis === 'ns' ? pt.x : pt.y) - link.across);
@@ -237,10 +239,17 @@ function footOf(tr, ground, ramp) {
       while (beside < ramp.length && off(at(beside)) <= ALONGSIDE) beside += 0.25;
       hold = ramp.length - beside;
     }
-    info = { foot, mode, hold, beside: ramp.length - hold, link, holds: new Map() };
+    info = { foot, mode, hold, beside: ramp.length - hold, link, where, holds: new Map() };
   }
   tr.feet.set(ramp, info);
   return info;
+}
+// A ramp's link to the road in the current street's tiles: a neighbouring street's ramp lies tr.offset away.
+function shiftedLink(tr, link) {
+  const [ox, oy] = tr.offset ?? [0, 0];
+  return link.axis === 'ns'
+    ? { ...link, across: link.across + ox, along: link.along + oy }
+    : { ...link, across: link.across + oy, along: link.along + ox };
 }
 const STOP_LINE = 0.15; // as on the roads (game/traffic.js): where a front stops before a junction box
 
@@ -276,13 +285,17 @@ function mayGoDown(ground, info, v) {
   return true;
 }
 
+// The ramps this street's simulation runs: all of its own, or in a network those no other street runs (linkHighways).
+const rampsOf = (tr) => tr.ramps ?? tr.hw.ramps;
+
 // Ground vehicles near the ramps' feet, as bodies in street tiles (like bodiesOf), so ramp drivers see them.
 function groundBodies(tr, ground) {
   const feet = [...(tr.feet?.values() ?? [])].filter(Boolean);
   if (!ground?.lanes?.length || !feet.length) return [];
-  const spots = tr.hw.ramps
+  const spots = rampsOf(tr)
     .map((ramp) => ramp.ground ?? ramp.fromGround)
     .filter(Boolean)
+    .map((link) => shiftedLink(tr, link))
     .map((l) => (l.axis === 'ns' ? [l.across, l.along] : [l.along, l.across]));
   const out = [];
   for (const o of ground.vehicles) {
@@ -320,15 +333,16 @@ function lowBodies(tr, ground) {
     });
 }
 
-// A driver waiting at the foot of an ascending ramp drives up it when the ramp has room: the same vehicle leaves
-// the street's traffic and comes on here, at the ramp's foot.
+// A driver coming to the foot of an ascending ramp drives on up it when the ramp has room, without stopping: the same
+// vehicle (type, colour, speed, place) leaves the street's traffic and comes on here, still short of the foot.
 function takeUp(tr, ground, ramp) {
   const info = footOf(tr, ground, ramp);
   if (!info || !fits(tr, ramp, 0, BIGGEST + GAP, null)) return;
   const start = pathPoint(ramp, 0); // room for the longest vehicle there, clear of anyone on the ramps beside it
+  const [ox, oy] = tr.offset ?? [0, 0];
   const spot = {
-    x: start.x,
-    y: start.y,
+    x: start.x + ox,
+    y: start.y + oy,
     yaw: start.yaw,
     hl: BIGGEST / 2,
     hw: LANE_HALF,
@@ -336,7 +350,7 @@ function takeUp(tr, ground, ramp) {
     h1: start.h + 1.2,
   };
   if (tr.bodies.some((b) => !b.ground && touch(spot, b))) return;
-  const fromG = takeFromGround(ground, ramp.fromGround);
+  const fromG = takeFromGround(ground, info.where);
   if (!fromG) return;
   let v = tr.vehicles.find((o) => o.off);
   if (!v) {
@@ -345,8 +359,8 @@ function takeUp(tr, ground, ramp) {
   }
   const { size, speed } = VEHICLES[fromG.type];
   Object.assign(v, { type: fromG.type, colour: fromG.colour, len: size[0], top: speed * TOP_SPEED * 0.92 });
-  put(v, ramp, 0);
-  Object.assign(v, { v: fromG.v, offset: [0, 0], atSeam: false, joining: false });
+  put(v, ramp, -fromG.behind);
+  Object.assign(v, { v: fromG.v, offset: tr.offset ?? [0, 0], atSeam: false, joining: false });
 }
 const BIGGEST = Math.max(...TYPES.map((type) => VEHICLES[type].size[0]));
 
@@ -482,15 +496,21 @@ function advance(tr, v, moved, ground) {
       Object.assign(v, { s: v.plan.at, v: 0 });
       return;
     }
-    put(v, v.plan.ramp, v.s - v.plan.at);
+    const over = v.s - v.plan.at;
+    v.s = v.plan.at;
+    driveOn(v, v.plan.ramp, over);
     return;
   }
   if (v.s < v.path.length) return;
   const over = v.s - v.path.length;
   const { merge, kind } = v.path;
-  if (v.branch && fits(tr, v.branch, 0, v.len, v)) put(v, v.branch, over);
-  else if (merge && fits(tr, merge.lane, merge.at, v.len, v)) put(v, merge.lane, merge.at + over);
-  else if (v.path.ground) {
+  if (v.branch && fitsOn(tr, v.branch, 0, v.len, v)) {
+    v.s = v.path.length;
+    driveOn(v, v.branch, over);
+  } else if (merge && fitsOn(tr, merge.lane, merge.at, v.len, v)) {
+    v.s = v.path.length;
+    driveOn(v, merge.lane, merge.at + over);
+  } else if (v.path.ground) {
     // the foot: onto the road below, where it goes on as a driver on that lane does; else wait at the ramp's end
     const info = ground && footOf(tr, ground, v.path);
     const joined =
@@ -501,6 +521,13 @@ function advance(tr, v, moved, ground) {
     if (joined || !info)
       Object.assign(v, { off: true, joining: false }); // joined, or its foot is off the area
     else v.s = v.path.length;
+  } else if (v.branch) {
+    v.s = v.path.length; // the ramp ahead is full: wait at the lane's end
+  } else if (v.path.onto) {
+    // its own street has nothing further, but the network does: on into that lane
+    v.s = v.path.length;
+    v.atSeam = true;
+    v.seamTo = { tr: v.path.onto.tr, path: v.path.onto.lane, s: v.path.onto.at };
   } else if (kind === 'main' && tr.linked) {
     v.s = v.path.length; // at the street's seam: the network (stepHighways) passes it on to the next street
     v.atSeam = true;
@@ -508,11 +535,18 @@ function advance(tr, v, moved, ground) {
   else v.s = v.path.length; // wait at the ramp's end
 }
 
+// Whether a main lane starts on its street's edge, where a car can drive in from next door.
+function startsAtEdge(lane) {
+  const { x, y } = pathPoint(lane, 0);
+  return [x, W - x, y, H - y].some((d) => Math.abs(d) <= EDGE);
+}
+
 function comeBack(tr, v, step) {
   if (v.r() >= BACK_IN * step) return;
   // (up-ramps only take vehicles that drive onto them from the road below, above: nobody appears at their foot)
   // lanes fed from the next street, or by a city lane's diverge (they start mid-street), don't refill
-  const open = tr.hw.lanes.filter((l) => !l.fromLink && !tr.fed?.has(l));
+  // nor do lanes that start at an interchange, over the street: only ramps feed those
+  const open = tr.hw.lanes.filter((l) => !l.fromLink && !tr.fed?.has(l) && (!tr.linked || startsAtEdge(l)));
   if (!open.length) return;
   const lane = open[Math.floor(v.r() * open.length)];
   const s = -v.len / 2;
@@ -537,12 +571,12 @@ export function stepHighway(tr, dt, ground = null, network = [tr]) {
   tr.ground = ground?.lanes?.length ? ground : null;
   tr.network = network;
   if (tr.ground)
-    for (const ramp of tr.hw.ramps) if (ramp.ground || ramp.fromGround) footOf(tr, tr.ground, ramp);
+    for (const ramp of rampsOf(tr)) if (ramp.ground || ramp.fromGround) footOf(tr, tr.ground, ramp);
   for (let done = 0; done < dt; done += MAX_DT) {
     const step = Math.min(MAX_DT, dt - done);
     tr.bodies = bodiesOf(network).concat(groundBodies(tr, tr.ground));
     tr.shadows = shadows(tr);
-    if (tr.ground) for (const ramp of tr.hw.ramps) if (ramp.fromGround) takeUp(tr, tr.ground, ramp);
+    if (tr.ground) for (const ramp of rampsOf(tr)) if (ramp.fromGround) takeUp(tr, tr.ground, ramp);
     for (const v of tr.vehicles) {
       if (v.off) {
         comeBack(tr, v, step);
@@ -558,7 +592,7 @@ export function stepHighway(tr, dt, ground = null, network = [tr]) {
       }
       advance(tr, v, moved, tr.ground);
     }
-    if (tr.ground) tr.ground.extras = lowBodies(tr, tr.ground);
+    if (tr.ground && !tr.linked) tr.ground.extras = lowBodies(tr, tr.ground);
   }
 }
 
@@ -583,7 +617,8 @@ const laneKey = (lane) => {
 const ends = (lane) => [pathPoint(lane, 0), pathPoint(lane, lane.length)];
 const EDGE = 0.01; // how near a street's edge a lane must start or end to carry on next door
 
-// The lane of `tr` that carries on the main lane `lane` from the street `shift` [dx, dy] streets away, and where.
+// The lane of `tr` that carries on the main lane `lane` from the street `shift` [dx, dy] streets away, and where on
+// it ({ lane, s }): at its start, or further along where the lane came as a stub past its street's edge.
 function laneAcross(tr, lane, shift, point) {
   const key = laneKey(lane);
   const [x, y] = [point.x - shift[0] * W, point.y - shift[1] * H]; // the point in tr's street
@@ -592,8 +627,9 @@ function laneAcross(tr, lane, shift, point) {
     const [a] = ends(other);
     const ns = key.startsWith('ns');
     if (Math.abs((ns ? a.x : a.y) - (ns ? x : y)) > 0.05) continue; // not the same line across the road
-    if (Math.hypot(a.x - x, a.y - y) > 0.6) continue; // it does not start where this one left off
-    return other;
+    const s = ns ? (y - a.y) * other.dir[1] : (x - a.x) * other.dir[0];
+    if (s < -0.6 || s > other.length) continue; // the lane is not there
+    return { lane: other, s: Math.max(0, s) };
   }
   return null;
 }
@@ -609,18 +645,92 @@ const exitOf = (lane) => {
   return null;
 };
 
-// A neighbour's highway for the network: its main lanes and the city lanes' connectors, without its interchange
-// ramps (ramp traffic runs on the current street). Lanes are copied, so the connectors are re-pointed at the copies.
+// A neighbour's highway for the network, its own copy so the paths are re-pointed at each other: main lanes, the city
+// lanes' connectors and the interchange ramps, whose traffic runs like the current street's.
 export function mainLanesOf(hw) {
-  const copies = new Map([...hw.lanes, ...(hw.links ?? [])].map((p) => [p, { ...p }]));
+  const copies = new Map([...hw.lanes, ...(hw.links ?? []), ...hw.ramps].map((p) => [p, { ...p }]));
   const to = (p) => copies.get(p) ?? p;
   for (const p of copies.values()) {
-    p.diverges = p.diverges.filter((d) => d.ramp.city).map((d) => ({ ...d, ramp: to(d.ramp) }));
+    p.diverges = p.diverges.map((d) => ({ ...d, ramp: to(d.ramp) }));
     p.next = p.next.map(to);
     if (p.merge) p.merge = { ...p.merge, lane: to(p.merge.lane) };
   }
   const copied = (list) => (list ?? []).map(to);
-  return { ...hw, lanes: copied(hw.lanes), links: copied(hw.links), ramps: [] };
+  return { ...hw, lanes: copied(hw.lanes), links: copied(hw.links), ramps: copied(hw.ramps) };
+}
+
+// A ramp's place in the network's tiles, the same from whichever street's copy (dx, dy streets from the current one).
+const rampKey = (ramp, dx, dy) =>
+  [ramp.pts[0], ramp.pts.at(-1)]
+    .map((p) => `${(p.x + dx * W).toFixed(1)},${(p.y + dy * H).toFixed(1)},${p.h.toFixed(1)}`)
+    .join('>');
+
+// Streets near an interchange each list its ramps, so one ramp comes in several copies. One street's simulation runs
+// each ramp, the first (the current street's, if it has one) whose copy leads somewhere at its end: a copy made for a
+// street without the lane it joins would have its drivers vanish at the top. Lanes that lead to another copy hand
+// their drivers on to that street (path.canon, stepHighways).
+function ownRamps(sims) {
+  const byKey = new Map();
+  for (const sim of sims) {
+    sim.tr.ramps = [];
+    for (const ramp of sim.tr.hw.ramps) {
+      const key = rampKey(ramp, sim.dx, sim.dy);
+      if (!byKey.has(key)) byKey.set(key, []);
+      byKey.get(key).push({ sim, ramp });
+    }
+  }
+  const index = new Map();
+  for (const [key, copies] of byKey) {
+    const leads = ({ ramp }) => ramp.ground || ramp.merge || ramp.next.length;
+    const owner = copies.find(leads) ?? copies[0];
+    for (const { ramp } of copies)
+      ramp.canon = ramp === owner.ramp ? null : { tr: owner.sim.tr, path: owner.ramp };
+    owner.sim.tr.ramps.push(owner.ramp);
+    index.set(key, owner);
+  }
+  return index;
+}
+
+// A highway's pieces meet where no street's own links say so: a ramp ending just past its street's edge, a parkway cut
+// in two at a T-junction. A path that ends with nothing further (no branch, merge, foot or next street's lane) carries
+// on into the main lane under its end: { tr, lane, at } in path.onto, the street's own lane first.
+function joinDeadEnds(sims, at) {
+  const lanes = sims.flatMap((sim) => sim.tr.hw.lanes.map((lane) => ({ sim, lane })));
+  const laneUnder = (path, sim) => {
+    const end = pathPoint(path, path.length);
+    const [x, y] = [end.x + sim.dx * W, end.y + sim.dy * H];
+    const found = [];
+    for (const c of lanes) {
+      if (c.lane === path) continue;
+      const a = pathPoint(c.lane, 0);
+      if (Math.abs(a.h - end.h) > 0.1) continue;
+      const [ax, ay] = [a.x + c.sim.dx * W, a.y + c.sim.dy * H];
+      const [ux, uy] = c.lane.dir;
+      if (ux * Math.cos(end.yaw) + uy * Math.sin(end.yaw) < 0.5) continue; // the other way
+      const along = (x - ax) * ux + (y - ay) * uy;
+      if (Math.abs((y - ay) * ux - (x - ax) * uy) > 0.35) continue;
+      if (along < -0.35 || along >= c.lane.length) continue;
+      const home =
+        x >= c.sim.dx * W && x <= (c.sim.dx + 1) * W && y >= c.sim.dy * H && y <= (c.sim.dy + 1) * H;
+      found.push({ ...c, along: Math.max(0, along), rank: (c.sim === sim ? 0 : 2) + (home ? 0 : 1) });
+    }
+    return found.sort((p, q) => p.rank - q.rank)[0] ?? null;
+  };
+  for (const sim of sims)
+    for (const path of [...sim.tr.hw.lanes, ...sim.tr.hw.ramps]) {
+      path.onto = null;
+      if (path.canon || path.next.length || path.merge || path.ground) continue;
+      if (path.kind === 'main') {
+        const out = exitOf(path);
+        const next = out && at.get(sim.dx + out[0] + ',' + (sim.dy + out[1]));
+        if (next && laneAcross(next.tr, path, out, ends(path)[1])) continue;
+      }
+      const under = laneUnder(path, sim);
+      if (under) {
+        path.onto = { tr: under.sim.tr, lane: under.lane, at: under.along };
+        under.sim.tr.fed.add(under.lane);
+      }
+    }
 }
 
 export function linkHighways(sims) {
@@ -638,19 +748,37 @@ export function linkHighways(sims) {
       if (!out) continue;
       const next = at.get(sim.dx + out[0] + ',' + (sim.dy + out[1]));
       const into = next && laneAcross(next.tr, lane, out, ends(lane)[1]);
-      if (into) next.tr.fed.add(into);
+      if (into) next.tr.fed.add(into.lane);
     }
-  return { sims, at };
+  const ramps = ownRamps(sims);
+  joinDeadEnds(sims, at);
+  return { sims, at, ramps };
 }
 
-// Runs every street's highway for dt seconds (`ground`: the current street's road traffic, for the helixes), then
-// passes on the cars waiting at a seam: into the next street's lane when there is room, off the map at the edge.
+// Moves v from one street's simulation to another's, onto `path` at s.
+function hand(from, to, v, path, s) {
+  from.tr.vehicles.splice(from.tr.vehicles.indexOf(v), 1);
+  to.tr.vehicles.push(v);
+  Object.assign(v, { atSeam: false, seamTo: null, offset: [to.dx * W, to.dy * H] });
+  put(v, path, s);
+}
+
+// Runs every street's highway for dt seconds (`ground`: the road traffic of the street and those round it, where
+// ramps of any of them come down and start up), then passes on the cars waiting at a seam or for a ramp another
+// street runs: on into that street's lane or ramp when there is room, off the map at the edge.
 export function stepHighways(net, dt, ground = null) {
   const network = net.sims.map((sim) => sim.tr);
-  for (const sim of net.sims) stepHighway(sim.tr, dt, sim.dx === 0 && sim.dy === 0 ? ground : null, network);
+  for (const sim of net.sims) stepHighway(sim.tr, dt, ground, network);
+  if (ground?.lanes?.length) ground.extras = network.flatMap((tr) => lowBodies(tr, ground));
   for (const sim of net.sims)
     for (const v of sim.tr.vehicles.slice()) {
       if (!v.atSeam) continue;
+      if (v.seamTo) {
+        const { tr, path, s } = v.seamTo;
+        const to = net.sims.find((o) => o.tr === tr);
+        if (fits(tr, path, s, v.len, null)) hand(sim, to, v, path, s);
+        continue; // no room there yet: it waits where it is
+      }
       const out = exitOf(v.path);
       const next = out && net.at.get(sim.dx + out[0] + ',' + (sim.dy + out[1]));
       const into = next && laneAcross(next.tr, v.path, out, ends(v.path)[1]);
@@ -658,12 +786,8 @@ export function stepHighways(net, dt, ground = null) {
         Object.assign(v, { atSeam: false, off: true }); // the network's edge: gone into the haze
         continue;
       }
-      if (!fits(next.tr, into, 0, v.len, null)) continue; // the next street's lane is full: wait at the seam
-      sim.tr.vehicles.splice(sim.tr.vehicles.indexOf(v), 1);
-      next.tr.vehicles.push(v);
-      v.atSeam = false;
-      v.offset = [next.dx * W, next.dy * H];
-      put(v, into, 0);
+      if (!fits(next.tr, into.lane, into.s, v.len, null)) continue; // the next street's lane is full: wait at the seam
+      hand(sim, next, v, into.lane, into.s);
     }
 }
 
@@ -675,7 +799,17 @@ export function carryHighways(from, to, shift) {
   for (const sim of to.sims) if (old.has(sim.dx + ',' + sim.dy)) sim.tr.vehicles = [];
   for (const sim of from.sims)
     for (const v of sim.tr.vehicles) {
-      if (v.off || v.path.kind !== 'main') continue;
+      if (v.off) continue;
+      if (v.path.kind === 'ramp') {
+        // still on its ramp, whichever street runs it now
+        const owner = to.ramps?.get(rampKey(v.path, sim.dx - shift[0], sim.dy - shift[1]));
+        if (!owner || !fits(owner.sim.tr, owner.ramp, v.s, v.len, null)) continue;
+        put(v, owner.ramp, v.s);
+        Object.assign(v, { atSeam: false, seamTo: null, offset: [owner.sim.dx * W, owner.sim.dy * H] });
+        owner.sim.tr.vehicles.push(v);
+        continue;
+      }
+      if (v.path.kind !== 'main') continue;
       const p = highwaySpot(v);
       // where it is in the new network's street coordinates
       const gx = p.x + (sim.dx - shift[0]) * W,
@@ -695,7 +829,7 @@ export function carryHighways(from, to, shift) {
       const s = Math.hypot(lx - ends(lane)[0].x, ly - ends(lane)[0].y);
       if (s > lane.length || !fits(target.tr, lane, s, v.len, null)) continue;
       put(v, lane, s);
-      v.offset = [dx * W, dy * H];
+      Object.assign(v, { atSeam: false, seamTo: null, offset: [dx * W, dy * H] });
       target.tr.vehicles.push(v);
     }
   for (const sim of to.sims) for (const v of sim.tr.vehicles) v.offset ??= [sim.dx * W, sim.dy * H];
