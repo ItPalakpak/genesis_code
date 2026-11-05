@@ -158,7 +158,8 @@ export function planLineSpan(ctx) {
     }
     curStart = k + 1;
   }
-  if (bestEnd <= bestStart) return null;
+  const noLocalRoad = bestEnd <= bestStart;
+  if (noLocalRoad && (!pSea || !frame.wrap || rawOceanTest)) return null;
 
   const isJunctionGlobal = (gAlong) =>
     (ns ? roadKind(start, gAlong, cityBase(frame)) : roadKind(gAlong, start, cityBase(frame)))?.dir ===
@@ -225,9 +226,12 @@ export function planLineSpan(ctx) {
       return false;
     };
 
-    const seedG = first + Math.floor((bestStart + bestEnd) / 2);
+    const seedG = first + Math.floor(noLocalRoad ? length / 2 : (bestStart + bestEnd) / 2);
     let gStart = first + bestStart;
     let gEnd = first + bestEnd;
+    // The planet-wide plan is the line: beams, stations and trains all follow it, also over a beach or a trimmed road
+    // where this street's own road has gone, so no train ever runs past the end of its beams.
+    if (noLocalRoad && !isPlanetViaductDry(seedG)) return null;
     if (isPlanetViaductDry(seedG)) {
       const minLim = ns ? 0 : seedG - frame.wrap;
       const maxLim = ns ? maxNs : seedG + frame.wrap;
@@ -306,10 +310,6 @@ export function planLineSpan(ctx) {
 
       fromK = Math.max(0, gStart - first);
       toK = Math.min(length, gEnd - first);
-      if (hasCoastalTiles) {
-        fromK = Math.max(fromK, bestStart);
-        toK = Math.min(toK, bestEnd);
-      }
       if (toK - fromK < 1.5) return null;
 
       terminatesStart = gStart >= first - 1e-6 && gStart <= first + length + 1e-6;
