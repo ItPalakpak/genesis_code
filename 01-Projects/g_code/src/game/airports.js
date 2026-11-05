@@ -8,7 +8,22 @@
 // has them, as world.js cityStreetAt does), so every street agrees. Type 0 and Type I planets fly from them; a natural
 // planet has none, and from Type II flying cars and spaceports take over (their sky lanes would cross the approach).
 // Nothing here is saved.
-import { W, H, NAMES, roadStart, MAIN_WIDTH, planetCityClusters, streetFrame } from './world.js';
+import {
+  W,
+  H,
+  NAMES,
+  P,
+  hs,
+  roadAt,
+  roadFloor,
+  roadPos,
+  roadStart,
+  roadStartAt,
+  roadWidthAt,
+  MAIN_WIDTH,
+  planetCityClusters,
+  streetFrame,
+} from './world.js';
 import { EVERY } from './highways.js';
 import { getPlanetSea } from './coastalLine.js';
 import { PLANET_SIZES, planetSize } from './planetTypes.js';
@@ -91,6 +106,36 @@ function planetTilesUnder(gx, gy, w, h) {
   return tiles;
 }
 
+// The road into an airport: of the north-south roads meeting the car park's south side, the one nearest its middle
+// (a block is 64 tiles at most, so the car park always has one) with buildable land all the way. It comes up from the
+// next east-west road south of the fence: { index, gx, width } where it passes the fence, and `row`, the first row
+// of that junction. Null when sea or mountains lie south of every such road: no airport can stand there.
+function entranceOf(gx, gy, base, planetG) {
+  const west = gx + LAYOUT.parking.u[0],
+    east = gx + LAYOUT.parking.u[1],
+    south = gy + AIRPORT.h;
+  const middle = (west + east) / 2;
+  let k = roadFloor(south, 'y');
+  while (roadStart(k, 'y') < south) k++;
+  const row = roadStart(k, 'y');
+  let best = null;
+  for (let k = roadFloor(west, 'x'); roadPos(k, 'x') < east; k++) {
+    const start = roadStartAt(k, 'x', south - 1, base),
+      width = roadWidthAt(k, 'x', south - 1, base);
+    if (start < west || start + width > east) continue;
+    const land = planetTilesUnder(start, south, width, row - south + 1).every(
+      ({ px, py }) => py < H && BUILDABLE.has(planetG[py * W + px].n),
+    );
+    if (!land) continue;
+    const off = Math.abs(start + width / 2 - middle);
+    if (!best || off < best.off) best = { off, start, width };
+  }
+  if (!best) return null;
+  // the index the street tiles see: columns round the planet run 0 … PLANET_W − 1
+  const column = mod(best.start, PLANET_W);
+  return { index: roadAt(column, 'x', south - 1, base).index, gx: column, width: best.width, row };
+}
+
 const cache = new Map();
 // A planet's airports: [{ id, gx, gy, w, h, approach, runway: { gx, gy, length, width } }] in planet-wide street
 // tiles, nearest its cities first; `approach.dir` is the way planes land and take off (+1 east, -1 west). Medium and small planets get one at most, large and giant ones two.
@@ -141,7 +186,8 @@ export function planetAirports(base) {
       const reach = FLIGHT.visible;
       const lowFlight = planetTilesUnder(gx - reach, gy, AIRPORT.w + 2 * reach, AIRPORT.h);
       if (lowFlight.some(({ px, py }) => py < 0 || py >= H || planetG[py * W + px].n === NAMES.mtn)) continue;
-      if (dir) sites.push({ gx, gy, away, dir });
+      const entrance = dir && entranceOf(gx, gy, base, planetG);
+      if (entrance) sites.push({ gx, gy, away, dir, entrance });
     }
   sites.sort((a, b) => a.away - b.away || a.gy - b.gy || a.gx - b.gx);
   const chosen = [];
@@ -154,13 +200,14 @@ export function planetAirports(base) {
     );
     if (!overlaps) chosen.push(s);
   }
-  const airports = chosen.map(({ gx, gy, dir }, id) => ({
+  const airports = chosen.map(({ gx, gy, dir, entrance }, id) => ({
     id,
     gx,
     gy,
     w: AIRPORT.w,
     h: AIRPORT.h,
     approach: approachOf(gx, gy, dir),
+    entrance,
     runway: {
       gx: gx + (AIRPORT.w - RUNWAY.length) / 2,
       gy: gy + 22,
@@ -185,6 +232,14 @@ export function airportAt(base, gx, gy) {
   return (
     planetAirports(base).find((a) => gy >= a.gy && gy < a.gy + a.h && mod(gx - a.gx, PLANET_W) < a.w) ?? null
   );
+}
+
+// Whether planet-wide tile (gx, gy) is on airport `a`'s entrance road: south of the car park, from there down to the
+// junction beyond the fence.
+function onEntranceRoad(a, base, gx, gy) {
+  const { index, row } = a.entrance;
+  if (gy < a.gy + LAYOUT.parking.v[1] || gy >= row) return false;
+  return roadAt(mod(gx, PLANET_W), 'x', gy, base)?.index === index;
 }
 
 // The airport's plan, in tiles from its fence's north-west corner (u east, v south): runway, its grass strip,
@@ -232,7 +287,7 @@ const PART_CELLS = {
   tower: { tex: 'stone', c: '#9c968a', label: 'control tower' },
   hangar: { tex: 'stone', c: '#9c968a', label: 'hangar' },
   fuel: { tex: 'stone', c: '#9c968a', label: 'fuel farm' },
-  parking: { tex: NAMES.road, c: '#4a4a52', label: 'airport car park' },
+  parking: { tex: NAMES.road, c: '#4a4a52', label: 'airport car park', endsRoad: true }, // roads.js trimRoadStubs
   airfield: { c: '#6f9a4c', label: 'airfield' },
 };
 
@@ -250,13 +305,20 @@ export function airportLand(g, seed, civ) {
     (mod(frame.gx0 - gx0, PLANET_W) < gx1 - gx0 || mod(gx0 - frame.gx0, PLANET_W) < W);
   const near = planetAirports(frame.base).filter(
     (a) =>
-      touches(a.gx, a.gx + a.w, a.gy, a.gy + a.h) ||
+      touches(a.gx, a.gx + a.w, a.gy, Math.max(a.gy + a.h, a.entrance.row)) ||
       touches(a.approach.gx0, a.approach.gx1, a.approach.gy0, a.approach.gy1),
   );
   if (!near.length) return g;
   return g.map((cell, i) => {
     const gx = frame.gx0 + (i % W),
       gy = frame.gy0 + Math.floor(i / W);
+    const entry = near.find((q) => onEntranceRoad(q, frame.base, gx, gy));
+    // the way in stays road, public, through the fence and on to its junction, whatever was dressed over it (a
+    // shore's water here is crossed on piers, roads.js)
+    if (entry)
+      return cell.n === NAMES.road && gy >= entry.gy + entry.h
+        ? cell
+        : { n: NAMES.road, c: P.road[hs(`${frame.base}p${gx}_${gy}`) % P.road.length] };
     const a = near.find((q) => gy >= q.gy && gy < q.gy + q.h && mod(gx - q.gx, PLANET_W) < q.w);
     if (!a) {
       // under the approach no building stands: its lot is open grass, nothing tall grows there
@@ -401,11 +463,13 @@ function airportFittings(a, base) {
   box(F.u[0], F.u[1], F.v[1] - 0.3, F.v[1], 0, 0.4, 'stone', '#9c968a');
   box(R.u[0] + 40, R.u[0] + 40.15, R.v[1] + 6, R.v[1] + 6.15, 0, 2, 'metal', COLOURS.post);
   box(R.u[0] + 40.15, R.u[0] + 41.5, R.v[1] + 5.9, R.v[1] + 6.25, 1.6, 0.35, 'plain', COLOURS.sock);
-  // car park bays in two rows
-  const P = LAYOUT.parking;
-  for (let u = P.u[0] + 1; u < P.u[1]; u += 1) {
-    paint(u, u + 0.06, P.v[0] + 1, P.v[0] + 3, WHITE);
-    paint(u, u + 0.06, P.v[1] - 3, P.v[1] - 1, WHITE);
+  // car park bays in two rows, none in the mouth of the entrance road
+  const CP = LAYOUT.parking;
+  const gate0 = mod(a.entrance.gx - a.gx, PLANET_W),
+    gate1 = gate0 + a.entrance.width;
+  for (let u = CP.u[0] + 1; u < CP.u[1]; u += 1) {
+    paint(u, u + 0.06, CP.v[0] + 1, CP.v[0] + 3, WHITE);
+    if (u < gate0 - 1 || u > gate1 + 1) paint(u, u + 0.06, CP.v[1] - 3, CP.v[1] - 1, WHITE);
   }
   // the perimeter fence: posts every 5 tiles, two rails between
   const fence = (u0, u1, v0, v1) => {
@@ -413,11 +477,15 @@ function airportFittings(a, base) {
     box(u0, u1, v0, v1, 0.4, 0.03, 'metal', COLOURS.fence);
   };
   fence(0, a.w, 0.1, 0.2);
-  fence(0, a.w, a.h - 0.2, a.h - 0.1);
+  fence(0, gate0, a.h - 0.2, a.h - 0.1); // the south side is open where the entrance road comes in
+  fence(gate1, a.w, a.h - 0.2, a.h - 0.1);
   fence(0.1, 0.2, 0, a.h);
   fence(a.w - 0.2, a.w - 0.1, 0, a.h);
   const post = (u, v) => box(u - 0.05, u + 0.05, v - 0.05, v + 0.05, 0, 0.8, 'metal', COLOURS.post);
-  for (let u = 0.15; u < a.w; u += 5) for (const v of [0.15, a.h - 0.15]) post(u, v);
+  for (let u = 0.15; u < a.w; u += 5)
+    for (const v of [0.15, a.h - 0.15]) if (v < a.h / 2 || u < gate0 || u > gate1) post(u, v);
+  for (const u of [gate0 - 0.15, gate1 + 0.15])
+    box(u - 0.12, u + 0.12, a.h - 0.27, a.h - 0.03, 0, 1.2, 'metal', COLOURS.post); // gate posts
   for (let v = 0.15; v < a.h; v += 5) for (const u of [0.15, a.w - 0.15]) post(u, v);
   fittingsCache.set(key, out);
   return out;

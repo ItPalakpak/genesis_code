@@ -36,6 +36,31 @@ const highwayRows = [0, 1, 2, 3, 4, 5, 6, 7]
   .filter((s) => s < PLANET_H);
 const highwayCols = [0, 1, 2, 3].map((k) => roadStart(k * EVERY.ns, 'x'));
 
+describe('the entrance road', () => {
+  it('meets the south side of the car park on a real road, over buildable land', () => {
+    let seen = 0;
+    for (const key of KEYS.concat(START))
+      for (const a of planetAirports(key)) {
+        seen++;
+        const e = a.entrance;
+        const u = mod(e.gx - a.gx, PLANET_W);
+        expect(u).toBeGreaterThanOrEqual(LAYOUT.parking.u[0]);
+        expect(u + e.width).toBeLessThanOrEqual(LAYOUT.parking.u[1]);
+        expect(e.row).toBeGreaterThanOrEqual(a.gy + a.h);
+        expect(roadStart(e.index, 'x') % PLANET_W).toBeLessThanOrEqual(e.gx);
+        const { planetG } = getPlanetSea(key, PLANET_W);
+        for (const { px, py } of planetTiles({
+          gx: e.gx,
+          gy: a.gy + a.h,
+          w: e.width,
+          h: e.row - a.gy - a.h + 1,
+        }))
+          expect([NAMES.ocean, NAMES.mtn]).not.toContain(planetG[py * W + px].n);
+      }
+    expect(seen).toBeGreaterThan(0);
+  });
+});
+
 describe('planetAirports', () => {
   it('finds airports on about a third of the planets, and one on the starting one', () => {
     const counts = KEYS.map((k) => planetAirports(k).length);
