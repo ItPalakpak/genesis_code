@@ -9,7 +9,6 @@ import { highwaySpot } from '../../game/highwayTraffic.js';
 import { liveTraffic } from '../traffic.js';
 import { boxMeshes } from './rails.js';
 
-
 // A gantry sign: a flat panel with its lines of text painted on a canvas, facing the traffic that reads it.
 const SIGN_PX = 128; // texture pixels per tile of sign
 const signTextures = new Map(); // the same few signs come back at every interchange
