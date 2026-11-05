@@ -2,7 +2,7 @@
 // the shared planet-wide timetable) and their highways and interchanges (with cars on the main lanes). Everything is
 // gathered into one set of instanced meshes, each street's pieces moved out by its offset. Each interchange is drawn
 // once, even when its land spans several streets; the near ring gets markings, noise barriers and signs, the far
-// ring only the structure. Neighbouring cars drive straight through: ramp traffic runs on the current street only.
+// ring only the structure. The neighbours' cars, on lanes and ramps alike, come from the live traffic's network.
 import * as THREE from 'three';
 import { W, H } from '../../game/world.js';
 import {
@@ -19,7 +19,6 @@ import { boxMeshes, railTrains } from './rails.js';
 import { MONORAIL, HANGING } from './elevated.js';
 import { signMesh, vehicleMeshes } from './highway.js';
 
-const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 const moved = (boxes, ox, oz) => boxes.map((b) => ({ ...b, x: b.x + ox, z: b.z + oz }));
 
 // neighbours: [{ dx, dy, view, ring }]; drawn: crossing keys the current street already drew. Highway cars come from
@@ -68,28 +67,22 @@ export function horizonGroup(neighbours, civ, ground, rows, drawn = new Set()) {
     ),
   ];
   // the neighbours' highway cars (the current street's own are drawn by ./highway.js); each keeps its offset up to date
-  const vehicles = (liveTraffic()?.highways.sims ?? [])
-    .filter((s) => s.dx || s.dy)
-    .flatMap((s) => s.tr.vehicles);
-  const meshes = vehicleMeshes(group, vehicles);
+  const draw = vehicleMeshes(group);
   const place = new THREE.Matrix4(),
     turn = new THREE.Matrix4(),
     tilt = new THREE.Matrix4(),
-    m = new THREE.Matrix4();
+    at = new THREE.Matrix4();
   const update = () => {
-    const t = liveTraffic()?.t ?? 0; // street time (moves the shared traffic on): stops when the tempo is 0
-    for (const placeTrains of trains) placeTrains(t);
-    for (const { mesh, vehicles: mine, part } of meshes) {
-      mine.forEach((v, i) => {
-        if (v.off) return mesh.setMatrixAt(i, HIDDEN);
-        const p = highwaySpot(v);
-        place.makeTranslation(p.x + v.offset[0] - W / 2, ground + p.h, p.y + v.offset[1] - rows / 2);
-        turn.makeRotationY(-p.yaw);
-        tilt.makeRotationZ(p.pitch);
-        mesh.setMatrixAt(i, m.multiplyMatrices(place, turn).multiply(tilt).multiply(part));
-      });
-      mesh.instanceMatrix.needsUpdate = true;
-    }
+    const live = liveTraffic(); // street time (moves the shared traffic on): stops when the tempo is 0
+    for (const placeTrains of trains) placeTrains(live?.t ?? 0);
+    const vehicles = (live?.highways.sims ?? []).filter((s) => s.dx || s.dy).flatMap((s) => s.tr.vehicles);
+    draw(vehicles, (v) => {
+      const p = highwaySpot(v);
+      place.makeTranslation(p.x + v.offset[0] - W / 2, ground + p.h, p.y + v.offset[1] - rows / 2);
+      turn.makeRotationY(-p.yaw);
+      tilt.makeRotationZ(p.pitch);
+      return at.multiplyMatrices(place, turn).multiply(tilt);
+    });
   };
   update();
   group.userData.tick = update;

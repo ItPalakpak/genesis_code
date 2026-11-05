@@ -108,7 +108,7 @@ function highwayNetwork(view, civ, near, before) {
   for (const n of near) {
     const hw = streetHighways(n.view.g, n.view.seed, civ);
     if (!hw.lanes.length) continue;
-    // straight on along the main lanes only: ramp traffic runs on the current street
+    // a copy of its lanes and ramps: the ramps' traffic runs over the whole area (linkHighways picks who runs each)
     sims.push({ dx: n.dx, dy: n.dy, tr: makeHighwayTraffic(mainLanesOf(hw), n.view.seed) });
   }
   const net = linkHighways(sims);

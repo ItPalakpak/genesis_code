@@ -922,16 +922,23 @@ function rampPlan(traffic, v, j) {
   return { j, mustTurn: !continues, wait: 0, ...turns[Math.floor(v.r() * turns.length)] };
 }
 
-// A vehicle waiting at the foot of an ascending ramp (lane.upAt) drives up it: it leaves the street's traffic, and
-// the highway puts the same vehicle on the ramp. Returns { type, colour, v } or null when nobody is there.
+// A vehicle coming to the foot of an ascending ramp (lane.upAt) drives up it: it leaves the street's traffic, and the
+// highway puts the same vehicle on the ramp, where it is, still moving. Returns { type, colour, v, behind } (tiles
+// short of the foot) or null when nobody is there.
+const TAKE_UP_FROM = 1.2; // tiles before the foot: a driver braking for it there still goes at about 30 km/h
 export function takeFromGround(traffic, link) {
   const foot = rampFoot(traffic, link);
   if (!foot) return null;
   const v = traffic.vehicles.find(
-    (o) => onRoad(o) && o.lane === foot.li && Math.abs(o.p - foot.p) <= 0.15 && o.type !== 'bicycle',
+    (o) =>
+      onRoad(o) &&
+      o.lane === foot.li &&
+      o.p <= foot.p + 0.15 &&
+      foot.p - o.p <= TAKE_UP_FROM &&
+      o.type !== 'bicycle',
   );
   if (!v) return null;
-  const out = { type: v.type, colour: v.colour, v: v.v };
+  const out = { type: v.type, colour: v.colour, v: v.v, behind: Math.max(0, foot.p - v.p) };
   v.off = true;
   return out;
 }

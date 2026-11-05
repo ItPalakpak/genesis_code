@@ -9,7 +9,6 @@ import { highwaySpot } from '../../game/highwayTraffic.js';
 import { liveTraffic } from '../traffic.js';
 import { boxMeshes } from './rails.js';
 
-const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 
 // A gantry sign: a flat panel with its lines of text painted on a canvas, facing the traffic that reads it.
 const SIGN_PX = 128; // texture pixels per tile of sign
@@ -50,27 +49,54 @@ export function signMesh(sign, rows) {
   return mesh;
 }
 
-// One InstancedMesh per vehicle part and type, as in three/traffic.js.
-export function vehicleMeshes(group, vehicles) {
-  const meshes = [];
-  for (const [type, parts] of Object.entries(VEHICLE_PARTS)) {
-    const mine = vehicles.filter((v) => v.type === type);
-    if (!mine.length) continue;
-    for (const [forward, up, len, h, width, look] of parts) {
-      const body = look === 'body';
-      const mesh = new THREE.InstancedMesh(
-        new THREE.BoxGeometry(1, 1, 1),
-        new THREE.MeshLambertMaterial({ color: body ? '#ffffff' : PART_COLOURS[look] }),
-        mine.length,
+// One InstancedMesh per vehicle part and type, as in three/traffic.js. Who is on the highway changes as drivers come
+// up from the roads and pass from street to street, so each frame draw(list, placeOf) fills them from the list as it
+// is then, colours included; a type's meshes are made the first time it turns up.
+const ROOM = 128; // vehicles of one type drawn at once
+export function vehicleMeshes(group) {
+  const byType = new Map();
+  const colour = new THREE.Color();
+  const meshesOf = (type) => {
+    if (!byType.has(type))
+      byType.set(
+        type,
+        (VEHICLE_PARTS[type] ?? []).map(([forward, up, len, h, width, look]) => {
+          const body = look === 'body';
+          const mesh = new THREE.InstancedMesh(
+            new THREE.BoxGeometry(1, 1, 1),
+            new THREE.MeshLambertMaterial({ color: body ? '#ffffff' : PART_COLOURS[look] }),
+            ROOM,
+          );
+          mesh.frustumCulled = false; // the instances move; the mesh's first bounds would soon be wrong
+          mesh.count = 0;
+          group.add(mesh);
+          const part = new THREE.Matrix4().makeScale(len, h, width).setPosition(forward, up + h / 2, 0);
+          return { mesh, body, part };
+        }),
       );
-      mesh.frustumCulled = false; // the instances move; the mesh's first bounds would soon be wrong
-      if (body) mine.forEach((v, i) => mesh.setColorAt(i, new THREE.Color(v.colour)));
-      const part = new THREE.Matrix4().makeScale(len, h, width).setPosition(forward, up + h / 2, 0);
-      meshes.push({ mesh, vehicles: mine, part });
-      group.add(mesh);
+    return byType.get(type);
+  };
+  const m = new THREE.Matrix4();
+  return (list, placeOf) => {
+    const counts = new Map();
+    for (const v of list) {
+      if (v.off) continue;
+      const i = counts.get(v.type) ?? 0;
+      if (i >= ROOM) continue;
+      counts.set(v.type, i + 1);
+      const at = placeOf(v);
+      for (const { mesh, body, part } of meshesOf(v.type)) {
+        mesh.setMatrixAt(i, m.multiplyMatrices(at, part));
+        if (body) mesh.setColorAt(i, colour.set(v.colour));
+      }
     }
-  }
-  return meshes;
+    for (const [type, parts] of byType)
+      for (const { mesh } of parts) {
+        mesh.count = counts.get(type) ?? 0;
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      }
+  };
 }
 
 export function highwayGroup(view, rows, ground, past) {
@@ -84,25 +110,20 @@ export function highwayGroup(view, rows, ground, past) {
   group.userData.crossings = new Set(
     [...hw.crossings, ...(hw.coastalNodes ?? [])].map((c) => crossingKey(view.seed, c)),
   ); // drawn here, not by neighbours
-  const meshes = vehicleMeshes(group, live.highway.vehicles);
+  const draw = vehicleMeshes(group);
   const place = new THREE.Matrix4(),
     turn = new THREE.Matrix4(),
     tilt = new THREE.Matrix4(),
-    m = new THREE.Matrix4();
+    at = new THREE.Matrix4();
   const update = () => {
-    liveTraffic(); // moves the shared traffic on
-    for (const { mesh, vehicles, part } of meshes) {
-      vehicles.forEach((v, i) => {
-        if (v.off) return mesh.setMatrixAt(i, HIDDEN);
-        const p = highwaySpot(v);
-        const [ox, oz] = v.offset ?? [0, 0]; // it may have driven on into a neighbouring street
-        place.makeTranslation(p.x + ox - W / 2, ground + p.h, p.y + oz - rows / 2);
-        turn.makeRotationY(-p.yaw);
-        tilt.makeRotationZ(p.pitch);
-        mesh.setMatrixAt(i, m.multiplyMatrices(place, turn).multiply(tilt).multiply(part));
-      });
-      mesh.instanceMatrix.needsUpdate = true;
-    }
+    draw(liveTraffic()?.highway.vehicles ?? [], (v) => {
+      const p = highwaySpot(v);
+      const [ox, oz] = v.offset ?? [0, 0]; // it may have driven on into a neighbouring street
+      place.makeTranslation(p.x + ox - W / 2, ground + p.h, p.y + oz - rows / 2);
+      turn.makeRotationY(-p.yaw);
+      tilt.makeRotationZ(p.pitch);
+      return at.multiplyMatrices(place, turn).multiply(tilt);
+    });
   };
   update();
   group.userData.tick = update;

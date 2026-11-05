@@ -340,6 +340,12 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   still fits); stations are 24 m covered decks over the road edges (kept inside the kerb strip, so off the buildings), halfway
   between subway stations. Trains use subway.js `trainsAt` (any line with `spacing`, `stationAt`, `trainLen`, `phase`). 3D drawing
   for both railways is shared in `ui/three/rails.js` (`boxMeshes`, `railTrains`). No stairs up to the elevated stations yet.
+- **Ramps across streets (2026-11-05, Rex's report of vanishing and clipping ramp cars):** every street near an interchange lists its ramps, so one
+  ramp has several copies. `linkHighways` makes one street's simulation run each (`ownRamps`: first copy that leads somewhere; others get `canon`, drivers are handed over
+  via `seamTo`), and `joinDeadEnds` gives paths ending with nothing further an `onto` lane (ramp past a street's edge, parkway cut at a T). `stepHighways` gives every street
+  the road traffic, so neighbours' feet close the lanes under them and take and land cars (`shiftedLink`). Nobody is seeded on a ramp; only lanes starting on a street's edge refill.
+  Drivers roll onto an up-ramp from up to 1.2 tiles short of its foot (`TAKE_UP_FROM`), same type and colour. 3D highway meshes (`vehicleMeshes`) refill from the live list each frame.
+- **Elevated lines over cut roads (2026-11-05):** beams, stations and trains all follow the planet-wide plan (`planLineSpan`), also over a beach or trimmed road, so no train runs past its beams.
 - **Highways (2026-10-26):** `game/highways.js`, Type I+. Over every 8th north-south road (deck top 6.6 = 19.8 m) and every 6th
   east-west road (8.4 = 25.2 m), both main roads: 4 lanes (2 each way, median barrier, lane dashes, edge lines, asphalt on a
   concrete slab), widening to 6 inside an interchange (merging lanes). Hammerhead piers on the centre line clear of junctions;
@@ -362,7 +368,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   Grades: right turns 10%, helixes 17%, flyovers ~35% (streets are small). `interchangeLand` (buildView, save v13) clears lots
   within 30 tiles and every street but the two highway main roads within 23. Elevated lines are kept out of interchanges
   (monorail on north-south roads 3 and 5 of every 8, suspended on east-west road 3 of every 6); the east-west subway moved to
-  roads 1 of every 3. No on-ramps from the ground yet: highway cars come in at the street edges.
+  roads 1 of every 3.
 - **Flying cars (2026-10-26):** `game/skyTraffic.js`, Type II+: lanes over the roads only (never over lots), north-south at 13.5
   (40.5 m, over the top flyovers), east-west at 15.5, a second tier 4 higher from Type III; keep right, gaps. Since 2026-10-30:
   density 1/12; a turning car hovers over the crossing while it climbs/drops (3 blocks/s) and reserves a zone there (lane cars
@@ -381,7 +387,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   at the drawn edge. In ring 2 whole buildings thin out (`farKeep`: all at its inner edge, ~1% at its outer edge). The old
   14-tile landscape ring is only used off-planet (`farLand` returns []). Not done: ring-2 trains still vanish at street edges.
 - **Horizon (2026-10-26):** `ui/three/horizon.js` draws the neighbours' elevated railways (trains on the shared timetable,
-  `line.offset`) and highways + interchanges (cars on their main lanes only; ramp traffic runs on the current street) over ring 1
+  `line.offset`) and highways + interchanges (cars on lanes and ramps, from the shared network) over ring 1
   (full detail) and ring 2 (structure only), as one instanced set moved out by each street's offset. Each interchange is drawn
   once (`crossingKey`, `skip`); with neighbours drawn the current street's main decks stop at its edges (`past: 0`). `buildStreet`
   lists `around(1)` / `around(2)` once. A street now builds in ~0.26 s (horizon ~0.13 s): 292 meshes, 140k instances.

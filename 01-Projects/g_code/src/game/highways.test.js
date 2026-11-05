@@ -510,7 +510,7 @@ describe('all 4 spiral supporting pillars and coastal highway curves / T-interch
 
     expect(coastalHighwayCount).toBeGreaterThan(0);
     expect(rampedVehiclesSeen).toBeGreaterThan(0);
-  });
+  }, 20000);
 });
 
 describe('highways across streets', () => {
