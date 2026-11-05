@@ -17,7 +17,9 @@ import {
   ELEVATED_TRAIN,
   ELEVATED_TRAIN_LEN,
   BANDS,
+  STATION_HALF,
 } from './elevated.js';
+import { ORIGINAL, realmKey, buildView } from './realms.js';
 import { LEVEL, DECK, FLYOVER } from './highways.js';
 import { SKY_LEVEL, SKY_VEHICLES } from './skyTraffic.js';
 
@@ -205,6 +207,41 @@ describe('ground-to-station buildings and coastal setbacks', () => {
           }
         }
         checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+  });
+});
+
+describe('trains and their beams', () => {
+  it('never runs a train where the line has no beam, even where the road under it is cut by a beach', () => {
+    // the starting planet at Type I: on these streets the road stops at a beach or a trimmed verge
+    const planet = [
+      { x: 12, y: 8 },
+      { x: 25, y: 14 },
+      { x: 19, y: 9 },
+      { x: 23, y: 12 },
+    ];
+    const world = {
+      root: ORIGINAL,
+      multiverses: [ORIGINAL],
+      realms: { [realmKey(ORIGINAL, planet)]: { civ: 1 } },
+      views: {},
+    };
+    let checked = 0;
+    for (const x of [5, 7, 23, 27]) {
+      const view = buildView(world, ORIGINAL, planet.concat({ x, y: 21 }));
+      for (const line of elevatedLines(view.g, view.seed, 1)) {
+        const first = line.planetStations?.[0] - STATION_HALF - 0.35 - line.first;
+        const last = line.planetStations?.at(-1) + STATION_HALF + 0.35 - line.first;
+        for (let t = 0; t < 300; t += 1.5)
+          for (const train of trainsAt(line, t)) {
+            if (train.centre < first || train.centre > last) continue; // hidden past the terminals
+            if (train.centre < 0 || train.centre > line.length) continue; // the next street's
+            expect(train.centre).toBeGreaterThanOrEqual(line.startK - 0.01);
+            expect(train.centre).toBeLessThanOrEqual(line.endK + 0.01);
+            checked++;
+          }
       }
     }
     expect(checked).toBeGreaterThan(0);
