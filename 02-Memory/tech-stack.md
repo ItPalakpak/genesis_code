@@ -88,12 +88,22 @@ updated: 2026-10-14
    - **Tunnels:** Cloudflare Tunnels (`cloudflared`) exposing Frontend (`5173`), API (`8000`), and WebSockets (`8085`).
    - **Production Domain:** `https://ustp.ez-queue.com`
 
-8. **Legacy Reference (`QueueSys/`)**
-   - **Framework:** CodeIgniter 4 (`codeigniter4/framework: ^4.4`), PHP / MySQL / Apache (historical capstone reference).
+8. **Predecessor (`QueueSys/`)**
+   - Still maintained as its own project. See section 3.2.
 
 ---
 
-### 3.2 Modular Extension Slot (Future Projects)
+### 3.2 `queuesys` — CodeIgniter 4 Queue System (capstone version)
+- **Path:** `C:\xampp\htdocs\QueueSys` (outside the vault). Notes: `01-Projects/queuesys/`. Guide: `CLAUDE.md` in the repo.
+- **Core:** CodeIgniter `4.6.4`, PHP `^8.1`, run with XAMPP PHP `8.2.12` (`C:\xampp\php\php.exe`, not the 8.5 on PATH)
+- **Database:** MySQL `queue_system` via MySQLi (XAMPP). No migrations; schema from SQL dumps
+- **PHP libs:** dompdf `^3.1`, chillerlan/php-qrcode `^6.0`, firebase/php-jwt `^7.0`; PHPUnit `^10.5`
+- **Realtime:** SSE + Node Socket.IO (`websocket-server/`, port 3000)
+- **Analytics:** FastAPI `0.115.12`, SQLAlchemy 2, PyMySQL, pandas (`analytics_service/`, port 8001)
+- **Clients:** Electron (`client-app/` kiosk/staff/TV, `desktop-app/`), electron-builder Windows installers
+- **Deploy:** LAN + Cloudflare Quick Tunnel via `server-launcher/`; Firebase RTDB + FCM
+
+### 3.3 Modular Extension Slot (Future Projects)
 > When initializing new projects (e.g., `B-Sim AI`, `TalaLog`), replicate the section schema below:
 <!--
 ### 3.X `<project_slug>` — <Project Name>

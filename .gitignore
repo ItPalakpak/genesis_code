@@ -24,3 +24,4 @@ build/
 __pycache__/
 .venv/
 ez_queue/
+01-Projects/ihap/app/

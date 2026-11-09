@@ -1,6 +1,9 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {
+    "additionalDirectories": [
+      "C:\\xampp\\htdocs\\QueueSys"
+    ],
     "allow": [
       "Bash(git status)",
       "Bash(git diff *)",
@@ -19,9 +22,15 @@
       "Bash(pip install *)"
     ],
     "deny": [
-      "Read(./.env)",
-      "Read(./.env.*)",
+      "Read(**/.env)",
+      "Read(**/.env.*)",
       "Read(./secrets/**)",
+      "Read(**/google-services.json)",
+      "Read(//c/xampp/htdocs/QueueSys/writable/firebase/**)",
+      "Read(~/.ssh/**)",
+      "Read(~/.claude/.credentials.json)",
+      "Read(./06-Archive/**)",
+      "Read(./.obsidian/**)",
       "Bash(rm -rf *)",
       "Bash(git push --force *)",
       "Bash(git reset --hard *)"

@@ -47,3 +47,7 @@ Keep this file under ~100 lines. Detailed rules live in `.claude/rules/`; reusab
 ## Where rules and skills are
 - Rules: `.claude/rules/` (code-style, git-workflow, security, testing)
 - Skills: `/new-project /plan-feature /build-feature /debug /code-review /write-tests /commit /session-log /capture-decision /process-inbox /daily-note`
+
+## gstack
+- Use the `/browse` skill from gstack for all web browsing.
+- Never use `mcp__claude-in-chrome__*` tools.

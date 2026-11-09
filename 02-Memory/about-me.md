@@ -60,6 +60,13 @@ Git/GitHub, Docker, Claude Code, Claude desktop app, Obsidian.
 - **Status:** deployed. Code is moving into this vault under `01-Projects/`.
 - **Open question:** VPS (e.g. Hostinger) or physical server?
 
+### QueueSys
+- **What:** CodeIgniter 4 queue system for USTP Claveria (capstone version, before EZQueue).
+- **Stack:** CI4 + PHP 8.2 (XAMPP), MySQL, Node Socket.IO, FastAPI analytics, Electron clients.
+- **Path:** `C:\xampp\htdocs\QueueSys` (team repo TuskClems/QueueSys, my branch `frontend-ni-rex`).
+- **Status:** active, maintained. Notes in `01-Projects/queuesys/`.
+- **Open:** committed Firebase key and auth gaps (see TASKS.md).
+
 ### TalaLog
 - **What:** Electron + React desktop app for Flash Express logistics.
 - **Stack:** MySQL, Tailwind, jsPDF, electron-builder (Windows `.exe`).
