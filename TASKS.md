@@ -27,6 +27,21 @@ project: "[[g_code]]"
 - [ ] Fix or drop the hard-coded `n` labels in main.js's start path (3 of 4 don't match their tiles; unused)
 - [ ] Clamp canvas name labels inside the canvas (cut off at top row / right edge)
 
+## Ideas (from CityRT, 2026-10-27; not approved yet)
+Seen on cityrt.com (a browser city builder). Borrow the ideas only, not its look, content or key layout.
+Big shift: today streets are generated from the planet and need no storage. Building tools mean player edits saved per
+street (like realm edits in realms.js), a new save version, and a "build mode" beside the story sim. Plan before any of it.
+- [ ] Build mode: a toggle (own key, not Z: Z is zoom in) that pauses character actions and shows the build tools on a street
+- [ ] Draw roads: drag out from an existing road to add a street; traffic, crowd and paths follow the new road
+- [ ] Zones: paint lots along a road as homes, shops or work; buildings of that kind grow on them over time
+- [ ] Buildings that fit their lot: drag a building across the ground and it stretches to the exact lot size (structures.js already has lot rectangles)
+- [ ] Style per district: pick an architecture style per district (roof shapes, materials, colours); by default each faction's territory has its own
+- [ ] Growth stages: a street grows village → town → city → metropolis as it fills up; could tie into the Kardashev level (civilization.js)
+- [ ] Night lights: a day/night cycle where windows light up one by one at dusk; more lit windows on busier or higher-civ streets
+- [ ] Time keys: number keys for tempo 0–3 (today only the slider), Esc pauses
+- [ ] Needs and services: power, water, schools, hospitals; the narrator says what a street lacks or what residents complain about, instead of a menu
+- [ ] Budget: income from zones, costs for roads and services
+
 ## Blocked / waiting
 
 ## Done
@@ -64,6 +79,7 @@ project: "[[g_code]]"
 - [x] Street structures: building lots cut into rectangles, 28 structure types from a shuffled bag (towers, glass skyscrapers, pagodas, domes, castles, stadiums, windmills, lighthouses…), new block looks (glass, metal, roof tiles, stone, plaster, gold), park fountains/lamps/benches; Street ~144 fps, p95 7.7 ms (dev build); 294 tests (2026-10-26)
 - [x] Streets follow their planet type and planet tile: sea streets on ocean tiles (islets, piers, boats), shore towns, snowy/alpine streets, typed-world colours (lava canals…), floating islands in street skies; save v6 (v5 loads) (2026-10-26)
 - [x] Planet sizes (small–giant) with block cities on bigger planets, floating islands (some with waterfalls), trees that fit the planet type (2026-10-26)
+- [x] Street sky islands 20× wider (same gaps and height), land by civilization: wild, farms + village, town, city (2026-11-04)
 - [x] Planet types by atmosphere: earthlike, desert, ice, jungle, volcanic, toxic, ocean (flooded), crystal; colours in 2D and 3D, tile labels in the hint (2026-10-26)
 - [x] 3D characters are block figures that face where they walk and swing their limbs (no more camera-facing sprites) (2026-10-26)
 - [x] Faction territory on the 2D map: each faction's area washed in its colour with borders and a seat banner, unclaimed land between, suns/erased never held; hint names the holder, side card shows each faction's share; `F` / Territory button toggles; 255 tests (2026-10-26)
