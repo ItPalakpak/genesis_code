@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { gen, NAMES, W } from './world.js';
+import { ORIGINAL, buildView } from './realms.js';
+import { lowObstacles } from './obstacles.js';
 import { streetThrough } from './testStreets.js';
 import { TRAIL } from './streetLook.js';
 import { makeCrowd, stepCrowd, spotOf, crowdSpots } from './crowd.js';
@@ -91,6 +93,35 @@ describe('stepCrowd', () => {
     const crowd = makeCrowd(gen(0, key), key, 0);
     expect(crowdSpots(crowd)).toHaveLength(crowd.people.filter((p) => !p.off).length);
   });
+});
+
+describe('pavement cut off by a canal', () => {
+  it('gets nobody who could only cross the road there and back for ever', () => {
+    // Thuri World 30,22 (Type I): beside its junction the pavement ends at a canal both ways
+    const path = [
+      [12, 8],
+      [25, 14],
+      [19, 9],
+      [11, 6],
+      [30, 22],
+    ].map(([x, y]) => ({ x, y }));
+    const world = { root: ORIGINAL, multiverses: [ORIGINAL], realms: {}, views: {}, path };
+    const view = buildView(world, ORIGINAL, path);
+    const crowd = makeCrowd(view.g, view.seed, 1, lowObstacles(view));
+    const inARow = new Map(); // crossings by each person since they last walked along a pavement
+    const last = new Map();
+    let most = 0;
+    for (let t = 0; t < 240; t += 0.1) {
+      stepCrowd(crowd, t, 0.1);
+      for (const p of crowd.people) {
+        if (p.off || !p.crossing) inARow.set(p, 0);
+        else if (p.crossing !== last.get(p)) inARow.set(p, (inARow.get(p) ?? 0) + 1);
+        last.set(p, p.crossing);
+        most = Math.max(most, inARow.get(p));
+      }
+    }
+    expect(most).toBeLessThan(6);
+  }, 20000);
 });
 
 describe('people keep apart', () => {

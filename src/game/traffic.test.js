@@ -485,6 +485,7 @@ describe('traffic jams', () => {
     [32, 22],
     [16, 22],
     [35, 21],
+    [30, 22],
   ])(
     'clear by themselves with highways and passers-by, as in the game (street %i,%i)',
     (x, y) => {

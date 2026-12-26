@@ -11,7 +11,7 @@ project: "[[g_code]]"
 - [ ] Mountain roads, phase 3: cable car with stations, towers, cabins (prompt in MOUNTAIN-ROADS.md)
 - [x] Mountain roads, phase 1: foot roads and winding climbs instead of straight ones (2026-12-27)
 - [x] Bug: road traffic could gridlock for good (Veka Row 32,21, Kadra Ward 32,22): vehicles side by side turning into one lane, full junction boxes, and people and cars waiting for each other at crossings; tests run the real streets for four minutes; 736 tests (2026-12-27)
-- [ ] Bug: Thuri World 30,22 (Type I) still jams with highways and crowd: walkers meet head-on where a traffic light pole narrows the pavement at 100,76 of the traffic area, and ground cars and ramp cars block each other at a ramp's foot at 53,124 (8 min headless: over 60% of vehicles still)
+- [x] Bug: Thuri World 30,22 jammed with highways and crowd: people placed where the pavement ends at a canal could only cross the road there and back for ever, and a car off one ramp turned across the foot of the ramp beside it; 738 tests (2026-12-27)
 - [ ] Gentler left flyovers (~35% today) once interchanges can be bigger
 - [ ] F6 (open, skipped 2026-10-26) Measure render fps on a busy Type I/II street in a normal browser window (the Claude browser pane throttles frames, so it can't be measured there); baseline before this work: 128 fps. If too slow: drop far-ring highway cars, then far-ring markings. Street build is ~0.26 s, 292 meshes, 140k instances
 

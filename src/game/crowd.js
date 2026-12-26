@@ -129,6 +129,7 @@ export function makeCrowd(g, seed, civ, blocked = new Set()) {
     Object.assign(person, { vertical, line, pos, dir: r() < 0.5 ? 1 : -1 });
     if (!onSidewalk(crowd, person) || crowded(crowd, person)) continue;
     person.to = nextCorner(crowd, person);
+    if (isTrapped(crowd, person)) continue;
     crowd.people.push(person);
   }
   return crowd;
@@ -361,8 +362,8 @@ function canCross(crowd, p, t) {
   return signalAt(offset, t)[axis] === 'red' && signalAt(offset, t + CROSS_NEEDS)[axis] === 'red';
 }
 
-// At a corner: go straight on, turn either way or, with no other way, turn back. A road ahead means a crossing.
-function chooseWay(crowd, p) {
+// The ways on from the corner p stands at: straight on and to either side, as [{ way, kind, straight }].
+function waysOn(crowd, p) {
   const here = { ...p };
   const options = [];
   const consider = (vertical, dir, straight) => {
@@ -378,6 +379,30 @@ function chooseWay(crowd, p) {
   consider(p.vertical, p.dir, true);
   consider(!p.vertical, 1, false);
   consider(!p.vertical, -1, false);
+  return options;
+}
+
+// Whether p, walking to a corner, could do nothing from there but cross roads (the pavement ends at water all round):
+// they would go to and fro over the crossing for ever, and hold up the traffic.
+function isTrapped(crowd, p) {
+  const corners = [{ ...p, pos: p.to }];
+  const seen = new Set();
+  for (const at of corners) {
+    if (at.pos < 0 || at.pos > lengthOf(crowd, at)) return false; // off the map's edge
+    const { x, y } = spotOf(crowd, at, true);
+    if (seen.has(`${x},${y}`)) continue;
+    seen.add(`${x},${y}`);
+    // back the way they are facing away from counts as well
+    const ways = [...waysOn(crowd, at), ...waysOn(crowd, { ...at, dir: -at.dir }).filter((o) => o.straight)];
+    if (ways.some((o) => o.kind !== 'cross')) return false;
+    for (const { way } of ways) corners.push({ ...way, pos: nextCorner(crowd, way) });
+  }
+  return true;
+}
+
+// At a corner: go straight on, turn either way or, with no other way, turn back. A road ahead means a crossing.
+function chooseWay(crowd, p) {
+  const options = waysOn(crowd, p);
   const straight = options.find((o) => o.straight);
   let pick = null;
   if (straight && p.r() < STRAIGHT) pick = straight;
@@ -455,8 +480,8 @@ export function stepCrowd(crowd, t, dt, others = [], vehicles = []) {
       ) {
         p.held += step;
         const back = turnedBack(p);
-        // back the way they came: along sidewalk, or off the road to the kerb they left (always open: they came past
-        // whatever stands there)
+        // back the way they came: along sidewalk, or off the road to the kerb they left (always open: they came that
+        // way)
         const canTurn =
           onRoad(crowd, p, p.pos) ||
           ['walk', 'out', ...(p.crossing ? ['cross'] : [])].includes(segment(crowd, back));

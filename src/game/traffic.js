@@ -966,9 +966,14 @@ export function landFromRamp(traffic, foot, type, speed = 0, from = null) {
 function rampPlan(traffic, v, j) {
   const lane = traffic.lanes[v.lane];
   const continues = j.end >= lane.length ? Boolean(lane.open[lane.length - 1]) : Boolean(lane.open[j.end]);
-  const turns = ['right', 'left']
-    .map((turn) => turnTarget(traffic, lane, j, turn, continues))
-    .filter((target) => target && target.at >= v.p);
+  const turnsOff = (strict) =>
+    ['right', 'left']
+      .map((turn) => turnTarget(traffic, lane, j, turn, strict))
+      .filter((target) => target && target.at >= v.p);
+  // from the lane on that side if there is a turn from it: ramps come down side by side, and a driver cutting across
+  // the next one's foot would wait for the vehicle there, and that one for them
+  let turns = turnsOff(true);
+  if (!turns.length && !continues) turns = turnsOff(false);
   if (continues && (!turns.length || v.r() < 0.5)) return { j, turn: 'straight' };
   if (!turns.length) return { j, turn: 'straight' }; // nowhere to turn: on to the road's end, then round
   return { j, mustTurn: !continues, wait: 0, ...turns[Math.floor(v.r() * turns.length)] };
