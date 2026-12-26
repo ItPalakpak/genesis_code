@@ -7,12 +7,13 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
+- [ ] Bug: characters and the sidewalk crowd clip through banks, terraces, plants, lamps, benches, railings, crops and corners (measured 2026-12-26: every shore step; plan waits for Rex's OK)
 - [ ] Gentler left flyovers (~35% today) once interchanges can be bigger
 - [ ] F6 (open, skipped 2026-10-26) Measure render fps on a busy Type I/II street in a normal browser window (the Claude browser pane throttles frames, so it can't be measured there); baseline before this work: 128 fps. If too slow: drop far-ring highway cars, then far-ring markings. Street build is ~0.26 s, 292 meshes, 140k instances
 
 ## Feature order (ranked 2026-12-26: visible payoff against cost and risk)
 1. Night lights: done 2026-12-26
-2. Time keys (Ideas): tiny, fits the new clock
+2. Time keys: done 2026-12-26
 3. Natural streets: camps, ruins, wildlife (Backlog)
 4. Civilization level tied to factions and the story (Backlog)
 5. Build mode → roads → zones → lots → growth → budget (Ideas): biggest; needs a plan and player edits in the save first
@@ -43,13 +44,13 @@ street (like realm edits in realms.js), a new save version, and a "build mode" b
 - [ ] Buildings that fit their lot: drag a building across the ground and it stretches to the exact lot size (structures.js already has lot rectangles)
 - [ ] Style per district: pick an architecture style per district (roof shapes, materials, colours); by default each faction's territory has its own
 - [ ] Growth stages: a street grows village → town → city → metropolis as it fills up; could tie into the Kardashev level (civilization.js)
-- [ ] Time keys: number keys for tempo 0–3 (today only the slider), Esc pauses
 - [ ] Needs and services: power, water, schools, hospitals; the narrator says what a street lacks or what residents complain about, instead of a menu
 - [ ] Budget: income from zones, costs for roads and services
 
 ## Blocked / waiting
 
 ## Done
+- [x] Time keys: `0`–`3` set the tempo, `Esc` pauses and carries on again; 665 tests (2026-12-26)
 - [x] Day and night on streets: sun, sky and haze follow an 8-minute day, windows light one by one (more in higher civilizations), lamps glow, minimap dims with lit dots, clock button / `T` skips on, tempo 0 stops it (2026-12-26)
 - [x] Terrain fixes: coasts, biome colours and ocean-world cities agree across streets; no ponds on natural slopes, no lamps on unsettled land, one character per start tile, added realms get their own land; save v23; hunts end after a decisive result (2026-12-26)
 - [x] Interchange on-ramps from the ground roads up (was already built with the ramp work of 2026-11-05) (2026-12-26)

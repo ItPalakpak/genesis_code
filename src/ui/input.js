@@ -1,4 +1,4 @@
-// Mouse on the map, keyboard (WASD/arrows, Z/X, F territory, U underground, I sky islands, T time of day) and the on-screen pad.
+// Mouse on the map, keyboard (WASD/arrows, Z/X, F territory, U underground, I sky islands, T time of day, 0–3 and Esc tempo) and the on-screen pad.
 import { state, characterAt } from '../game/state.js';
 import { zoomIn, zoomOut, jumpTo, move, clickTile } from '../game/actions.js';
 import { tileFromEvent, toggleTerritory } from './canvas.js';
@@ -9,6 +9,7 @@ import { toggleUnderground } from './underground.js';
 import { dayTime, skipDayPart } from './daytime.js';
 import { clockText } from '../game/dayNight.js';
 import { askSight, onSight, sightShown } from './sights.js';
+import { pressTempoKey } from './controls.js';
 
 const KEY_MOVES = {
   w: [0, -1],
@@ -63,6 +64,9 @@ function walk(dx, dy) {
   }
 }
 
+// Esc closes an open Search or Theme panel (their own handlers) before it means pause.
+const panelOpen = () => !$('spanel').hidden || !$('tpanel').hidden;
+
 export function bindInput({ isTyping }) {
   const canvas = $('c');
   canvas.addEventListener('mousemove', (e) => {
@@ -98,6 +102,8 @@ export function bindInput({ isTyping }) {
     else if (key === 't') skipTime();
     else if (key === 'i') askSight(e.shiftKey ? -1 : 1);
     else if (key === 'escape' && sightShown()) askSight(0);
+    else if (key === 'escape' && (panelOpen() || e.repeat)) return;
+    else if (!e.ctrlKey && !e.metaKey && !e.altKey) pressTempoKey(e.key); // Ctrl+0 is the browser's zoom
   });
   onSight((label, note) => {
     $('isl').setAttribute('aria-pressed', String(Boolean(label)));
