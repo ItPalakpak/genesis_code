@@ -21,6 +21,7 @@ import {
 import { junctionOffset, roadKind, KERB_W } from './roads.js';
 import { signalAt } from './traffic.js';
 import { CAR_PARK } from './parking.js';
+import { solidsOnMap, BODY } from './solids.js';
 
 const IN = KERB_W / 2; // a sidewalk line's distance in from the road's edge (middle of the sidewalk strip)
 const BY_CIV = [24, 32, 40]; // passers-by for Type 0, Type I, Type II and up
@@ -56,6 +57,9 @@ const SIDE_MAX = 0.12;
 const DODGE = 0.04;
 const ZONE = 0.3;
 const WAIT_BACK = 0.4;
+const POLE_ROOM = 0.2; // …and how far aside they step for one: just short of the walls along the pavement
+const SHOULDER = 0.1; // half a passer-by's width squeezing past a pole, arms in
+const LOOK_AHEAD = [0, 0.1, 0.2, 0.3]; // tiles ahead at which people see a pole in their way and step round it
 
 // The sidewalk lines across one axis: [{ at, road, side }] with `road` the first row/column of the road it runs
 // beside and `side` the way to that road (+1 / −1). A city road is wider on some stretches (world.js roadWidthAt),
@@ -101,6 +105,8 @@ export function makeCrowd(g, seed, civ, blocked = new Set()) {
     rows,
     g,
     blocked,
+    solids: solidsOnMap(g), // lamps, traffic lights, walls (game/solids.js); null on a map not on screen
+    shut: new Map(), // places where the pavement is closed (isShut)
     base: frame.base,
     city: cityBase(frame),
     gx0: frame.gx0,
@@ -152,12 +158,16 @@ function newPerson(r, id) {
 const lineOf = (crowd, p) => (p.vertical ? crowd.xs : crowd.ys)[p.line];
 const lengthOf = (crowd, p) => (p.vertical ? crowd.rows : W);
 
+const keepRight = (p) => (p.vertical ? -KEEP : KEEP) * p.dir;
+// p turned round on the spot: `side` makes up for the other side of the line now being theirs.
+const turnedBack = (p) => ({ ...p, dir: -p.dir, side: p.side + 2 * keepRight(p) });
+
 // Where person p is: map tile units, and the way they face ([dx, dy]). Everyone keeps to the right of the line:
 // heading south (+y) that is west (−x), heading east (+x) it is south (+y).
 // `onLine` gives the point on the line itself (for finding the lines that meet at a corner).
 export function spotOf(crowd, p, onLine = false) {
   const across = lineOf(crowd, p).at;
-  const right = onLine ? 0 : (p.vertical ? -KEEP : KEEP) * p.dir + p.side + (p.jitter ?? 0);
+  const right = onLine ? 0 : keepRight(p) + p.side + (p.jitter ?? 0);
   return p.vertical
     ? { x: across + right, y: p.pos, dir: [0, p.dir] }
     : { x: p.pos, y: across + right, dir: [p.dir, 0] };
@@ -201,7 +211,7 @@ function dodge(crowd, p, others, vehicles) {
     .concat(others)
     .map((o) => ({ o, d: Math.hypot(o.x - here.x, o.y - here.y) }))
     .sort((a, b) => a.d - b.d)[0];
-  if (!near || near.d > 0.6) return false;
+  if (!near || near.d > 0.6 || Math.abs(p.side) > SIDE_MAX) return false; // or already well aside, round a pole
   const away = p.vertical ? Math.sign(here.x - near.o.x) : Math.sign(here.y - near.o.y);
   const side = Math.max(-SIDE_MAX, Math.min(SIDE_MAX, p.side + (away || 1) * DODGE));
   if (side === p.side) return false;
@@ -224,6 +234,7 @@ function clear(crowd, p, pos, others, vehicles) {
   const here = spotOf(crowd, p),
     there = spotOf(crowd, { ...p, pos });
   if (touchesVehicle(there, vehicles)) return false;
+  if (bumps(crowd, there) && !bumps(crowd, here)) return false; // a pole or a wall
   // stepping into a corner's zone: only when nobody else is in it
   const corner = cornerAt(crowd, p, pos);
   if (corner && corner !== cornerAt(crowd, p, p.pos))
@@ -254,7 +265,38 @@ const cellAt = (crowd, x, y) => {
 function walkable(crowd, { x, y }) {
   const cell = cellAt(crowd, x, y);
   if (!cell || cell.n === NAMES.water || cell.private || isRoad(cell)) return false;
-  return !crowd.blocked.has(Math.floor(y) * W + Math.floor(x));
+  return !crowd.blocked.has(Math.floor(y) * W + Math.floor(x)) && !bumps(crowd, { x, y });
+}
+// Whether someone at a spot is in a pole, a bench or a wall.
+function bumps({ solids, g }, { x, y }) {
+  if (!solids || x < 0 || y < 0 || x >= W || y >= g.length / W) return false;
+  const ground = solids.groundOf[Math.floor(y) * W + Math.floor(x)];
+  return solids.touches(x, y, ground, ground + BODY.tall, true, SHOULDER);
+}
+
+// The place across the pavement (p.side) nearest `wish` that is free from here to a little way ahead; `wish` when
+// none is.
+const SIDES = Array.from({ length: 21 }, (_, n) => (n - 10) * (POLE_ROOM / 10));
+function freeSide(crowd, p, wish) {
+  if (!crowd.solids) return wish;
+  const isFree = (side, ahead) => !bumps(crowd, spotOf(crowd, { ...p, side, pos: p.pos + ahead * p.dir }));
+  const isFreeOn = (side) => LOOK_AHEAD.every((ahead) => isFree(side, ahead));
+  if (isFreeOn(wish)) return wish;
+  const nearest = SIDES.toSorted((a, b) => Math.abs(a - wish) - Math.abs(b - wish));
+  return nearest.find(isFreeOn) ?? nearest.find((side) => isFree(side, 0)) ?? wish;
+}
+
+// Whether something fills the pavement at `pos` on p's line from side to side (a subway entrance): no way past.
+// Remembered per place, since nothing solid moves.
+function isShut(crowd, p, pos) {
+  if (!crowd.solids) return false;
+  const key = `${p.vertical},${p.line},${p.dir},${Math.round(pos * 10)}`;
+  if (!crowd.shut.has(key))
+    crowd.shut.set(
+      key,
+      SIDES.every((side) => bumps(crowd, spotOf(crowd, { ...p, side, pos }))),
+    );
+  return crowd.shut.get(key);
 }
 
 // The next corner along p's line in its direction, or just past the map's edge if there is none.
@@ -290,6 +332,7 @@ function segment(crowd, p) {
     if (!cell) return road ? null : 'out'; // nobody walks off the map across a road with no crossing
     if (cell.n === NAMES.water || cell.private) return null; // no way through water or private premises
     if (crowd.blocked.has(Math.floor(along(pos).y) * W + Math.floor(along(pos).x))) return null;
+    if (isShut(crowd, p, pos)) return null;
     if (isRoad(cell)) {
       if (lengthwise(pos)) return null;
       road = true;
@@ -379,6 +422,12 @@ export function stepCrowd(crowd, t, dt, others = [], vehicles = []) {
         continue;
       }
       if (p.waiting && !canCross(crowd, p, t + done)) continue; // still waiting until the first step is taken
+      // back towards their usual place on the pavement, or round a pole ahead, once that is clear
+      const wish = freeSide(crowd, p, Math.sign(p.side) * Math.max(0, Math.abs(p.side) - DODGE / 4));
+      const side = p.side + Math.max(-DODGE, Math.min(DODGE, wish - p.side));
+      const aside = { ...p, side };
+      if (side !== p.side && !crowdedAt(crowd, aside, p, others) && !bumps(crowd, spotOf(crowd, aside)))
+        p.side = side;
       const left = (p.to - p.pos) * p.dir;
       const move = Math.min(left, p.pace * step);
       // reaching a corner turns p onto another line (and so the other side of it): look at where that puts p first
@@ -386,6 +435,7 @@ export function stepCrowd(crowd, t, dt, others = [], vehicles = []) {
       const turned = atCorner ? { ...p, pos: p.to } : null;
       if (turned) {
         chooseWay(crowd, turned);
+        turned.side = freeSide(crowd, turned, turned.side);
         // someone about to cross waits a little back from the corner, leaving it free for people walking past, unless
         // somebody already stands there: then at the corner itself, until the light lets them go
         const back = turned.waiting && { ...turned, pos: turned.pos - turned.dir * WAIT_BACK };
@@ -397,15 +447,18 @@ export function stepCrowd(crowd, t, dt, others = [], vehicles = []) {
         continue;
       if (
         !clear(crowd, p, next, others, vehicles) ||
-        (turned && (crowdedAt(crowd, turned, p, others) || touchesVehicle(spotOf(crowd, turned), vehicles)))
+        (turned &&
+          (crowdedAt(crowd, turned, p, others) ||
+            touchesVehicle(spotOf(crowd, turned), vehicles) ||
+            bumps(crowd, spotOf(crowd, turned))))
       ) {
         p.held += step;
         if (!p.crossing && dodge(crowd, p, others, vehicles)) continue; // stepped aside: try again next step
-        const back = { ...p, dir: -p.dir };
+        const back = turnedBack(p);
         // back the way they came: along sidewalk, or back over the road they are crossing to the kerb they left
         const canTurn = ['walk', 'out', ...(p.crossing ? ['cross'] : [])].includes(segment(crowd, back));
         if (p.held > GIVE_UP && canTurn && !crowdedAt(crowd, back, p, others)) {
-          p.dir = -p.dir; // someone is in the way for good: go back
+          Object.assign(p, back); // someone is in the way for good: go back
           p.to = nextCorner(crowd, p);
           p.held = 0;
         }
@@ -414,11 +467,6 @@ export function stepCrowd(crowd, t, dt, others = [], vehicles = []) {
       p.held = 0;
       p.waiting = false;
       p.pos += move * p.dir;
-      if (p.side) {
-        // back towards their usual place, once that is clear
-        const side = Math.sign(p.side) * Math.max(0, Math.abs(p.side) - DODGE / 4);
-        if (!crowdedAt(crowd, { ...p, side }, p, others)) p.side = side;
-      }
       p.walking = move > 0;
       if (move < left) continue;
       if (turned) Object.assign(p, turned);

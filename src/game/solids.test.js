@@ -6,6 +6,8 @@ import { solidsOf, streetSolids, BODY } from './solids.js';
 import { findPath, tileCost } from './paths.js';
 import { startStep, stepPosition, stepHeight } from './motion.js';
 import { move } from './actions.js';
+import { makeCrowd, stepCrowd, spotOf } from './crowd.js';
+import { lowObstacles } from './obstacles.js';
 
 // Nobody passes through anything solid, on real streets of the starting planet made Type I: a grid of tiles
 // across it covers woods, farms, towns, coasts and mountains.
@@ -120,6 +122,28 @@ describe('solid things on a street', () => {
     move(at(rail[1]).x - hero.x, at(rail[1]).y - hero.y);
     expect([hero.x, hero.y]).toEqual(Object.values(at(rail[0])));
     expect(findPath(view, at(rail[0]), at(rail[1]))?.length ?? Infinity).toBeGreaterThan(1);
+  });
+
+  it('walks passers-by round lamps, traffic lights and walls, without jamming them', () => {
+    let seen = 0,
+      stuck = 0;
+    for (const { path, view, solids } of streets) {
+      Object.assign(state, { path, view });
+      const crowd = makeCrowd(view.g, view.seed, CIV, lowObstacles(view));
+      for (let t = 0; t < 60; t += 0.1) {
+        stepCrowd(crowd, t, 0.1);
+        for (const p of crowd.people) {
+          const { x, y } = spotOf(crowd, p);
+          const ground = solids.groundOf[Math.floor(y) * W + Math.floor(x)];
+          if (p.off || ground === undefined) continue;
+          seen++;
+          expect(solids.touches(x, y, ground, ground + BODY.tall, true, 0.09)).toBe(false);
+        }
+      }
+      stuck += crowd.people.filter((p) => !p.off && p.held > 40).length;
+    }
+    expect(seen).toBeGreaterThan(1000);
+    expect(stuck).toBeLessThan(10);
   });
 
   it('keeps most of a street within reach', () => {
