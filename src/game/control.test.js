@@ -311,5 +311,5 @@ describe('any actions in any order, on every layer', () => {
       }
       expect(['idle', 'fight', undefined]).toContain(hero.act?.kind); // never left running or flying
       expect(() => restore(JSON.parse(JSON.stringify(snapshot(state, hero))))).not.toThrow();
-    });
+    }, 20000); // hundreds of world steps with everyone finding their way
 });

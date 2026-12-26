@@ -23,7 +23,8 @@ import { portBoxes } from './ports.js';
 import { streetSubway, subwayBoxes } from './subway.js';
 import { elevatedLines, elevatedBoxes, stationBuildingBoxes, stationFootprints } from './elevated.js';
 import { streetHighways, highwayBoxes } from './highways.js';
-import { levelLots, roadHeightAt, streetLift, streetRoadLift } from './mountains.js';
+import { levelLots } from './mountains.js';
+import { roadHeightAt, streetLift } from './mountainRoutes.js';
 import { BARK } from './pixelPatterns.js';
 import { civLevel } from './civilization.js';
 import { state } from './state.js';
@@ -167,7 +168,7 @@ function makeSolids(view, civ, only = null, built = null) {
     streetLift(seed, rows),
     structures.map((s) => s.rect),
   );
-  const ramp = streetRoadLift(seed, rows) ? roadHeightAt(seed) : null; // roads that climb do it smoothly
+  const ramp = lift ? roadHeightAt(seed) : null; // roads that climb do it smoothly
   const isRoad = (i) => g[i].n === NAMES.road;
   const isBuilding = (i) => g[i].n === NAMES.bld;
   const groundOf = groundHeights(view, lift, ramp);

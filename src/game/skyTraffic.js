@@ -98,14 +98,22 @@ function buildLanes(rows, frame, tiers, cols = W) {
 }
 
 // The highest ground (blocks) within WALL_SIDE tiles of each tile of the area round the street, as a grid (row by
-// row, `cols` wide), or null where nothing rises (every street off the mountains). Computed once per sky.
-function highGround(frame, cols, rows) {
+// row, `cols` wide), or null where nothing rises (every street off the mountains). It reaches MARGIN tiles past the
+// area, where free flyers start and end their pass. Computed once per sky.
+const MARGIN = Math.ceil(Math.max(...Object.values(SKY_VEHICLES).map((t) => t.size[0])));
+function highGround(frame, areaCols, areaRows) {
   if (!frame?.wrap) return null;
+  const [cols, rows] = [areaCols + 2 * MARGIN, areaRows + 2 * MARGIN];
   const ground = new Float32Array(cols * rows);
   let any = false;
   for (let y = 0; y < rows; y++)
     for (let x = 0; x < cols; x++) {
-      const h = groundLift(frame.base, frame.gx0 + x + 0.5, frame.gy0 + y + 0.5, frame.wrap);
+      const h = groundLift(
+        frame.base,
+        frame.gx0 + x - MARGIN + 0.5,
+        frame.gy0 + y - MARGIN + 0.5,
+        frame.wrap,
+      );
       ground[y * cols + x] = h;
       if (h > 0) any = true;
     }
@@ -128,7 +136,7 @@ function highGround(frame, cols, rows) {
 // Whether the ground comes within CLEARANCE of height h near area point (x, y).
 const tooHigh = (high, x, y, h) => {
   if (!high) return false;
-  const [tx, ty] = [Math.floor(x), Math.floor(y)];
+  const [tx, ty] = [Math.floor(x) + MARGIN, Math.floor(y) + MARGIN];
   if (tx < 0 || ty < 0 || tx >= high.cols || ty >= high.rows) return false;
   return high.high[ty * high.cols + tx] > h - CLEARANCE;
 };

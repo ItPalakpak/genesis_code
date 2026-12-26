@@ -11,14 +11,10 @@
 import { W, H, NAMES, noise, streetFrame } from './world.js';
 import { withPeaks, PEAK_MIN, PEAK_MAX } from './space.js';
 import { getPlanetSea } from './coastalLine.js';
-import { roadKind } from './roads.js';
 
 export const HORIZON_REACH = 6; // planet tiles out each way counted as "round the street" (nearbyMountains)
 export const TERRAIN = { inner: 90, outer: 1100, rings: 96, segments: 320 }; // tiles from the street's middle
 export const MOUNTAIN_HEIGHT = 160; // blocks: the tallest summits could reach (480 m)
-export const URBAN_MAX = 50; // blocks: towns climb no higher; above it is wild mountainside (Rex's choice)
-export const ROAD_GRADE = 0.5; // blocks of rise per tile: a road steeper than this is cut (a 50% grade)
-const ROAD_BLUR = 4; // tiles each way a road's height is averaged over, so it ramps instead of stepping
 // The drawn streets (the street and two rings round it), whose own ground hides the terrain under them.
 export const DRAWN = { x: 2.5 * W, z: 2.5 * H };
 export const LAND_Y = 1.9; // flat land just under the far land's tops (GROUND = 2)…
@@ -46,7 +42,7 @@ const lands = new Map();
 function landOf(base, wrap) {
   if (!lands.has(base)) {
     const g = withPeaks(getPlanetSea(base, wrap).planetG, base);
-    lands.set(base, { g, field: mountainField(g) });
+    lands.set(base, { g, ...mountainField(g) });
   }
   return lands.get(base);
 }
@@ -58,6 +54,11 @@ function planetOf(seed) {
   const { g, field } = landOf(frame.base, frame.wrap);
   return { g, field, frame, px: Math.floor(frame.gx0 / W), py: Math.floor(frame.gy0 / H) };
 }
+
+// How far in from its foot planet-wide street tile (gx, gy) lies on a mountain, in tiles (its middle); -1 off them.
+export const insideMountain = (base, gx, gy, wrap = W * W) => landOf(base, wrap).inside(gx + 0.5, gy + 0.5);
+// The planet's map, with mountain heights.
+export const planetGround = (base, wrap = W * W) => landOf(base, wrap).g;
 
 // How high the ground stands (blocks above the flat land) at planet-wide street tile (gx, gy) on planet `base`:
 // 0 off mountain and hill tiles, up to MOUNTAIN_HEIGHT on the tallest summits. The same from every street.
@@ -77,89 +78,6 @@ export function terrainHeightAt(seed) {
   const cx = frame.gx0 + W / 2,
     cy = frame.gy0 + H / 2;
   return (x, z) => LAND_Y + groundLift(frame.base, cx + x, cy + z, frame.wrap);
-}
-
-// The ground's lift at the middle of planet-wide tile (tx, ty), kept per planet: roads ask for many tiles, often.
-const tileLifts = new Map();
-function tileLift(base, tx, ty, wrap) {
-  if (!tileLifts.has(base)) tileLifts.set(base, new Map());
-  const cache = tileLifts.get(base);
-  const key = tx * 4096 + ty;
-  if (!cache.has(key)) {
-    if (cache.size > 200000) cache.clear();
-    cache.set(key, groundLift(base, tx + 0.5, ty + 0.5, wrap));
-  }
-  return cache.get(key);
-}
-
-// The smooth height (blocks, not rounded) a road takes at planet-wide tile (tx, ty): the ground averaged over the
-// tiles round it, so roads ramp up a mountain instead of stepping with its terraces. The same from every street.
-export function roadLift(base, tx, ty, wrap = W * W) {
-  let sum = 0,
-    n = 0;
-  for (let dy = -ROAD_BLUR; dy <= ROAD_BLUR; dy += 2)
-    for (let dx = -ROAD_BLUR; dx <= ROAD_BLUR; dx += 2) {
-      sum += tileLift(base, tx + dx, ty + dy, wrap);
-      n++;
-    }
-  return sum / n;
-}
-
-// A street's smooth road heights, roadLift at every tile (a Float32Array, y * W + x), or null where the roads lie
-// level (nothing near rises). Kept per street.
-const roadLifts = new Map();
-export function streetRoadLift(seed, rows = H) {
-  const key = seed + '|' + rows;
-  if (roadLifts.has(key)) return roadLifts.get(key);
-  const frame = streetFrame(seed);
-  let out = null;
-  if (frame.wrap) {
-    const heights = new Float32Array(W * rows);
-    for (let y = 0; y < rows; y++)
-      for (let x = 0; x < W; x++)
-        heights[y * W + x] = roadLift(frame.base, frame.gx0 + x, frame.gy0 + y, frame.wrap);
-    if (heights.some((h) => h > 0.01)) out = heights;
-  }
-  if (roadLifts.size > 400) roadLifts.delete(roadLifts.keys().next().value);
-  roadLifts.set(key, out);
-  return out;
-}
-
-// The road height at any point (x, y) in the street at `seed`'s tiles, its neighbours' too, blended between tile
-// middles: what cars and passers-by ride on. A function, or null when the street has no planet round it.
-export function roadHeightAt(seed) {
-  const frame = streetFrame(seed);
-  if (!frame.wrap) return null;
-  const at = (tx, ty) => roadLift(frame.base, frame.gx0 + tx, frame.gy0 + ty, frame.wrap);
-  return (x, y) => {
-    const [u, v] = [x - 0.5, y - 0.5];
-    const [i, j] = [Math.floor(u), Math.floor(v)];
-    const [a, b] = [u - i, v - j];
-    const top = at(i, j) * (1 - a) + at(i + 1, j) * a,
-      bottom = at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a;
-    return top * (1 - b) + bottom * b;
-  };
-}
-
-// A street's lift per tile in whole blocks (3 m terraces), measured at each tile's middle: an Int16Array indexed
-// y * W + x, or null where nothing rises (most streets, and streets with no planet round them). Kept per street.
-const lifts = new Map();
-export function streetLift(seed, rows = H) {
-  const key = seed + '|' + rows;
-  if (lifts.has(key)) return lifts.get(key);
-  const frame = streetFrame(seed);
-  let out = null;
-  if (frame.wrap)
-    for (let y = 0; y < rows; y++)
-      for (let x = 0; x < W; x++) {
-        const lift = Math.round(groundLift(frame.base, frame.gx0 + x + 0.5, frame.gy0 + y + 0.5, frame.wrap));
-        if (!lift) continue;
-        out ??= new Int16Array(W * rows);
-        out[y * W + x] = lift;
-      }
-  if (lifts.size > 400) lifts.delete(lifts.keys().next().value);
-  lifts.set(key, out);
-  return out;
 }
 
 // The mountain tiles of the planet round the street at `seed`: { dx, dy, h } in planet tiles from its own tile.
@@ -187,6 +105,7 @@ const tileAt = (g, gx, gy) => {
 // smoothly between neighbouring mountain tiles. It is 0 on every other tile (hills too: level ground, as roads and
 // railways cross them) and rises from 0 over EDGE tiles in from a mountain tile's border with level land, so slopes
 // never spill onto the tiles where roads, highways and railways run.
+export const FOOT = 2; // tiles round a mountain's foot left level, for the road that goes round it (mountainRoutes.js)
 const EDGE = 12;
 const rises = (cell) => cell?.n === NAMES.mtn; // hills stay level ground: roads and railways cross them
 function mountainField(g) {
@@ -197,13 +116,14 @@ function mountainField(g) {
       return 0.55 + (0.45 * ((cell.h ?? PEAK_MIN) - PEAK_MIN)) / (PEAK_MAX - PEAK_MIN);
     return 0;
   };
-  return (gx, gy) => {
+  // how far (gx, gy) lies in from the nearest border with land that stays flat (edges and corners), in tiles; -1 off
+  // the mountains
+  const inside = (gx, gy) => {
     const px = Math.floor(gx / W),
       py = Math.floor(gy / H);
-    if (!rises(cellAt(px, py))) return 0;
-    // how far in from the nearest border with land that stays flat (edges and corners), in tiles
+    if (!rises(cellAt(px, py))) return -1;
     const [fx, fy] = [gx - px * W, gy - py * H];
-    let inside = Infinity;
+    let least = Infinity;
     for (const [dx, dy] of [
       [-1, 0],
       [1, 0],
@@ -217,8 +137,15 @@ function mountainField(g) {
       if (rises(cellAt(px + dx, py + dy))) continue;
       const ex = dx < 0 ? fx : dx > 0 ? W - fx : 0,
         ey = dy < 0 ? fy : dy > 0 ? H - fy : 0;
-      inside = Math.min(inside, dx && dy ? Math.hypot(ex, ey) : ex + ey);
+      least = Math.min(least, dx && dy ? Math.hypot(ex, ey) : ex + ey);
     }
+    return least;
+  };
+  const field = (gx, gy) => {
+    const deep = inside(gx, gy) - FOOT;
+    if (deep <= 0) return 0;
+    const px = Math.floor(gx / W),
+      py = Math.floor(gy / H);
     const u = gx / W - 0.5,
       v = gy / H - 0.5;
     const i = Math.floor(u),
@@ -228,8 +155,9 @@ function mountainField(g) {
     const top = at(i, j) * (1 - a) + at(i + 1, j) * a;
     const bottom = at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a;
     const blend = Math.max(top * (1 - b) + bottom * b, at(px, py) * 0.5); // a lone tile still stands up
-    return blend * smooth(Math.min(1, inside / EDGE));
+    return blend * smooth(Math.min(1, deep / EDGE));
   };
+  return { field, inside };
 }
 
 // Ridged noise at planet-wide (gx, gy), 0…1: sharp crests where value noise crosses its middle, four octaves (big
@@ -262,53 +190,6 @@ export function levelLots(lift, rects) {
     for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) out[y * W + x] = low;
   }
   return out;
-}
-
-// A civilized street's map with towns kept below URBAN_MAX: on tiles where the ground stands higher, buildings,
-// roads and car parks give way to wild mountainside (park land in the street's colours, where trees grow). Below it,
-// a road too steep to drive (rising more than ROAD_GRADE from one road tile to the next, by roadLift) becomes a
-// stone stairway on the same line, for people on foot, as in a mountain village. Canals and ponds on rising ground
-// (water can't stand on a slope) become mountainside too. The road stubs this leaves are trimmed back to their
-// junctions later (roads.js trimRoadStubs). Level streets: unchanged. A `natural` street has no town to stop
-// and its trails go anywhere on foot; only its water leaves the slopes.
-export const MOUNTAINSIDE = 'mountainside';
-export const STAIRS = { c: '#9a968c', label: 'stairs' };
-export function climbLimits(g, seed, look, natural = false) {
-  const rows = g.length / W;
-  const lift = streetLift(seed, rows);
-  if (!lift) return g;
-  const frame = streetFrame(seed);
-  const road = (x, y) => roadLift(frame.base, frame.gx0 + x, frame.gy0 + y, frame.wrap);
-  const isRoad = (x, y) =>
-    x >= 0 && y >= 0 && x < W && y < rows
-      ? g[y * W + x].n === NAMES.road
-      : Boolean(roadKind(frame.gx0 + x, frame.gy0 + y));
-  const steep = (x, y) => {
-    const h = road(x, y);
-    return [
-      [1, 0],
-      [-1, 0],
-      [0, 1],
-      [0, -1],
-    ].some(([dx, dy]) => isRoad(x + dx, y + dy) && Math.abs(road(x + dx, y + dy) - h) > ROAD_GRADE);
-  };
-  const wild = (i) => ({
-    n: NAMES.grass,
-    c: look.park[i % look.park.length],
-    label: MOUNTAINSIDE,
-    noFeature: true,
-  });
-  return g.map((cell, i) => {
-    const x = i % W,
-      y = (i - x) / W;
-    if (!lift[i]) return cell;
-    if (cell.n === NAMES.water) return wild(i);
-    if (natural) return cell;
-    if (cell.n === NAMES.bld && lift[i] > URBAN_MAX) return wild(i);
-    if (cell.n !== NAMES.road) return cell;
-    if (lift[i] > URBAN_MAX) return wild(i);
-    return steep(x, y) ? { n: NAMES.grass, ...STAIRS, noPlant: true, noFeature: true } : cell;
-  });
 }
 
 // Whether (x, z) from the street's middle lies under the drawn streets.

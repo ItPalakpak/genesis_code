@@ -277,7 +277,7 @@ export function trimRoadStubs(g, seed, look, around = null) {
     for (let cx = x + sx, cy = y + sy; ; cx += sx, cy += sy) {
       const cell = cellAt(cx, cy);
       if (!cell) return false; // past what we know: it carries on
-      if (cell.endsRoad) return false; // it leads somewhere: an airport's car park
+      if (cell.endsRoad) return false; // it leads somewhere: an airport's car park, a mountain's foot road
       if (cell.n !== NAMES.road) return true;
       if (isJunction(cx, cy)) return false;
     }
@@ -285,7 +285,7 @@ export function trimRoadStubs(g, seed, look, around = null) {
   const out = g.slice();
   for (let y = 0; y < rows; y++)
     for (let x = 0; x < W; x++) {
-      if (g[y * W + x].n !== NAMES.road) continue;
+      if (g[y * W + x].n !== NAMES.road || g[y * W + x].endsRoad) continue;
       const kind = roadKind(frame.gx0 + x, frame.gy0 + y, cityBase(frame));
       if (!kind || kind.dir === 'junction') continue;
       const steps =

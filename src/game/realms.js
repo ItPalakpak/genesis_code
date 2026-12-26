@@ -13,7 +13,7 @@ import { addCarParks } from './parking.js';
 import { addFields } from './fields.js';
 import { clearSpot, settle } from './obstacles.js';
 import { withPeaks } from './space.js';
-import { climbLimits } from './mountains.js';
+import { mountainStreet } from './mountainRoutes.js';
 import { getPlanetSea } from './coastalLine.js';
 import { streetLook, dressStreet, seaField, wildStreet, tagLiquid, blendBiomes } from './streetLook.js';
 import { civLevel, isCivSetting } from './civilization.js';
@@ -153,7 +153,7 @@ function streetGround(world, root, path) {
   let g = tagLiquid(dressStreet(gen(0, seed), seed, look, sea), look);
   if (civ === null) g = wildStreet(g, look);
   else if (civ >= HIGHWAY_FROM) g = interchangeLand(g, seed, look, civ); // no buildings under the ramps
-  g = climbLimits(g, seed, look, civ === null); // towns stop at 50 blocks up a mountain, roads at 50% grades
+  g = mountainStreet(g, seed, look, civ === null); // roads go round mountains or wind up them; towns stop at 50 blocks
   g = addCarParks(g, seed, civ);
   if (civ !== null) g = addFields(g, seed, look); // farmland outside the cities; nobody farms a natural planet
   g = airportLand(g, seed, civ); // an airfield's slice clears whatever was there

@@ -1,15 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import { gen, W, NAMES, streetFrame } from './world.js';
 import { streetLook } from './streetLook.js';
+import { groundLift } from './mountains.js';
 import {
-  groundLift,
   streetLift,
-  climbLimits,
-  roadLift,
+  mountainStreet,
+  onFootRoad,
+  roadHeightAt,
   URBAN_MAX,
-  ROAD_GRADE,
   MOUNTAINSIDE,
-} from './mountains.js';
+} from './mountainRoutes.js';
 import { elevatedLines } from './elevated.js';
 import { streetSubway } from './subway.js';
 import { streetHighways, interchangeLand } from './highways.js';
@@ -17,7 +17,7 @@ import { getPlanetSea } from './coastalLine.js';
 import { findPath, stepRise, CLIFF } from './paths.js';
 import { makeSkyTraffic, stepSky, skySpot, CLEARANCE } from './skyTraffic.js';
 
-// Streets on planets' mountain tiles, where the ground rises in terraces (game/mountains.js streetLift)
+// Streets on planets' mountain tiles, where the ground rises in terraces (game/mountainRoutes.js streetLift)
 const tileOf = (key) => {
   const f = streetFrame(key);
   return getPlanetSea(f.base, f.wrap).planetG[(f.gy0 / 26) * W + f.gx0 / W].n;
@@ -96,30 +96,31 @@ describe('walking on mountain streets', () => {
 });
 
 describe('towns on mountains', () => {
-  it('stop at 50 blocks: above it buildings, roads and car parks give way to mountainside', () => {
+  it('stop at 50 blocks: above it buildings and stairways give way to mountainside, and only a climb goes on', () => {
     let wild = 0;
     for (const key of mountainStreets) {
-      const look = streetLook(key, 'earthlike', NAMES.mtn);
-      const g = climbLimits(gen(0, key), key, look);
+      const g = mountainStreet(gen(0, key), key, streetLook(key, 'earthlike', NAMES.mtn));
       const lift = streetLift(key);
       g.forEach((cell, i) => {
-        if (lift[i] > URBAN_MAX) expect([NAMES.bld, NAMES.road]).not.toContain(cell.n);
+        if (lift[i] > URBAN_MAX) expect([NAMES.bld, 'stairs']).not.toContain(cell.label ?? cell.n);
+        if (lift[i] > URBAN_MAX && cell.n === NAMES.road) expect(cell.label).toBe('mountain road');
         if (cell.label === MOUNTAINSIDE) wild++;
       });
     }
     expect(wild).toBeGreaterThan(0);
   });
 
-  it('keep only roads a car can drive: no step between road tiles steeper than a 50% grade', () => {
+  it('have level roads round the foot, and stairways where the straight roads were', () => {
     for (const key of mountainStreets) {
-      const g = climbLimits(gen(0, key), key, streetLook(key, 'earthlike', NAMES.mtn));
       const f = streetFrame(key);
-      const h = (i) => roadLift(f.base, f.gx0 + (i % W), f.gy0 + Math.floor(i / W));
+      const g = mountainStreet(gen(0, key), key, streetLook(key, 'earthlike', NAMES.mtn));
+      const height = roadHeightAt(key);
       g.forEach((cell, i) => {
-        if (cell.n !== NAMES.road || !streetLift(key)[i]) return;
-        for (const j of [i + 1, i + W])
-          if (j < g.length && (j !== i + 1 || j % W) && g[j].n === NAMES.road)
-            expect(Math.abs(h(j) - h(i))).toBeLessThanOrEqual(ROAD_GRADE + 1e-9);
+        const [x, y] = [i % W, Math.floor(i / W)];
+        if (!onFootRoad(f.base, f.gx0 + x, f.gy0 + y)) return;
+        expect(cell).toMatchObject({ n: NAMES.road, endsRoad: true });
+        expect(streetLift(key)[i]).toBe(0);
+        expect(height(x + 0.5, y + 0.5)).toBe(0);
       });
     }
   });
@@ -127,7 +128,7 @@ describe('towns on mountains', () => {
   it('leave level streets untouched', () => {
     const key = 'road/planet/10,12';
     const g = gen(0, key);
-    expect(climbLimits(g, key, streetLook(key))).toBe(g);
+    expect(mountainStreet(g, key, streetLook(key))).toBe(g);
   });
 });
 

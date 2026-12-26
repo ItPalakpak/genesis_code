@@ -51,14 +51,8 @@ import { highwayGroup } from './highway.js';
 import { horizonGroup } from './horizon.js';
 import { boxMeshes } from './rails.js';
 import { farLand, farKeep } from '../../game/farLand.js';
-import {
-  horizonTerrain,
-  terrainHeightAt,
-  streetLift,
-  levelLots,
-  streetRoadLift,
-  roadHeightAt,
-} from '../../game/mountains.js';
+import { horizonTerrain, terrainHeightAt, levelLots } from '../../game/mountains.js';
+import { streetLift, roadHeightAt } from '../../game/mountainRoutes.js';
 import { parkingBoxes } from '../../game/parking.js';
 import { airportBoxes } from '../../game/airports.js';
 import { airTrafficGroup } from './airTraffic.js';
@@ -245,7 +239,7 @@ function liftedBlocks(blocks, lift, rows, g, roadAt) {
 // road's smooth heights at the tile's corners (`roadAt`), with the road's own surface on top.
 const DECK_SLAB = 1.6; // thick enough to reach down past the soil's top under its lowest corner
 function addRoadDeck(blocks, p, x, y, colour, variant, tile, roadAt) {
-  const [nw, ne, sw, se] = [roadAt(x, y), roadAt(x + 1, y), roadAt(x, y + 1), roadAt(x + 1, y + 1)];
+  const [nw, ne, sw, se] = roadAt.corners(x, y);
   const low = Math.floor(Math.min(nw, ne, sw, se));
   const m = new THREE.Matrix4();
   for (let level = 0; level < GROUND + low; level++)
@@ -404,8 +398,8 @@ function addStreet(blocks, view, seed, civ, live = false, open = new Set()) {
     streetLift(mapSeed, rows),
     structures.map((s) => s.rect),
   );
-  // roads ramp smoothly instead (game/mountains.js roadLift), where they climb at all
-  const roadAt = streetRoadLift(mapSeed, rows) ? roadHeightAt(mapSeed) : null;
+  // roads ramp smoothly instead (game/mountainRoutes.js), where the ground rises at all
+  const roadAt = lift ? roadHeightAt(mapSeed) : null;
   const onGround = liftedBlocks(blocks, lift, rows, view.g, roadAt);
   const stations = stationFootprints(view.g, mapSeed, civ);
   const roads = streetRoads(view.g, seed, { live });

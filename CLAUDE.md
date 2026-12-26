@@ -48,6 +48,7 @@ g_code/
 │  │  ├─ compass.js        # heading (0 N = −z, 90 E = +x), 16 point names, heading-tape marks
 │  │  ├─ fields.js         # crop fields (2×2…10×14) on rural park land of civilized streets; fieldBoxes = 3D crop per tile
 │  │  ├─ mountains.js      # horizon mountains: the planet's real ranges round a street as real 3D terrain out to the horizon under exponential haze
+│  │  ├─ mountainRoutes.js # level foot roads round mountains, winding climbs to summits (planned per range), streetLift, roadHeightAt, mountainStreet
 │  │  ├─ islands.js        # floating island shapes over planets (islandVoxels, planetIslands); skyIslands.js = the wide street-sky islands: shape, ring placement, land by civilization, describeSkyIsland
 │  │  ├─ airports.js       # planet-wide airport sites (fence, runway, 5° approach corridor), airportLand, LAYOUT, airportBoxes (terminal, tower, paint, lights); airTraffic.js = planes' timetable, gate scheduler, plane models
 │  │  ├─ ports.js          # planet-wide sea port sites (quay, yard, basin, port waters), portLand, portBoxes (cranes, containers, tanks); shipTraffic.js = ships' timetable, tugs, ship models
@@ -61,7 +62,7 @@ g_code/
 │  │  ├─ narrator.js       # beats → chapters + prose (trait voices, callbacks, pacing); book.js keeps the pages
 │  │  ├─ sim.js            # fight() and tick(): NPC movement, fights, flavour lines
 │  │  ├─ actions.js        # player actions (zoom, move, talk…, addCustom); each returns a story line
-│  │  ├─ save.js           # save format v23 (+ story): snapshot() / restore() with full validation (v1–v22 load)
+│  │  ├─ save.js           # save format v24 (+ story): snapshot() / restore() with full validation (v1–v23 load)
 │  │  ├─ custom.js         # player-made characters: checkCustom(), decorate(), esc()
 │  │  └─ *.test.js         # Vitest tests next to each module
 │  ├─ ui/                  # DOM only: reads `state`, calls game/ functions
@@ -105,7 +106,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider or keys `0`–`3` (0 = paused), `Esc` pauses and `Esc` again carries on at the last tempo (`game/tempo.js`; Esc first closes an open panel, dialog or the island viewer) · 3D view (drag rotate, wheel zooms to the cursor, right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map) · `T` or the clock button skips to the next part of the day (streets only)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM). 721 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM). 730 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -165,7 +166,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - **Hybrid world:** generated realms need no storage; `state.realms[key]` only exists for a realm the player named, described,
   added on a tile (`kind`, `gen`) or erased (`deleted`). Erasing removes the realm's views and every record below it.
   The original multiverse keeps bare keys (`root`, `12,8`…) so old saves and the starting path stay identical.
-- **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** v23 = v22 fields, made after coasts, biomes and ocean-world cities agreed across streets; v21 = v20 fields, made after mountain streets rose in terraces with towns stopping at 50 blocks (older saves move anyone now in a tree to a free tile); v20 = v19 fields, made after lava/acid turned solid and frozen seas walkable (anyone saved in lava or acid is moved to the nearest safe tile on load); v19 = v18 fields, made after streets grew big/giant trees, new plant kinds and crop fields; v18 = v17 fields, made after city streets' roads got a lane more each side; v17 = v16 fields, made after some lots became car parks; v16 = v15 fields, made after road stubs were trimmed to grass verges; v15 = v14 fields, made after east-west highways went to every 8th road (more interchanges); v14 = v13 fields, made after road blocks became 16/32/64 tiles at random with every 8th road a main road; v13 = v12 fields, made after interchanges became stacks with cleared land; v12 = v11 fields, made after every second road became a 4-lane main road; v11 = v10 fields, made after lots round highway interchanges (Type I+) became park; v10 = v9 fields, made after streets got 10 NPCs (`npcCount`; a v9 street's 6 keep their state, the 4 new ones start fresh); v9 = v8 fields, made after natural planets' streets became wild land; v8 = v7 fields, made after roads became two lanes wide; v7 = v6 fields, made after streets became one seamless planet-wide layout (every street's ground changed); v6 = v5 fields, made after streets started following their planet (a v5 save's characters on an ocean-tile street may now stand on water); v5 = v4 fields, made after the 2026-10-26 terrain fix; v4 adds `story` (chronicle + pages); v3 adds `root`, `multiverses`, `realms`; v2 stores the path, hero x/y/tier/stats,
+- **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** v24 = v23 fields, made after mountain roads went round the foot or up in climbs; v23 = v22 fields, made after coasts, biomes and ocean-world cities agreed across streets; v21 = v20 fields, made after mountain streets rose in terraces with towns stopping at 50 blocks (older saves move anyone now in a tree to a free tile); v20 = v19 fields, made after lava/acid turned solid and frozen seas walkable (anyone saved in lava or acid is moved to the nearest safe tile on load); v19 = v18 fields, made after streets grew big/giant trees, new plant kinds and crop fields; v18 = v17 fields, made after city streets' roads got a lane more each side; v17 = v16 fields, made after some lots became car parks; v16 = v15 fields, made after road stubs were trimmed to grass verges; v15 = v14 fields, made after east-west highways went to every 8th road (more interchanges); v14 = v13 fields, made after road blocks became 16/32/64 tiles at random with every 8th road a main road; v13 = v12 fields, made after interchanges became stacks with cleared land; v12 = v11 fields, made after every second road became a 4-lane main road; v11 = v10 fields, made after lots round highway interchanges (Type I+) became park; v10 = v9 fields, made after streets got 10 NPCs (`npcCount`; a v9 street's 6 keep their state, the 4 new ones start fresh); v9 = v8 fields, made after natural planets' streets became wild land; v8 = v7 fields, made after roads became two lanes wide; v7 = v6 fields, made after streets became one seamless planet-wide layout (every street's ground changed); v6 = v5 fields, made after streets started following their planet (a v5 save's characters on an ocean-tile street may now stand on water); v5 = v4 fields, made after the 2026-10-26 terrain fix; v4 adds `story` (chronicle + pages); v3 adds `root`, `multiverses`, `realms`; v2 stores the path, hero x/y/tier/stats,
   per visited view each NPC's x/y/tier/stats/rel/move target (matched by list index), and a separate `custom` list per view
   (name, colour, faction + numbers). v1–v3 load (they begin a new Chapter I). Not saved: possession, `hurt`, notes.
 - **Changing world generation breaks old saves silently** (NPCs matched by index). Bump `SAVE_VERSION` when `mk`/`gen` output changes; the map fingerprint test in world.test.js fails when it does.
@@ -255,10 +256,14 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   planet-wide ground height from mountain tiles only (hills level), used by the horizon terrain and the streets.
   `streetLift` = whole-block terraces per street tile; street.js `liftedBlocks` raises everything on a tile, lots are
   levelled to their lowest tile (`levelLots`), columns get soil under them, the camera starts at the centre's lift.
-  `climbLimits` (streetGround, civ ≠ null): above `URBAN_MAX` 50 buildings/roads become 'mountainside'; steeper than
-  `ROAD_GRADE` 0.5 between road tiles (by the smooth `roadLift`) a road becomes 'stairs'; water on lifted ground goes.
-  Surviving climbing roads are tilted decks (`addRoadDeck`); cars, crowd and characters on roads ride
-  `roadHeightAt`. Highways (coastal network `isMountainAt`), elevated lines and subways (`planLineSpan` RISING) end at
+  **Mountain roads (2026-12-27, ADR [[0017-g-code-mountain-roads]], game/mountainRoutes.js):** no road or trail goes straight up. The outer
+  `FOOT` 2 tiles of every range are level (`mountainField`) and carry a foot road; every grid road ends there. `climbTo` winds a one-tile
+  road to each main summit: a shortest path over (tile, way in, height), at most `ROAD_GRADE` 0.5 a tile, within `BAND` 3 blocks of the
+  ground, corners level, a tile of ground between its legs. Planned per range when someone first comes near (`climbAt`, 30-170 ms), the
+  same from every street. Summits too steep or too deep in a range get none (about 1 in 3). `mountainStreet` (streetGround) lays them: 'trail' on
+  natural streets, 'mountain road' in towns, both `endsRoad`; other grid roads become mountainside (natural) or 'stairs' (towns); above
+  `URBAN_MAX` 50 no buildings or stairs. Water on slopes goes. Cars stay on the grid roads and turn round at the foot. Road heights
+  (`roadHeightAt`, `.corners`) are 0 everywhere but on climbs. Highways (coastal network `isMountainAt`), elevated lines and subways (`planLineSpan` RISING) end at
   mountain feet. Sky: lanes level, walled where ground comes within `CLEARANCE` 3 (`highGround` grid, `canGoOn`):
   cars turn off before a wall; free flyers only on clear lines. Walking: `stepRise`, `CLIFF` 3, climb cost 0.5.
   Steep mountain streets break into pockets (accepted with tall mountains). Far land skips mountain cells.

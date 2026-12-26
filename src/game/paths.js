@@ -6,7 +6,7 @@
 // between two blocked tiles, found with A* on the 40 × 26 grid.
 import { NAMES, W, liquidOf } from './world.js';
 import { obstacles } from './obstacles.js';
-import { streetLift } from './mountains.js';
+import { streetLift } from './mountainRoutes.js';
 import { solidsOf, CLIFF } from './solids.js';
 
 export { CLIFF };
@@ -17,7 +17,7 @@ const PLANTED_COST = 2; // extra for flowers and crops: walked round when the wa
 const CLIMB_COST = 0.5; // extra cost per block climbed or descended, so level routes win
 
 // How many blocks the ground rises from tile i to tile j on a dressed street on a mountain's terraces
-// (game/mountains.js streetLift); 0 on level ground, bare maps and the bigger layers.
+// (game/mountainRoutes.js streetLift); 0 on level ground, bare maps and the bigger layers.
 export function stepRise(view, i, j) {
   if (view.L !== 0 || !view.look || !view.seed) return 0;
   const lift = streetLift(view.seed, view.g.length / W);

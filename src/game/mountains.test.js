@@ -4,7 +4,6 @@ import {
   nearbyMountains,
   horizonTerrain,
   groundLift,
-  streetLift,
   underDrawn,
   HORIZON_REACH,
   TERRAIN,
@@ -14,6 +13,7 @@ import {
   SEA_Y,
   UNDER,
 } from './mountains.js';
+import { streetLift } from './mountainRoutes.js';
 import { biomeLook, withPeaks } from './space.js';
 import { getPlanetSea } from './coastalLine.js';
 

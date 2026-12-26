@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { W, H, NAMES, liquidOf, cityStreetAt } from './world.js';
 import { buildView, addRealm, seedKey, ORIGINAL } from './realms.js';
-import { streetLift } from './mountains.js';
+import { streetLift } from './mountainRoutes.js';
 import { planetType, planetCityClusters } from './planetTypes.js';
 
 const pathOf = (key) =>
