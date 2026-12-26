@@ -271,20 +271,37 @@ export function underwaterOceanStreet(seed, look) {
   return g;
 }
 
+const SEA_STREETS = {
+  open: openSeaStreet,
+  abyss: openSeaStreet,
+  floating: floatingOceanStreet,
+  underwater: underwaterOceanStreet,
+};
+
+// A sea street's own strip of coast: where the planet-wide coastline of the land next door reaches over the seam
+// (seaKind, the rule the land streets follow), its water gives way to beach. Past COAST_REACH it is clear open sea.
+const COAST_REACH = 0.8; // more sea than any point on a land tile has, so both sides of a seam agree
+function addCoast(out, seed, look, sea) {
+  if (!sea) return out;
+  const frame = streetFrame(seed);
+  return out.map((cell, i) => {
+    if (cell.n !== NAMES.water) return cell;
+    const x = i % W,
+      gx = frame.gx0 + x,
+      gy = frame.gy0 + (i - x) / W;
+    const reach = sea(gx, gy);
+    if (reach > COAST_REACH || seaKind({ n: NAMES.sand }, reach, gx, gy, frame) === NAMES.water) return cell;
+    return { n: NAMES.sand, c: look.sand, label: 'beach' };
+  });
+}
+
 // A generated street map dressed for its look: the sea brought in, parks tinted, canals and beaches recoloured.
 // `sea` is seaField() of the street's planet; without one (a street with a layout of its own) the street is all
 // sea or all land by its tile. Sea water is labelled ('open sea', 'lava sea'…); canals stay canals, in the planet's
 // liquid if it has one.
 export function dressStreet(g, seed, look, sea = null) {
-  if (look.oceanMode === 'open' || look.oceanMode === 'abyss') {
-    return openSeaStreet(seed, look);
-  }
-  if (look.oceanMode === 'floating') {
-    return floatingOceanStreet(seed, look);
-  }
-  if (look.oceanMode === 'underwater') {
-    return underwaterOceanStreet(seed, look);
-  }
+  const seaStreet = SEA_STREETS[look.oceanMode];
+  if (seaStreet) return addCoast(seaStreet(seed, look), seed, look, sea);
   const frame = streetFrame(seed);
   const rows = g.length / W;
   if (!sea) {
@@ -312,7 +329,9 @@ export function dressStreet(g, seed, look, sea = null) {
     const gx = frame.gx0 + x,
       gy = frame.gy0 + y;
     const n = seaKind(cell, sea(gx, gy), gx, gy, frame);
-    if (n === NAMES.water && cell.n !== NAMES.water) return { n, c: look.water, label: look.seaLabel };
+    // a pond the sea has reached is sea too, not a patch of canal in it
+    if (n === NAMES.water && (cell.n !== NAMES.water || isPlanetSeaWater(sea, gx, gy, frame)))
+      return { n, c: look.water, label: look.seaLabel };
     if (n === NAMES.water) return look.canals ? { ...cell, c: look.canals } : cell;
     if (n === NAMES.sand) return { n, c: look.sand, label: 'beach' };
     return cell;
@@ -420,6 +439,8 @@ export function dressStreet(g, seed, look, sea = null) {
       for (const k of drop) intact.set(k, false);
     }
 
+    // asked of the coast as the sea left it: a trimmed road's own new beach must not carry on along the road inland
+    const coast = seaG.slice();
     const nearBeachOrSea = (x, y, gx, gy) => {
       if (seaLevel(sea(gx, gy), gx, gy, frame) > BEACH_AT - 0.05) return true;
       for (let dy = -2; dy <= 2; dy++)
@@ -427,7 +448,7 @@ export function dressStreet(g, seed, look, sea = null) {
           const nx = x + dx,
             ny = y + dy;
           if (nx < 0 || nx >= W || ny < 0 || ny >= rows) continue;
-          const lbl = seaG[ny * W + nx].label;
+          const lbl = coast[ny * W + nx].label;
           if (lbl === 'beach' || lbl === look.seaLabel) return true;
         }
       return false;
@@ -463,12 +484,49 @@ export function dressStreet(g, seed, look, sea = null) {
   return seaG;
 }
 
+// The land's colours mixed across the seams between streets of different biomes: near an edge, tiles take the look of
+// the street next door along a wandering planet-wide border, so woods, snow and hills reach into each other instead
+// of meeting along a straight line. `lookBeside(dx, dy)`: the look of a street round this one, or null (none there).
+const BORDER = 9; // tiles the border wanders to either side of the seam
+export function blendBiomes(g, seed, look, lookBeside) {
+  const frame = streetFrame(seed);
+  if (!frame.wrap) return g;
+  const beside = new Map(); // the neighbours whose land has other colours
+  for (let dy = -1; dy <= 1; dy++)
+    for (let dx = -1; dx <= 1; dx++) {
+      const other = dx || dy ? lookBeside(dx, dy) : null;
+      if (other && (other.sand !== look.sand || other.park.some((c, i) => c !== look.park[i])))
+        beside.set(dx + ',' + dy, other);
+    }
+  if (!beside.size) return g;
+  const wander = (axis, gx, gy) =>
+    (noise(frame.base + axis, gx, gy, 10, frame.wrap) + noise(frame.base + axis, gx, gy, 4, frame.wrap) - 1) *
+    BORDER;
+  return g.map((cell, i) => {
+    if (cell.tex || (cell.n !== NAMES.grass && cell.n !== NAMES.sand)) return cell;
+    const x = i % W,
+      y = (i - x) / W;
+    if (Math.min(x, y, W - 1 - x, H - 1 - y) >= BORDER) return cell; // too far in for the border to reach
+    const gx = frame.gx0 + x,
+      gy = frame.gy0 + y;
+    const dx = Math.floor((x + wander(':borderX', gx, gy)) / W),
+      dy = Math.floor((y + wander(':borderY', gx, gy)) / H);
+    const other = beside.get(dx + ',' + dy);
+    if (!other) return cell;
+    if (cell.c === look.sand) return { ...cell, c: other.sand };
+    const shade = look.park.indexOf(cell.c);
+    return shade < 0 ? cell : { ...cell, c: other.park[shade % other.park.length] };
+  });
+}
+
 // A street on a planet with no civilization: no city. Building lots grow back to wild land in the street's own park
 // colours, and roads are dirt trails (still on the same lines, so they meet the next street's trails).
 export const TRAIL = { c: '#8a7350', label: 'trail' };
 export function wildStreet(g, look) {
   return g.map((cell, i) => {
-    if (cell.n === NAMES.bld) return { n: NAMES.grass, c: look.park[i % look.park.length], label: 'wilds' };
+    if (cell.n === NAMES.bld)
+      return { n: NAMES.grass, c: look.park[i % look.park.length], label: 'wilds', noFeature: true };
+    if (cell.n === NAMES.grass) return { ...cell, noFeature: true }; // nobody put up lamps, benches or fountains
     if (cell.n === NAMES.road) return { n: NAMES.road, ...TRAIL };
     return cell;
   });

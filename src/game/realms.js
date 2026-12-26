@@ -14,7 +14,8 @@ import { addFields } from './fields.js';
 import { clearSpot, settle } from './obstacles.js';
 import { withPeaks } from './space.js';
 import { climbLimits } from './mountains.js';
-import { streetLook, dressStreet, seaField, wildStreet, tagLiquid } from './streetLook.js';
+import { getPlanetSea } from './coastalLine.js';
+import { streetLook, dressStreet, seaField, wildStreet, tagLiquid, blendBiomes } from './streetLook.js';
 import { civLevel, isCivSetting } from './civilization.js';
 import { factionsFor, linkParents } from './factions.js';
 import { planetType, tintPlanet, oceanTileMode } from './planetTypes.js';
@@ -114,13 +115,15 @@ function decorate(world, view, root, path) {
   }
 }
 
-// A street's planet type, the kind of planet tile it sits on (after the type's flooding) and the planet's map.
+// A street's planet type, the kind of planet tile it sits on (after the type's flooding, or as the player made it)
+// and the planet's map.
 function streetSetting(world, root, path) {
   const planet = path.slice(0, -1),
     tile = path[path.length - 1];
   const typeName = planetType(realmKey(root, planet));
-  const g = tintPlanet(gen(1, seedKey(world.realms, root, planet)), typeName);
-  return { typeName, tileN: g[tile.y * W + tile.x].n, planetG: g };
+  const g = getPlanetSea(seedKey(world.realms, root, planet), W * W).planetG; // cached: every street asks
+  const kind = world.realms[realmKey(root, path)]?.kind;
+  return { typeName, tileN: kind ? NAMES[kind] : g[tile.y * W + tile.x].n, planetG: g };
 }
 
 // A street's ground: the generated map dressed for its planet (coast, parks, canals), grown wild on a natural planet
@@ -130,7 +133,8 @@ function streetGround(world, root, path) {
   const seed = seedKey(world.realms, root, path);
   const key = realmKey(root, path);
   const civ = civLevel(root, path, world.realms);
-  const id = key + '|' + seed + '|' + civ; // a civilization set by the player changes the ground
+  // a civilization or a kind of land set by the player changes the ground
+  const id = [key, seed, civ, world.realms[key]?.kind].join('|');
   if (groundCache.has(id)) return groundCache.get(id);
   const { typeName, tileN, planetG } = streetSetting(world, root, path);
   const tile = path[path.length - 1];
@@ -143,10 +147,13 @@ function streetGround(world, root, path) {
         ? 'open'
         : oceanTileMode(planetG, tile.x, tile.y, realmKey(root, path.slice(0, -1)), civ);
   const look = streetLook(key, typeName, tileN, oceanMode);
-  let g = tagLiquid(dressStreet(gen(0, seed), seed, look, seaField(planetG)), look);
+  // ships need a port's basin clear to its edge, and a street with a layout of its own ('@gen') is no part of the
+  // planet's coast: neither follows the planet-wide coastline
+  const sea = basin || !streetFrame(seed).wrap ? null : seaField(planetG);
+  let g = tagLiquid(dressStreet(gen(0, seed), seed, look, sea), look);
   if (civ === null) g = wildStreet(g, look);
   else if (civ >= HIGHWAY_FROM) g = interchangeLand(g, seed, look, civ); // no buildings under the ramps
-  if (civ !== null) g = climbLimits(g, seed, look); // towns stop at 50 blocks up a mountain, roads at 50% grades
+  g = climbLimits(g, seed, look, civ === null); // towns stop at 50 blocks up a mountain, roads at 50% grades
   g = addCarParks(g, seed, civ);
   if (civ !== null) g = addFields(g, seed, look); // farmland outside the cities; nobody farms a natural planet
   g = airportLand(g, seed, civ); // an airfield's slice clears whatever was there
@@ -160,10 +167,23 @@ function streetGround(world, root, path) {
 // The ground of the street dx, dy streets from the one at `path` (the planet wraps east-west), or null past a pole
 // or where it was erased.
 function groundBeside(world, root, path, dx, dy) {
+  const at = pathBeside(world, root, path, dx, dy);
+  return at && streetGround(world, root, at).g;
+}
+function pathBeside(world, root, path, dx, dy) {
   const { x, y } = path[path.length - 1];
   if (y + dy < 0 || y + dy >= H) return null;
   const at = path.slice(0, -1).concat({ x: (((x + dx) % W) + W) % W, y: y + dy });
-  return isErased(world, root, at) ? null : streetGround(world, root, at).g;
+  return isErased(world, root, at) ? null : at;
+}
+
+// The look of the street dx, dy streets from the one at `path`, or null where there is none (as groundBeside), without
+// building its ground.
+function lookBeside(world, root, path, dx, dy) {
+  const at = pathBeside(world, root, path, dx, dy);
+  if (!at) return null;
+  const { typeName, tileN } = streetSetting(world, root, at);
+  return streetLook(realmKey(root, at), typeName, tileN);
 }
 
 export function buildView(world, root, path) {
@@ -182,13 +202,16 @@ export function buildView(world, root, path) {
     // ('@gen', re-added by the player) has no neighbours to line up with
     const own = seed.includes('@gen');
     view.g = trimRoadStubs(g, seed, look, own ? null : (dx, dy) => groundBeside(world, root, path, dx, dy));
+    view.g = blendBiomes(view.g, seed, look, (dx, dy) => lookBeside(world, root, path, dx, dy));
   }
   if (view.L === 1) view.g = withPeaks(tintPlanet(view.g, planetType(key)), seed);
   view.baseG = view.g;
   decorate(world, view, root, path);
   view.name = realmName(world, root, path);
+  const taken = new Set();
   view.npcs.forEach((npc, i) => {
-    Object.assign(npc, clearSpot(view, npc.x, npc.y)); // nobody starts inside a tree
+    Object.assign(npc, clearSpot(view, npc.x, npc.y, taken)); // nobody starts inside a tree or in someone's place
+    taken.add(npc.y * W + npc.x);
     npc.home = view.name;
     npc.id = `${key}#${i}`; // stable across reloads: the story chronicle remembers characters by id
   });

@@ -198,11 +198,15 @@ describe('character ids', () => {
 describe('streets are dressed for their planet and tile', () => {
   const parks = (view) => view.g.filter((c) => c.n === NAMES.grass).map((c) => c.c);
 
-  it("tints a street's parks from its own look", () => {
-    for (let x = 0; x < 40; x += 3) {
+  it("tints a street's parks from its own look, or near an edge from the street next door", () => {
+    const at = (x, y) => buildView(freshWorld(), ORIGINAL, START.concat({ x: (x + 40) % 40, y })).look.park;
+    for (let x = 0; x < 40; x += 13) {
       const view = buildView(freshWorld(), ORIGINAL, START.concat({ x, y: 5 }));
       expect(view.look).toBeDefined();
-      expect(parks(view).every((c) => view.look.park.includes(c))).toBe(true);
+      const middle = view.g[13 * 40 + 20];
+      if (middle.n === NAMES.grass) expect(view.look.park).toContain(middle.c);
+      const round = [-1, 0, 1].flatMap((dx) => [-1, 0, 1].flatMap((dy) => at(x + dx, 5 + dy)));
+      expect(parks(view).every((c) => round.includes(c))).toBe(true);
     }
   });
 

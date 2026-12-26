@@ -2,6 +2,9 @@
 // like the street park tint), sets the air glow, cloud colour and the sky its streets see, and can give a tile a
 // name that fits (a volcanic world's ocean is a lava sea). Picked from the planet's realm key, so nothing is saved.
 import { hs, NAMES, P, W, H, planetCityClusters } from './world.js';
+import { floodedKind } from './planetKinds.js';
+
+export { planetType } from './planetKinds.js';
 
 const tiles = (ocean, sand, forest, hills, mtn, ice) => ({
   [NAMES.ocean]: ocean,
@@ -12,12 +15,11 @@ const tiles = (ocean, sand, forest, hills, mtn, ice) => ({
   [NAMES.ice]: ice,
 });
 
-// `weight`: earthlike planets are the most common. `labels`: shown in the hint instead of the tile kind.
+// How common each type is and what it floods: planetKinds.js. `labels`: shown in the hint instead of the tile kind.
 // `trees`: whether forests grow block trees in 3D; `treeKinds` replaces the usual by-latitude mix.
-// `flood`: an ocean world drowns its lowlands. `liquid`: what fills its seas and canals, when not water (liquidOf).
+// `liquid`: what fills its seas and canals, when not water (liquidOf).
 export const PLANET_TYPES = {
   earthlike: {
-    weight: 3,
     air: '#7ab8ff',
     clouds: ['#ffffff', 0.88],
     sky: '#9fc6e8',
@@ -26,7 +28,6 @@ export const PLANET_TYPES = {
     labels: {},
   },
   desert: {
-    weight: 1,
     air: '#f0a050',
     clouds: ['#f3d9b0', 0.6],
     sky: '#f0c48a',
@@ -43,7 +44,6 @@ export const PLANET_TYPES = {
     labels: { [NAMES.ocean]: 'oasis', [NAMES.forest]: 'scrubland', [NAMES.ice]: 'salt flats' },
   },
   ice: {
-    weight: 1,
     liquid: 'ice',
     air: '#bfefff',
     clouds: ['#ffffff', 0.95],
@@ -61,7 +61,6 @@ export const PLANET_TYPES = {
     labels: { [NAMES.ocean]: 'frozen sea', [NAMES.sand]: 'snowy shore' },
   },
   jungle: {
-    weight: 1,
     air: '#7affd0',
     clouds: ['#e8fff4', 0.9],
     sky: '#9fe0c8',
@@ -78,7 +77,6 @@ export const PLANET_TYPES = {
     labels: { [NAMES.forest]: 'jungle' },
   },
   volcanic: {
-    weight: 1,
     liquid: 'lava',
     air: '#ff6040',
     clouds: ['#5a5050', 0.8],
@@ -100,7 +98,6 @@ export const PLANET_TYPES = {
     },
   },
   toxic: {
-    weight: 1,
     liquid: 'acid',
     air: '#c8ff40',
     clouds: ['#d8e070', 0.75],
@@ -117,12 +114,10 @@ export const PLANET_TYPES = {
     labels: { [NAMES.ocean]: 'acid sea', [NAMES.forest]: 'fungal woods' },
   },
   ocean: {
-    weight: 1,
     air: '#4080ff',
     clouds: ['#ffffff', 0.9],
     sky: '#6fa8e8',
     trees: true,
-    flood: true,
     colours: tiles(
       ['#173f80', '#1c4a8f'],
       ['#e6d08a'],
@@ -134,7 +129,6 @@ export const PLANET_TYPES = {
     labels: { [NAMES.ocean]: 'deep ocean' },
   },
   crystal: {
-    weight: 1,
     air: '#c080ff',
     clouds: ['#f0d8ff', 0.8],
     sky: '#c8a8f0',
@@ -152,19 +146,13 @@ export const PLANET_TYPES = {
   },
 };
 export const PLANET_TYPE_NAMES = Object.keys(PLANET_TYPES);
-const BAG = PLANET_TYPE_NAMES.flatMap((name) => Array(PLANET_TYPES[name].weight).fill(name));
-
-export const planetType = (key) => BAG[hs(key + ':atmosphere') % BAG.length];
-
-// An ocean world keeps its mountains and hills as islands; coasts and forests go under the sea.
-const FLOODED = { [NAMES.sand]: NAMES.ocean, [NAMES.forest]: NAMES.ocean, [NAMES.hills]: NAMES.sand };
 const KIND_OF_NAME = Object.fromEntries(Object.entries(NAMES).map(([k, n]) => [n, k]));
 
 // A planet map recoloured for its type. Tiles of other kinds (player-added realms, erased) are left alone.
 export function tintPlanet(g, typeName) {
   const type = PLANET_TYPES[typeName];
   return g.map((cell) => {
-    const n = type.flood && FLOODED[cell.n] ? FLOODED[cell.n] : cell.n;
+    const n = floodedKind(typeName, cell.n);
     const palette = type.colours[n];
     if (!palette) return cell;
     const original = P[KIND_OF_NAME[cell.n]];

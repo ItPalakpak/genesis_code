@@ -269,10 +269,11 @@ export function levelLots(lift, rects) {
 // a road too steep to drive (rising more than ROAD_GRADE from one road tile to the next, by roadLift) becomes a
 // stone stairway on the same line, for people on foot, as in a mountain village. Canals and ponds on rising ground
 // (water can't stand on a slope) become mountainside too. The road stubs this leaves are trimmed back to their
-// junctions later (roads.js trimRoadStubs). Level streets: unchanged.
+// junctions later (roads.js trimRoadStubs). Level streets: unchanged. A `natural` street has no town to stop
+// and its trails go anywhere on foot; only its water leaves the slopes.
 export const MOUNTAINSIDE = 'mountainside';
 export const STAIRS = { c: '#9a968c', label: 'stairs' };
-export function climbLimits(g, seed, look) {
+export function climbLimits(g, seed, look, natural = false) {
   const rows = g.length / W;
   const lift = streetLift(seed, rows);
   if (!lift) return g;
@@ -291,12 +292,18 @@ export function climbLimits(g, seed, look) {
       [0, -1],
     ].some(([dx, dy]) => isRoad(x + dx, y + dy) && Math.abs(road(x + dx, y + dy) - h) > ROAD_GRADE);
   };
-  const wild = (i) => ({ n: NAMES.grass, c: look.park[i % look.park.length], label: MOUNTAINSIDE });
+  const wild = (i) => ({
+    n: NAMES.grass,
+    c: look.park[i % look.park.length],
+    label: MOUNTAINSIDE,
+    noFeature: true,
+  });
   return g.map((cell, i) => {
     const x = i % W,
       y = (i - x) / W;
     if (!lift[i]) return cell;
     if (cell.n === NAMES.water) return wild(i);
+    if (natural) return cell;
     if (cell.n === NAMES.bld && lift[i] > URBAN_MAX) return wild(i);
     if (cell.n !== NAMES.road) return cell;
     if (lift[i] > URBAN_MAX) return wild(i);

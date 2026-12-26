@@ -1,5 +1,6 @@
 // Pure world generation: seeded hashing, noise, maps, names and view contents. No DOM, no shared state.
 import { factionsFor, joinFactions } from './factions.js';
+import { planetTypeOfSeed, floodedKind } from './planetKinds.js';
 // Tier index t is what the game compares; codes follow the VS Battles style, names are what players see.
 export const TIERS = [
   ['11-C', 'Microscopic'],
@@ -268,7 +269,10 @@ const centreOf = (index, axis) => roadPos(index, axis) + SIDE_WIDTH / 2; // the 
 const citySets = new Map();
 function citySet(base) {
   if (!citySets.has(base)) {
-    const tiles = planetCityClusters(gen(1, base), base, 1).flatMap((c) => c.tiles.map((t) => t.y * W + t.x));
+    // on the map as the planet shows it, its lowlands flooded on an ocean world: no city lies under the sea
+    const type = planetTypeOfSeed(base);
+    const g = gen(1, base).map((cell) => ({ n: floodedKind(type, cell.n) }));
+    const tiles = planetCityClusters(g, base, 1).flatMap((c) => c.tiles.map((t) => t.y * W + t.x));
     citySets.set(base, new Set(tiles));
   }
   return citySets.get(base);

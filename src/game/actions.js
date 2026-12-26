@@ -1,5 +1,5 @@
 import { TIERS, tierLabel, LAYERS, BASE, W, H, NAMES } from './world.js';
-import { obstacles, clearSpot } from './obstacles.js';
+import { obstacles, clearSpot, standingAt } from './obstacles.js';
 import { stepRise, CLIFF } from './paths.js';
 import { checkCustom, decorate, MAX_CUSTOM } from './custom.js';
 import { state, hero, currentView, characterAt, factionName, fullName, tell, tileTaken } from './state.js';
@@ -14,8 +14,8 @@ const TALK_TOPICS = ['old wars', 'the stars above', 'debts owed', 'a shared enem
 
 export function enter(x, y) {
   const v = (state.view = currentView());
-  // never arrive inside a tree or a fountain: the nearest tile beside it instead
-  const spot = clearSpot(v, x, y);
+  // never arrive inside a tree or a fountain, or on top of someone: the nearest tile beside it instead
+  const spot = clearSpot(v, x, y, standingAt(v.npcs.filter((c) => !c.away)));
   hero.x = spot.x;
   hero.y = spot.y;
   hero.step = null; // arriving in a new realm is a jump, not a walk

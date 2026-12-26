@@ -32,6 +32,35 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('a hunt', () => {
+  const hunted = (hunterTier) => {
+    const hunter = state.view.npcs[0];
+    Object.assign(hunter, { t: hunterTier, rel: -3 });
+    fight(hunter, hero, 'hunt');
+    return hunter.rel;
+  };
+
+  it('ends when the hunter wins: they have had their revenge', () => {
+    expect(hunted(hero.t + 5)).toBe(-1);
+  });
+
+  it('ends when the hunter is beaten decisively', () => {
+    expect(hunted(hero.t - 5)).toBe(-1);
+  });
+
+  it('goes on after a close loss', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0); // equal tiers: the first named (the hunter) loses
+    expect(hunted(hero.t)).toBe(-3);
+  });
+
+  it('is not settled by a fight about something else', () => {
+    const hunter = state.view.npcs[0];
+    Object.assign(hunter, { t: hero.t + 5, rel: -3 });
+    fight(hunter, hero, 'challenge');
+    expect(hunter.rel).toBe(-3);
+  });
+});
+
 describe('fight', () => {
   it('sends the loser running away from the winner instead of moving them at once', () => {
     const [a, b] = state.view.npcs;

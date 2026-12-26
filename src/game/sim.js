@@ -34,6 +34,7 @@ export function fight(a, b, cause = 'brawl') {
   if (loser !== state.controlled) runFrom(loser, winner);
   if (winner !== state.controlled) winner.act = pause(state.frame, 'recover', Math.random);
   else winner.act = null;
+  if (cause === 'hunt') endHunt(winner, loser, big);
 
   const w = fullName(winner);
   const l = fullName(loser);
@@ -54,6 +55,13 @@ export function fight(a, b, cause = 'brawl') {
 }
 
 // Faction -1 (the hero and Independents) is a rival to everyone; anyone with relation -2 or lower attacks the hero.
+const HUNTS_AT = -2; // relation at or below which a character hunts the controlled one
+// A hunt has an end: a hunter who wins has had their revenge, and one beaten decisively gives it up. A close loss
+// only sends them off to try again.
+function endHunt(winner, loser, big) {
+  if (winner.rel <= HUNTS_AT) winner.rel = HUNTS_AT + 1;
+  else if (loser.rel <= HUNTS_AT && big) loser.rel = HUNTS_AT + 1;
+}
 const rivals = (a, b) => a.f !== b.f || a.f < 0 || (a.rel <= -2 && b === hero) || (b.rel <= -2 && a === hero);
 const causeOf = (a, b) => ((a.rel <= -2 && b === hero) || (b.rel <= -2 && a === hero) ? 'hunt' : 'brawl');
 const adjacent = (a, b) => Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1;
@@ -191,7 +199,7 @@ function moveNpc(c) {
     if (c.act?.kind !== 'run') return; // hurt: rests, unless running from the fight that hurt them
   }
   if (!stepDone(c, f) || fighting(c)) return; // mid-step, or in a fight (tick resolves it)
-  if (c.rel <= -2 && !flying(c)) {
+  if (c.rel <= HUNTS_AT && !flying(c)) {
     // a hunter runs at the controlled character, to the nearest spot it can reach
     const spot = nearestOpen(state.view, state.controlled.x, state.controlled.y) || state.controlled;
     const before = c.act;

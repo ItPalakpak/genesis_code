@@ -49,10 +49,12 @@ function solidOf(view) {
 }
 
 // (x, y) if nothing stands there, else the nearest tile beside it that is clear (rooftops count: the hero may stand
-// on a building). For arriving somewhere and for people who would otherwise start inside a tree.
-export function clearSpot(view, x, y) {
+// on a building). For arriving somewhere and for people who would otherwise start inside a tree. `taken` (tile
+// indices, optional): where others already stand.
+export function clearSpot(view, x, y, taken = new Set()) {
   const solid = obstacles(view);
-  if (!solid.has(y * W + x)) return { x, y };
+  const blocked = (i) => solid.has(i) || taken.has(i);
+  if (!blocked(y * W + x)) return { x, y };
   for (let ring = 1; ring < W; ring++)
     // far out on a lava sea the nearest islet may be a long way off
     for (let dy = -ring; dy <= ring; dy++)
@@ -60,18 +62,23 @@ export function clearSpot(view, x, y) {
         const nx = x + dx,
           ny = y + dy;
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring || nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
-        if (!solid.has(ny * W + nx)) return { x: nx, y: ny };
+        if (!blocked(ny * W + nx)) return { x: nx, y: ny };
       }
   return { x, y };
 }
+
+// The tiles (indices) these characters stand on.
+export const standingAt = (people) => new Set(people.map((c) => c.y * W + c.x));
 
 // Puts a street's characters off the private premises of airports and ports: anyone standing there moves to the
 // nearest free tile, and where the whole street is closed to them (a runway, a harbour basin) they are `away`:
 // kept, so saves still match them, but not drawn and not moving until the street opens to them again.
 export function settle(view) {
   const closed = (c) => view.g[c.y * W + c.x]?.private;
+  const taken = standingAt(view.npcs.filter((c) => !closed(c)));
   for (const c of view.npcs) {
-    if (closed(c)) Object.assign(c, clearSpot(view, c.x, c.y));
+    if (closed(c)) Object.assign(c, clearSpot(view, c.x, c.y, taken));
     c.away = Boolean(closed(c));
+    if (!c.away) taken.add(c.y * W + c.x);
   }
 }
