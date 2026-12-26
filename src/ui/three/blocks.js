@@ -81,13 +81,14 @@ const REEDTOP = '#8a6a3a';
 const material = (part, look) => PARTS[part]?.(look) ?? [NAMES.forest, look.leaf];
 
 // Adds one plant's cubes to a block set. `place(x, y, z, m)` sets m to put a unit cube at that cube position
-// (it decides the cube size and which way is up); clicking the plant picks `tile`. A giant (space.js giantVoxels)
+// (it decides the cube size and which way is up), or returns null to leave the cube out; clicking the plant picks `tile`. A giant (space.js giantVoxels)
 // has its own cubes; the caller sizes them with GIANT_CUBE.
 export function addPlant(blocks, kind, seed, place, tile, giant = false) {
   const m = new THREE.Matrix4();
   const look = plantLook(kind, seed);
   for (const cube of giant ? giantVoxels(kind, seed) : plantVoxels(kind, seed)) {
     const [name, colour] = material(cube.part, look);
-    blocks.add(name, colour, hs(seed) % 3, place(cube.x, cube.y, cube.z, m), tile);
+    const at = place(cube.x, cube.y, cube.z, m, cube.part);
+    if (at) blocks.add(name, colour, hs(seed) % 3, at, tile);
   }
 }

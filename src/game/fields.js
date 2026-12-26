@@ -130,3 +130,34 @@ export function fieldBoxes(crop, key, water = '#3668a8') {
     });
   return boxes;
 }
+
+// The crop on the field tile at (x, y) of street map g, as boxes { x, z, y, w, d, h, mat, c } measured from the tile's
+// corner, with room to walk: a lane beside the rows of every tile, a path across them every few tiles, and none of it
+// on the pavement of a road beside the field.
+const LANE = 0.36;
+const PATH_EVERY = 4;
+export const PAVEMENT = 0.5; // of a tile beside a road
+export function fieldTile(g, x, y, key, water) {
+  const cell = g[y * W + x];
+  const alongX = cell.cropDir === 'x';
+  const road = (dx, dy) => {
+    const [nx, ny] = [x + dx, y + dy];
+    return nx >= 0 && ny >= 0 && nx < W && ny < g.length / W && g[ny * W + nx].n === NAMES.road;
+  };
+  const [before, after, left, right] = alongX
+    ? [road(-1, 0), road(1, 0), road(0, -1), road(0, 1)]
+    : [road(0, -1), road(0, 1), road(-1, 0), road(1, 0)];
+  // the free share at each end of the rows (u) and on each side of them (v)
+  const u0 = before ? PAVEMENT : (alongX ? x : y) % PATH_EVERY === 0 ? LANE : 0,
+    u1 = after ? PAVEMENT : 0,
+    v0 = left ? PAVEMENT : 0,
+    v1 = right ? PAVEMENT : left ? 0 : LANE;
+  const [long, wide] = [1 - u0 - u1, 1 - v0 - v1];
+  if (long <= 0 || wide <= 0) return [];
+  return fieldBoxes(cell.crop, key, water).map(({ u, v, wu, wv, ...b }) => {
+    const [along, aside, length, width] = [u0 + u * long, v0 + v * wide, wu * long, wv * wide];
+    return alongX
+      ? { ...b, x: along, z: aside, w: length, d: width }
+      : { ...b, x: aside, z: along, w: width, d: length };
+  });
+}

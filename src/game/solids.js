@@ -3,7 +3,7 @@
 // where someone stands on a tile (`spot`: beside a lamp, not in it), the way they take from one tile to the next
 // (`route`, or null when a fence or wall is between) and how high a flyer must be to pass over (`skyAt`).
 // Units: map tiles across (tile (x, y) spans x…x+1), blocks up from the bottom of the ground.
-import { W, NAMES } from './world.js';
+import { W, NAMES, hs } from './world.js';
 import {
   GROUND,
   GIANT_CUBE,
@@ -15,7 +15,7 @@ import {
   streetPlants,
 } from './space.js';
 import { streetStructures, parkFeatures, featureCubes } from './structures.js';
-import { fieldBoxes } from './fields.js';
+import { fieldTile, PAVEMENT } from './fields.js';
 import { streetRoads } from './roads.js';
 import { parkingBoxes } from './parking.js';
 import { airportBoxes } from './airports.js';
@@ -31,6 +31,7 @@ import { state } from './state.js';
 export const BODY = { half: 0.13, tall: 0.58 }; // a street figure seen from above, and its height
 const STEP_UP = 0.13; // anything this low (kerbs, paint) is walked over, not round
 const ROOMY = BODY.half + 0.02; // room kept when choosing a place or a way, so nobody grazes what they pass
+export const CLIFF = 3; // blocks: a step this high (up or down) between tiles is a cliff that walkers go round
 const REACH_UP = 2; // blocks above the ground that people can touch
 const PLANT_CUBE = 1 / 3; // as the 3D street draws them
 const SAMPLE = 0.04; // tiles between the places checked along a way (twice the room kept: nothing thin slips between)
@@ -44,12 +45,20 @@ const cache = new WeakMap(); // street map → its solids
 
 // The plants that really grow on a street, and the tiles they take: not on `closed` tiles (dug out for a subway
 // station, under a station building) nor where the ground is kept clear.
+const FAT_TRUNKS = new Set(['baobab']); // as wide as the whole plant: may spill onto the next tile
 export function grownPlants(view, look, closed) {
   const taken = new Set(closed);
-  const plants = streetPlants(view.g, view.seed, look).filter((plant) => {
+  const all = streetPlants(view.g, view.seed, look);
+  const fat = all.filter(
+    (p) => FAT_TRUNKS.has(p.kind) && !p.foot && treeCube(p, `${view.seed}:${p.x},${p.y}`) * 3 > 1,
+  );
+  const plants = all.filter((plant) => {
     const i = plant.y * W + plant.x;
     const cell = view.g[i];
-    if (closed.has(i) || cell?.noPlant || (cell?.noTree && !WALK_THROUGH.has(plant.kind))) return false;
+    const small = WALK_THROUGH.has(plant.kind);
+    if (closed.has(i) || cell?.noPlant || (cell?.noTree && !small)) return false;
+    // no room for grass and a walker beside a trunk that spills over
+    if (small && fat.some((t) => Math.abs(t.x - plant.x) <= 1 && Math.abs(t.y - plant.y) <= 1)) return false;
     const foot = plant.foot ?? 0;
     for (let dy = -foot; dy <= foot; dy++)
       for (let dx = -foot; dx <= foot; dx++) taken.add((plant.y + dy) * W + plant.x + dx);
@@ -67,12 +76,51 @@ export function setBack(g, x, y) {
   };
   return [(road(-1, 0) - road(1, 0)) * SET_BACK, (road(0, -1) - road(0, 1)) * SET_BACK];
 }
-// The size of a plant's cubes; flowers and grasses beside a road grow half as wide, off its pavement.
-export const plantCube = (plant, seed, g) => {
-  if (plant.giant) return GIANT_CUBE;
-  const narrow = WALK_THROUGH.has(plant.kind) && setBack(g, plant.x, plant.y).some(Boolean);
-  return PLANT_CUBE * plantLook(plant.kind, seed).scale * (plant.size ?? 1) * (narrow ? 0.5 : 1);
-};
+// How a street's plant stands on its tile: a function giving each of its cubes { x, y, z, part } as { x, y, z, s }, its
+// middle from the middle of the tile and its size, or null for one that is left out. Flowers and grasses grow in one
+// corner of their tile, so there is room to walk past. Leaves that would hang in people's faces over the next tile or
+// the pavement are trimmed; `groundOf` is the height of every tile, since on a slope the next one may lie higher.
+const CLUMP = 0.6; // a small plant's width against a whole tile
+const HEADROOM = BODY.tall + 0.05;
+export function plantPlacer(plant, key, g, groundOf) {
+  const small = WALK_THROUGH.has(plant.kind);
+  const back = setBack(g, plant.x, plant.y);
+  const width = back.some(Boolean) ? 1 - PAVEMENT : CLUMP;
+  const s = plant.giant ? GIANT_CUBE : treeCube(plant, key) * (small ? width : 1);
+  const corner = [':cornerX', ':cornerZ'].map((salt) => (hs(key + salt) % 2 ? 1 : -1) * (0.5 - width / 2));
+  const [dx, dz] = small
+    ? back.map((d, axis) => (d ? Math.sign(d) * (0.5 - width / 2) : corner[axis]))
+    : back;
+  const own = groundOf[plant.y * W + plant.x];
+  const foot = plant.foot ?? 0;
+  // the height above the plant's ground that must stay clear at (x, z), from the middle of its tile
+  const clearTo = (x, z) => {
+    const [tx, ty] = [Math.floor(plant.x + 0.5 + x), Math.floor(plant.y + 0.5 + z)];
+    if (tx < 0 || ty < 0 || tx >= W || ty >= g.length / W) return -Infinity;
+    if (Math.max(Math.abs(tx - plant.x), Math.abs(ty - plant.y)) <= foot) {
+      const onPavement = x * back[0] < 0 && Math.abs(x) > 0.5 - PAVEMENT;
+      return onPavement || (z * back[1] < 0 && Math.abs(z) > 0.5 - PAVEMENT) ? HEADROOM : -Infinity;
+    }
+    return climbTop(groundOf, tx, ty) - own + HEADROOM;
+  };
+  return (c) => {
+    const at = { x: dx + c.x * s, z: dz + c.z * s, y: c.y * s, s };
+    if (small || !softPart(plant, c.part)) return at;
+    const r = s / 2 - 1e-6;
+    const inTheWay = [-r, r].some((ex) => [-r, r].some((ez) => at.y < clearTo(at.x + ex, at.z + ez)));
+    return inTheWay ? null : at;
+  };
+}
+const treeCube = (plant, key) => plantLook(plant.kind, key).scale * (plant.size ?? 1) * PLANT_CUBE;
+// The highest ground someone on tile (x, y) may be climbing to or from.
+function climbTop(groundOf, x, y) {
+  const own = groundOf[y * W + x];
+  return [-1, 0, 1]
+    .flatMap((dy) => [-1, 0, 1].map((dx) => [x + dx, y + dy]))
+    .filter(([nx, ny]) => nx >= 0 && ny >= 0 && nx < W && ny < groundOf.length / W)
+    .map(([nx, ny]) => groundOf[ny * W + nx])
+    .reduce((top, h) => (h - own < CLIFF ? Math.max(top, h) : top), own);
+}
 
 // The solids of the street on screen; null on other layers and bare maps (nothing is in the way there).
 export const solidsOf = (view) => {
@@ -88,11 +136,33 @@ export function streetSolids(view, civ) {
   return cache.get(view.g);
 }
 
-function makeSolids(view, civ) {
+// Where to draw each of these people standing on a street that is not the one on screen, as [x, z]: like `place`, from
+// just the solids round them. `built`: the street's structures (game/structures.js), already worked out to draw them.
+export function standingPlaces(view, civ, people, built) {
+  const near = new Set(
+    people.flatMap(({ x, y }) => [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => (y + dy) * W + x + dx))),
+  );
+  const { place } = makeSolids(view, civ, near, built);
+  return people.map((c) => place(c.y * W + c.x));
+}
+
+// The height of the ground on every tile of a street (a building's: its lot). `lift` and `ramp`: how far a mountain
+// street's tiles and climbing roads rise (game/mountains.js), or null.
+export function groundHeights({ g, seed }, lift, ramp) {
+  return g.map((cell, i) => {
+    const x = i % W,
+      y = (i - x) / W;
+    if (ramp && cell.n === NAMES.road) return GROUND + ramp(x + 0.5, y + 0.5);
+    return (cell.n === NAMES.bld ? GROUND : streetHeight(cell, x, y, seed)) + (lift?.[i] ?? 0);
+  });
+}
+
+// `only`: the tiles to look at, when not the whole street.
+function makeSolids(view, civ, only = null, built = null) {
   const { g, seed, look } = view;
   const rows = g.length / W;
   const inside = (x, y) => x >= 0 && y >= 0 && x < W && y < rows;
-  const { structures, tops } = streetStructures(g, seed, civ);
+  const { structures, tops } = built ?? streetStructures(g, seed, civ);
   const lift = levelLots(
     streetLift(seed, rows),
     structures.map((s) => s.rect),
@@ -100,12 +170,7 @@ function makeSolids(view, civ) {
   const ramp = streetRoadLift(seed, rows) ? roadHeightAt(seed) : null; // roads that climb do it smoothly
   const isRoad = (i) => g[i].n === NAMES.road;
   const isBuilding = (i) => g[i].n === NAMES.bld;
-  const groundOf = g.map((cell, i) => {
-    const x = i % W,
-      y = (i - x) / W;
-    if (ramp && isRoad(i)) return GROUND + ramp(x + 0.5, y + 0.5);
-    return (isBuilding(i) ? GROUND : streetHeight(cell, x, y, seed)) + (lift?.[i] ?? 0);
-  });
+  const groundOf = groundHeights(view, lift, ramp);
   const standing = (i) => groundOf[i] + (isBuilding(i) ? (tops.get(i) ?? 0) : 0);
 
   const solid = Array.from(g, () => []); // per tile: what a body in it could touch
@@ -124,6 +189,7 @@ function makeSolids(view, civ) {
       for (let x = Math.floor(b.x - rx - ROOMY); x <= Math.floor(b.x + rx + ROOMY); x++) {
         if (!inside(x, y)) continue;
         const i = y * W + x;
+        if (only && !only.has(i)) continue;
         const over = b.x + rx > x && b.x - rx < x + 1 && b.z + rz > y && b.z - rz < y + 1;
         if (over) roof[i] = Math.max(roof[i], high);
         if (high <= groundOf[i] + STEP_UP) {
@@ -164,15 +230,13 @@ function makeSolids(view, civ) {
   const closed = new Set([...subway.openings, ...stationFootprints(g, seed, civ).keys()]);
   const { plants, taken } = grownPlants(view, look, closed);
   for (const plant of plants) {
+    if (only && !plant.giant && !only.has(plant.y * W + plant.x)) continue;
     const key = `${seed}:${plant.x},${plant.y}`;
-    const s = plantCube(plant, key, g);
-    const [backX, backZ] = setBack(g, plant.x, plant.y);
-    for (const c of plant.giant ? giantVoxels(plant.kind, key) : plantVoxels(plant.kind, key))
-      onGroundOf(
-        plant,
-        { x: backX + c.x * s, z: backZ + c.z * s, y: c.y * s, w: s, h: s, d: s },
-        softPart(plant, c.part),
-      );
+    const place = plantPlacer(plant, key, g, groundOf);
+    for (const c of plant.giant ? giantVoxels(plant.kind, key) : plantVoxels(plant.kind, key)) {
+      const at = place(c);
+      if (at) onGroundOf(plant, { ...at, w: at.s, h: at.s, d: at.s }, softPart(plant, c.part));
+    }
   }
   // …a box placed from the middle of a plant's own tile, at that tile's height
   function onGroundOf({ x, y }, b, soft) {
@@ -183,48 +247,58 @@ function makeSolids(view, civ) {
     for (const c of featureCubes(f)) cube({ ...c, x: c.x + backX, z: c.z + backZ }, groundOf[f.y * W + f.x]);
   }
   g.forEach((cell, i) => {
-    if (!cell.crop) return;
+    if (!cell.crop || (only && !only.has(i))) return;
     const x = i % W,
       y = (i - x) / W;
-    for (const b of fieldBoxes(cell.crop, `${seed}:${x},${y}`)) {
-      const [u, v, w, d] = cell.cropDir === 'x' ? [b.u, b.v, b.wu, b.wv] : [b.v, b.u, b.wv, b.wu];
-      onGroundOf({ x, y }, { x: u - 0.5, z: v - 0.5, y: b.y, w, d, h: b.h }, b.mat !== BARK);
-    }
+    for (const b of fieldTile(g, x, y, `${seed}:${x},${y}`))
+      onGroundOf({ x, y }, { ...b, x: b.x - 0.5, z: b.z - 0.5 }, b.mat !== BARK);
   });
 
   const planted = solid.map((boxes, i) =>
     boxes.some((b) => b.soft && Math.floor(b.z) * W + Math.floor(b.x) === i),
   );
 
+  // What reaches the body of someone standing on tile i: all most steps have to look at.
+  const walkLists = [];
+  function atWalk(i) {
+    const y = groundOf[i];
+    return (walkLists[i] ??= solid[i].filter((b) => {
+      const slant = Math.abs(b.tilt) * (b.hw + 0.5);
+      return b.y0 - slant < y + BODY.tall && b.y1 + slant > y + STEP_UP;
+    }));
+  }
+
   // Whether a body at (x, z) from height y0 to y1 touches something; `hardOnly` lets leaves and crops give way.
   function touches(x, z, y0, y1, hardOnly = false, half = BODY.half) {
     const [tx, ty] = [Math.floor(x), Math.floor(z)];
     if (!inside(tx, ty)) return false;
-    return solid[ty * W + tx].some((b) => {
+    const i = ty * W + tx;
+    const isHit = (b) => {
       if (hardOnly && b.soft) return false;
       const along = across(b, x, z, half);
       if (along === null) return false;
       const rise = b.tilt * along;
       return b.y0 + rise < y1 && b.y1 + rise > y0 + STEP_UP;
-    });
+    };
+    if (y0 === groundOf[i] && y1 <= y0 + BODY.tall) return atWalk(i).some(isHit);
+    return solid[i].some(isHit) || (y1 > groundOf[i] + REACH_UP && covers[i].some(isHit));
   }
 
   // Where someone stands on tile i, as [x, z]: its middle, or the clear place nearest to it; null when something
-  // solid fills the tile. On a building it is the middle of the roof.
+  // solid fills the tile. On a building it is a place on the roof.
   const spots = new Map();
   function spot(i) {
     if (!spots.has(i)) spots.set(i, findSpot(i));
     return spots.get(i);
   }
+  const place = (i) => spot(i) ?? middle(i);
   function findSpot(i) {
     const mid = middle(i);
-    if (isBuilding(i)) return mid;
-    const y = groundOf[i];
-    for (const hardOnly of [false, true])
-      for (const [dx, dz] of SPOTS)
-        if (!touches(mid[0] + dx, mid[1] + dz, y, y + BODY.tall, hardOnly, ROOMY))
-          return [mid[0] + dx, mid[1] + dz];
-    return null;
+    const y = standing(i);
+    for (const [dx, dz] of SPOTS)
+      if (!touches(mid[0] + dx, mid[1] + dz, y, y + BODY.tall, false, ROOMY))
+        return [mid[0] + dx, mid[1] + dz];
+    return isBuilding(i) ? mid : null;
   }
 
   // The way from tile i to the tile next to it, j: { path: [[x, z]…], edge } or null when something solid is in
@@ -243,81 +317,126 @@ function makeSolids(view, civ) {
     if (!passable.has(key)) passable.set(key, findPassage(i, j));
     return passable.get(key);
   }
+  // Works out who can pass where for up to `ms` milliseconds, tile by tile, carrying on where it left off. The view calls
+  // it every frame after arriving, so the first people to set off don't have to wait for all of it at once.
+  let warmed = 0;
+  function warm(ms) {
+    const end = performance.now() + ms;
+    for (; warmed < g.length && performance.now() < end; warmed++) {
+      if (isBuilding(warmed) || !spot(warmed)) continue;
+      for (const d of [1, -1, W, -W, W + 1, W - 1, 1 - W, -W - 1])
+        if (isBeside(warmed, warmed + d) && !isBuilding(warmed + d)) canPass(warmed, warmed + d);
+    }
+  }
   function findPassage(i, j) {
     const [from, to] = [spot(i), spot(j)];
-    const isStraight =
-      from && to && !cutsCorner(i, j) && pointsAlong([from, to]).every(([x, z]) => isFree(x, z, i, j, true));
+    const isStraight = from && to && !cutsCorner(i, j) && pointsAlong([from, to]).every(freeTest(i, j));
     return isStraight || Boolean(route(i, j));
   }
   function findRoute(i, j) {
-    const from = spot(i),
-      to = spot(j);
-    if (!to) return null;
-    const straight = [from ?? middle(i), to];
-    if (!from) return withEdge(straight, i, j); // out of a tile nobody could have walked onto
-    const roof = isBuilding(i) || isBuilding(j);
-    if (!roof && cutsCorner(i, j)) return null;
-    const beside = [i, j, i + (j % W) - (i % W), j + (i % W) - (j % W)]; // both tiles, and the two a diagonal passes
-    if (beside.every((t) => !solid[t].length)) return withEdge(straight, i, j);
-    for (const hardOnly of [false, true]) {
-      const free = ([x, z]) => isFree(x, z, i, j, hardOnly);
-      const clear = (path) => pointsAlong(path).every(free);
-      const path =
-        [straight, ...bends(i, j).map((via) => [from, via, to])].find(clear) ??
-        wayRound(from, to, beside, free, clear);
-      if (path) return withEdge(path, i, j);
-    }
-    return roof ? withEdge(straight, i, j) : null; // up a wall there is always a way
+    const straight = [place(i), place(j)];
+    if (!spot(i)) return spot(j) && !isBuilding(j) ? withEdge(straight, i, j) : null; // out of a tile nobody could have walked onto
+    const clear = clearWay(i, j);
+    if (clear) return clear;
+    if (isBuilding(i) || isBuilding(j))
+      return leap(i, j) ?? (isShutIn(i) && spot(j) ? leap(i, j, true) : null);
+    if (!isShutIn(i)) return null;
+    return clearWay(i, j, true); // boxed in on every side: out through the leaves
   }
-  // A diagonal step passes over the corner of the two tiles beside it: not when one of them stands higher.
+  // Up to a roof, or down from one, where walls are in the way: a leap over the top of everything there, or null when
+  // something hangs over where it starts or lands.
+  function leap(i, j, forced = false) {
+    const over = Math.max(...tilesBetween(i, j).map((t) => roof[t]));
+    const isOpenAbove = (t) => spot(t) && !touches(...spot(t), standing(t), over + BODY.tall, false, ROOMY);
+    return forced || (isOpenAbove(i) && isOpenAbove(j)) ? { path: [spot(i), spot(j)], over } : null;
+  }
+  const tilesBetween = (i, j) => [i, j, i + (j % W) - (i % W), j + (i % W) - (j % W)]; // …and the two a diagonal passes
+  // The way that touches nothing (or, with `hardOnly`, nothing but leaves and crops), or null.
+  function clearWay(i, j, hardOnly = false) {
+    const [from, to] = [spot(i), spot(j)];
+    if (!from || !to || cutsCorner(i, j)) return null;
+    const straight = [from, to];
+    const beside = tilesBetween(i, j);
+    if (beside.every((t) => !solid[t].length && !covers[t].length)) return withEdge(straight, i, j);
+    const free = freeTest(i, j, hardOnly);
+    const clear = (path) => pointsAlong(path).every(free);
+    const path =
+      [straight, ...bends(i, j).map((via) => [from, via, to])].find(clear) ??
+      wayRound(from, to, beside, clear);
+    return path && withEdge(path, i, j);
+  }
+  const isBeside = (i, j) => j >= 0 && j < g.length && Math.abs((i % W) - (j % W)) <= 1;
+  const isShutIn = (i) =>
+    [1, -1, W, -W].every(
+      (d) => !isBeside(i, i + d) || !(clearWay(i, i + d) ?? (isBuilding(i) && leap(i, i + d))),
+    );
+  // A diagonal step passes the corner of the two tiles beside it: no way when both stand higher (one can be passed on
+  // the other's side: isFree).
   function cutsCorner(i, j) {
     const [dx, dy] = [(j % W) - (i % W), Math.floor(j / W) - Math.floor(i / W)];
     if (!dx || !dy) return false;
-    const top = Math.max(groundOf[i], groundOf[j]) + STEP_UP;
-    return groundOf[i + dx] > top || groundOf[i + dy * W] > top;
+    const top = Math.max(standing(i), standing(j)) + STEP_UP;
+    return groundOf[i + dx] > top && groundOf[i + dy * W] > top;
   }
   const isFlat = (i, j) => Math.abs(standing(i) - standing(j)) <= STEP_UP || (isRoad(i) && isRoad(j));
-  // Whether a body at (x, z) on its way from tile i to tile j touches nothing. Where the ground steps up or down, on
-  // the lower ground it may be anywhere between the two heights: that is where it climbs or drops.
-  function isFree(x, z, i, j, hardOnly) {
-    if (!inside(Math.floor(x), Math.floor(z))) return false;
-    const at = Math.floor(z) * W + Math.floor(x);
-    if (at !== i && at !== j && isBuilding(at)) return false;
-    if (isBuilding(at)) return true; // over the roof
+  // For a step from tile i to tile j: a test of whether a body at [x, z] touches nothing. Where the ground steps up or
+  // down, on the lower ground it may be anywhere between the two heights: that is where it climbs or drops.
+  function freeTest(i, j, hardOnly = false) {
     const [low0, high] = [Math.min(standing(i), standing(j)), Math.max(standing(i), standing(j))];
-    if (isFlat(i, j)) return !touches(x, z, low0, low0 + BODY.tall, hardOnly, ROOMY);
-    const climbing = standing(at) < high;
-    return !touches(x, z, climbing ? low0 : high, high + BODY.tall, hardOnly, ROOMY);
+    const flat = isFlat(i, j);
+    const others = tilesBetween(i, j).filter((t) => t !== i && t !== j);
+    const shut = new Set(others.filter((t) => isBuilding(t) || groundOf[t] > high + STEP_UP));
+    const isHigher = flat ? null : higherTest(i, j);
+    return ([x, z]) => {
+      if (!inside(Math.floor(x), Math.floor(z))) return false;
+      if (shut.size && isOver(x, z, (t) => shut.has(t))) return false;
+      const y0 = flat || !isOver(x, z, isHigher) ? low0 : high;
+      return !touches(x, z, y0, (flat ? low0 : high) + BODY.tall, hardOnly, ROOMY);
+    };
+  }
+  // Whether any part of a body at (x, z) is over a tile that passes `test`.
+  function isOver(x, z, test) {
+    const [x0, x1, z0, z1] = [
+      Math.floor(x - ROOMY),
+      Math.floor(x + ROOMY),
+      Math.floor(z - ROOMY),
+      Math.floor(z + ROOMY),
+    ];
+    return (
+      test(z0 * W + x0) ||
+      (x1 !== x0 && test(z0 * W + x1)) ||
+      (z1 !== z0 && (test(z1 * W + x0) || (x1 !== x0 && test(z1 * W + x1))))
+    );
+  }
+  // Whether a tile is higher ground than the lower of tiles i and j.
+  function higherTest(i, j) {
+    const lower = Math.min(standing(i), standing(j)) + 0.02;
+    return (t) => (t === i || t === j ? standing(t) : groundOf[t]) > lower;
   }
   // `edge`: from where the body is first over higher ground, to where it last is.
   function withEdge(path, i, j) {
     if (Math.abs(standing(i) - standing(j)) < 0.02 || (isRoad(i) && isRoad(j))) return { path };
-    const lower = Math.min(standing(i), standing(j)) + 0.02;
-    const heightOf = (t) => (t === i || t === j ? standing(t) : groundOf[t]);
     const points = pointsAlong(path);
-    const overHigher = ([x, z]) =>
-      [-ROOMY, ROOMY].some((dx) =>
-        [-ROOMY, ROOMY].some((dz) => {
-          const [tx, ty] = [Math.floor(x + dx), Math.floor(z + dz)];
-          return inside(tx, ty) && heightOf(ty * W + tx) > lower;
-        }),
-      );
+    const isHigher = higherTest(i, j);
+    const overHigher = ([x, z]) => isOver(x, z, isHigher);
     const [reached, left] = [points.findIndex(overHigher) - 1, points.findLastIndex(overHigher) + 1];
     return { path, edge: [points[Math.max(0, reached)][2], points[Math.min(points.length - 1, left)][2]] };
   }
 
   // The height a flyer keeps over tile i: above everything on it and round it, rising in good time.
-  const sky = flightFloor(roof, rows);
+  const sky = only ? [] : flightFloor(roof, rows);
 
   return {
     spot,
     route,
     canPass,
+    warm,
     // Whether flowers, grass or crops grow on tile i: walkable, but nicer to go round.
     isPlanted: (i) => planted[i],
     touches,
     groundOf,
-    place: (i) => spot(i) ?? middle(i), // where to draw someone who is on tile i, whether or not there is room
+    standing,
+    place, // where to draw someone who is on tile i, whether or not there is room
     skyAt: (i) => sky[i],
     // Whether nothing hangs over someone standing on tile i, so they can take off and land there.
     openSky(i) {
@@ -363,14 +482,13 @@ function bends(i, j) {
 // A way from one point to another through the free places of a fine grid over `tiles`, pulled as straight as `clear`
 // allows; null when there is none.
 const GRID = 0.1;
-function wayRound(from, to, tiles, free, clear) {
+function wayRound(from, to, tiles, clear) {
   const within = ([x, z]) => tiles.includes(Math.floor(z) * W + Math.floor(x));
   const key = (a, b) => a * 1000 + b;
-  const halfway = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
   const seen = new Set([key(0, 0)]);
   const queue = [{ a: 0, b: 0, at: from, before: null }];
   for (const node of queue) {
-    if (Math.hypot(node.at[0] - to[0], node.at[1] - to[1]) <= GRID && free(halfway(node.at, to))) {
+    if (Math.hypot(node.at[0] - to[0], node.at[1] - to[1]) <= GRID && clear([node.at, to])) {
       const points = [to];
       for (let n = node; n; n = n.before) points.unshift(n.at);
       return pulledStraight(points, clear);
@@ -379,7 +497,7 @@ function wayRound(from, to, tiles, free, clear) {
       for (let db = -1; db <= 1; db++) {
         const [a, b] = [node.a + da, node.b + db];
         const at = [from[0] + a * GRID, from[1] + b * GRID];
-        if (seen.has(key(a, b)) || !within(at) || !free(at) || !free(halfway(node.at, at))) continue;
+        if (seen.has(key(a, b)) || !within(at) || !clear([node.at, at])) continue;
         seen.add(key(a, b));
         queue.push({ a, b, at, before: node });
       }

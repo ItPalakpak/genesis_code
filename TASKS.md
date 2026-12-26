@@ -49,6 +49,7 @@ street (like realm edits in realms.js), a new save version, and a "build mode" b
 ## Blocked / waiting
 
 ## Done
+- [x] Clipping leftovers: gaps in flower beds, lanes in fields, head-height leaves trimmed, leaps up to roofs, room past ledges, no fence grazes, no hitch after arriving; 680 tests (2026-12-26)
 - [x] No more clipping: characters climb banks before the edge, stand and walk round lamps, benches, poles, trunks and flowers, stop at railings and fences; flyers clear roofs; the sidewalk crowd too (19% of its places were inside something, now 0); `game/solids.js`; 675 tests (2026-12-26)
 - [x] Time keys: `0`–`3` set the tempo, `Esc` pauses and carries on again; 665 tests (2026-12-26)
 - [x] Day and night on streets: sun, sky and haze follow an 8-minute day, windows light one by one (more in higher civilizations), lamps glow, minimap dims with lit dots, clock button / `T` skips on, tempo 0 stops it (2026-12-26)

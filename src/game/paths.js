@@ -3,16 +3,17 @@
 // water
 // can be crossed (swimming or rowing) but costs more, so a land route wins when there is one. Flyers go anywhere.
 // On the bigger layers (where characters are map pins) every tile is open. Paths are 8-way with no corner cutting
-// between two blocked tiles, found with Dijkstra on the 40 × 26 grid.
+// between two blocked tiles, found with A* on the 40 × 26 grid.
 import { NAMES, W, liquidOf } from './world.js';
 import { obstacles } from './obstacles.js';
 import { streetLift } from './mountains.js';
-import { solidsOf } from './solids.js';
+import { solidsOf, CLIFF } from './solids.js';
+
+export { CLIFF };
 
 const DIAGONAL = Math.SQRT2;
 const WATER_COST = 4;
 const PLANTED_COST = 2; // extra for flowers and crops: walked round when the way round is short
-export const CLIFF = 3; // blocks: a step this high (up or down) between tiles is a cliff that walkers go round
 const CLIMB_COST = 0.5; // extra cost per block climbed or descended, so level routes win
 
 // How many blocks the ground rises from tile i to tile j on a dressed street on a mountain's terraces
@@ -46,11 +47,18 @@ export function findPath(view, from, to, mode = 'walk') {
   const prev = new Int32Array(W * h).fill(-1);
   const done = new Uint8Array(W * h);
   dist[start] = 0;
+  // the least it can still cost from tile i: straight there over open ground
+  const [gx, gy] = [goal % W, Math.floor(goal / W)];
+  const toGo = (i) => {
+    const [dx, dy] = [Math.abs((i % W) - gx), Math.abs(Math.floor(i / W) - gy)];
+    return Math.max(dx, dy) + (DIAGONAL - 1) * Math.min(dx, dy);
+  };
+  const reach = (i) => dist[i] + toGo(i);
   const open = [start];
   const solids = mode === 'fly' ? null : solidsOf(view);
   while (open.length) {
     let best = 0;
-    for (let k = 1; k < open.length; k++) if (dist[open[k]] < dist[open[best]]) best = k;
+    for (let k = 1; k < open.length; k++) if (reach(open[k]) < reach(open[best])) best = k;
     const i = open.splice(best, 1)[0];
     if (done[i]) continue;
     done[i] = 1;

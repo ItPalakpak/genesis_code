@@ -13,7 +13,7 @@ import {
   streetLandscape,
 } from '../../game/space.js';
 import { streetStructures, parkFeatures, featureCubes } from '../../game/structures.js';
-import { fieldBoxes } from '../../game/fields.js';
+import { fieldTile } from '../../game/fields.js';
 import { streetRoads, BRIDGE_DECK, KERB_W, KERB_H } from '../../game/roads.js';
 import {
   onWater,
@@ -27,7 +27,14 @@ import {
   idleTurn,
 } from '../../game/figure.js';
 import { streetLook } from '../../game/streetLook.js';
-import { grownPlants, plantCube, setBack, streetSolids } from '../../game/solids.js';
+import {
+  groundHeights,
+  grownPlants,
+  plantPlacer,
+  setBack,
+  standingPlaces,
+  streetSolids,
+} from '../../game/solids.js';
 import { skyIslands, dressSkyIsland, describeSkyIsland } from '../../game/skyIslands.js';
 import { SOIL, tileVariant, lookOf } from '../../game/pixelPatterns.js';
 import { blockSet, addPlant } from './blocks.js';
@@ -61,6 +68,7 @@ import { skyGroup } from './sky.js';
 import { elevatedLines, stationFootprints } from '../../game/elevated.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
+const WARM_MS = 4; // of each frame, until everyone's ways about the street are worked out (game/solids.js warm)
 
 const PLANT_CUBE = 1 / 3; // plant cubes are a third of a tile, so a tree fits on its tile
 const PLAZA = ['stone', '#8a8a90']; // the paving under every structure
@@ -70,18 +78,19 @@ const DECK = { ...BRIDGE_DECK, thick: 0.2 }; // a bridge lane's concrete deck, 6
 // (plantLook, times a big tree's `size`; a giant has its own cubes). Placed from the map's own seed, as
 // game/obstacles.js does, so characters walk round exactly these. Returns the set of planted tiles (a wide trunk's
 // too), so park features go elsewhere. Tiles opened down to a subway station (`open`) get no plant and count as taken.
-function addPlants(blocks, view, seed, look, open) {
+function addPlants(blocks, view, seed, look, open, groundOf) {
   const { plants, taken } = grownPlants(view, look, open);
   for (const plant of plants) {
     const p = tileToWorld(plant.x, plant.y);
     const ground = streetHeight(view.g[plant.y * W + plant.x], plant.x, plant.y, seed);
     const plantSeed = view.seed + ':' + plant.x + ',' + plant.y;
-    const cube = plantCube(plant, plantSeed, view.g);
-    const [backX, backZ] = setBack(view.g, plant.x, plant.y);
-    const place = (x, y, z, m) =>
-      m
-        .makeScale(cube, cube, cube)
-        .setPosition(p.x + backX + x * cube, ground + (y + 0.5) * cube, p.z + backZ + z * cube);
+    const placed = plantPlacer(plant, plantSeed, view.g, groundOf);
+    const place = (x, y, z, m, part) => {
+      const at = placed({ x, y, z, part });
+      return (
+        at && m.makeScale(at.s, at.s, at.s).setPosition(p.x + at.x, ground + at.y + at.s / 2, p.z + at.z)
+      );
+    };
     addPlant(blocks, plant.kind, plantSeed, place, { x: plant.x, y: plant.y }, plant.giant);
   }
   return taken;
@@ -164,11 +173,8 @@ function addCrops(blocks, view, seed, look) {
       y = (i - x) / W;
     const p = tileToWorld(x, y);
     const ground = streetHeight(cell, x, y, seed);
-    const along = cell.cropDir === 'x';
-    for (const b of fieldBoxes(cell.crop, `${view.seed}:${x},${y}`, look.water)) {
-      const [bx, bz] = along ? [b.u, b.v] : [b.v, b.u];
-      const [sx, sz] = along ? [b.wu, b.wv] : [b.wv, b.wu];
-      m.makeScale(sx, b.h, sz).setPosition(p.x - 0.5 + bx, ground + b.y + b.h / 2, p.z - 0.5 + bz);
+    for (const b of fieldTile(view.g, x, y, `${view.seed}:${x},${y}`, look.water)) {
+      m.makeScale(b.w, b.h, b.d).setPosition(p.x - 0.5 + b.x, ground + b.y + b.h / 2, p.z - 0.5 + b.z);
       blocks.add(b.mat, b.c, 0, m, { x, y });
     }
   });
@@ -435,9 +441,22 @@ function addStreet(blocks, view, seed, civ, live = false, open = new Set()) {
   addRoadBoxes(onGround, portBoxes(mapSeed, civ, rows), rows); // cranes, containers, tanks, terminal, lighthouse
   addIntersectionCurves(onGround, view.g, civ);
   const blockedPlants = stations.size ? new Set([...open, ...stations.keys()]) : open;
-  addFeatures(onGround, view, seed, look, addPlants(onGround, view, seed, look, blockedPlants));
+  addFeatures(
+    onGround,
+    view,
+    seed,
+    look,
+    addPlants(onGround, view, seed, look, blockedPlants, groundHeights(view, lift, roadAt)),
+  );
   addCrops(onGround, view, seed, look);
-  return { tops, lift, roadAt, movers: structures.flatMap((s) => s.movers), lights: roads.lights };
+  return {
+    structures,
+    tops,
+    lift,
+    roadAt,
+    movers: structures.flatMap((s) => s.movers),
+    lights: roads.lights,
+  };
 }
 
 // The land out to the horizon with the planet's mountains (game/mountains.js horizonTerrain): one lit, flat-shaded
@@ -504,12 +523,13 @@ const seatedLeg = new THREE.Matrix4()
   .multiply(new THREE.Matrix4().makeTranslation(-hip.x, -hip.y, -hip.z));
 const seated = new THREE.Matrix4().makeTranslation(0, seatedDrop(), SEAT.z);
 
-function addStandingFigures(blocks, view, seed, tops, lift, roadAt, solids) {
+function addStandingFigures(blocks, view, seed, { structures, tops, lift, roadAt }, civ) {
   const m = new THREE.Matrix4();
   const place = new THREE.Matrix4();
-  for (const c of view.npcs) {
-    if (c.away) continue; // nobody stands on a runway or in a harbour basin (obstacles.js settle)
-    const [px, py] = solids.place(c.y * W + c.x);
+  const people = view.npcs.filter((c) => !c.away); // nobody stands on a runway or in a harbour basin (obstacles.js settle)
+  const places = standingPlaces(view, civ, people, { structures, tops });
+  for (const [n, c] of people.entries()) {
+    const [px, py] = places[n];
     const p = tileToWorld(px - 0.5, py - 0.5);
     const afloat = onWater(view.g[c.y * W + c.x]);
     place
@@ -541,8 +561,8 @@ function addSurroundings(blocks, around, civ) {
     for (const n of around(ring)) {
       const shifted = offsetBlocks(blocks, n.dx, n.dy);
       if (ring === 1) {
-        const { tops, lift, roadAt } = addStreet(shifted, n.view, n.key, civ);
-        addStandingFigures(shifted, n.view, n.key, tops, lift, roadAt, streetSolids(n.view, civ));
+        const street = addStreet(shifted, n.view, n.key, civ);
+        addStandingFigures(shifted, n.view, n.key, street, civ);
       } else addFarStreet(shifted, n.view, n.key, civ, n.dx, n.dy);
       present.add(n.dx + ',' + n.dy);
     }
@@ -700,11 +720,13 @@ export function buildStreet(view, seed, { around: listAround = () => [], civ = 0
   const highways = highwayGroup(view, rows, GROUND, rings[1].length ? 0 : undefined);
   const neighbours = [1, 2].flatMap((ring) => rings[ring].map((n) => ({ ...n, ring })));
   world.add(highways, horizonGroup(neighbours, civ, GROUND, rows, highways.userData.crossings));
+  const solids = view.look ? streetSolids(view, civ) : null;
   const daySky = '#' + new THREE.Color(look.sky).getHexString();
   return {
     world,
     // day and night (game/dayNight.js): the sun, the sky light and the windows
     update() {
+      solids?.warm(WARM_MS);
       const time = stepDayTime();
       const now = lightAt(time);
       light.userData.setLight(now, sunDirection(time));
@@ -719,7 +741,7 @@ export function buildStreet(view, seed, { around: listAround = () => [], civ = 0
       const at = new THREE.Vector3(p.x, heightAt(view, seed, tops, x, y, lift, roadAt), p.z);
       return { at, up: UP, water: onWater(view.g[y * W + x]) };
     },
-    solids: view.look ? streetSolids(view, civ) : null, // what characters step round and climb (game/solids.js)
+    solids, // what characters step round and climb (game/solids.js)
     size: STREET_FIGURE_SIZE, // true scale: a 1.75 m person next to 3 m storeys
     look: {
       background: look.sky,

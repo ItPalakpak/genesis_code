@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { W, NAMES } from './world.js';
 import { state, hero } from './state.js';
 import { buildView, realmKey } from './realms.js';
-import { solidsOf, streetSolids, BODY } from './solids.js';
+import { solidsOf, streetSolids, standingPlaces, BODY } from './solids.js';
 import { findPath, tileCost } from './paths.js';
 import { startStep, stepPosition, stepHeight } from './motion.js';
 import { move } from './actions.js';
@@ -73,7 +73,7 @@ describe('solid things on a street', () => {
             for (const sz of [-1, 1]) {
               const [x, z] = [p.x + 0.5 + sx * 0.12, p.y + 0.5 + sz * 0.12].map(Math.floor);
               if (x < 0 || z < 0 || x >= W || z >= rows) continue;
-              expect(y).toBeGreaterThan(groundOf[z * W + x] - 0.13); // kerb height
+              if (y < groundOf[z * W + x] - 0.13) throw new Error(`${i} to ${j} goes through the ground`);
             }
         }
       }
@@ -101,6 +101,62 @@ describe('solid things on a street', () => {
           if (touches(p.x + 0.5, p.y + 0.5, y, y + BODY.tall, true)) throw new Error(`clips ${i} to ${j}`);
         }
       }
+  });
+
+  it('lets hardly a step brush through flowers, crops or low leaves', () => {
+    let all = 0,
+      brushed = 0;
+    for (const street of streets)
+      for (const { i, j, way } of steps(street)) {
+        if (way.edge) continue;
+        all++;
+        const c = at(i);
+        startStep(c, at(j).x, at(j).y, 0, 1, 'walk', way);
+        const { groundOf, touches } = street.solids;
+        const y = groundOf[i];
+        if (
+          [0, 0.2, 0.4, 0.6, 0.8, 1].some((k) => {
+            const p = stepPosition(c, k);
+            return touches(p.x + 0.5, p.y + 0.5, y, y + BODY.tall);
+          })
+        )
+          brushed++;
+      }
+    expect(all).toBeGreaterThan(10000);
+    expect(brushed / all).toBeLessThan(0.002); // only out of a spot shut in by leaves on every side
+  });
+
+  it('takes the hero up to roofs and down again without passing through walls', () => {
+    let climbs = 0,
+      through = 0;
+    for (const { view, solids } of streets)
+      for (let i = 0; i < view.g.length; i++)
+        for (const d of [1, -1, W, -W]) {
+          const j = i + d;
+          if (!beside(i, j, view.g.length) || (view.g[i].n !== NAMES.bld && view.g[j].n !== NAMES.bld))
+            continue;
+          const way = solids.route(i, j);
+          if (!way) continue;
+          climbs++;
+          const c = at(i);
+          startStep(c, at(j).x, at(j).y, 0, 1, 'walk', way);
+          for (let k = 0; k <= 1; k += 0.1) {
+            const p = stepPosition(c, k);
+            const y = stepHeight(c.step, k, solids.standing(i), solids.standing(j));
+            if (!solids.touches(p.x + 0.5, p.y + 0.5, y, y + BODY.tall, true)) continue;
+            through++;
+            break;
+          }
+        }
+    expect(climbs).toBeGreaterThan(1000);
+    expect(through / climbs).toBeLessThan(0.01); // only off a roof walled in on every side
+  });
+
+  it("puts a neighbouring street's people in the same places as the full list does", () => {
+    for (const { view, solids } of streets) {
+      const people = view.npcs.filter((c) => !c.away);
+      expect(standingPlaces(view, CIV, people)).toEqual(people.map((c) => solids.place(c.y * W + c.x)));
+    }
   });
 
   it('turns walkers and the player back at a bridge railing', () => {

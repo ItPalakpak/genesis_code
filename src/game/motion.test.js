@@ -49,6 +49,23 @@ describe('steps', () => {
     expect(stepHeight({}, 0.5, 1, 2)).toBe(1.5);
   });
 
+  it('leaps straight up, over and down where walls are in the way', () => {
+    const c = { x: 0, y: 0 };
+    const way = {
+      path: [
+        [0.5, 0.5],
+        [1.5, 0.5],
+      ],
+      over: 9,
+    };
+    startStep(c, 1, 0, 0, 1, 'walk', way);
+    expect(stepPosition(c, 0.25).x).toBe(0); // still going up
+    expect(stepHeight(c.step, 0.3, 2, 5)).toBeCloseTo(9, 5);
+    expect(stepHeight(c.step, 0.7, 2, 5)).toBeCloseTo(9, 5); // over the top all the way across
+    expect(stepPosition(c, 0.75).x).toBeCloseTo(1, 5); // there: now down
+    expect(stepHeight(c.step, 1, 2, 5)).toBeCloseTo(5, 5);
+  });
+
   it('walks slower than it runs, at the real scale', () => {
     expect(PACE.walk).toBeGreaterThan(PACE.run);
     expect(PACE.swim).toBeGreaterThan(PACE.walk);

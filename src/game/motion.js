@@ -34,12 +34,17 @@ const ease = (v) => {
   const s = Math.max(0, Math.min(1, v));
   return s * s * (3 - 2 * s);
 };
+const LEAP = [0.3, 0.7]; // a leap goes straight up until the first share of it, over, and down from the second
 const CLIMB_FROM = 0.3; // share of the way to the edge walked before climbing starts
 
 // The height share `k` along a step from height `from` to `to`. Where the ground steps (`step.edge`: the shares at
 // which the body reaches the new tile and has left the old one) it climbs before the edge and drops after it, so
-// nobody passes through the bank; without an edge it is a slope.
+// nobody passes through the bank; without an edge it is a slope. With `step.over` it is a leap up to that height.
 export function stepHeight(step, k, from, to) {
+  if (step?.over !== undefined)
+    return k < 0.5
+      ? from + (step.over - from) * ease(k / LEAP[0])
+      : step.over + (to - step.over) * ease((k - LEAP[1]) / (1 - LEAP[1]));
   if (!step?.edge) return from + (to - from) * k;
   const [reached, left] = step.edge;
   const share =
@@ -59,7 +64,9 @@ export function stepPosition(c, t) {
   }
   const k = Math.max(0, Math.min(1, (t - s.at) / s.ticks));
   const [x, y] = s.path
-    ? alongPath(s.path, k).map((v) => v - 0.5)
+    ? alongPath(s.path, s.over === undefined ? k : ease((k - LEAP[0]) / (LEAP[1] - LEAP[0]))).map(
+        (v) => v - 0.5,
+      )
     : [s.x + (c.x - s.x) * k, s.y + (c.y - s.y) * k];
   return { x, y, fromX: s.x, fromY: s.y, k, moving: k < 1 };
 }

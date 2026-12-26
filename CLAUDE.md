@@ -105,7 +105,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider or keys `0`–`3` (0 = paused), `Esc` pauses and `Esc` again carries on at the last tempo (`game/tempo.js`; Esc first closes an open panel, dialog or the island viewer) · 3D view (drag rotate, wheel zooms to the cursor, right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map) · `T` or the clock button skips to the next part of the day (streets only)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM). 675 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM). 680 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -196,8 +196,12 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   `canPass` = the quick yes/no for `findPath`, `touches`, `kerbAt`, `skyAt` (flyers clear roofs and treetops), `openSky` (take-off, landing).
   A new kind of thing on the street must be added to `makeSolids` too, or people walk through it. `sim.js stepTo` stores the way on `c.step`;
   `stepHeight` climbs before a bank's edge and drops after it; `c.spot` is where someone rests (neither is saved). `setBack` keeps plants, lamps
-  and benches off the pavement, in the drawing and the list. Leaves, flowers and crops are `soft`: walked round when there is a way, else
-  brushed through. Passers-by use the same list (`bumps`, `freeSide`, `isShut`). Not covered: a hero climbing onto a roof, flyers against sky traffic.
+  and benches off the pavement, in the drawing and the list. Room to walk is made, not faked: `plantPlacer` grows flowers in one corner of their
+  tile and trims leaves hanging at head height over the next tile, `fieldTile` (fields.js) leaves lanes between crop rows; the 3D view and the
+  list both use them. Leaves and crops (`soft`) are only brushed on the way out of a spot shut in on every side. A roof step with walls in the way
+  is a leap (`way.over`), refused under an overhang. `warm(ms)` works the ways out a few ms a frame after arriving (else a ~80 ms hitch);
+  neighbours only need `standingPlaces`. Passers-by use the same list (`bumps`, `freeSide`, `isShut`). Not covered: flyers against sky traffic.
+  Measured in the pane while visible: frame work the same as before the clipping work.
 - **Flyers landing (2026-11-02):** a flyer due to land over a taken tile flies on toward the nearest landable tile within 8
   (`hoverAside`, over people and trees); before, a boxed-in flyer near a corner could hover for good. Builders get
   `ctx = { around, civ }` from scene.js. From the Planet layer up characters are map pins (`usesPin`). Natural streets: `wildStreet`

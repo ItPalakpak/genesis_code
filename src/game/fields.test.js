@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { gen, W, NAMES, streetFrame, cityStreetAt } from './world.js';
-import { addFields, fieldBoxes, CROPS, CROPS_BY_BIOME, FIELD_MAX } from './fields.js';
+import { addFields, fieldBoxes, fieldTile, CROPS, CROPS_BY_BIOME, FIELD_MAX } from './fields.js';
 import { biomeLook } from './space.js';
 
 const KEYS = Array.from({ length: 60 }, (_, i) => `road/planet/${(i * 7) % 40},${3 + (i % 20)}`);
@@ -79,6 +79,15 @@ describe('crop fields', () => {
       expect(addFields(g, KEYS[0], biomeLook(biome))).toBe(g);
     }
     expect(addFields(gen(0, KEYS[1]), KEYS[1], look)).toEqual(results[1].dressed);
+  });
+
+  it('leave a lane beside the rows and the pavement of a road free', () => {
+    const g = Array.from({ length: W * 3 }, () => ({ n: NAMES.grass, crop: 'wheat', cropDir: 'x' }));
+    const lane = fieldTile(g, 5, 1, 'k');
+    expect(lane.length).toBeGreaterThan(0);
+    for (const b of lane) expect(b.z + b.d / 2).toBeLessThanOrEqual(0.65);
+    g[1 * W + 6] = { n: NAMES.road };
+    for (const b of fieldTile(g, 5, 1, 'k')) expect(b.x + b.w / 2).toBeLessThanOrEqual(0.5);
   });
 
   it('grow every crop as boxes inside its tile', () => {
