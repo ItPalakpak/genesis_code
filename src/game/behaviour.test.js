@@ -124,6 +124,7 @@ describe('a living street', () => {
   });
 
   it('flies a flyer up, over and down: take-off, cruise, landing, then on its feet', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.99); // nobody picks a fight
     const c = state.view.npcs[0];
     Object.assign(c, { ps: 'mana', rel: 0, hurt: 0, step: null, x: 5, y: 5 });
     c.act = flyTo(state.frame, 15, 5);

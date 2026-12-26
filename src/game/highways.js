@@ -44,6 +44,8 @@ import {
 } from './interchange.js';
 import { planetType, tintPlanet, planetCityClusters } from './planetTypes.js';
 import { seaField, isPlanetSeaWater } from './streetLook.js';
+import { wayRound } from './highwayDetours.js';
+import { planetAirports, hasAirports, inApproach } from './airports.js';
 
 export { FLYOVER, REACH };
 export const HIGHWAY_FROM = 1;
@@ -273,6 +275,7 @@ const NODE_REACH = 56;
 const T_FLY = 1.65;
 const T_TURN = 3.2;
 const T_STEM = 4.7 + rampRun(2 * T_FLY);
+const DETOUR_CLEAR = 4; // tiles kept free each side of a detour's centre line (its deck is 2.2 wide each way)
 const coastalNetworkCache = new Map();
 
 function buildSCurveSamples(cAxis, v0, v1, cA, cB, level) {
@@ -318,12 +321,16 @@ export function planetCoastalNetwork(base, civ, isOcean) {
     const idx = gy * wrap + wx;
     let v = seaGrid[idx];
     if (v === 0) {
-      // mountains count as sea: the ground rises there (mountains.js), so highways end at their foot
+      // mountains count as sea: the ground rises there (mountains.js), so highways end at their foot or go round it
       v = isMountainAt(wx, gy) || isPlanetSeaWater(sea, wx, gy, seaFrame) ? 2 : 1;
       seaGrid[idx] = v;
     }
     return v === 2;
   };
+
+  // tiles under a detour round a mountain: nothing else is built over them
+  const taken = new Set();
+  const isTaken = (gx, gy) => taken.has(gy * wrap + mod(gx, wrap));
 
   const nearSeaAt = (gx, gy, rad) => {
     const x0 = Math.floor(gx - rad),
@@ -332,7 +339,7 @@ export function planetCoastalNetwork(base, civ, isOcean) {
       y1 = Math.floor(gy + rad);
     for (let ty = y0; ty <= y1; ty++) {
       for (let tx = x0; tx <= x1; tx++) {
-        if (isSeaAt(tx, ty)) return true;
+        if (isSeaAt(tx, ty) || isTaken(tx, ty)) return true;
       }
     }
     return false;
@@ -677,10 +684,115 @@ export function planetCoastalNetwork(base, civ, isOcean) {
     }
   }
 
+  // Where a highway meets a mountain, it goes round the foot and on along its own line where there is a way
+  // (highwayDetours.js); both its ends there are then the detour's, not a coast's.
+  const detours = [];
+  const linked = (T) => links.some((l) => l.A === T || l.B === T); // it carries on along the shore
+  const take = (points) => {
+    for (const p of points)
+      for (let dy = -DETOUR_CLEAR; dy <= DETOUR_CLEAR; dy++)
+        for (let dx = -DETOUR_CLEAR; dx <= DETOUR_CLEAR; dx++)
+          taken.add((Math.floor(p.gy) + dy) * wrap + mod(Math.floor(p.gx) + dx, wrap));
+  };
+  const airports = hasAirports(civ) ? planetAirports(base) : [];
+  const decks = [
+    ...stems.map((o) => ({
+      stem: o,
+      axis: o.axis,
+      centre: o.centreGlobal,
+      from: o.gStart,
+      to: o.gEnd,
+      ring: o.fullRing,
+      level: LEVEL[o.axis],
+    })),
+    ...links
+      .filter((l) => l.kind === 'straight')
+      .map((l) => ({
+        axis: l.ns ? 'ew' : 'ns',
+        centre: l.cA,
+        from: l.posA,
+        to: l.posB,
+        level: LEVEL[l.ns ? 'ns' : 'ew'],
+      })),
+  ];
+  for (const l of links) if (l.kind === 'sCurve') take(l.samples);
+  const clearFor = (own, level) => {
+    const known = new Map();
+    const apart = (a, b) => {
+      const d = mod(a - b, wrap);
+      return Math.min(d, wrap - d);
+    };
+    // `crossing`: the way a straight piece runs, or null on a curve
+    const check = (gx, gy, crossing) => {
+      if (gy < DETOUR_CLEAR || gy > maxGy - DETOUR_CLEAR) return false;
+      // the middle and both sides: the points along a piece lie at most a tile apart, so together they see it all
+      for (const dy of [-DETOUR_CLEAR, 0, DETOUR_CLEAR])
+        for (const dx of [-DETOUR_CLEAR, 0, DETOUR_CLEAR])
+          if (isSeaAt(gx + dx, gy + dy) || isTaken(gx + dx, gy + dy)) return false;
+      const STACK = REACH + DETOUR_CLEAR;
+      if (stackList.some((c) => apart(gx, c.cx) <= STACK && Math.abs(gy - c.cy) <= STACK)) return false;
+      if (airports.length && inApproach(base, gx, gy)) return false;
+      const inFence = (a) =>
+        mod(gx - a.gx + DETOUR_CLEAR, wrap) < a.w + 2 * DETOUR_CLEAR &&
+        gy > a.gy - DETOUR_CLEAR &&
+        gy < a.gy + a.h + DETOUR_CLEAR;
+      if (airports.some(inFence)) return false;
+      return !decks.some((o) => {
+        if (own.includes(o.stem)) return false;
+        const ns = o.axis === 'ns';
+        const across = ns ? apart(gx, o.centre) : Math.abs(gy - o.centre);
+        if (across > 2 * DETOUR_CLEAR) return false;
+        const along = ns ? gy - o.from : mod(gx - o.from + wrap / 2, wrap) - wrap / 2;
+        const past = o.ring ? Infinity : Math.min(along, o.to - o.from - along); // how far in from its nearer end
+        if (past < -2 * DETOUR_CLEAR) return false;
+        // over or under it, as highways cross: straight across, on another level, clear of the ramps at its ends
+        return !(crossing === (ns ? 'ew' : 'ns') && o.level !== level && past > NODE_REACH / 2);
+      });
+    };
+    return (p, straightOn) => {
+      const crossing = straightOn ? (p.rx ? 'ns' : 'ew') : null;
+      const [gx, gy] = [Math.floor(p.gx), Math.floor(p.gy)];
+      const key = (gy * 4 * wrap + gx) * 3 + (crossing === 'ns' ? 1 : crossing === 'ew' ? 2 : 0);
+      if (!known.has(key)) known.set(key, check(gx, gy, crossing));
+      return known.get(key);
+    };
+  };
+  for (const from of stems) {
+    if (!from.endTerm || linked(from.endTerm)) continue;
+    const ns = from.axis === 'ns';
+    // the next stretch of the same highway, round the globe for an east-west one
+    const gapTo = (o) => (ns ? o.gStart - from.gEnd : mod(o.gStart - from.gEnd, wrap));
+    const to = stems
+      .filter((o) => o.axis === from.axis && o.roadGlobal === from.roadGlobal && o.startTerm && gapTo(o) > 0)
+      .sort((a, b) => gapTo(a) - gapTo(b))[0];
+    if (!to || linked(to.startTerm)) continue;
+    const gap = gapTo(to);
+    const mountain = Array.from({ length: Math.ceil(gap) }, (_, k) => from.gEnd + k).some((v) =>
+      ns ? isMountainAt(from.centreGlobal, v) : isMountainAt(v, from.centreGlobal),
+    );
+    if (!mountain) continue;
+    const way = wayRound({
+      axis: from.axis,
+      centre: from.centreGlobal,
+      from: { edge: from.gEnd, room: from.endTerm.inlandLimit },
+      to: { edge: from.gEnd + gap, room: to.startTerm.inlandLimit },
+      level: LEVEL[from.axis],
+      clear: clearFor([from, to], LEVEL[from.axis]),
+    });
+    if (!way) continue;
+    const detour = { from, to, pieces: way.pieces };
+    detours.push(detour);
+    from.endTerm.stemCut = way.start;
+    to.startTerm.stemCut = to.gStart + (way.end - from.gEnd - gap);
+    for (const T of [from.endTerm, to.startTerm]) T.mode = 'detour';
+    take(way.pieces.flatMap((piece) => piece.samples));
+  }
+
   // The outermost crossing on a stem's ground road that its waterfront street keeps, either curving 90° at elevated
   // height onto the coastal cross-road (followed by a straight 4-lane 20° flyover approach) or descending straight
   // along the 4-lane boulevard into the coastal ground road intersection.
   const dryTile = (gx, gy) =>
+    !isTaken(gx, gy) &&
     !isSeaAt(gx, gy) &&
     !isSeaAt(gx + 1, gy) &&
     !isSeaAt(gx - 1, gy) &&
@@ -827,6 +939,7 @@ export function planetCoastalNetwork(base, civ, isOcean) {
 
   // 5. Assign exact intersection mode ('T', 'compactT', 'corner', or 'boulevard') to every termination
   for (const T of terms) {
+    if (T.mode === 'detour') continue;
     const hasPos = links.some((l) => l.A === T);
     const hasNeg = links.some((l) => l.B === T);
     const rSign = T.r[0] + T.r[1];
@@ -913,12 +1026,9 @@ export function planetCoastalNetwork(base, civ, isOcean) {
       rawParkways.push(pwA, pwB);
       sCurves.push({
         id: `scurve:${cAxis}:${l.posA}:${l.cA}`,
-        cAxis,
+        dirA: cAxis === 'ew' ? DIRS.E : DIRS.S,
+        dirB: cAxis === 'ew' ? DIRS.E : DIRS.S,
         level,
-        v0: l.v0,
-        v1: l.v1,
-        cA: l.cA,
-        cB: l.cB,
         samples: l.samples,
         pwA,
         pwB,
@@ -928,6 +1038,40 @@ export function planetCoastalNetwork(base, civ, isOcean) {
         },
       });
     }
+  }
+
+  // A detour's straight pieces are parkways and its curves bend from one onto the next, or onto the highway's own line
+  for (const { from, to, pieces } of detours) {
+    const parts = pieces.map(({ kind, u, samples }) => {
+      if (kind === 'curve') return null;
+      const cAxis = axisOf(u);
+      const [a, b] = [samples[0], samples.at(-1)].map((p) => (cAxis === 'ns' ? p.gy : p.gx));
+      const pw = {
+        cAxis,
+        level: LEVEL[from.axis],
+        centreGlobal: cAxis === 'ns' ? samples[0].gx : samples[0].gy,
+        gMin: Math.min(a, b),
+        gMax: Math.max(a, b),
+        terms: [],
+      };
+      rawParkways.push(pw);
+      return pw;
+    });
+    pieces.forEach(({ kind, u, v, samples }, i) => {
+      if (kind !== 'curve') return;
+      sCurves.push({
+        id: `detour:${from.id}:${i}`,
+        dirA: u,
+        dirB: v,
+        level: LEVEL[from.axis],
+        samples,
+        pwA: parts[i - 1] ?? null,
+        pwB: parts[i + 1] ?? null,
+        stemA: i === 0 ? from : null,
+        stemB: i === pieces.length - 1 ? to : null,
+        nodeGlobal: samples[Math.floor(samples.length / 2)],
+      });
+    });
   }
 
   // Merge adjacent co-linear straight Coastal Parkway pieces so through-lanes run unbroken across T-interchanges
@@ -958,8 +1102,8 @@ export function planetCoastalNetwork(base, civ, isOcean) {
     for (const t of pw.terms) t.parkwayRoadId = pw.roadId;
   });
   for (const sc of sCurves) {
-    sc.roadIdA = (sc.pwA.mergedInto ?? sc.pwA).roadId;
-    sc.roadIdB = (sc.pwB.mergedInto ?? sc.pwB).roadId;
+    sc.roadIdA = (sc.pwA?.mergedInto ?? sc.pwA)?.roadId;
+    sc.roadIdB = (sc.pwB?.mergedInto ?? sc.pwB)?.roadId;
   }
 
   const hasSeaInBox = (gx0, gy0, rows) => {
@@ -972,9 +1116,15 @@ export function planetCoastalNetwork(base, civ, isOcean) {
     return false;
   };
 
-  const net = { stems, terms, parkways, sCurves, isSeaAt, hasSeaInBox };
+  const net = { stems, terms, parkways, sCurves, detours, isSeaAt, hasSeaInBox };
   coastalNetworkCache.set(cacheKey, net);
   return net;
+}
+
+// A planned curve's points in a street's tiles, whichever copy round the globe is nearest.
+function curveInStreet(sc, frame) {
+  const shift = wrapShiftX(sc.nodeGlobal.gx, frame);
+  return sc.samples.map((p) => ({ ...p, x: p.gx + shift - frame.gx0, y: p.gy - frame.gy0 }));
 }
 
 function getCoastalNetForGrid(g, frame, rows, civ, look = null) {
@@ -1407,11 +1557,7 @@ export function interchangeLand(g, seed, look, civ = 1) {
       }
     }
     for (const sc of net.sCurves) {
-      const shift = sc.cAxis === 'ew' ? wrapShiftX((sc.v0 + sc.v1) / 2, frame) : 0;
-      const pts = sc.samples.map((p) => ({
-        x: sc.cAxis === 'ew' ? p.gx + shift - frame.gx0 : localXOf(p.gx, frame),
-        y: p.gy - frame.gy0,
-      }));
+      const pts = curveInStreet(sc, frame);
       const overlaps = pts.some((p) => p.x >= -5 && p.x <= W + 5 && p.y >= -5 && p.y <= rows + 5);
       if (!overlaps) continue;
       for (let i = 1; i < pts.length; i++) {
@@ -1425,7 +1571,7 @@ export function interchangeLand(g, seed, look, civ = 1) {
       }
     }
     for (const T of net.terms) {
-      if (T.stem.grounded || T.noRoom) continue;
+      if (T.stem.grounded || T.noRoom || T.mode === 'detour') continue;
       const Ox = localXOf(T.Ox, frame);
       const Oy = T.Oy - frame.gy0;
       if (Ox < -NODE_REACH || Ox > W + NODE_REACH || Oy < -NODE_REACH || Oy > rows + NODE_REACH) continue;
@@ -2136,19 +2282,8 @@ export function streetHighways(g, seed, civ) {
 
     // 3. Project 4-lane curved Coastal Parkway S-bends connecting diagonally offset coastal stems
     for (const sc of net.sCurves) {
-      const ew = sc.cAxis === 'ew';
-      const shift = ew ? wrapShiftX((sc.v0 + sc.v1) / 2, frame) : 0;
-      const node = {
-        x: ew ? sc.nodeGlobal.gx + shift - frame.gx0 : localXOf(sc.nodeGlobal.gx, frame),
-        y: sc.nodeGlobal.gy - frame.gy0,
-      };
-      const localSamples = sc.samples.map((p) => ({
-        x: ew ? p.gx + shift - frame.gx0 : localXOf(p.gx, frame),
-        y: p.gy - frame.gy0,
-        h: p.h,
-        rx: p.rx,
-        ry: p.ry,
-      }));
+      const node = { x: localXOf(sc.nodeGlobal.gx, frame), y: sc.nodeGlobal.gy - frame.gy0 };
+      const localSamples = curveInStreet(sc, frame);
       const inRange = localSamples.some(
         (p) => p.x >= -DRAWN_PAST && p.x <= W + DRAWN_PAST && p.y >= -DRAWN_PAST && p.y <= rows + DRAWN_PAST,
       );
@@ -2157,11 +2292,13 @@ export function streetHighways(g, seed, civ) {
       coastalNodes.push(node);
       coastalCurves.push({ id: sc.id, pts: localSamples, level: sc.level, coastalNode: node });
 
-      const posDir = ew ? DIRS.E : DIRS.S;
-      const negDir = ew ? DIRS.W : DIRS.N;
-      for (const [dirVec, signSide, roadFrom, roadTo, tag] of [
-        [posDir, 1, sc.roadIdA, sc.roadIdB, 'pos'],
-        [negDir, -1, sc.roadIdB, sc.roadIdA, 'neg'],
+      // the road at each end: a parkway, or the highway's own where a detour leaves or rejoins it
+      const roadA = sc.stemA ? stemRoadMap.get(sc.stemA) : sc.roadIdA;
+      const roadB = sc.stemB ? stemRoadMap.get(sc.stemB) : sc.roadIdB;
+      const turned = ([dx, dy]) => [-dx, -dy];
+      for (const [dirIn, dirOut, signSide, roadFrom, roadTo, tag] of [
+        [sc.dirA, sc.dirB, 1, roadA, roadB, 'pos'],
+        [turned(sc.dirB), turned(sc.dirA), -1, roadB, roadA, 'neg'],
       ]) {
         const ordered = signSide > 0 ? localSamples : [...localSamples].reverse();
         for (const which of ['inner', 'outer']) {
@@ -2172,13 +2309,13 @@ export function streetHighways(g, seed, civ) {
             h: p.h,
           }));
           const sRamp = makePath(`${sc.id}:${tag}:${which}`, 'main', lanePts, {
-            dir: dirVec,
+            dir: dirIn,
             part: 'parkwayCurve',
             inCoastalCurve: true,
             coastalNode: node,
           });
           const fromLane = lanes.find(
-            (l) => l.road === roadFrom && nameOf(l.dir) === nameOf(dirVec) && l.which === which,
+            (l) => l.road === roadFrom && nameOf(l.dir) === nameOf(dirIn) && l.which === which,
           );
           if (
             fromLane &&
@@ -2187,7 +2324,7 @@ export function streetHighways(g, seed, civ) {
             fromLane.next = [sRamp];
           }
           const toLane = lanes.find(
-            (l) => l.road === roadTo && nameOf(l.dir) === nameOf(dirVec) && l.which === which,
+            (l) => l.road === roadTo && nameOf(l.dir) === nameOf(dirOut) && l.which === which,
           );
           if (
             toLane &&
@@ -2202,7 +2339,7 @@ export function streetHighways(g, seed, civ) {
 
     // 4. Project coastal intersection nodes (T-interchanges, 90° corner curves, and boulevard transitions)
     for (const T of net.terms) {
-      if (T.stem.grounded || T.noRoom) continue;
+      if (T.stem.grounded || T.noRoom || T.mode === 'detour') continue;
       const Ox = localXOf(T.Ox, frame);
       const Oy = T.Oy - frame.gy0;
       if (Ox < -NODE_REACH || Ox > W + NODE_REACH || Oy < -NODE_REACH || Oy > rows + NODE_REACH) continue;
@@ -2663,6 +2800,20 @@ export function highwayBoxes(
             : roadKind(frame.gx0 + j, frame.gy0 + road, cityBase(frame))?.dir;
         if ([k - 1, k, k + 1].some((j) => kindAt(j) === 'junction')) continue;
       }
+
+      // no pier through a deck that passes underneath
+      const [pierX, pierY] = ns ? [centre, mid] : [mid, centre];
+      const passesOver = (d) => {
+        if (d.level >= level) return false;
+        const [u, v] = d.ns ? [pierY, pierX] : [pierX, pierY];
+        const reach = MAIN_HALF.zone + MAIN_HALF.plain + 0.5; // its half width and the portal's
+        return (
+          u >= d.kStart - 1 &&
+          u <= d.kEnd + 1 &&
+          Math.abs(v - d.centre) <= (d.ns === ns ? reach : MAIN_HALF.zone + 0.5)
+        );
+      };
+      if (mainDecks.some(passesOver)) continue;
 
       const hNegMid = sideHalfAt(mid, -1);
       const hPosMid = sideHalfAt(mid, 1);

@@ -150,8 +150,12 @@ function addHighways(add, { g, seed }, built) {
       1,
       'motorway elevated road deck',
     );
+  for (const curve of hw.coastalCurves) {
+    const middle = curve.pts[Math.floor(curve.pts.length / 2)];
+    if (inMap(middle)) add('Highway bend', middle, 1, 'detour parkway curve elevated road deck');
+  }
   for (const r of hw.ramps)
-    if (inMap(r.pts[0])) add('Highway ramp', r.pts[0], 1, 'interchange flyover helix');
+    if (r.kind === 'ramp' && inMap(r.pts[0])) add('Highway ramp', r.pts[0], 1, 'interchange flyover helix');
   if (hw.crossings.length)
     for (const s of highwayBoxes(hw, g, seed, GROUND).signs)
       if (inMap({ x: s.x, y: s.z }))

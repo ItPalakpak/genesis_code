@@ -12,6 +12,7 @@ import { getPlanetSea } from './coastalLine.js';
 import { ELEVATED_AT, ELEVATED_EVERY } from './subway.js';
 import { LEVELS } from './elevated.js';
 import { LEVEL, DECK, HIGHWAY_FROM, planetCoastalNetwork } from './highways.js';
+import { TURN_R } from './highwayDetours.js';
 import { MAIN_HALF } from './interchange.js';
 import { planetType } from './planetTypes.js';
 import { airportColourAt, hasAirports } from './airports.js';
@@ -199,13 +200,34 @@ function beam(c, a, b, axis, kind) {
 }
 
 // The planet's highways (game/highways.js coastal network: where each highway runs, coast to coast) through the far
-// streets, as decks on pylons at their own levels.
+// streets, as decks on pylons at their own levels, with their detours round mountains (each side run on to the corner).
 function farHighways(frame, civ, streets) {
   const isOcean = planetType(frame.base.replace(/@[^/:]+/g, '')) === 'ocean';
-  const { stems } = planetCoastalNetwork(frame.base, civ, isOcean);
+  const { stems, detours } = planetCoastalNetwork(frame.base, civ, isOcean);
+  const runs = stems.map((s) => ({
+    axis: s.axis,
+    centreGlobal: s.centreGlobal,
+    fullRing: s.fullRing,
+    gStart: s.startTerm?.mode === 'detour' ? s.stemStart - TURN_R : s.gStart,
+    gEnd: s.endTerm?.mode === 'detour' ? s.stemEnd + TURN_R : s.gEnd,
+    level: LEVEL[s.axis],
+  }));
+  for (const d of detours)
+    for (const { kind, u, samples } of d.pieces) {
+      if (kind === 'curve') continue;
+      const ns = u[0] === 0;
+      const ends = [samples[0], samples.at(-1)].map((p) => (ns ? p.gy : p.gx));
+      runs.push({
+        axis: ns ? 'ns' : 'ew',
+        centreGlobal: ns ? samples[0].gx : samples[0].gy,
+        gStart: Math.min(...ends) - TURN_R,
+        gEnd: Math.max(...ends) + TURN_R,
+        level: LEVEL[d.from.axis],
+      });
+    }
   const out = [];
-  const deck = (axis, centre, a, b) => {
-    const top = GROUND + LEVEL[axis];
+  const deck = (axis, centre, a, b, level) => {
+    const top = GROUND + level;
     const box = (u, y, lu, h, lv, kind, c) =>
       axis === 'ns'
         ? { x: centre, z: u, y, w: lv, h, d: lu, kind, c }
@@ -218,14 +240,14 @@ function farHighways(frame, civ, streets) {
     const gxs = frame.gx0 + dx * W,
       gys = frame.gy0 + dy * H;
     if (gys < 0 || gys >= H * H) continue;
-    for (const s of stems) {
+    for (const s of runs) {
       if (s.axis === 'ns') {
         const local = mod(s.centreGlobal - gxs, frame.wrap); // across this street, whichever copy round the globe
         if (local >= W) continue;
         const a = Math.max(gys, s.gStart),
           b = Math.min(gys + H, s.gEnd);
         if (b - a < 0.5) continue;
-        deck('ns', dx * W + local, a - frame.gy0, b - frame.gy0);
+        deck('ns', dx * W + local, a - frame.gy0, b - frame.gy0, s.level);
       } else {
         const centre = s.centreGlobal - frame.gy0;
         if (s.centreGlobal < gys || s.centreGlobal >= gys + H) continue;
@@ -236,7 +258,7 @@ function farHighways(frame, civ, streets) {
         for (const [s0, s1] of spans) {
           const a = Math.max(gxs, s0),
             b = Math.min(gxs + W, s1);
-          if (b - a >= 0.5) deck('ew', centre, a - frame.gx0, b - frame.gx0);
+          if (b - a >= 0.5) deck('ew', centre, a - frame.gx0, b - frame.gx0, s.level);
         }
       }
     }

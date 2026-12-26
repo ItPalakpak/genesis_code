@@ -20,18 +20,10 @@ foot, or a **cable car** follows the terrain from one side to the other, with pr
 
 ## Phases (one session each)
 1. **Done 2026-12-27:** route planner, trails and roads follow it (`src/game/mountainRoutes.js`, save v24, ADR [[0017-g-code-mountain-roads]]).
-2. **Highways** detour round the foot instead of ending there.
+2. **Done 2026-12-27:** highways detour round the foot instead of ending there (`src/game/highwayDetours.js`, save v25). About 1 in 5 mountain
+   gaps has no way round (another highway's end, the sea or a pole in the way) and still ends in a ramp down.
 3. **Cable car:** stations at both ends and stops on the way, towers on the ground, a cable that follows the slope; then moving
    cabins, the 2D map, search (`partSteps`) and walking round the towers (`makeSolids`).
-
-## Prompt for phase 2
-```
-In 01-Projects/g_code, build phase 2 of MOUNTAIN-ROADS.md: highways go round the foot of a mountain instead of ending there.
-Read CLAUDE.md (Highways, Street elevation, Mountain roads) and src/game/mountainRoutes.js first. Highways treat mountains as sea in
-planetCoastalNetwork (src/game/highways.js, isMountainAt); see how the coastal parkway curves already go round coasts and reuse
-that. Ramps, neighbouring streets' networks and traffic must still line up. Tests first, before/after screenshots, one commit.
-Stop after this phase.
-```
 
 ## Prompt for phase 3
 ```

@@ -487,7 +487,8 @@ describe('all 4 spiral supporting pillars and coastal highway curves / T-interch
         const dressed = dressStreet(gen(0, key), key, look, sea);
         const land = interchangeLand(dressed, key, look, 1);
         const hw = streetHighways(land, key, 1);
-        const coastalRamps = hw.ramps.filter((r) => !r.crossing);
+        // ramps down to the roads or onto the shore road, not a detour's or parkway's through curves
+        const coastalRamps = hw.ramps.filter((r) => !r.crossing && r.kind === 'ramp');
         if (!coastalRamps.length) continue;
 
         coastalHighwayCount++;
