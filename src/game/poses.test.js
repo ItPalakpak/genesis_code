@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { poseFor } from './poses.js';
+import { poseFor, flatShift } from './poses.js';
 
 describe('poses', () => {
   it('stands still when idle and doing nothing in particular', () => {
@@ -12,14 +12,16 @@ describe('poses', () => {
     });
   });
 
-  it('walks down into the water upright, sinking to the waist, before leaning into a swim', () => {
+  it('walks to the edge and steps down into the water upright, sinking to the waist, before leaning into a swim', () => {
     const into = (k) => poseFor({ motion: 'wadeIn', k });
     expect(into(0).pitch).toBeCloseTo(0, 10);
     expect(into(0).drop).toBeCloseTo(0, 10);
-    expect(into(0.3).pitch).toBe(0); // still walking down, upright
-    expect(into(0.3).drop).toBeLessThan(0); // the water rising up the legs
-    expect(into(0.3).drop).toBeGreaterThan(into(0.6).drop);
-    expect(into(0.8).pitch).toBeGreaterThan(0); // now leaning into the swim
+    expect(into(0.5).pitch).toBe(0); // still on the bank, upright
+    expect(into(0.5).drop).toBeCloseTo(0, 10); // not sinking into it
+    expect(into(0.7).pitch).toBe(0); // past the edge, stepping down
+    expect(into(0.7).drop).toBeLessThan(0); // the water rising up the legs
+    expect(into(0.7).drop).toBeGreaterThan(into(0.75).drop);
+    expect(into(0.85).pitch).toBeGreaterThan(0); // now leaning into the swim
     expect(into(1).pitch).toBeCloseTo(poseFor({ motion: 'swim' }).pitch, 5);
     expect(into(1).drop).toBeCloseTo(poseFor({ motion: 'swim' }).drop, 5);
   });
@@ -27,10 +29,17 @@ describe('poses', () => {
   it('comes out of a swim by standing up first, then walking up out of the water', () => {
     const out = (k) => poseFor({ motion: 'climbOut', k });
     expect(out(0).pitch).toBeCloseTo(poseFor({ motion: 'swim' }).pitch, 5);
-    expect(out(0.35).pitch).toBeCloseTo(0, 5); // standing in the shallows
-    expect(out(0.6).pitch).toBe(0);
-    expect(out(0.6).drop).toBeGreaterThan(out(0.35).drop); // rising out of the water
+    expect(out(0.12).pitch).toBeCloseTo(0, 5); // standing in the shallows
+    expect(out(0.3).pitch).toBe(0);
+    expect(out(0.3).drop).toBeGreaterThan(out(0.12).drop); // rising out of the water
+    expect(out(0.37).drop).toBeCloseTo(0, 10); // out of it before crossing the bank's edge
     expect(out(1).drop).toBeCloseTo(0, 10);
+  });
+
+  it('keeps a swimmer lying over the spot instead of reaching a body length ahead of it', () => {
+    expect(flatShift(poseFor({ motion: 'swim' }).pitch)).toBeCloseTo(-0.75, 5); // half a figure back
+    expect(flatShift(0)).toBeCloseTo(0, 10);
+    expect(flatShift(poseFor({ motion: 'run', walk: 1 }).pitch)).toBeCloseTo(0, 10); // a runner's lean stays put
   });
 
   it('looks down at the water before going in, and shakes off after coming out', () => {

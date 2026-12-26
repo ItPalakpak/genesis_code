@@ -3,9 +3,11 @@ import { obstacles, clearSpot, standingAt } from './obstacles.js';
 import { stepRise, CLIFF } from './paths.js';
 import { checkCustom, decorate, MAX_CUSTOM } from './custom.js';
 import { state, hero, currentView, characterAt, factionName, fullName, tell, tileTaken } from './state.js';
-import { fight, pick, clamp } from './sim.js';
+import { fight, pick, clamp, stepTo, takePlaces } from './sim.js';
+import { solidsOf } from './solids.js';
+import { stepMotion } from './behaviour.js';
 import * as realms from './realms.js';
-import { PACE, startStep } from './motion.js';
+import { PACE } from './motion.js';
 import { civLevel, civLabel, civAbout } from './civilization.js';
 import { oceanTileMode } from './planetTypes.js';
 
@@ -19,6 +21,7 @@ export function enter(x, y) {
   hero.x = spot.x;
   hero.y = spot.y;
   hero.step = null; // arriving in a new realm is a jump, not a walk
+  takePlaces();
   state.controlled = hero;
   state.selected = null;
   state.picked = null;
@@ -96,7 +99,13 @@ export function move(dx, dy) {
     return state.view.g[y * W + x].private ? PRIVATE_NOTE : undefined;
   if (c.act?.kind !== 'fly' && Math.abs(stepRise(state.view, c.y * W + c.x, y * W + x)) >= CLIFF) return; // a cliff
   if (tileTaken(c, x, y)) return; // someone, or a car, is already there
-  if (x !== c.x || y !== c.y) startStep(c, x, y, state.frame, PACE.player);
+  if (x === c.x && y === c.y) return;
+  const { g, L } = state.view;
+  const [from, to] = [c.y * W + c.x, y * W + x];
+  const flies = c.act?.kind === 'fly';
+  const solids = flies ? null : solidsOf(state.view);
+  if (solids && !solids.route(from, to)) return; // a railing, a fence or a wall is between
+  stepTo(c, x, y, PACE.player, L === 0 ? stepMotion(c, g[from], g[to], flies ? 'fly' : 'walk') : 'walk');
 }
 
 // Clicking a tile selects the character on it; clicking empty ground sends a trusting selected NPC there.

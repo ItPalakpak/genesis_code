@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { PACE, startStep, stepDone, stepPosition } from './motion.js';
+import { PACE, startStep, stepDone, stepPosition, stepHeight } from './motion.js';
 
 describe('steps', () => {
   it('moves the character to the new tile now and remembers where the step began', () => {
@@ -24,6 +24,29 @@ describe('steps', () => {
     startStep(c, 1, 0, 0, PACE.walk);
     expect(stepDone(c, 1)).toBe(false);
     expect(stepDone(c, 2)).toBe(true);
+  });
+
+  it('follows the path it is given round things, and stands on its spot when there', () => {
+    const c = { x: 3, y: 4 };
+    const path = [
+      [3.5, 4.5],
+      [4, 4.8],
+      [4.5, 4.5],
+    ];
+    startStep(c, 4, 4, 0, 2, 'walk', { path });
+    expect(stepPosition(c, 1).x).toBeCloseTo(3.5, 5);
+    expect(stepPosition(c, 1).y).toBeCloseTo(4.3, 5); // bent out of the straight line
+    const resting = { x: 4, y: 4, spot: [4.7, 4.5] };
+    expect(stepPosition(resting, 9).x).toBeCloseTo(4.2, 5);
+  });
+
+  it('climbs a bank before its edge and drops after it, and walks a slope evenly', () => {
+    const step = { edge: [0.37, 0.63] };
+    expect(stepHeight(step, 0, 1, 2)).toBe(1);
+    expect(stepHeight(step, 0.37, 1, 2)).toBeCloseTo(2, 5); // up before the body reaches the bank
+    expect(stepHeight(step, 0.63, 2, 1)).toBeCloseTo(2, 5); // still up while any of it is over the bank
+    expect(stepHeight(step, 1, 2, 1)).toBeCloseTo(1, 5);
+    expect(stepHeight({}, 0.5, 1, 2)).toBe(1.5);
   });
 
   it('walks slower than it runs, at the real scale', () => {

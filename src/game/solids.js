@@ -1,0 +1,432 @@
+// Everything solid on a street at people's height, in one list made from the same boxes the 3D street draws: walls,
+// plants, crops, lamps, benches, railings, fences, kerbs, station buildings, pylons, piers. From it come the place
+// where someone stands on a tile (`spot`: beside a lamp, not in it), the way they take from one tile to the next
+// (`route`, or null when a fence or wall is between) and how high a flyer must be to pass over (`skyAt`).
+// Units: map tiles across (tile (x, y) spans x…x+1), blocks up from the bottom of the ground.
+import { W, NAMES } from './world.js';
+import {
+  GROUND,
+  GIANT_CUBE,
+  WALK_THROUGH,
+  giantVoxels,
+  plantLook,
+  plantVoxels,
+  streetHeight,
+  streetPlants,
+} from './space.js';
+import { streetStructures, parkFeatures, featureCubes } from './structures.js';
+import { fieldBoxes } from './fields.js';
+import { streetRoads } from './roads.js';
+import { parkingBoxes } from './parking.js';
+import { airportBoxes } from './airports.js';
+import { portBoxes } from './ports.js';
+import { streetSubway, subwayBoxes } from './subway.js';
+import { elevatedLines, elevatedBoxes, stationBuildingBoxes, stationFootprints } from './elevated.js';
+import { streetHighways, highwayBoxes } from './highways.js';
+import { levelLots, roadHeightAt, streetLift, streetRoadLift } from './mountains.js';
+import { BARK } from './pixelPatterns.js';
+import { civLevel } from './civilization.js';
+import { state } from './state.js';
+
+export const BODY = { half: 0.13, tall: 0.58 }; // a street figure seen from above, and its height
+const STEP_UP = 0.13; // anything this low (kerbs, paint) is walked over, not round
+const ROOMY = BODY.half + 0.02; // room kept when choosing a place or a way, so nobody grazes what they pass
+const REACH_UP = 2; // blocks above the ground that people can touch
+const PLANT_CUBE = 1 / 3; // as the 3D street draws them
+const SAMPLE = 0.04; // tiles between the places checked along a way (twice the room kept: nothing thin slips between)
+const CLIMB_RATE = 4; // blocks a flyer rises or sinks per tile on its way over something tall
+const HARD_PLANT_PARTS = new Set(['trunk', 'cactus']); // leaves and stalks give way when there is no other way
+const OFFSETS = [-0.36, -0.27, -0.18, -0.09, 0, 0.09, 0.18, 0.27, 0.36];
+const SPOTS = OFFSETS.flatMap((dx) => OFFSETS.map((dy) => [dx, dy])).sort(
+  (a, b) => Math.hypot(...a) - Math.hypot(...b),
+);
+const cache = new WeakMap(); // street map → its solids
+
+// The plants that really grow on a street, and the tiles they take: not on `closed` tiles (dug out for a subway
+// station, under a station building) nor where the ground is kept clear.
+export function grownPlants(view, look, closed) {
+  const taken = new Set(closed);
+  const plants = streetPlants(view.g, view.seed, look).filter((plant) => {
+    const i = plant.y * W + plant.x;
+    const cell = view.g[i];
+    if (closed.has(i) || cell?.noPlant || (cell?.noTree && !WALK_THROUGH.has(plant.kind))) return false;
+    const foot = plant.foot ?? 0;
+    for (let dy = -foot; dy <= foot; dy++)
+      for (let dx = -foot; dx <= foot; dx++) taken.add((plant.y + dy) * W + plant.x + dx);
+    return true;
+  });
+  return { plants, taken };
+}
+// How far a plant, lamp or bench on tile (x, y) stands back from the roads beside it, as [dx, dz], so the pavement
+// along the kerb stays free to walk on.
+const SET_BACK = 0.24;
+export function setBack(g, x, y) {
+  const road = (dx, dy) => {
+    const [nx, ny] = [x + dx, y + dy];
+    return nx >= 0 && ny >= 0 && nx < W && ny < g.length / W && g[ny * W + nx].n === NAMES.road ? 1 : 0;
+  };
+  return [(road(-1, 0) - road(1, 0)) * SET_BACK, (road(0, -1) - road(0, 1)) * SET_BACK];
+}
+// The size of a plant's cubes; flowers and grasses beside a road grow half as wide, off its pavement.
+export const plantCube = (plant, seed, g) => {
+  if (plant.giant) return GIANT_CUBE;
+  const narrow = WALK_THROUGH.has(plant.kind) && setBack(g, plant.x, plant.y).some(Boolean);
+  return PLANT_CUBE * plantLook(plant.kind, seed).scale * (plant.size ?? 1) * (narrow ? 0.5 : 1);
+};
+
+// The solids of the street on screen; null on other layers and bare maps (nothing is in the way there).
+export const solidsOf = (view) => {
+  if (view.L !== 0 || !view.look) return null;
+  if (cache.has(view.g)) return cache.get(view.g);
+  if (view !== state.view) return null; // its civilization, and so what is built there, is not known here
+  return streetSolids(view, civLevel(state.root, state.path, state.realms));
+};
+export const solidsOnMap = (g) => (state.view?.g === g ? solidsOf(state.view) : null);
+
+export function streetSolids(view, civ) {
+  if (!cache.has(view.g)) cache.set(view.g, makeSolids(view, civ));
+  return cache.get(view.g);
+}
+
+function makeSolids(view, civ) {
+  const { g, seed, look } = view;
+  const rows = g.length / W;
+  const inside = (x, y) => x >= 0 && y >= 0 && x < W && y < rows;
+  const { structures, tops } = streetStructures(g, seed, civ);
+  const lift = levelLots(
+    streetLift(seed, rows),
+    structures.map((s) => s.rect),
+  );
+  const ramp = streetRoadLift(seed, rows) ? roadHeightAt(seed) : null; // roads that climb do it smoothly
+  const isRoad = (i) => g[i].n === NAMES.road;
+  const isBuilding = (i) => g[i].n === NAMES.bld;
+  const groundOf = g.map((cell, i) => {
+    const x = i % W,
+      y = (i - x) / W;
+    if (ramp && isRoad(i)) return GROUND + ramp(x + 0.5, y + 0.5);
+    return (isBuilding(i) ? GROUND : streetHeight(cell, x, y, seed)) + (lift?.[i] ?? 0);
+  });
+  const standing = (i) => groundOf[i] + (isBuilding(i) ? (tops.get(i) ?? 0) : 0);
+
+  const solid = Array.from(g, () => []); // per tile: what a body in it could touch
+  const low = Array.from(g, () => []); // per tile: kerbs and paint, which lift the feet
+  const covers = Array.from(g, () => []); // per tile: roofs, decks and beams overhead
+  const roof = Float32Array.from(g, (_, i) => standing(i)); // the top of the highest thing over each tile
+  // Adds a box { x, y, z, w, h, d, yaw?, pitch? }, y its bottom from the bottom of the ground.
+  const add = (b, soft = false) => {
+    const [cos, sin] = [Math.cos(b.yaw ?? 0), Math.sin(b.yaw ?? 0)];
+    const tilt = Math.tan(b.pitch ?? 0);
+    const box = { x: b.x, z: b.z, cos, sin, hw: b.w / 2, hd: b.d / 2, y0: b.y, y1: b.y + b.h, tilt, soft };
+    const rx = Math.abs(cos) * box.hw + Math.abs(sin) * box.hd,
+      rz = Math.abs(sin) * box.hw + Math.abs(cos) * box.hd;
+    const [low0, high] = [box.y0 - Math.abs(tilt) * box.hw, box.y1 + Math.abs(tilt) * box.hw];
+    for (let y = Math.floor(b.z - rz - ROOMY); y <= Math.floor(b.z + rz + ROOMY); y++)
+      for (let x = Math.floor(b.x - rx - ROOMY); x <= Math.floor(b.x + rx + ROOMY); x++) {
+        if (!inside(x, y)) continue;
+        const i = y * W + x;
+        const over = b.x + rx > x && b.x - rx < x + 1 && b.z + rz > y && b.z - rz < y + 1;
+        if (over) roof[i] = Math.max(roof[i], high);
+        if (high <= groundOf[i] + STEP_UP) {
+          if (high > groundOf[i]) low[i].push(box);
+        } else if (low0 < groundOf[i] + REACH_UP) solid[i].push(box);
+        if (high > groundOf[i] + REACH_UP) covers[i].push(box);
+      }
+  };
+  // …one whose bottom is measured from the street's ground, which rises with the tile it is on
+  const onGround = (b, soft) => {
+    const [x, y] = [Math.floor(b.x), Math.floor(b.z)];
+    const i = y * W + x;
+    const rise = !inside(x, y) ? 0 : ramp && isRoad(i) ? ramp(b.x, b.z) : (lift?.[i] ?? 0);
+    add({ ...b, y: GROUND + rise + b.y }, soft);
+  };
+  const cube = (c, base) => add({ x: c.x, z: c.z, y: base + c.y, w: c.s, h: c.s, d: c.s });
+
+  for (const { cubes, rect } of structures)
+    for (const c of cubes) cube(c, GROUND + (lift?.[rect.y * W + rect.x] ?? 0));
+  for (const b of [
+    ...streetRoads(g, seed).boxes,
+    ...parkingBoxes(g, seed),
+    ...airportBoxes(seed, civ, rows),
+    ...portBoxes(seed, civ, rows),
+  ])
+    onGround(b);
+  const subway = streetSubway(g, seed, civ);
+  const lines = elevatedLines(g, seed, civ);
+  const highways = streetHighways(g, seed, civ);
+  for (const b of [
+    ...(subway.lines.length ? subwayBoxes(subway, GROUND) : []),
+    ...elevatedBoxes(lines, GROUND),
+    ...stationBuildingBoxes(lines, GROUND),
+    ...(highways.lanes.length || highways.ramps.length ? highwayBoxes(highways, g, seed, GROUND).boxes : []),
+  ])
+    add(b);
+
+  const closed = new Set([...subway.openings, ...stationFootprints(g, seed, civ).keys()]);
+  const { plants, taken } = grownPlants(view, look, closed);
+  for (const plant of plants) {
+    const key = `${seed}:${plant.x},${plant.y}`;
+    const s = plantCube(plant, key, g);
+    const [backX, backZ] = setBack(g, plant.x, plant.y);
+    for (const c of plant.giant ? giantVoxels(plant.kind, key) : plantVoxels(plant.kind, key))
+      onGroundOf(
+        plant,
+        { x: backX + c.x * s, z: backZ + c.z * s, y: c.y * s, w: s, h: s, d: s },
+        softPart(plant, c.part),
+      );
+  }
+  // …a box placed from the middle of a plant's own tile, at that tile's height
+  function onGroundOf({ x, y }, b, soft) {
+    add({ ...b, x: x + 0.5 + b.x, z: y + 0.5 + b.z, y: groundOf[y * W + x] + b.y }, soft);
+  }
+  for (const f of parkFeatures(g, seed, taken)) {
+    const [backX, backZ] = setBack(g, f.x, f.y);
+    for (const c of featureCubes(f)) cube({ ...c, x: c.x + backX, z: c.z + backZ }, groundOf[f.y * W + f.x]);
+  }
+  g.forEach((cell, i) => {
+    if (!cell.crop) return;
+    const x = i % W,
+      y = (i - x) / W;
+    for (const b of fieldBoxes(cell.crop, `${seed}:${x},${y}`)) {
+      const [u, v, w, d] = cell.cropDir === 'x' ? [b.u, b.v, b.wu, b.wv] : [b.v, b.u, b.wv, b.wu];
+      onGroundOf({ x, y }, { x: u - 0.5, z: v - 0.5, y: b.y, w, d, h: b.h }, b.mat !== BARK);
+    }
+  });
+
+  const planted = solid.map((boxes, i) =>
+    boxes.some((b) => b.soft && Math.floor(b.z) * W + Math.floor(b.x) === i),
+  );
+
+  // Whether a body at (x, z) from height y0 to y1 touches something; `hardOnly` lets leaves and crops give way.
+  function touches(x, z, y0, y1, hardOnly = false, half = BODY.half) {
+    const [tx, ty] = [Math.floor(x), Math.floor(z)];
+    if (!inside(tx, ty)) return false;
+    return solid[ty * W + tx].some((b) => {
+      if (hardOnly && b.soft) return false;
+      const along = across(b, x, z, half);
+      if (along === null) return false;
+      const rise = b.tilt * along;
+      return b.y0 + rise < y1 && b.y1 + rise > y0 + STEP_UP;
+    });
+  }
+
+  // Where someone stands on tile i, as [x, z]: its middle, or the clear place nearest to it; null when something
+  // solid fills the tile. On a building it is the middle of the roof.
+  const spots = new Map();
+  function spot(i) {
+    if (!spots.has(i)) spots.set(i, findSpot(i));
+    return spots.get(i);
+  }
+  function findSpot(i) {
+    const mid = middle(i);
+    if (isBuilding(i)) return mid;
+    const y = groundOf[i];
+    for (const hardOnly of [false, true])
+      for (const [dx, dz] of SPOTS)
+        if (!touches(mid[0] + dx, mid[1] + dz, y, y + BODY.tall, hardOnly, ROOMY))
+          return [mid[0] + dx, mid[1] + dz];
+    return null;
+  }
+
+  // The way from tile i to the tile next to it, j: { path: [[x, z]…], edge } or null when something solid is in
+  // between. `edge` is only there when the ground steps up or down: the shares of the way at which the body first
+  // reaches the new tile and has wholly left the old one, so it climbs before the edge and drops after it.
+  const routes = new Map();
+  function route(i, j) {
+    const key = i * g.length + j;
+    if (!routes.has(key)) routes.set(key, findRoute(i, j));
+    return routes.get(key);
+  }
+  // Whether there is a way at all: the quick question, for looking routes up across the whole map.
+  const passable = new Map();
+  function canPass(i, j) {
+    const key = i * g.length + j;
+    if (!passable.has(key)) passable.set(key, findPassage(i, j));
+    return passable.get(key);
+  }
+  function findPassage(i, j) {
+    const [from, to] = [spot(i), spot(j)];
+    const isStraight =
+      from && to && !cutsCorner(i, j) && pointsAlong([from, to]).every(([x, z]) => isFree(x, z, i, j, true));
+    return isStraight || Boolean(route(i, j));
+  }
+  function findRoute(i, j) {
+    const from = spot(i),
+      to = spot(j);
+    if (!to) return null;
+    const straight = [from ?? middle(i), to];
+    if (!from) return withEdge(straight, i, j); // out of a tile nobody could have walked onto
+    const roof = isBuilding(i) || isBuilding(j);
+    if (!roof && cutsCorner(i, j)) return null;
+    const beside = [i, j, i + (j % W) - (i % W), j + (i % W) - (j % W)]; // both tiles, and the two a diagonal passes
+    if (beside.every((t) => !solid[t].length)) return withEdge(straight, i, j);
+    for (const hardOnly of [false, true]) {
+      const free = ([x, z]) => isFree(x, z, i, j, hardOnly);
+      const clear = (path) => pointsAlong(path).every(free);
+      const path =
+        [straight, ...bends(i, j).map((via) => [from, via, to])].find(clear) ??
+        wayRound(from, to, beside, free, clear);
+      if (path) return withEdge(path, i, j);
+    }
+    return roof ? withEdge(straight, i, j) : null; // up a wall there is always a way
+  }
+  // A diagonal step passes over the corner of the two tiles beside it: not when one of them stands higher.
+  function cutsCorner(i, j) {
+    const [dx, dy] = [(j % W) - (i % W), Math.floor(j / W) - Math.floor(i / W)];
+    if (!dx || !dy) return false;
+    const top = Math.max(groundOf[i], groundOf[j]) + STEP_UP;
+    return groundOf[i + dx] > top || groundOf[i + dy * W] > top;
+  }
+  const isFlat = (i, j) => Math.abs(standing(i) - standing(j)) <= STEP_UP || (isRoad(i) && isRoad(j));
+  // Whether a body at (x, z) on its way from tile i to tile j touches nothing. Where the ground steps up or down, on
+  // the lower ground it may be anywhere between the two heights: that is where it climbs or drops.
+  function isFree(x, z, i, j, hardOnly) {
+    if (!inside(Math.floor(x), Math.floor(z))) return false;
+    const at = Math.floor(z) * W + Math.floor(x);
+    if (at !== i && at !== j && isBuilding(at)) return false;
+    if (isBuilding(at)) return true; // over the roof
+    const [low0, high] = [Math.min(standing(i), standing(j)), Math.max(standing(i), standing(j))];
+    if (isFlat(i, j)) return !touches(x, z, low0, low0 + BODY.tall, hardOnly, ROOMY);
+    const climbing = standing(at) < high;
+    return !touches(x, z, climbing ? low0 : high, high + BODY.tall, hardOnly, ROOMY);
+  }
+  // `edge`: from where the body is first over higher ground, to where it last is.
+  function withEdge(path, i, j) {
+    if (Math.abs(standing(i) - standing(j)) < 0.02 || (isRoad(i) && isRoad(j))) return { path };
+    const lower = Math.min(standing(i), standing(j)) + 0.02;
+    const heightOf = (t) => (t === i || t === j ? standing(t) : groundOf[t]);
+    const points = pointsAlong(path);
+    const overHigher = ([x, z]) =>
+      [-ROOMY, ROOMY].some((dx) =>
+        [-ROOMY, ROOMY].some((dz) => {
+          const [tx, ty] = [Math.floor(x + dx), Math.floor(z + dz)];
+          return inside(tx, ty) && heightOf(ty * W + tx) > lower;
+        }),
+      );
+    const [reached, left] = [points.findIndex(overHigher) - 1, points.findLastIndex(overHigher) + 1];
+    return { path, edge: [points[Math.max(0, reached)][2], points[Math.min(points.length - 1, left)][2]] };
+  }
+
+  // The height a flyer keeps over tile i: above everything on it and round it, rising in good time.
+  const sky = flightFloor(roof, rows);
+
+  return {
+    spot,
+    route,
+    canPass,
+    // Whether flowers, grass or crops grow on tile i: walkable, but nicer to go round.
+    isPlanted: (i) => planted[i],
+    touches,
+    groundOf,
+    place: (i) => spot(i) ?? middle(i), // where to draw someone who is on tile i, whether or not there is room
+    skyAt: (i) => sky[i],
+    // Whether nothing hangs over someone standing on tile i, so they can take off and land there.
+    openSky(i) {
+      const at = spot(i);
+      return Boolean(at) && !covers[i].some((b) => across(b, at[0], at[1], BODY.half) !== null);
+    },
+    // How much a kerb or the like lifts the feet at (x, z).
+    kerbAt(x, z) {
+      const [tx, ty] = [Math.floor(x), Math.floor(z)];
+      if (!inside(tx, ty)) return 0;
+      const i = ty * W + tx;
+      if (isBuilding(i)) return 0; // up on the roof
+      return low[i].reduce(
+        (up, b) => (across(b, x, z, BODY.half) === null ? up : Math.max(up, b.y1 - groundOf[i])),
+        0,
+      );
+    },
+  };
+}
+
+const middle = (i) => [(i % W) + 0.5, Math.floor(i / W) + 0.5];
+// Leaves, flowers and grass bend out of the way if they must; trunks, bushes and cacti do not.
+const softPart = ({ kind }, part) =>
+  WALK_THROUGH.has(kind) || (kind !== 'bush' && !HARD_PLANT_PARTS.has(part));
+
+// How far along box b's length (x, z) lies, if a body `half` wide there overlaps it seen from above; else null.
+function across(b, x, z, half) {
+  const [dx, dz] = [x - b.x, z - b.z];
+  const along = dx * b.cos + dz * b.sin,
+    side = dz * b.cos - dx * b.sin;
+  return Math.abs(along) < b.hw + half && Math.abs(side) < b.hd + half ? along : null;
+}
+
+// Places to bend a straight step at, nearest the middle of the way first: along the edge the two tiles share, or, on a
+// diagonal, to either side of the corner they meet at.
+function bends(i, j) {
+  const [a, b] = [middle(i), middle(j)];
+  const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  const [dx, dz] = [Math.sign(b[0] - a[0]), Math.sign(b[1] - a[1])];
+  return OFFSETS.toSorted((p, q) => Math.abs(p) - Math.abs(q)).map((o) => [mid[0] - dz * o, mid[1] + dx * o]);
+}
+
+// A way from one point to another through the free places of a fine grid over `tiles`, pulled as straight as `clear`
+// allows; null when there is none.
+const GRID = 0.1;
+function wayRound(from, to, tiles, free, clear) {
+  const within = ([x, z]) => tiles.includes(Math.floor(z) * W + Math.floor(x));
+  const key = (a, b) => a * 1000 + b;
+  const halfway = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+  const seen = new Set([key(0, 0)]);
+  const queue = [{ a: 0, b: 0, at: from, before: null }];
+  for (const node of queue) {
+    if (Math.hypot(node.at[0] - to[0], node.at[1] - to[1]) <= GRID && free(halfway(node.at, to))) {
+      const points = [to];
+      for (let n = node; n; n = n.before) points.unshift(n.at);
+      return pulledStraight(points, clear);
+    }
+    for (let da = -1; da <= 1; da++)
+      for (let db = -1; db <= 1; db++) {
+        const [a, b] = [node.a + da, node.b + db];
+        const at = [from[0] + a * GRID, from[1] + b * GRID];
+        if (seen.has(key(a, b)) || !within(at) || !free(at) || !free(halfway(node.at, at))) continue;
+        seen.add(key(a, b));
+        queue.push({ a, b, at, before: node });
+      }
+  }
+  return null;
+}
+function pulledStraight(points, clear) {
+  const path = [points[0]];
+  for (let n = 0; n < points.length - 1;) {
+    let next = points.length - 1;
+    while (next > n + 1 && !clear([points[n], points[next]])) next--;
+    path.push(points[next]);
+    n = next;
+  }
+  return path;
+}
+// Points a little apart all along a path, each with its share of the way: [x, z, share].
+function pointsAlong(path) {
+  const lengths = path.slice(1).map((p, n) => Math.hypot(p[0] - path[n][0], p[1] - path[n][1]));
+  const total = lengths.reduce((sum, d) => sum + d, 0) || 1;
+  const points = [[...path[0], 0]];
+  let gone = 0;
+  lengths.forEach((length, n) => {
+    const [[x0, z0], [x1, z1]] = [path[n], path[n + 1]];
+    const count = Math.max(1, Math.ceil(length / SAMPLE));
+    for (let m = 1; m <= count; m++) {
+      const k = m / count;
+      points.push([x0 + (x1 - x0) * k, z0 + (z1 - z0) * k, (gone + length * k) / total]);
+    }
+    gone += length;
+  });
+  return points;
+}
+
+function flightFloor(roof, rows) {
+  const around = (from, drop) =>
+    from.map((h, i) => {
+      const x = i % W,
+        y = Math.floor(i / W);
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const [nx, ny] = [x + dx, y + dy];
+          if (nx >= 0 && ny >= 0 && nx < W && ny < rows) h = Math.max(h, from[ny * W + nx] - drop);
+        }
+      return h;
+    });
+  let sky = around(roof, 0);
+  for (let n = 0; n < Math.ceil(Math.max(...roof) / CLIMB_RATE); n++) sky = around(sky, CLIMB_RATE);
+  return sky;
+}

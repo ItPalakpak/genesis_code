@@ -1,5 +1,5 @@
 // Routes across a map. On a street, people go along roads, sidewalks, parks and beaches and around buildings, trees,
-// bushes and fountains (game/obstacles.js), and up a mountain's terraces a step at a time, never up or down a cliff;
+// bushes and fountains (game/obstacles.js), never through a railing or fence (game/solids.js), and up a mountain's terraces a step at a time, never up or down a cliff;
 // water
 // can be crossed (swimming or rowing) but costs more, so a land route wins when there is one. Flyers go anywhere.
 // On the bigger layers (where characters are map pins) every tile is open. Paths are 8-way with no corner cutting
@@ -7,9 +7,11 @@
 import { NAMES, W, liquidOf } from './world.js';
 import { obstacles } from './obstacles.js';
 import { streetLift } from './mountains.js';
+import { solidsOf } from './solids.js';
 
 const DIAGONAL = Math.SQRT2;
 const WATER_COST = 4;
+const PLANTED_COST = 2; // extra for flowers and crops: walked round when the way round is short
 export const CLIFF = 3; // blocks: a step this high (up or down) between tiles is a cliff that walkers go round
 const CLIMB_COST = 0.5; // extra cost per block climbed or descended, so level routes win
 
@@ -26,6 +28,8 @@ export function tileCost(view, i, mode = 'walk') {
   if (mode === 'fly' || view.L !== 0) return 1;
   const n = view.g[i].n;
   if (n === NAMES.bld || obstacles(view).has(i)) return Infinity;
+  const solids = solidsOf(view);
+  if (solids && !solids.spot(i)) return Infinity; // no room left to stand
   if (liquidOf(view.g[i]) === 'water') return WATER_COST; // lava and acid are obstacles; ice is walked on
   return 1;
 }
@@ -43,6 +47,7 @@ export function findPath(view, from, to, mode = 'walk') {
   const done = new Uint8Array(W * h);
   dist[start] = 0;
   const open = [start];
+  const solids = mode === 'fly' ? null : solidsOf(view);
   while (open.length) {
     let best = 0;
     for (let k = 1; k < open.length; k++) if (dist[open[k]] < dist[open[best]]) best = k;
@@ -61,6 +66,7 @@ export function findPath(view, from, to, mode = 'walk') {
         const j = ny * W + nx;
         let cost = tileCost(view, j, mode);
         if (cost === Infinity || done[j]) continue;
+        if (solids?.isPlanted(j)) cost += PLANTED_COST;
         if (mode !== 'fly') {
           const rise = Math.abs(stepRise(view, i, j));
           if (rise >= CLIFF) continue; // a cliff: round it, or fly
@@ -75,7 +81,7 @@ export function findPath(view, from, to, mode = 'walk') {
         )
           continue;
         const d = dist[i] + cost * (dx && dy ? DIAGONAL : 1);
-        if (d < dist[j]) {
+        if (d < dist[j] && (!solids || solids.canPass(i, j))) {
           dist[j] = d;
           prev[j] = i;
           open.push(j);

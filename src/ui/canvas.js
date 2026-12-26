@@ -87,9 +87,10 @@ function cuesFor(c, at, now) {
   const lift = Math.round(flightHeight(c, now) * FLY_PX);
   const swimming =
     (wet || (at.moving && ['wadeIn', 'climbOut'].includes(c.step?.motion))) && swims(c) && !flying;
-  // how deep: wading in, the water climbs from the feet to the shoulders; climbing out, it falls away again
+  // how deep: past the bank's edge the water climbs from the feet to the shoulders; climbing out, it falls away again
   const motion = at.moving ? c.step?.motion : null;
-  const depth = motion === 'wadeIn' ? at.k : motion === 'climbOut' ? 1 - at.k : 1;
+  const depth =
+    motion === 'wadeIn' ? Math.max(0, at.k * 2 - 1) : motion === 'climbOut' ? Math.max(0, 1 - at.k * 2) : 1;
   const rowing = (wet || (at.moving && c.step?.motion === 'row')) && !swims(c) && !flying; // boat until they step out
   const fighting = c.act?.kind === 'fight';
   const jab = fighting ? Math.round(Math.sin(now * Math.PI * 4)) : 0;

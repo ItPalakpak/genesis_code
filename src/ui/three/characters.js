@@ -4,7 +4,7 @@
 // layer up a person is too small to see at true scale, so each character shows as a map pin instead.
 // Tier ring at the feet, accent ring when selected, a marker over the one you control, name labels.
 import * as THREE from 'three';
-import { TIERS, BASE } from '../../game/world.js';
+import { TIERS, BASE, W } from '../../game/world.js';
 import { state, characters, colourOf } from '../../game/state.js';
 import { clamp } from '../../game/sim.js';
 import { lookOf } from '../../game/pixelPatterns.js';
@@ -22,9 +22,10 @@ import {
   STREET_FIGURE_SIZE,
 } from '../../game/figure.js';
 import { THEME_EVENT } from '../theme.js';
-import { stepPosition } from '../../game/motion.js';
+import { stepPosition, stepHeight } from '../../game/motion.js';
 import { swims, flightHeight } from '../../game/behaviour.js';
-import { poseFor } from '../../game/poses.js';
+import { poseFor, flatShift } from '../../game/poses.js';
+import { tileToWorld } from '../../game/space.js';
 import { worldTime } from '../clock.js';
 
 const MAX_RING = 6;
@@ -34,7 +35,9 @@ const TURN_EASE = 0.2; // share of the turn toward the walking direction done ea
 const WALK_BLEND = 0.15; // how fast limbs start and stop swinging
 const STILL = 0.004; // a step shorter than this (per unit of size) counts as standing still
 const HURT_GLOW = 0x5a0c0c;
-const FLY_HEIGHT = 3; // blocks above the ground (or rooftop) at cruising height: 9 m
+const FLY_HEIGHT = 3; // blocks above the ground, rooftops and treetops at cruising height: 9 m
+const KERB_EASE = 0.3; // share of the way up onto (or down off) a kerb the feet go each frame
+const AT_WATER = 0.15; // blocks above the water at which someone is in it, for the ripples
 const BOX = new THREE.BoxGeometry(1, 1, 1); // shared by every figure part, never disposed
 
 const theme = { ink: '#201b17', paper: '#eee6d8', accent: '#1547c5' };
@@ -205,7 +208,7 @@ export function createCharacters(scene) {
       const figure = makeFigure(c);
       const ring = flatRing(0.34, 0.42, 0xffffff, 0.6);
       group.add(figure.root, ring);
-      entries.set(c, { figure, ring, at: null, face: null, walk: 0 });
+      entries.set(c, { figure, ring, at: null, face: null, walk: 0, kerb: 0 });
     }
     return entries.get(c);
   }
@@ -227,10 +230,15 @@ export function createCharacters(scene) {
     const target = layer.stand(c.x, c.y);
     const start = at.moving ? layer.stand(at.fromX, at.fromY) : target;
     const fresh = !e.at;
-    e.at = start.at.clone().lerp(target.at, at.k);
+    const before = e.at;
     const up = (e.up = target.up);
-    e.at.addScaledVector(up, flightHeight(c, now) * FLY_HEIGHT * (size / STREET_FIGURE_SIZE));
-    const step = target.at.clone().sub(start.at);
+    if (layer.solids) e.at = onStreet(c, e, layer.solids, at, start.at.y, target.at.y, now);
+    else {
+      e.at = start.at.clone().lerp(target.at, at.k);
+      e.at.addScaledVector(up, flightHeight(c, now) * FLY_HEIGHT * (size / STREET_FIGURE_SIZE));
+    }
+    // the way they are going: on a street, where the path really takes them (it may bend round a lamp)
+    const step = layer.solids && before ? e.at.clone().sub(before) : target.at.clone().sub(start.at);
     const along = step.addScaledVector(up, -step.dot(up)); // the step's part along the ground
     const moving = at.moving && along.length() > STILL * size;
     const foe = c.act?.kind === 'fight' ? c.act.foe : null;
@@ -248,12 +256,10 @@ export function createCharacters(scene) {
     const rowing = (Boolean(target.water) || leaving) && !swims(c) && !flying;
     e.figure.boat.visible = rowing;
     // how far seated: down into the boat on the way in, up and out on the way out
-    const seat = boarding ? ease((at.k - 0.45) / 0.35) : leaving ? 1 - ease((at.k - 0.2) / 0.35) : 1;
+    const seat = boarding ? ease((at.k - 0.85) / 0.15) : leaving ? 1 - ease(at.k / 0.12) : 1;
     // the water's surface under the figure, in its own (scaled) units, for the boat and the ripples
     const waterAt = target.water ? target.at : start.water ? start.at : null;
     const waterline = waterAt ? waterAt.clone().sub(e.at).dot(up) / size : 0;
-    e.figure.boat.position.y = waterline;
-
     const root = e.figure.root;
     basis.makeBasis(new THREE.Vector3().crossVectors(up, e.face), up, e.face);
     turn.setFromRotationMatrix(basis);
@@ -261,9 +267,32 @@ export function createCharacters(scene) {
     else root.quaternion.slerp(turn, TURN_EASE);
     root.position.copy(e.at);
     root.scale.setScalar(size);
+    // the boat stays out on the water while its rower steps in or out of it
+    const moored = boarding ? layer.solids?.place(c.y * W + c.x) : leaving ? c.step.path?.[0] : null;
+    e.figure.boat.position.set(0, waterline, 0);
+    if (moored) {
+      const spot = tileToWorld(moored[0] - 0.5, moored[1] - 0.5);
+      e.figure.boat.position
+        .set(spot.x, waterAt.y, spot.z)
+        .sub(e.at)
+        .applyQuaternion(turn.copy(root.quaternion).invert())
+        .divideScalar(size);
+    }
     const swimming = Boolean(target.water) && swims(c) && !flying;
-    const wet = Boolean(waterAt) && !flying && (rowing || swims(c));
+    const inWater = !layer.solids || (waterAt && e.at.y - waterAt.y < AT_WATER);
+    const wet = Boolean(waterAt) && !flying && inWater && (rowing || swims(c));
     return { at, rowing, swimming, seat, waterline, wet };
+  }
+
+  // Where someone on a street is: on their way round what stands there, up on kerbs, climbing a bank before its edge
+  // and dropping after it; in the air, clear of everything below and beside them.
+  function onStreet(c, e, solids, at, fromY, toY, now) {
+    e.kerb += (solids.kerbAt(at.x + 0.5, at.y + 0.5) - e.kerb) * KERB_EASE;
+    const ground = stepHeight(at.moving ? c.step : null, at.k, fromY, toY) + e.kerb;
+    const [skyFrom, skyTo] = [solids.skyAt(at.fromY * W + at.fromX), solids.skyAt(c.y * W + c.x)];
+    const sky = skyFrom + (skyTo - skyFrom) * at.k + FLY_HEIGHT;
+    const { x, z } = tileToWorld(at.x, at.y);
+    return new THREE.Vector3(x, ground + (sky - ground) * flightHeight(c, now), z);
   }
 
   // The body and limbs for what the character is doing (game/poses.js). In a boat the figure sits: legs straight out
@@ -298,7 +327,7 @@ export function createCharacters(scene) {
     const share = a ? Math.max(0, Math.min(1, (now - a.start) / Math.max(1, a.until - a.start))) : 0;
     const motion = at.moving ? c.step.motion : swimming ? 'swim' : null;
     const p = poseFor({ act: a, motion, k: at.k, share, t: seconds, walk: e.walk });
-    body.position.set(0, p.drop, 0);
+    body.position.set(0, p.drop, flatShift(p.pitch));
     body.rotation.set(p.pitch, p.twist, 0);
     for (const { rotation, userData } of e.figure.joints) {
       const [left, right] = userData.pivot === 'arm' ? p.arms : p.legs;

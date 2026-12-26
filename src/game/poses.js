@@ -2,6 +2,8 @@
 // A pose: `pitch` (lean forward, radians, about the feet), `drop` (down, in figure units: sinking into water,
 // crouching), `twist` (turn of the body, radians: looking round), and `arms` / `legs` as [left, right] swings
 // about shoulder and hip (negative raises them forward, -π points them straight up). Pure numbers, tested.
+import { FIGURE_HEIGHT } from './figure.js';
+
 const SWIM_PITCH = 1.3; // about 75°: flat at the surface
 const SWIM_DROP = -0.5; // shoulders at the waterline
 const FLY_PITCH = 1.2;
@@ -19,17 +21,21 @@ function stride(t, amount, run) {
 // `act` is c.act, `motion` the step's motion while a step is under way (else null), `k` how far along the step,
 // `share` how far through the current activity phase (0…1), `t` seconds (for strides and strokes), `walk` 0…1.
 const WAIST = -0.4; // standing in the shallows, water at the waist
-const WADE_STAND = 0.6; // share of a wading-in step spent walking down upright before leaning into a swim
-const CLIMB_STAND = 0.35; // share of a climbing-out step spent rising from a swim to standing
+const WADE_EDGE = 0.63; // share of a wading-in step spent on the bank; past it the ground drops (motion.js stepHeight)
+const WADE_STAND = 0.75; // …and by here the swimmer is in to the waist, and leans into a swim
+const CLIMB_STAND = 0.12; // share of a climbing-out step spent rising from a swim to standing
+const CLIMB_EDGE = 0.37; // …and by here they are up on the bank, the water left behind
 
 const ease = (v) => {
   const s = Math.max(0, Math.min(1, v));
   return s * s * (3 - 2 * s);
 };
 
-// Into the water: walk down upright, sinking to the waist, then lean forward into a swim with the arms reaching out.
+// Into the water: walk to the edge, step down upright, sinking to the waist, then lean forward into a swim with the
+// arms reaching out.
 function wadeIn(k, t) {
-  if (k < WADE_STAND) return { ...stride(t, 1, false), drop: WAIST * ease(k / WADE_STAND) };
+  if (k < WADE_STAND)
+    return { ...stride(t, 1, false), drop: WAIST * ease((k - WADE_EDGE) / (WADE_STAND - WADE_EDGE)) };
   const s = ease((k - WADE_STAND) / (1 - WADE_STAND));
   return {
     pitch: SWIM_PITCH * s,
@@ -40,7 +46,7 @@ function wadeIn(k, t) {
   };
 }
 
-// Out of the water: rise from the swim until the feet touch, then walk up out of the shallows, the water falling away.
+// Out of the water: rise from the swim until the feet touch, then climb the bank, the water falling away.
 function climbOut(k, t) {
   if (k < CLIMB_STAND) {
     const s = ease(k / CLIMB_STAND);
@@ -52,8 +58,12 @@ function climbOut(k, t) {
       legs: [0, 0],
     };
   }
-  return { ...stride(t, 1, false), drop: WAIST * (1 - ease((k - CLIMB_STAND) / (1 - CLIMB_STAND))) };
+  return { ...stride(t, 1, false), drop: WAIST * (1 - ease((k - CLIMB_STAND) / (CLIMB_EDGE - CLIMB_STAND))) };
 }
+
+// A pose turns about the feet, so someone lying flat would reach a whole body length ahead, into the bank or a wall.
+// How far back (figure units) to move the body so that, lying flat, its middle is over the spot instead.
+export const flatShift = (pitch) => -(FIGURE_HEIGHT / 2) * ease((pitch - 0.6) / 0.6);
 
 // Waiting on the way: looking down at the water before going in, or shaking the water off after coming out.
 function holding(why, t) {
