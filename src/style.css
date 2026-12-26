@@ -604,6 +604,10 @@
   padding-left: 8px;
   margin-left: -11px;
 }
+.book__found {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
 .book__note {
   margin: 0 0 0.7em;
   font-size: 0.52rem;

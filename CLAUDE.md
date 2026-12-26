@@ -56,7 +56,7 @@ g_code/
 │  │  ├─ poses.js          # pitch, drop, twist and limb angles for each activity/step (3D figures)
 │  │  ├─ figure.js         # 3D character figure parts, colours, limb swing, idle facing; rowboats on water
 │  │  ├─ realms.js         # realm records + multiverses: keys, seeds, add/edit/delete, buildView()
-│  │  ├─ search.js         # search index over seen/made realms, multiverses, characters; ranked results
+│  │  ├─ search.js         # search index over seen/made realms, factions, places, characters, the story; ranked results. searchParts.js = every other thing in a realm by kind, with counts
 │  │  ├─ story.js          # story chronicle: beats, memory per character, arcs (rivalry/alliance/ascent/journey), tension
 │  │  ├─ narrator.js       # beats → chapters + prose (trait voices, callbacks, pacing); book.js keeps the pages
 │  │  ├─ sim.js            # fight() and tick(): NPC movement, fights, flavour lines
@@ -72,7 +72,7 @@ g_code/
 │  │  ├─ controls.js       # action buttons, tempo, Export/Import/New world
 │  │  ├─ addDialog.js      # Add character dialog
 │  │  ├─ realmPanel.js     # Realm panel: multiverse switcher, add/edit/delete realms, shared realm dialog
-│  │  ├─ search.js         # Search panel in the top strip ("/" opens it); clicking a result calls goTo()
+│  │  ├─ search.js         # Search panel in the top strip ("/" opens it); clicking a result calls goTo(). moving.js = live traffic by kind, for search
 │  │  ├─ log.js            # the book: chapters, paragraphs, small notes (textContent); story.js = report()
 │  │  ├─ compass.js        # heading tape under the top bar on the street (game/compass.js); click = face north
 │  │  │                    # three/airTraffic.js, three/shipTraffic.js: planes and ships in 3D (instanced parts, live clock); canvas.js drawAirAndSea = the same from above
@@ -105,7 +105,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider or keys `0`–`3` (0 = paused), `Esc` pauses and `Esc` again carries on at the last tempo (`game/tempo.js`; Esc first closes an open panel, dialog or the island viewer) · 3D view (drag rotate, wheel zooms to the cursor, right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map) · `T` or the clock button skips to the next part of the day (streets only)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM). 680 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM). 721 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -179,9 +179,14 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - Faction `-1` (hero, Independents) is everyone's rival; NPCs with relation ≤ −2 hunt the currently controlled character.
 - Custom characters sit in `state.view.npcs` after the generated ones (6, or 10 on streets) (`custom:1`, max 6). Hover/click finds only the first character on a tile.
 - Game keys pause while a dialog is open or a text field has focus (`isTyping` in ui/dom.js). Closing a panel must blur
-  focus inside it, or keys stay paused. Search covers only seen/made realms (the world is ~infinite); names repeat, so results show the tile. It also lists "Place"
-  results (interchanges, stations, landmarks on visited streets; bases and spaceports on visited planets) worked out per view in
-  idle time (`indexPlaces`, ~5 ms a street; a 992-view save indexes in ~10 s); opening one lands the hero on its tile (`goTo(…, tile)`).
+  focus inside it, or keys stay paused. Search covers only seen/made realms (the world is ~infinite); names repeat, so results show the tile. Each visited view's
+  factions, places and things (searchParts.js `partSteps`) are listed once in idle time (`indexPlaces`, steps of ~4 ms, ~25 ms a street).
+  A new kind of thing in a realm must be added to `partSteps` too (road furniture: `part()` in roads.js), or search won't find it.
+  Things are one result per kind and realm (count + tile nearest the middle). Sky islands and traffic are only found on the street you
+  are on (`sightNames`, `movingThings`). `goTo` in the realm you are in moves the controlled character without a new arrival.
+- **Who the player holds (2026-12-26):** `held(c)` in sim.js = the controlled character and always the hero: the sim never moves them, only
+  heals them and lands a flight they were taken over in (`takeOver`, `rest`). `fight()` leaves flyers in the air. Hunters stop beside
+  their prey (someone running can't start a fight). control.test.js covers the action buttons, with a random-order test on every layer.
 - **Real scale on the street:** 1 block = one 3 m storey; a street figure is 1.75 m (`STREET_FIGURE_SIZE` ≈ 0.39 of the planet-layer
   figure). Side streets are 6 m (two lanes), main roads 12 m (four, double yellow line in the middle), sidewalks 1 m × 15 cm,
   lamps 7.5 m. In a boat a figure sits (`SEAT`: hips on the bench, legs turned forward), in 3D and on neighbours' figures.

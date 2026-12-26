@@ -3,7 +3,7 @@ import { obstacles, clearSpot, standingAt } from './obstacles.js';
 import { stepRise, CLIFF } from './paths.js';
 import { checkCustom, decorate, MAX_CUSTOM } from './custom.js';
 import { state, hero, currentView, characterAt, factionName, fullName, tell, tileTaken } from './state.js';
-import { fight, pick, clamp, stepTo, takePlaces } from './sim.js';
+import { fight, pick, clamp, stepTo, takePlaces, takeOver, sendTo } from './sim.js';
 import { solidsOf } from './solids.js';
 import { stepMotion } from './behaviour.js';
 import * as realms from './realms.js';
@@ -20,7 +20,7 @@ export function enter(x, y) {
   const spot = clearSpot(v, x, y, standingAt(v.npcs.filter((c) => !c.away)));
   hero.x = spot.x;
   hero.y = spot.y;
-  hero.step = null; // arriving in a new realm is a jump, not a walk
+  hero.step = hero.act = null; // arriving in a new realm is a jump, not a walk; a fight stays behind
   takePlaces();
   state.controlled = hero;
   state.selected = null;
@@ -91,6 +91,7 @@ export function goToStreet(dx, dy, x, y) {
 export const PRIVATE_NOTE = 'Authorized personnel only: the airside and the docks are closed to the public.';
 export function move(dx, dy) {
   const c = state.controlled;
+  if (c.act?.kind === 'fly' && ['takeoff', 'land'].includes(c.act.phase)) return; // on the way up or down
   const x = clamp(c.x + dx, 0, W - 1),
     y = clamp(c.y + dy, 0, H - 1);
   // trees, bushes and fountains are solid (rooftops are not: the hero may stand on a building), and so are an
@@ -118,8 +119,7 @@ export function clickTile(x, y) {
   }
   if (selected && selected !== controlled && !selected.hero) {
     if (selected.rel >= 2) {
-      selected.tx = x;
-      selected.ty = y;
+      sendTo(selected, x, y);
       tell('order', controlled, selected, { obeyed: true, x, y });
       return `${selected.name} nods and strides off, trusting ${controlled.name}’s word.`;
     }
@@ -129,6 +129,8 @@ export function clickTile(x, y) {
   state.selected = null;
   return null;
 }
+
+const MAX_STAT = 99;
 
 // Actions on the selected character need someone other than the one you control.
 const onOther = (act) => () =>
@@ -165,19 +167,24 @@ export const challenge = onOther((sel) => {
 });
 
 export const empower = onOther((sel) => {
+  if (sel.t === TIERS.length - 1 && Object.values(sel.st).every((v) => v >= MAX_STAT))
+    return `${sel.name} already stands at ${tierLabel(sel.t)} with nothing left to raise: there is no higher to go.`;
   sel.t = Math.min(TIERS.length - 1, sel.t + 1);
-  for (const k in sel.st) sel.st[k] = Math.min(99, sel.st[k] + 3);
+  for (const k in sel.st) sel.st[k] = Math.min(MAX_STAT, sel.st[k] + 3);
   tell('empower', state.controlled, sel, { tier: sel.t });
   return `Power surged through ${sel.name}. When the light faded, they stood at ${tierLabel(sel.t)}, and the balance of ${state.view.name} shifted.`;
 });
 
 export const possess = onOther((sel) => {
   tell('possess', state.controlled, sel);
+  takeOver(state.controlled); // whoever is let go starts afresh
   state.controlled = sel;
+  takeOver(sel);
   return `The story’s gaze turns to ${sel.name}. For now, their will is the one that moves the world.`;
 });
 
 export function release() {
+  if (state.controlled === hero) return `You are not possessing anyone: you already control ${hero.name}.`;
   tell('release', state.controlled, hero);
   state.controlled = hero;
   return `The gaze returns to ${hero.name}.`;
@@ -247,7 +254,7 @@ export function editRealmAt(path, input) {
     // the realm you stand in was rebuilt for its new civilization: stay where you are, out of any new tree
     state.view = currentView();
     const spot = clearSpot(state.view, hero.x, hero.y);
-    Object.assign(hero, { x: spot.x, y: spot.y, step: null });
+    Object.assign(hero, { x: spot.x, y: spot.y, step: null, act: null });
     state.controlled = hero;
     state.selected = null;
   }
@@ -291,14 +298,37 @@ export function describeRealm(path) {
   };
 }
 
+// Puts the controlled character beside something found in the realm they are in, and marks its tile on the map.
+function standAt({ x, y }) {
+  const c = state.controlled;
+  const others = state.view.npcs.concat(hero).filter((o) => o !== c && !o.away);
+  Object.assign(c, clearSpot(state.view, x, y, standingAt(others)), {
+    step: null,
+    act: null,
+    tx: null,
+    ty: null,
+  });
+  state.picked = { x, y };
+  takePlaces();
+  return `${c.name} goes to tile (${x}, ${y}) of ${state.view.name}.`;
+}
+
 // Opens a realm anywhere (search results): switches multiverse if needed, enters it (at `tile` when given, e.g. a
 // place found by search, else the centre), and optionally selects someone.
 export function goTo(root, path, select = null, tile = null) {
   if (!state.multiverses.includes(root)) return 'That multiverse no longer exists.';
   if (realms.isErased(state, root, path)) return 'That realm was erased; there is nothing left to open.';
+  if (realms.realmKey(root, path) === realms.realmKey(state.root, state.path)) {
+    // already here: nobody has to arrive again, and a possession carries on
+    if (tile) return standAt(tile);
+    if (!select) return `You are already in ${state.view.name}.`;
+    if (select.hero || state.view.npcs.includes(select)) state.selected = select;
+    return null;
+  }
   state.root = root;
   state.path = realms.withTileNames(state, root, path);
   const line = enter(tile?.x ?? CENTRE.x, tile?.y ?? CENTRE.y);
+  if (tile) state.picked = { x: tile.x, y: tile.y }; // marked on the map
   if (select && (select.hero || state.view.npcs.includes(select))) state.selected = select;
   return line;
 }

@@ -1,7 +1,7 @@
 // Simulation: fights and the per-tick world update. No DOM; functions return story lines for the UI to log.
 import { duel, tierLabel, W, H, FLAV } from './world.js';
 import { onWater } from './figure.js';
-import { state, hero, characters, fullName, tell, tileTaken } from './state.js';
+import { state, characters, fullName, tell, tileTaken } from './state.js';
 import { advance } from './story.js';
 import { PACE, startStep, stepDone } from './motion.js';
 import { findPath, nearestOpen, tileCost } from './paths.js';
@@ -32,9 +32,12 @@ export function fight(a, b, cause = 'brawl') {
   const winner = aWins ? a : b;
   const loser = winner === a ? b : a;
   loser.hurt = HURT_TICKS;
-  if (loser !== state.controlled) runFrom(loser, winner);
-  if (winner !== state.controlled) winner.act = pause(state.frame, 'recover', Math.random);
-  else winner.act = null;
+  // someone in the air stays up and lands by themselves; the player's own characters stand ready
+  if (!flying(loser)) {
+    if (held(loser)) loser.act = null;
+    else runFrom(loser, winner);
+  }
+  if (!flying(winner)) winner.act = held(winner) ? null : pause(state.frame, 'recover', Math.random);
   if (cause === 'hunt') endHunt(winner, loser, big);
 
   const w = fullName(winner);
@@ -60,11 +63,13 @@ const HUNTS_AT = -2; // relation at or below which a character hunts the control
 // A hunt has an end: a hunter who wins has had their revenge, and one beaten decisively gives it up. A close loss
 // only sends them off to try again.
 function endHunt(winner, loser, big) {
-  if (winner.rel <= HUNTS_AT) winner.rel = HUNTS_AT + 1;
-  else if (loser.rel <= HUNTS_AT && big) loser.rel = HUNTS_AT + 1;
+  if (hunts(winner, loser)) winner.rel = HUNTS_AT + 1;
+  else if (hunts(loser, winner) && big) loser.rel = HUNTS_AT + 1;
 }
-const rivals = (a, b) => a.f !== b.f || a.f < 0 || (a.rel <= -2 && b === hero) || (b.rel <= -2 && a === hero);
-const causeOf = (a, b) => ((a.rel <= -2 && b === hero) || (b.rel <= -2 && a === hero) ? 'hunt' : 'brawl');
+// Whether `a` is hunting `b`: only the controlled character is hunted, and the hero never hunts by themselves.
+const hunts = (a, b) => a.rel <= HUNTS_AT && b === state.controlled && !a.hero;
+const rivals = (a, b) => a.f !== b.f || a.f < 0 || hunts(a, b) || hunts(b, a);
+const causeOf = (a, b) => (hunts(a, b) || hunts(b, a) ? 'hunt' : 'brawl');
 const adjacent = (a, b) => Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1;
 
 const FLEE_TILES = 5;
@@ -73,6 +78,8 @@ const FIGHT_CHANCE = 0.2; // per tick at tempo 1, for two free rivals standing s
 const SWIM_MOTIONS = new Set(['swim', 'row', 'wadeIn', 'climbOut']);
 const flying = (c) => c.act?.kind === 'fly';
 const fighting = (c) => c.act?.kind === 'fight';
+// The player decides what these do: the controlled character, and the hero even while someone else is possessed.
+const held = (c) => c === state.controlled || Boolean(c.hero);
 
 // Destinations are saved as tx/ty, so a walk, run or flight carries on after a reload.
 function syncTarget(c) {
@@ -107,6 +114,22 @@ function runFrom(c, from) {
   const away = (a, b) => Math.sign(a - b) || (Math.random() < 0.5 ? -1 : 1);
   const spot = openNear(c.x + away(c.x, from.x) * FLEE_TILES, c.y + away(c.y, from.y) * FLEE_TILES) || c;
   c.act = runTo(state.frame, spot.x, spot.y);
+  syncTarget(c);
+}
+
+// Puts a character in the player's hands: they drop what they were doing. A flyer comes down first.
+export function takeOver(c) {
+  if (flying(c)) {
+    if (c.act.phase === 'cruise') c.act.until = state.frame;
+  } else c.act = null;
+  c.tx = c.ty = null;
+}
+
+// Sends `c` to the open tile nearest (x, y), dropping what they were doing; a flyer turns toward it in the air.
+export function sendTo(c, x, y) {
+  const spot = openNear(x, y) || { x, y };
+  if (flying(c) && c.act.phase !== 'land') Object.assign(c.act, spot);
+  else c.act = walkTo(state.frame, spot.x, spot.y);
   syncTarget(c);
 }
 
@@ -224,6 +247,12 @@ function moveNpc(c) {
   }
   if (!stepDone(c, f) || fighting(c)) return; // mid-step, or in a fight (tick resolves it)
   if (c.rel <= HUNTS_AT && !flying(c)) {
+    if (adjacent(c, state.controlled)) {
+      // caught up: stand and face them, free to strike (nobody starts a fight while running)
+      if (c.act?.kind !== 'idle') c.act = idle(f, Math.random, 'run');
+      syncTarget(c);
+      return;
+    }
     // a hunter runs at the controlled character, to the nearest spot it can reach
     const spot = nearestOpen(state.view, state.controlled.x, state.controlled.y) || state.controlled;
     const before = c.act;
@@ -258,18 +287,29 @@ function moveNpc(c) {
       c.act = a.kind === 'run' ? pause(f, 'breath', Math.random) : idle(f, Math.random, 'walk');
       syncTarget(c);
     }
-  } else if (a.kind === 'fly') {
-    if (a.phase === 'takeoff' && f >= a.until)
-      Object.assign(a, { phase: 'cruise', start: f, until: f + LENGTH.walkLimit });
-    else if (a.phase === 'cruise' && (f >= a.until || stepAlong(c, 'fly') !== 'moved')) {
-      if (!stepDone(c, f)) return; // still flying over to the next tile
-      if (landingTaken(c)) return void hoverAside(c); // someone stands below: drift to a free tile first
-      Object.assign(a, { phase: 'land', start: f, until: f + LENGTH.land });
-    } else if (a.phase === 'land' && f >= a.until) {
-      c.act = idle(f, Math.random, 'fly');
-      syncTarget(c);
-    }
+  } else if (a.kind === 'fly') flyOn(c);
+}
+
+// Carries a flight on: up, over to the destination (at once down again for someone the player took over), and down.
+function flyOn(c) {
+  const f = state.frame;
+  const a = c.act;
+  if (a.phase === 'takeoff' && f >= a.until)
+    Object.assign(a, { phase: 'cruise', start: f, until: held(c) ? f : f + LENGTH.walkLimit });
+  else if (a.phase === 'cruise' && (f >= a.until || stepAlong(c, 'fly') !== 'moved')) {
+    if (!stepDone(c, f)) return; // still flying over to the next tile
+    if (landingTaken(c)) return void hoverAside(c); // someone stands below: drift to a free tile first
+    Object.assign(a, { phase: 'land', start: f, until: f + LENGTH.land });
+  } else if (a.phase === 'land' && f >= a.until) {
+    c.act = held(c) ? null : idle(f, Math.random, 'fly');
+    syncTarget(c);
   }
+}
+
+// A tick for a character the player decides for: they only recover, and finish a flight they were taken over in.
+function rest(c) {
+  if (c.hurt > 0) c.hurt--;
+  if (flying(c) && stepDone(c, state.frame)) flyOn(c);
 }
 
 // Two rivals side by side square up; the fight is settled when its exchange is over.
@@ -282,16 +322,18 @@ function startFight(a, b) {
   syncTarget(b);
 }
 
+const stopFighting = (c) => (c.act = held(c) ? null : idle(state.frame, Math.random, 'fight'));
+
 function settleFights(lines) {
   for (const c of characters()) {
     const a = c.act;
     if (!fighting(c) || !a.lead || state.frame < a.until) continue;
     const foe = a.foe;
     if (foe.act?.foe === c && adjacent(c, foe)) lines.push(fight(c, foe, causeOf(c, foe)));
-    for (const side of [c, foe])
-      if (fighting(side))
-        side.act = side === state.controlled ? null : idle(state.frame, Math.random, 'fight');
+    for (const side of [c, foe]) if (fighting(side)) stopFighting(side);
   }
+  // the one who led the fight was called away (a challenge, a possession, another realm): the other is free again
+  for (const c of characters()) if (fighting(c) && c.act.foe.act?.foe !== c) stopFighting(c);
 }
 
 // One world step at tempo `speed` (0 = paused). Returns the story lines it produced, in order.
@@ -302,7 +344,7 @@ export function tick(speed) {
   advance(state.chronicle); // story time only passes while the world runs
   const lines = [];
   const all = characters();
-  for (const c of state.view.npcs) if (!c.away) moveNpc(c);
+  for (const c of all) (held(c) ? rest : moveNpc)(c);
   const free = (c) => !fighting(c) && !flying(c) && c.act?.kind !== 'run';
   for (let i = 0; i < all.length; i++) {
     for (let j = i + 1; j < all.length; j++) {

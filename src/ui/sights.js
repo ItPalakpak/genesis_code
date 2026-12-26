@@ -3,10 +3,14 @@
 // next frame and reports what it shows, so this file never pulls in Three.js.
 let request = null;
 let showing = false;
+let names = []; // the islands in the current street's sky
 const listeners = [];
 
 export const sightShown = () => showing;
 export const askSight = (step) => (request = step); // +1 next, -1 previous, 0 back to the street
+export const askSightAt = (index) => (request = { index }); // one island, picked in search
+export const sightNames = () => names;
+export const setSights = (sights) => (names = sights.map((s) => s.label)); // called by the scene for each layer
 export function takeSightRequest() {
   const step = request;
   request = null;

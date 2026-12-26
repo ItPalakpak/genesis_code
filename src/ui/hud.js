@@ -59,6 +59,14 @@ function measure() {
   root.setProperty('--hud-bottom', innerHeight - $('controls').getBoundingClientRect().top + GAP + 'px');
 }
 
+// Brings a panel to the front for something found by search: 'story' or 'card' (the character and their actions).
+export function openPanel(name) {
+  const inSide = name !== 'story' || PHONE.matches; // on phones the story is a tab of the side panel
+  if (inSide) openTab(name, false);
+  const panel = $(inSide ? 'side-panel' : 'story-panel');
+  if (panel.hasAttribute('data-folded')) setFolded(panel, false);
+}
+
 export function bindHud() {
   for (const tab of tabs()) tab.onclick = () => openTab(tab.dataset.tab);
   for (const panel of document.querySelectorAll('.panel[data-fold-key]')) {

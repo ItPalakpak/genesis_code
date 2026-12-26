@@ -14,7 +14,13 @@ function el(tag, className, text) {
   return node;
 }
 
+const nodes = new WeakMap(); // page block -> its element
 function blockNode(block) {
+  const node = makeNode(block);
+  nodes.set(block, node);
+  return node;
+}
+function makeNode(block) {
   if (block.type === 'chapter') {
     const head = el('header', 'book__chapter');
     head.append(el('span', 'k', 'Chapter ' + roman(block.number)), el('h3', 'book__title', block.title));
@@ -23,11 +29,11 @@ function blockNode(block) {
   return el('p', 'book__p', block.text);
 }
 
-function append(nodes) {
-  if (!nodes.length) return;
+function append(added) {
+  if (!added.length) return;
   const box = $('log');
   const following = box.scrollHeight - box.scrollTop - box.clientHeight < NEAR_BOTTOM;
-  box.append(...nodes);
+  box.append(...added);
   while (box.children.length > MAX_NODES) box.firstChild.remove();
   if (following) box.scrollTop = box.scrollHeight;
 }
@@ -39,6 +45,17 @@ export function renderBook(pages) {
   const box = $('log');
   box.replaceChildren(...pages.map(blockNode));
   box.scrollTop = box.scrollHeight;
+}
+
+// Scrolls to a page block and marks it for a moment. False when it is no longer on the page.
+const FOUND_MS = 2500;
+export function revealBlock(block) {
+  const node = nodes.get(block);
+  if (!node?.isConnected) return false;
+  node.scrollIntoView({ block: 'center' });
+  node.classList.add('book__found');
+  setTimeout(() => node.classList.remove('book__found'), FOUND_MS);
+  return true;
 }
 
 // A system note, not part of the story.

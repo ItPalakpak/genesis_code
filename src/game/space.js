@@ -353,6 +353,24 @@ export function bubblePairs(list, count) {
   return pairs.sort((a, b) => a.d - b.d).slice(0, count);
 }
 
+// The bodies the 3D views scatter through space, so the views and search (searchParts.js) agree on how many there are.
+export const systemBodies = (seed) => ({
+  dead: 1 + (hs(seed + ':dead') % 3),
+  comets: 1 + (hs(seed + ':comets') % 2),
+  ring: hs(seed + ':ring') % 2 === 0, // an outer rock ring
+});
+export const GALAXY_BODIES = { pulsars: 6, hyper: 4, giants: 5, holes: 2, clouds: 6, clusters: 6 };
+export const UNIVERSE_BODIES = { quasars: 3, holes: 2, clouds: 4 };
+export const MULTIVERSE_POCKETS = 6;
+// Which bubbles are joined: folds between the closest pairs with a real gap between them, then wormholes.
+const MIN_SPAN = 6; // closer pairs nearly touch: a fold or wormhole there would hide inside the bubbles
+export function bubbleLinks(list) {
+  const pairs = bubblePairs(list, 40)
+    .filter((p) => p.d > MIN_SPAN)
+    .slice(0, 9);
+  return { folds: pairs.slice(0, 5), wormholes: pairs.slice(5) };
+}
+
 // Filament tiles where three or more strands meet: the bright knots of the cosmic web.
 export function webNodes(g) {
   const isFil = (x, y) => x >= 0 && x < W && y >= 0 && y < H && g[y * W + x].n === NAMES.fil;

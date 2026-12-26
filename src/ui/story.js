@@ -3,7 +3,7 @@
 import { state, hero, tell } from '../game/state.js';
 import { tellNew } from '../game/book.js';
 import { makeLook } from '../game/storyLook.js';
-import { showBlocks, renderBook, say } from './log.js';
+import { showBlocks, renderBook, revealBlock, say } from './log.js';
 
 const look = makeLook(state, hero);
 
@@ -20,3 +20,10 @@ export function beginStory() {
 }
 
 export const showWholeBook = () => renderBook(state.book.pages);
+
+// Shows a page found by search; old pages may have scrolled off behind notes, so the book is laid out again if so.
+export function showPage(block) {
+  if (revealBlock(block)) return;
+  showWholeBook();
+  revealBlock(block);
+}

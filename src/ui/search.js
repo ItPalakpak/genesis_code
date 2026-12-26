@@ -1,16 +1,20 @@
-// Search panel (top strip): type to search characters, realms, multiverses and places (interchanges, stations,
-// landmarks, bases, spaceports); click a result to open it, landing on the place's tile.
+// Search panel (top strip): type to search everything seen or made (game/search.js) and what is moving about the
+// street right now. Click a result to go there: a character is selected, a place or thing is stood beside, a sky
+// island is flown to, a page of the story is scrolled to.
 // Results are built with DOM nodes and textContent, so player-typed names can't inject HTML.
 import { search, indexPlaces, MAX_RESULTS } from '../game/search.js';
 import { state, hero } from '../game/state.js';
 import { goTo } from '../game/actions.js';
 import { render } from './panels.js';
-import { report } from './story.js';
+import { report, showPage } from './story.js';
+import { openPanel } from './hud.js';
+import { movingThings } from './moving.js';
+import { askSightAt, sightNames } from './sights.js';
 import { $, isTyping } from './dom.js';
 
 const DEBOUNCE_MS = 120;
 const HINT =
-  'Type at least 2 letters. Covers everything you have visited or made, the realms on maps you have seen, and places in visited realms (interchanges, stations, landmarks, airports, ports, spaceports).';
+  'Type at least 2 letters. Finds characters (by name, faction, power, trait or goal), factions, realms, places, the story, and everything in the realms you have visited, down to a bench or a street lamp. Add a realm’s name to narrow it down.';
 let results = [];
 let timer = 0;
 let waiting = 0; // visited realms whose places are not indexed yet
@@ -30,6 +34,17 @@ function indexInBackground() {
   later(slice);
 }
 
+// What and where a result is, e.g. "Ki · in Drathu Multiverse ▸ … · tile (3, 4)". A realm's tile is the one on the map
+// above it; a thing with no tile hangs in the sky.
+const IS_REALM = new Set(['Realm', 'Multiverse']);
+function whereText(r) {
+  if (r.type === 'Story') return r.extra;
+  const isRealm = IS_REALM.has(r.type);
+  const at = isRealm ? r.path.at(-1) : (r.tile ?? r.char);
+  const tile = at ? ` · ${r.count > 1 ? 'nearest the middle: ' : ''}tile (${at.x}, ${at.y})` : '';
+  return (r.extra ? r.extra + ' · ' : '') + (isRealm ? '' : 'in ') + r.trail + tile;
+}
+
 function resultItem(r, i) {
   const button = document.createElement('button');
   button.type = 'button';
@@ -39,22 +54,30 @@ function resultItem(r, i) {
   type.className = 'k';
   type.textContent = r.type;
   const name = document.createElement('b');
-  name.textContent = r.name;
+  name.textContent = r.count > 1 ? `${r.name} ×${r.count}` : r.name;
   const where = document.createElement('span');
   where.className = 'small';
-  const at = r.tile ?? r.path.at(-1); // a place's own tile, else the realm's tile on the map above
-  const tile = at ? ` · tile (${at.x}, ${at.y})` : '';
-  const before = r.type === 'Character' || r.type === 'Place' ? r.extra + ' · in ' : '';
-  where.textContent = before + r.trail + tile;
+  where.textContent = whereText(r);
   button.append(type, name, where);
+  if (r.why) {
+    const why = document.createElement('span');
+    why.className = 'small';
+    why.textContent = r.why;
+    button.append(why);
+  }
   const li = document.createElement('li');
   li.append(button);
   return li;
 }
 
+const liveThings = () => [
+  ...movingThings(),
+  ...sightNames().map((name, sight) => ({ name, sight, tile: null, count: 1, also: 'floating island' })),
+];
+
 function runSearch() {
   const query = $('q').value;
-  results = search(state, hero, query);
+  results = search(state, hero, query, query.trim().length < 2 ? [] : liveThings());
   $('q-results').replaceChildren(...results.map(resultItem));
   if (query.trim().length < 2) $('q-note').textContent = HINT;
   else if (!results.length)
@@ -66,7 +89,7 @@ function runSearch() {
         : `${results.length} found.` + stillIndexing();
 }
 
-const stillIndexing = () => (waiting ? ` Still finding places in ${waiting} visited realms.` : '');
+const stillIndexing = () => (waiting ? ` Still looking through ${waiting} visited realms.` : '');
 
 function open(show) {
   // Leave the hidden panel without focus inside it, or game keys stay paused (isTyping) after Enter opens a result.
@@ -85,7 +108,13 @@ function openResult(i) {
   const r = results[i];
   if (!r) return;
   open(false);
+  if (r.page) {
+    openPanel('story');
+    return showPage(r.page);
+  }
+  if (r.sight !== undefined) return askSightAt(r.sight);
   report(goTo(r.root, r.path, r.char || null, r.tile || null));
+  if (r.char) openPanel('card'); // their dossier and the actions
   render();
 }
 

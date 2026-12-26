@@ -38,7 +38,7 @@ function load(data) {
   state.root = r.root;
   state.multiverses = r.multiverses;
   state.realms = r.realms;
-  Object.assign(hero, r.hero);
+  Object.assign(hero, r.hero, { step: null, act: null, hurt: 0 }); // nothing carries over from the world before
   state.view = currentView();
   state.controlled = hero;
   state.selected = null;

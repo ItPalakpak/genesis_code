@@ -66,6 +66,8 @@ const goalOf = (c) => lowerFirst(c.goal) || 'something they would not name';
 const nm = (c) => (c.hero ? c.name.split(' the ')[0] : c.name);
 const of = (c) =>
   c.hero || c.faction === 'Independent' || !c.faction ? nm(c) : `${c.name} of the ${c.faction}`;
+// Who a character answers to, after "the": their faction, or just the crowd for someone who has none.
+const folk = (c) => (c.hero || c.faction === 'Independent' || !c.faction ? 'crowd' : c.faction);
 // Arcs that deserve a chapter: they involve the hero or a player-made character.
 const isMain = (id) => id === 'hero' || /#c\d+$/.test(id || '');
 
@@ -553,18 +555,13 @@ function narrateFight(ch, beat, look) {
   parts.push(opening);
   const voice = WIN_VOICE[w.trait] || PLAIN_WIN;
   parts.push(
-    choose(
-      ch,
-      beat,
-      `win-${w.trait}-${beat.big}`,
-      beat.big ? voice.big : voice.close,
-    )(nm(w), nm(l), w.faction),
+    choose(ch, beat, `win-${w.trait}-${beat.big}`, beat.big ? voice.big : voice.close)(nm(w), nm(l), folk(w)),
   );
   if (beat.big && winsNow <= 1) parts.push(choose(ch, beat, 'gap', GAP_LINES)(w.tier, l.tier));
   parts.push(
     l.hero
       ? choose(ch, beat, 'hero-loss', HERO_LOSS)(nm(l))
-      : choose(ch, beat, `lose-${l.trait}`, LOSE_VOICE[l.trait] || PLAIN_LOSS)(nm(l), l.faction),
+      : choose(ch, beat, `lose-${l.trait}`, LOSE_VOICE[l.trait] || PLAIN_LOSS)(nm(l), folk(l)),
   );
   const tags = [openTag, `voice:${w.trait}`];
   if (l.hero && HERO_DREAD_LINES[winsNow]) {
@@ -613,7 +610,7 @@ function narrateTalk(ch, beat, look) {
   if (stage === 'ally')
     return [
       p(
-        `${nm(a)} and ${nm(b)} talked long into the night. When they parted, ${nm(b)} took ${nm(a)}'s hand and called them an ally, and the ${b.faction} would hear of it.`,
+        `${nm(a)} and ${nm(b)} talked long into the night. When they parted, ${nm(b)} took ${nm(a)}'s hand and called them an ally, and the ${folk(b)} would hear of it.`,
         ['arc:alliance:ally'],
       ),
     ];
@@ -653,7 +650,7 @@ function narrateProvoke(ch, beat, look) {
         ...tags,
       ]),
     ];
-  if (beat.rel === -2)
+  if (beat.rel === -2 && !b.hero)
     return [
       p(
         `${nm(b)} did not answer the insult. They simply stood and looked at ${nm(a)}, and from that moment on ${nm(b)} was hunting them.` +
@@ -663,7 +660,7 @@ function narrateProvoke(ch, beat, look) {
     ];
   const line = choose(ch, beat, 'provoke', [
     () =>
-      `${nm(a)} mocked ${nm(b)} in front of the whole ${b.faction}. ${nm(b)} said nothing, which was worse.`,
+      `${nm(a)} mocked ${nm(b)} in front of the whole ${folk(b)}. ${nm(b)} said nothing, which was worse.`,
     () => `${nm(a)}'s words found the soft place in ${nm(b)}'s pride and stayed there.`,
     () => `${nm(a)} laughed at ${nm(b)}, loudly and on purpose, and ${look.place(beat).name} heard it.`,
   ])();

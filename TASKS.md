@@ -7,6 +7,7 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
+- [ ] Mountain roads: no straight climbs; spiral, detour or cable car (Rex's photo, 2026-12-26; plan needs his OK)
 - [ ] Gentler left flyovers (~35% today) once interchanges can be bigger
 - [ ] F6 (open, skipped 2026-10-26) Measure render fps on a busy Type I/II street in a normal browser window (the Claude browser pane throttles frames, so it can't be measured there); baseline before this work: 128 fps. If too slow: drop far-ring highway cars, then far-ring markings. Street build is ~0.26 s, 292 meshes, 140k instances
 

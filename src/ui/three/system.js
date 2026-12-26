@@ -13,6 +13,7 @@ import {
   orbitPoint,
   scatter,
   skyPlaces,
+  systemBodies,
 } from '../../game/space.js';
 import { glow, starfield, distantSky } from './env.js';
 import { deadPlanet, comet, rockRing, dustCloud, hotStar } from './bodies.js';
@@ -132,14 +133,13 @@ const CLOUD_COLOURS = ['#6b4fa0', '#4f6ba0', '#a0604f'];
 // dust clouds at the edge, and far off a star too hot for life and a big nebula. None of these can be entered.
 function decorations(seed) {
   const group = new THREE.Group();
-  const count = (name, min, spread) => min + (hs(seed + ':' + name) % spread);
-  for (let i = 0; i < count('dead', 1, 3); i++) {
+  const bodies = systemBodies(seed);
+  for (let i = 0; i < bodies.dead; i++) {
     const orbit = 3.5 + (hs(seed + ':deadorbit' + i) % 1450) / 100; // 3.5 – 18
     group.add(deadPlanet(seed + ':' + i, orbit, orbitTilt(seed, 'dead' + i, 0)));
   }
-  for (let i = 0; i < count('comets', 1, 2); i++)
-    group.add(comet(seed + ':' + i, orbitTilt(seed, 'comet' + i, 0)));
-  if (hs(seed + ':ring') % 2 === 0) group.add(rockRing(seed, 18.5, 260, orbitTilt(seed, 'ring', 0)));
+  for (let i = 0; i < bodies.comets; i++) group.add(comet(seed + ':' + i, orbitTilt(seed, 'comet' + i, 0)));
+  if (bodies.ring) group.add(rockRing(seed, 18.5, 260, orbitTilt(seed, 'ring', 0)));
   scatter(seed + ':clouds', 2, { inner: 17, outer: 24, height: 4 }).forEach((p, i) => {
     const cloud = dustCloud(seed + ':c' + i, CLOUD_COLOURS[i % CLOUD_COLOURS.length], 5 + p.k * 3);
     cloud.position.set(p.x, p.y, p.z);

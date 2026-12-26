@@ -3,7 +3,14 @@
 // bright galaxy clusters, voids stay empty.
 import * as THREE from 'three';
 import { NAMES, W, H, hs, rng } from '../../game/world.js';
-import { universeAt, universePoint, universeDepth, filamentLinks, webNodes } from '../../game/space.js';
+import {
+  universeAt,
+  universePoint,
+  universeDepth,
+  filamentLinks,
+  webNodes,
+  UNIVERSE_BODIES,
+} from '../../game/space.js';
 import { glow, starfield, distantSky } from './env.js';
 import { quasar, blackHole, dustCloud, galaxySwarm } from './bodies.js';
 import { universeCivGroup } from './spaceCiv.js';
@@ -133,9 +140,9 @@ function decorations(view, seed, filaments) {
       group.add(body);
     }
   };
-  place('quasars', 3, 6, (k, i) => quasar(seed + ':q' + i, 1 + k * 0.6));
-  place('holes', 2, 4, (k, i) => blackHole(0.45, seed + ':smbh' + i));
-  place('clouds', 4, 4, (k, i) =>
+  place('quasars', UNIVERSE_BODIES.quasars, 6, (k, i) => quasar(seed + ':q' + i, 1 + k * 0.6));
+  place('holes', UNIVERSE_BODIES.holes, 4, (k, i) => blackHole(0.45, seed + ':smbh' + i));
+  place('clouds', UNIVERSE_BODIES.clouds, 4, (k, i) =>
     dustCloud(seed + ':uc' + i, CLOUD_COLOURS[i % CLOUD_COLOURS.length], 7 + k * 4),
   );
   group.add(distantSky(seed, { suns: 0, galaxies: 10, low: -1, high: 1 })); // galaxies everywhere you look

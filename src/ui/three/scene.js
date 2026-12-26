@@ -14,7 +14,7 @@ import { buildMultiverse } from './multiverse.js';
 import { createCharacters } from './characters.js';
 import { setWindowLight } from './windows.js';
 import { undergroundShown } from '../underground.js';
-import { takeSightRequest, showSight } from '../sights.js';
+import { takeSightRequest, showSight, setSights } from '../sights.js';
 
 // One builder per layer (L counts down: 0 = Street … 5 = Multiverse). A builder returns { world, stand(x, y) → { at, up }, size (character scale), look (sky, camera, spin),
 // update(seconds)?, air()? (the sky's colour now) } and gives every clickable object `userData.pick(hit) → tile`.
@@ -145,7 +145,7 @@ function stepTurn(dt) {
 }
 
 // The island viewer (ui/sights.js): step +1 / -1 flies to the next / previous sky island, 0 flies back to the
-// street. While it looks at islands the controls may go anywhere; the layer's limits come back once home.
+// street, { index } to that island. While it looks at islands the controls may go anywhere; the layer's limits come back once home.
 function goToSight(step) {
   const sights = layer.sights;
   if (step === 0) {
@@ -158,7 +158,9 @@ function goToSight(step) {
   if (!sights) return showSight(null, 'Sky islands can be viewed from a street.');
   if (!sights.length) return showSight(null, 'No floating islands in this sky.');
   if (sight < 0) home = { position: camera.position.clone(), target: controls.target.clone() };
-  sight = sight < 0 ? (step > 0 ? 0 : sights.length - 1) : (sight + step + sights.length) % sights.length;
+  if (typeof step === 'object') sight = Math.min(step.index, sights.length - 1);
+  else if (sight < 0) sight = step > 0 ? 0 : sights.length - 1;
+  else sight = (sight + step + sights.length) % sights.length;
   const isle = sights[sight];
   // look at the island from the city's side, a little above it, far enough back to see it whole
   const target = new THREE.Vector3(isle.x, isle.y - isle.depth * 0.35, isle.z);
@@ -199,6 +201,7 @@ function rebuild() {
   seeThroughOn = false;
   fly = null;
   turn = null;
+  setSights(layer.sights ?? []);
   if (sight >= 0) showSight(null, null); // a new layer starts on its usual camera
   sight = -1;
   applyLook(layer.look);

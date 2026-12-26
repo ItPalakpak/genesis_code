@@ -8,7 +8,8 @@ import {
   discPos,
   discTile,
   bubbles,
-  bubblePairs,
+  bubbleLinks,
+  MULTIVERSE_POCKETS,
   scatter,
   skyPlaces,
 } from '../../game/space.js';
@@ -95,7 +96,6 @@ function pickFloor() {
   return floor;
 }
 
-const MIN_SPAN = 6; // closer pairs nearly touch: a fold or wormhole there would hide inside the bubbles
 const POCKET_COLOURS = ['#9ff0ff', '#ffb0f0', '#c8ff9f', '#ffe39f'];
 const NEBULAE = ['#4f3a7a', '#6a3a5a', '#3a4f7a'];
 
@@ -114,20 +114,14 @@ const hueHex = (b) => '#' + new THREE.Color().setHSL(b.hue / 360, 0.5, 0.65).get
 // between the next ones, pocket dimensions in the gaps, and far bubbles and nebulae all round. None can be entered.
 function decorations(list, seed) {
   const group = new THREE.Group();
-  const pairs = bubblePairs(list, 40)
-    .filter((p) => p.d > MIN_SPAN)
-    .slice(0, 9); // neighbours with a real gap between
-  pairs
-    .slice(0, 5)
-    .forEach(({ i, j }, k) =>
-      group.add(fold(centre(list[i]), centre(list[j]), hueHex(list[i]), seed + ':fold' + k)),
-    );
-  pairs
-    .slice(5)
-    .forEach(({ i, j }) =>
-      group.add(wormhole(facing(list[i], list[j]), facing(list[j], list[i]), hueHex(list[j]))),
-    );
-  scatter(seed + ':pockets', 6, { inner: 3, outer: 22, height: 8 }).forEach((p, i) => {
+  const { folds, wormholes } = bubbleLinks(list);
+  folds.forEach(({ i, j }, k) =>
+    group.add(fold(centre(list[i]), centre(list[j]), hueHex(list[i]), seed + ':fold' + k)),
+  );
+  wormholes.forEach(({ i, j }) =>
+    group.add(wormhole(facing(list[i], list[j]), facing(list[j], list[i]), hueHex(list[j]))),
+  );
+  scatter(seed + ':pockets', MULTIVERSE_POCKETS, { inner: 3, outer: 22, height: 8 }).forEach((p, i) => {
     const pocket = pocketDimension(POCKET_COLOURS[i % POCKET_COLOURS.length], 0.8 + p.k * 0.8);
     pocket.position.set(p.x, p.y, p.z);
     group.add(pocket);

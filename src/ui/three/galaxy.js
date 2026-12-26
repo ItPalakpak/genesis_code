@@ -11,6 +11,7 @@ import {
   galaxyHalo,
   galaxyWarp,
   scatter,
+  GALAXY_BODIES,
 } from '../../game/space.js';
 import { glow, starfield, distantSky } from './env.js';
 import { blackHole, neutronStar, hotStar, redGiant, dustCloud } from './bodies.js';
@@ -131,14 +132,20 @@ function decorations(seed) {
       body.position.copy(onWarp(p, p.y));
       group.add(body);
     });
-  place('pulsars', 6, { inner: 4, outer: 18, height: 1.5 }, (p, i) => neutronStar(seed + ':ns' + i));
-  place('hyper', 4, { inner: 5, outer: 17, height: 1 }, (p) => hotStar(1.4 + p.k));
-  place('giants', 5, { inner: 6, outer: 19, height: 1 }, (p) => redGiant(1.2 + p.k));
-  place('holes', 2, { inner: 7, outer: 16, height: 1 }, (p, i) => blackHole(0.22, seed + ':bh' + i));
-  place('clouds', 6, { inner: 5, outer: 18, height: 1 }, (p, i) =>
+  place('pulsars', GALAXY_BODIES.pulsars, { inner: 4, outer: 18, height: 1.5 }, (p, i) =>
+    neutronStar(seed + ':ns' + i),
+  );
+  place('hyper', GALAXY_BODIES.hyper, { inner: 5, outer: 17, height: 1 }, (p) => hotStar(1.4 + p.k));
+  place('giants', GALAXY_BODIES.giants, { inner: 6, outer: 19, height: 1 }, (p) => redGiant(1.2 + p.k));
+  place('holes', GALAXY_BODIES.holes, { inner: 7, outer: 16, height: 1 }, (p, i) =>
+    blackHole(0.22, seed + ':bh' + i),
+  );
+  place('clouds', GALAXY_BODIES.clouds, { inner: 5, outer: 18, height: 1 }, (p, i) =>
     dustCloud(seed + ':dc' + i, CLOUD_COLOURS[i % CLOUD_COLOURS.length], 4 + p.k * 3),
   );
-  place('clusters', 6, { inner: 4, outer: 19, height: 2 }, (p, i) => openCluster(seed + ':oc' + i));
+  place('clusters', GALAXY_BODIES.clusters, { inner: 4, outer: 19, height: 2 }, (p, i) =>
+    openCluster(seed + ':oc' + i),
+  );
   return group;
 }
 

@@ -149,3 +149,87 @@ describe('search', () => {
     expect(W).toBe(40);
   });
 });
+
+describe('search: everything else', () => {
+  const things = (w, q) => find(w, q).filter((r) => r.type === 'Thing');
+
+  it('finds the smallest things on a street by kind, with a count and a tile', () => {
+    const w = cityWorld();
+    for (const q of ['bench', 'street lamp', 'manhole', 'zebra crossing', 'dead tree', 'highway sign'])
+      expect(things(w, q)[0], q).toMatchObject({
+        path: STREET,
+        tile: expect.any(Object),
+        count: expect.any(Number),
+      });
+  });
+
+  it('understands plurals, and other words for a thing', () => {
+    const w = cityWorld();
+    expect(things(w, 'benches')[0].name).toBe('Bench');
+    expect(things(w, 'street lamps')[0].name).toBe('Street lamp');
+    const crossing = things(w, 'crosswalk')[0];
+    expect(crossing.name).toBe('Zebra crossing');
+    expect(crossing.why).toContain('crosswalk');
+  });
+
+  it('finds factions by name and motto, at their seat', () => {
+    const w = cityWorld();
+    const fac = w.views[realmKey(ORIGINAL, STREET)].fac[0];
+    for (const q of [fac.n, fac.m]) {
+      const hit = find(w, q).find((r) => r.type === 'Faction' && r.name === fac.n);
+      expect(hit).toMatchObject({ path: STREET, tile: { x: expect.any(Number), y: expect.any(Number) } });
+    }
+  });
+
+  it('finds characters by goal, by what they are to you and by mixed words, and says why', () => {
+    const w = world();
+    const npc = w.views[realmKey(ORIGINAL, START)].npcs[0];
+    npc.rel = -2;
+    const by = (q) => find(w, q).find((r) => r.char === npc);
+    expect(by(npc.goal).why).toBe(`Goal: ${npc.goal}`);
+    expect(by('hunting you').why).toBe('Hunting you');
+    expect(by(`${npc.name} ${npc.trait}`)).toBeTruthy();
+  });
+
+  it('narrows down by the name of the realm, and lists the realm you are in first', () => {
+    const w = cityWorld();
+    const other = PLANET.concat({ x: 1, y: 5 });
+    w.views[realmKey(ORIGINAL, other)] = buildView(w, ORIGINAL, other);
+    indexPlaces(w, Infinity);
+    expect(things(w, 'bench')).toHaveLength(2);
+    expect(things(w, 'bench')[0].path).toEqual(STREET);
+    const named = things(w, `bench ${w.views[realmKey(ORIGINAL, other)].name}`);
+    expect(named.map((r) => r.path)).toEqual([other]);
+  });
+
+  it('finds realms by planet type and civilization', () => {
+    const w = cityWorld();
+    expect(find(w, 'volcanic planet').some((r) => r.type === 'Realm' && r.path.length === 4)).toBe(true);
+    expect(find(w, 'planetary civilization').length).toBeGreaterThan(0);
+  });
+
+  it('finds the story by chapter title and by its words, showing them', () => {
+    const w = world();
+    const text = 'x '.repeat(100) + 'the lanterns went out over the harbour ' + 'y '.repeat(100);
+    const page = { type: 'p', text };
+    w.book = { pages: [{ type: 'chapter', number: 2, title: 'The Oath' }, page] };
+    expect(find(w, 'the oath')[0]).toMatchObject({ type: 'Story', name: 'The Oath' });
+    const hit = find(w, 'lanterns went')[0];
+    expect(hit).toMatchObject({ type: 'Story', name: 'Chapter II', page });
+    expect(hit.why).toContain('lanterns went out');
+  });
+
+  it('finds what is moving about right now, in the realm you are in', () => {
+    const live = [{ name: 'Taxi', tile: { x: 1, y: 2 }, count: 3, also: 'vehicle' }];
+    expect(search(world(), hero, 'taxi', live)[0]).toMatchObject({ type: 'Thing', path: START, count: 3 });
+  });
+
+  it('lists a realm afresh when its map changes', () => {
+    const w = { ...world(), path: [] };
+    const count = () => things(w, 'membrane').find((r) => r.name === 'Membrane').count;
+    const before = count();
+    const i = w.views[realmKey(ORIGINAL, [])].g.findIndex((c) => c.n === 'membrane');
+    deleteRealm(w, ORIGINAL, [{ x: i % W, y: Math.floor(i / W) }]);
+    expect(count()).toBe(before - 1);
+  });
+});

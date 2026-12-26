@@ -78,7 +78,7 @@ export function streetRoads(g, seed, { live = false } = {}) {
         cell.n === NAMES.road && (cell.label === 'trail' || cell.label === 'dirt' || cell.c === '#8a7350'),
     )
   )
-    return { boxes: [], piers: new Set(), lights: [] }; // trails: no markings
+    return { boxes: [], piers: new Set(), lights: [], parts: [] }; // trails: no markings
   const frame = streetFrame(seed);
   const city = cityBase(frame);
   const h = g.length / W;
@@ -89,6 +89,8 @@ export function streetRoads(g, seed, { live = false } = {}) {
   const boxes = [];
   const piers = new Set();
   const lights = [];
+  const parts = []; // what stands or is painted where, by name, for search: { name, also, x, y }
+  const part = (name, x, y, also = 'road') => parts.push({ name, also, x, y });
 
   g.forEach((cell, i) => {
     const x = i % W,
@@ -110,17 +112,23 @@ export function streetRoads(g, seed, { live = false } = {}) {
         }
       }
       if (hasWaterNeighbour) {
+        part('Bridge', x, y, 'road pier railing');
         box(boxes, CONCRETE, x + 0.5, -1, y + 0.5, 0.3, 1 - DECK_THICK, 0.3);
       }
       const kind = roadKind(gx, gy, city);
+      if (kind?.dir === 'junction') part('Junction', x, y, 'road crossroads');
       if (!kind || kind.dir === 'junction') return;
       const ns = kind.dir === 'ns';
       const [ax, ay] = ns ? [0, 1] : [1, 0]; // along the road
       const nearJunction = [1, -1].some((s) => kindAt(x + ax * s, y + ay * s)?.dir === 'junction');
-      if (nearJunction) addCrossing(boxes, x, y, ns);
-      else if (kind.lane < kind.width - 1) addLaneLine(boxes, x, y, ns, kind);
-      if (!nearJunction && hs(seed + ':manhole:' + i) % MANHOLE === 0)
+      if (nearJunction) {
+        addCrossing(boxes, x, y, ns);
+        part('Zebra crossing', x, y, 'crosswalk pedestrian');
+      } else if (kind.lane < kind.width - 1) addLaneLine(boxes, x, y, ns, kind);
+      if (!nearJunction && hs(seed + ':manhole:' + i) % MANHOLE === 0) {
         box(boxes, POLE, x + 0.5, 0, y + 0.5, 0.3, 0.01, 0.3);
+        part('Manhole', x, y, 'road cover');
+      }
       return;
     }
     if (cell.n === NAMES.water) return;
@@ -142,9 +150,12 @@ export function streetRoads(g, seed, { live = false } = {}) {
         ? Boolean(kindAt(x, y + 1) && kindAt(x + dx, y + 1))
         : Boolean(kindAt(x + 1, y) && kindAt(x + 1, y + dy));
       addSidewalk(boxes, x, y, dx, dy, trimStart, trimEnd);
+      part('Sidewalk', x, y, 'pavement kerb');
       const along = dx ? gy : gx;
-      if (road.dir !== 'junction' && ((along % LAMP_EVERY) + LAMP_EVERY) % LAMP_EVERY === 0)
+      if (road.dir !== 'junction' && ((along % LAMP_EVERY) + LAMP_EVERY) % LAMP_EVERY === 0) {
         addLamp(boxes, x, y, dx, dy);
+        part('Street lamp', x, y, 'light post');
+      }
       const ahead = dx ? [x + dx, y + 1, x + dx, y - 1] : [x + 1, y + dy, x - 1, y + dy];
       const junction = [0, 2].find((k) => kindAt(ahead[k], ahead[k + 1])?.dir === 'junction');
       if (road.dir !== 'junction' && junction !== undefined) {
@@ -158,10 +169,11 @@ export function streetRoads(g, seed, { live = false } = {}) {
           ),
         };
         addTrafficLight(boxes, x, y, dx, dy, live ? { ...signal, list: lights } : null);
+        part('Traffic light', x, y, 'signal');
       }
     }
   });
-  return { boxes, piers, lights };
+  return { boxes, piers, lights, parts };
 }
 
 // The line on a lane's east or south edge: two white dashes between lanes, or between the two lanes of a side
