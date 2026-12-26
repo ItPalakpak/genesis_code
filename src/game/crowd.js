@@ -235,8 +235,9 @@ function clear(crowd, p, pos, others, vehicles) {
     there = spotOf(crowd, { ...p, pos });
   if (touchesVehicle(there, vehicles)) return false;
   if (bumps(crowd, there) && !bumps(crowd, here)) return false; // a pole or a wall
-  // stepping into a corner's zone: only when nobody else is in it
-  const corner = cornerAt(crowd, p, pos);
+  // stepping into a corner's zone: only when nobody else is in it. Someone coming off the road doesn't wait for that:
+  // held up, they would stay on the road, and the traffic with them
+  const corner = onRoad(crowd, p, p.pos) ? null : cornerAt(crowd, p, pos);
   if (corner && corner !== cornerAt(crowd, p, p.pos))
     if (crowd.people.some((q) => q !== p && !q.off && cornerAt(crowd, q, q.pos) === corner)) return false;
   const near = (o, gap) => {
@@ -453,15 +454,17 @@ export function stepCrowd(crowd, t, dt, others = [], vehicles = []) {
             bumps(crowd, spotOf(crowd, turned))))
       ) {
         p.held += step;
-        if (!p.crossing && dodge(crowd, p, others, vehicles)) continue; // stepped aside: try again next step
         const back = turnedBack(p);
-        // back the way they came: along sidewalk, or back over the road they are crossing to the kerb they left
-        const canTurn = ['walk', 'out', ...(p.crossing ? ['cross'] : [])].includes(segment(crowd, back));
+        // back the way they came: along sidewalk, or off the road to the kerb they left (always open: they came past
+        // whatever stands there)
+        const canTurn =
+          onRoad(crowd, p, p.pos) ||
+          ['walk', 'out', ...(p.crossing ? ['cross'] : [])].includes(segment(crowd, back));
         if (p.held > GIVE_UP && canTurn && !crowdedAt(crowd, back, p, others)) {
           Object.assign(p, back); // someone is in the way for good: go back
           p.to = nextCorner(crowd, p);
           p.held = 0;
-        }
+        } else if (!p.crossing) dodge(crowd, p, others, vehicles); // step aside and try again next step
         continue;
       }
       p.held = 0;

@@ -73,7 +73,7 @@ const TOTAL_WEIGHT = TYPES.reduce((sum, type) => sum + VEHICLES[type].weight, 0)
 const ACCEL = 1.5; // tiles/s²
 const BRAKE = 3; // comfortable braking, tiles/s²
 const GAP = 0.5; // 1.5 m between bumpers when stopped
-const STOP_LINE = 0.15; // where the front stops before a junction
+const STOP_LINE = 0.5; // where the front stops before a junction: short of where people walk across (crowd.js)
 const DENSITY = 1 / 7; // about one vehicle per 7 lane tiles (21 m)
 const DECIDE = 4; // tiles before a junction where a driver picks straight, left or right
 const YIELD = 6; // a left turn waits for oncoming traffic closer than this
@@ -520,17 +520,34 @@ function landing(traffic, v, li, p) {
   for (const o of traffic.vehicles)
     if (o !== v && onRoad(o) && o.lane === li && o.p < at && o.v < STOPPED)
       at = Math.max(at, o.p + (v.len + o.len) / 2 + 2 * CLEARANCE);
-  if (at - p > Math.max(LAND_REACH, v.len / 2)) return null;
-  const clear = traffic.vehicles.every((o) => {
+  return at - p <= landReach(v) && landingGap(traffic, v, li, at) ? at : null;
+}
+const landingGap = (traffic, v, li, at) =>
+  traffic.vehicles.every((o) => {
     if (o === v || !onRoad(o) || o.lane !== li) return true;
     const need = (v.len + o.len) / 2 + GAP;
     if (o.p >= at) return o.p - at >= need + 0.5;
     return o.v < STOPPED || at - o.p >= need + 0.5;
   });
-  return clear ? at : null;
-}
 const STOPPED = 0.3; // tiles/s below which a vehicle counts as standing
 const LAND_REACH = 1; // how much further on than its turn point a turning vehicle may land (long ones: half their length)
+const landReach = (v) => Math.max(LAND_REACH, v.len / 2);
+
+// Where v's whole body fits on lane li for a turn starting at p, or null. Two vehicles side by side turning into the
+// same lane each cover the other's turn point: the one in front lands a little further on, clear of the other,
+// or both would wait for good. Nobody lands past a ramp's foot: the ramp only takes vehicles up from there.
+function turnSpot(traffic, v, { to: li, entry }, onward) {
+  const { upAt } = traffic.lanes[li];
+  const foot = upAt >= entry ? upAt : Infinity;
+  const p = Math.min(entry + onward, foot);
+  const from = landing(traffic, v, li, p);
+  if (from === null) return null;
+  const last = Math.min(p + landReach(v), foot);
+  for (let at = from; at <= last; at += LAND_STEP)
+    if (landingGap(traffic, v, li, at) && bodyClear(traffic, v, li, at)) return at;
+  return null;
+}
+const LAND_STEP = 0.25;
 
 // Whether v would touch anyone (on any lane) standing at p on lane li: a turn lands the whole body across the
 // junction at once, over the other lanes of the road it leaves.
@@ -585,8 +602,8 @@ const crossingInBox = (traffic, v, j) =>
       e.y - e.hy < j.box.y1,
   );
 
-// People standing or walking on the road: [{ x, y }] in tile units (centres at .5). Someone already level with the
-// front counts as straight ahead.
+// People standing or walking on the road: [{ x, y }] in tile units (centres at .5). Someone level with the front
+// counts as straight ahead; someone further back stands beside the vehicle and waits for it to go, so it drives on.
 function personAhead(lane, front, people) {
   let best = Infinity;
   for (const { x, y } of people) {
@@ -594,9 +611,26 @@ function personAhead(lane, front, people) {
       along = lane.axis === 'ns' ? y : x;
     if (Math.floor(across) !== lane.tile) continue;
     const d = travel(lane, along) - 0.5 - front; // to the near edge of the person's tile
-    if (d > -1) best = Math.min(best, Math.max(0, d));
+    if (d > -0.5 - BESIDE) best = Math.min(best, Math.max(0, d));
   }
   return best;
+}
+
+const BESIDE = 0.2; // tiles behind the front from which a person is beside the vehicle, not ahead of it
+
+// Whether v would be left standing in the junction box round `p` on lane li, for want of room past it. Someone still
+// creeping there counts from where they could stop: a slow queue would fill the box as well.
+function exitFull(traffic, v, li, p) {
+  const box = traffic.lanes[li].junctions.find((j) => p >= j.start && p < j.end);
+  const needed = (box?.end ?? p) + v.len + GAP;
+  return traffic.vehicles.some(
+    (o) =>
+      o !== v &&
+      onRoad(o) &&
+      o.lane === li &&
+      o.p > (li === v.lane ? v.p : p) &&
+      o.p - o.len / 2 + (o.v * o.v) / (2 * BRAKE) < needed,
+  );
 }
 
 // How far vehicle v's centre may move before it must have stopped: traffic ahead, red lights, people, road's end.
@@ -608,14 +642,10 @@ function room(traffic, v, t, people) {
   if (v.plan && v.plan.turn !== 'straight' && v.plan.at > v.p) {
     limit = Math.max(limit, v.plan.at - v.p + 0.02);
   }
-  let leader = null;
   for (const o of traffic.vehicles) {
     if (o === v || !onRoad(o) || o.lane !== v.lane || o.p <= v.p) continue;
     const gap = o.p - v.p - (v.len + o.len) / 2 - GAP;
-    if (gap < limit) {
-      limit = gap;
-      leader = o;
-    }
+    limit = Math.min(limit, gap);
   }
   limit = Math.min(limit, personAhead(lane, front, people) - GAP, clearAhead(traffic, v));
   if (lane.upAt !== undefined && v.p <= lane.upAt + 0.01) limit = Math.min(limit, lane.upAt - v.p); // the ramp takes it on
@@ -636,10 +666,12 @@ function room(traffic, v, t, people) {
     const { j, d } = next;
     const light = signalAt(j.offset, t)[lane.axis];
     const canStop = d - STOP_LINE >= (v.v * v.v) / (2 * BRAKE);
-    const straight = !v.plan || v.plan.j !== j || v.plan.turn === 'straight';
-    // Don't block the box: going straight needs room past the junction for the whole vehicle.
-    const beyond = d + (j.end - j.start) + v.len + GAP; // front to where its back would clear the junction
-    const boxBlocked = straight && leader && leader.v < 0.5 && leader.p - leader.len / 2 - front < beyond;
+    const turning = v.plan?.j === j && v.plan.turn !== 'straight';
+    // Don't block the box: whichever way v goes, it needs room past the junction for the whole vehicle.
+    const boxBlocked = turning
+      ? exitFull(traffic, v, v.plan.to, v.plan.entry)
+      : exitFull(traffic, v, v.lane, (j.start + j.end) / 2);
+    if (boxBlocked) v.blocked = (v.blocked ?? 0) + 1;
     if (light === 'red' || (light === 'amber' && canStop) || boxBlocked || crossingInBox(traffic, v, j))
       limit = Math.min(limit, d - STOP_LINE);
   }
@@ -649,7 +681,12 @@ function room(traffic, v, t, people) {
 function decide(traffic, v) {
   const lane = traffic.lanes[v.lane];
   const next = nextJunction(lane, v.p + v.len / 2);
-  if (!next || next.d > DECIDE || v.plan?.j === next.j) return;
+  if (!next || next.d > DECIDE) return;
+  if (v.plan?.j === next.j) {
+    if (v.blocked > DETOUR_STEPS) detour(traffic, v, next.j);
+    return;
+  }
+  v.blocked = 0; // steps the way past this junction has been full (see detour)
   const upHere = lane.upAt !== undefined && lane.upAt >= next.j.start && lane.upAt < next.j.end;
   const continues =
     upHere ||
@@ -706,6 +743,16 @@ function decide(traffic, v) {
   v.plan = target ? { j: next.j, ...target } : { j: next.j, turn: 'straight' };
 }
 const UP_SHARE = 0.5;
+const DETOUR_STEPS = CYCLE / MAX_DT; // a whole signal cycle
+
+// The way v means to go at junction j has been full for a whole signal cycle: turn off another way there, where there
+// is room, so a long queue spreads over the streets round it. A driver with a trip finds the way again from there (route).
+function detour(traffic, v, j) {
+  const target = ['right', 'left']
+    .map((turn) => turnTarget(traffic, traffic.lanes[v.lane], j, turn))
+    .find((t) => t && !exitFull(traffic, v, t.to, t.entry));
+  if (target) v.plan = { ...v.plan, wait: 0, ...target };
+}
 
 // Moves v by `moved` along its lane, taking its planned turn if it passes the turn point and the turn is safe.
 // A vehicle that has driven right off the street is taken off it.
@@ -728,10 +775,9 @@ function advance(traffic, v, moved, people = []) {
   if (plan && plan.turn !== 'straight') {
     const toTurn = plan.at - v.p;
     if (toTurn >= 0 && toTurn <= moved + 1e-6) {
-      const p = landing(traffic, v, plan.to, plan.entry + Math.max(0, moved - toTurn));
+      const p = turnSpot(traffic, v, plan, Math.max(0, moved - toTurn));
       const safe =
         p !== null &&
-        bodyClear(traffic, v, plan.to, p) &&
         (plan.turn !== 'left' || !oncomingNear(traffic, lane, plan.at)) &&
         !peopleAlong(traffic.lanes[plan.to], plan.entry - v.len, plan.entry + CROSSING_REACH, people);
       if (safe) {
@@ -749,6 +795,12 @@ function advance(traffic, v, moved, people = []) {
           turnTarget(traffic, lane, plan.j, plan.turn === 'left' ? 'right' : 'left', false);
         if (other && other.at >= v.p) v.plan = { j: plan.j, mustTurn: true, wait: 0, ...other };
         else if (plan.wait >= 60) plan.wait = 0;
+        return;
+      }
+      if (exitFull(traffic, v, v.lane, plan.at)) {
+        // no room to go straight on instead: wait here for the turn, not in the way of the crossing road further on
+        v.p = plan.at;
+        v.v = 0;
         return;
       }
       v.plan = { j: plan.j, turn: 'straight' };
