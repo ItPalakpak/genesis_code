@@ -4,11 +4,11 @@ import { airportBoxes, planetAirports, hasAirports, PLANET_W } from '../game/air
 import { airportTraffic, vehicleParts, LIVERIES } from '../game/airTraffic.js';
 import { planetShips, shipParts } from '../game/shipTraffic.js';
 import { portBoxes, hasPorts } from '../game/ports.js';
-import { TIERS, BASE, W, H, T, streetFrame } from '../game/world.js';
+import { TIERS, BASE, W, H, T, NAMES, streetFrame } from '../game/world.js';
 import { state, characters, colourOf } from '../game/state.js';
 import { clamp } from '../game/sim.js';
 import { THEME_EVENT } from './theme.js';
-import { hasPattern, tileVariant, lookOf, SPRITE_H } from '../game/pixelPatterns.js';
+import { hasPattern, tileVariant, lookOf, SPRITE_H, GLASS_LIT } from '../game/pixelPatterns.js';
 import { tileCanvas, spriteCanvas } from './pixelArt.js';
 import { territoryOf } from '../game/territory.js';
 import { onWater, BOAT_PARTS } from '../game/figure.js';
@@ -35,6 +35,8 @@ import { undergroundShown } from './underground.js';
 import { stepPosition } from '../game/motion.js';
 import { swims, flightHeight } from '../game/behaviour.js';
 import { worldTime } from './clock.js';
+import { stepDayTime } from './daytime.js';
+import { lightAt, litShare, windowRank } from '../game/dayNight.js';
 
 const MAX_RING = 6;
 const SPRITE_RISE = SPRITE_H - T;
@@ -46,6 +48,7 @@ let territoryLayer = { g: null, canvas: null };
 let roadLayer = { g: null, canvas: null, lights: [] };
 let subwayLayer = { g: null, subway: null };
 let elevatedLayer = { g: null, lines: [] };
+let windowLayer = { g: null, windows: [] };
 
 // F key: show or hide faction territory on the 2D map.
 export function toggleTerritory() {
@@ -598,6 +601,40 @@ function drawAirAndSea(ctx, view) {
     }
 }
 
+const NIGHT_SHADE = '#0b1230';
+const NIGHT_ALPHA = 0.55; // dark, but the map stays readable
+
+// After dark the street is dimmed and lit windows show as dots on the buildings, coming on one by one. Territory
+// and characters are drawn over it, so they stay clear.
+function drawNight(ctx, view) {
+  const time = stepDayTime();
+  const dark = 1 - lightAt(time);
+  if (dark > 0) {
+    ctx.globalAlpha = NIGHT_ALPHA * dark;
+    ctx.fillStyle = NIGHT_SHADE;
+    ctx.fillRect(0, 0, W * T, H * T);
+    ctx.globalAlpha = 1;
+  }
+  const share = litShare(time, civLevel(state.root, state.path, state.realms));
+  if (!share) return;
+  if (windowLayer.g !== view.g) windowLayer = { g: view.g, windows: buildingWindows(view) };
+  ctx.fillStyle = GLASS_LIT;
+  for (const w of windowLayer.windows) if (w.rank < share) ctx.fillRect(w.px, w.py, 3, 3);
+}
+
+// Two windows per building tile, each with its own moment to light.
+const buildingWindows = (view) =>
+  view.g.flatMap((cell, i) => {
+    if (cell.n !== NAMES.bld) return [];
+    const x = i % W,
+      y = Math.floor(i / W);
+    return [4, 10].map((dx) => ({
+      px: x * T + dx,
+      py: y * T + 7,
+      rank: windowRank(view.seed, x * T + dx, y),
+    }));
+  });
+
 function drawFrame(ctx) {
   const v = state.view;
   for (let y = 0; y < H; y++) {
@@ -619,6 +656,7 @@ function drawFrame(ctx) {
     drawHighways(ctx);
     drawAirAndSea(ctx, v);
     drawSky(ctx);
+    drawNight(ctx, v);
   }
   if (showTerritory) drawTerritory(ctx, v);
   if (state.picked) {

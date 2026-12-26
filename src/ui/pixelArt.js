@@ -1,5 +1,5 @@
 // Paints the pixel patterns from game/pixelPatterns.js into small canvases, cached, for the 2D map and 3D textures.
-import { TILE, SPRITE_W, SPRITE_H, tilePixels, spritePixels } from '../game/pixelPatterns.js';
+import { TILE, SPRITE_W, SPRITE_H, tilePixels, spritePixels, windowPixels } from '../game/pixelPatterns.js';
 
 const cache = new Map();
 
@@ -29,6 +29,9 @@ export const tileCanvas = (name, face, colour, variant) =>
   cached(`t|${name}|${face}|${colour}|${variant}`, () =>
     paint(tilePixels(name, face, colour, variant), TILE, TILE),
   );
+
+// The panes of a block kind's windows, white on black (see windowPixels).
+export const windowCanvas = (name) => cached(`w|${name}`, () => paint(windowPixels(name), TILE, TILE));
 
 export const spriteCanvas = (frame, look) =>
   cached(`s|${frame}|${look.cloth}|${look.skin}|${look.hair}|${look.hurt}`, () =>

@@ -32,6 +32,8 @@ g_code/
 │  │  ├─ factions.js       # power systems + ceilings, factionsFor(), linkParents(), joinFactions()
 │  │  ├─ territory.js      # which faction holds each tile: seats, reach, wobbly borders; territoryOf() caches per map
 │  │  ├─ planetTypes.js    # planet atmospheres (8 types: colours, air, clouds, labels, flooding), sizes, city tiles
+│  │  ├─ planetKinds.js    # which type a planet is and which tiles flood (split out so world.js can use it)
+│  │  ├─ dayNight.js       # time of day → light, air colour, share of lit windows, clock text
 │  │  ├─ streetLook.js     # a street's look from its planet type + planet tile: biome, colours, sea/shore, boats
 │  │  ├─ structures.js     # building lots → rectangles → 28 structure types as cubes; park fountains/lamps/benches
 │  │  ├─ civilization.js   # Kardashev level per realm (top-down, inherited) or null = natural; labels and descriptions
@@ -59,7 +61,7 @@ g_code/
 │  │  ├─ narrator.js       # beats → chapters + prose (trait voices, callbacks, pacing); book.js keeps the pages
 │  │  ├─ sim.js            # fight() and tick(): NPC movement, fights, flavour lines
 │  │  ├─ actions.js        # player actions (zoom, move, talk…, addCustom); each returns a story line
-│  │  ├─ save.js           # save format v22 (+ story): snapshot() / restore() with full validation (v1–v21 load)
+│  │  ├─ save.js           # save format v23 (+ story): snapshot() / restore() with full validation (v1–v22 load)
 │  │  ├─ custom.js         # player-made characters: checkCustom(), decorate(), esc()
 │  │  └─ *.test.js         # Vitest tests next to each module
 │  ├─ ui/                  # DOM only: reads `state`, calls game/ functions
@@ -74,6 +76,7 @@ g_code/
 │  │  ├─ log.js            # the book: chapters, paragraphs, small notes (textContent); story.js = report()
 │  │  ├─ compass.js        # heading tape under the top bar on the street (game/compass.js); click = face north
 │  │  │                    # three/airTraffic.js, three/shipTraffic.js: planes and ships in 3D (instanced parts, live clock); canvas.js drawAirAndSea = the same from above
+│  │  ├─ daytime.js        # the street's clock (runs on real time, stops at tempo 0); three/windows.js = lit windows in the shader
 │  │  ├─ sights.js         # sky island viewer requests (I / Shift+I / Esc / Islands button); scene.js flies the camera
 │  │  ├─ theme.js          # Theme panel: palette + Auto/Light/Dark, saved as g_code-palette / g_code-mode
 │  │  └─ dom.js            # $(id)
@@ -99,10 +102,10 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - Opens at http://localhost:5173 (Vite default). Claude's preview uses `g-code` in the vault's `.claude/launch.json` (port 5190).
 - Opening `index.html` by double-click does **not** work (module script needs a server). The old prototype still opens that way.
 - Controls: WASD / arrows or the on-screen pad to move · `Z` or double-click a tile to zoom in · `X` to zoom out ·
-  click a character to select · buttons on the right for actions · Tempo slider 0–3 (0 = paused). · 3D view (drag rotate, wheel zooms to the cursor, right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map)
+  click a character to select · buttons on the right for actions · Tempo slider 0–3 (0 = paused). · 3D view (drag rotate, wheel zooms to the cursor, right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map) · `T` or the clock button skips to the next part of the day (streets only)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM). 633 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM). 662 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -162,7 +165,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - **Hybrid world:** generated realms need no storage; `state.realms[key]` only exists for a realm the player named, described,
   added on a tile (`kind`, `gen`) or erased (`deleted`). Erasing removes the realm's views and every record below it.
   The original multiverse keeps bare keys (`root`, `12,8`…) so old saves and the starting path stay identical.
-- **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** v21 = v20 fields, made after mountain streets rose in terraces with towns stopping at 50 blocks (older saves move anyone now in a tree to a free tile); v20 = v19 fields, made after lava/acid turned solid and frozen seas walkable (anyone saved in lava or acid is moved to the nearest safe tile on load); v19 = v18 fields, made after streets grew big/giant trees, new plant kinds and crop fields; v18 = v17 fields, made after city streets' roads got a lane more each side; v17 = v16 fields, made after some lots became car parks; v16 = v15 fields, made after road stubs were trimmed to grass verges; v15 = v14 fields, made after east-west highways went to every 8th road (more interchanges); v14 = v13 fields, made after road blocks became 16/32/64 tiles at random with every 8th road a main road; v13 = v12 fields, made after interchanges became stacks with cleared land; v12 = v11 fields, made after every second road became a 4-lane main road; v11 = v10 fields, made after lots round highway interchanges (Type I+) became park; v10 = v9 fields, made after streets got 10 NPCs (`npcCount`; a v9 street's 6 keep their state, the 4 new ones start fresh); v9 = v8 fields, made after natural planets' streets became wild land; v8 = v7 fields, made after roads became two lanes wide; v7 = v6 fields, made after streets became one seamless planet-wide layout (every street's ground changed); v6 = v5 fields, made after streets started following their planet (a v5 save's characters on an ocean-tile street may now stand on water); v5 = v4 fields, made after the 2026-10-26 terrain fix; v4 adds `story` (chronicle + pages); v3 adds `root`, `multiverses`, `realms`; v2 stores the path, hero x/y/tier/stats,
+- **Saves (key `g_code.tier-realms.save`, kept from the old name so saves survive):** v23 = v22 fields, made after coasts, biomes and ocean-world cities agreed across streets; v21 = v20 fields, made after mountain streets rose in terraces with towns stopping at 50 blocks (older saves move anyone now in a tree to a free tile); v20 = v19 fields, made after lava/acid turned solid and frozen seas walkable (anyone saved in lava or acid is moved to the nearest safe tile on load); v19 = v18 fields, made after streets grew big/giant trees, new plant kinds and crop fields; v18 = v17 fields, made after city streets' roads got a lane more each side; v17 = v16 fields, made after some lots became car parks; v16 = v15 fields, made after road stubs were trimmed to grass verges; v15 = v14 fields, made after east-west highways went to every 8th road (more interchanges); v14 = v13 fields, made after road blocks became 16/32/64 tiles at random with every 8th road a main road; v13 = v12 fields, made after interchanges became stacks with cleared land; v12 = v11 fields, made after every second road became a 4-lane main road; v11 = v10 fields, made after lots round highway interchanges (Type I+) became park; v10 = v9 fields, made after streets got 10 NPCs (`npcCount`; a v9 street's 6 keep their state, the 4 new ones start fresh); v9 = v8 fields, made after natural planets' streets became wild land; v8 = v7 fields, made after roads became two lanes wide; v7 = v6 fields, made after streets became one seamless planet-wide layout (every street's ground changed); v6 = v5 fields, made after streets started following their planet (a v5 save's characters on an ocean-tile street may now stand on water); v5 = v4 fields, made after the 2026-10-26 terrain fix; v4 adds `story` (chronicle + pages); v3 adds `root`, `multiverses`, `realms`; v2 stores the path, hero x/y/tier/stats,
   per visited view each NPC's x/y/tier/stats/rel/move target (matched by list index), and a separate `custom` list per view
   (name, colour, faction + numbers). v1–v3 load (they begin a new Chapter I). Not saved: possession, `hurt`, notes.
 - **Changing world generation breaks old saves silently** (NPCs matched by index). Bump `SAVE_VERSION` when `mk`/`gen` output changes; the map fingerprint test in world.test.js fails when it does.
@@ -346,6 +349,12 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   the road traffic, so neighbours' feet close the lanes under them and take and land cars (`shiftedLink`). Nobody is seeded on a ramp; only lanes starting on a street's edge refill.
   Drivers roll onto an up-ramp from up to 1.2 tiles short of its foot (`TAKE_UP_FROM`), same type and colour. 3D highway meshes (`vehicleMeshes`) refill from the live list each frame.
 - **Elevated lines over cut roads (2026-11-05):** beams, stations and trains all follow the planet-wide plan (`planLineSpan`), also over a beach or trimmed road, so no train runs past its beams.
+- **Day and night (2026-12-26):** streets only; starts at 14:00 (the old fixed light), 480 s a day, not saved. `buildStreet`'s `update` sets the
+  lights and `air()` gives scene.js the sky/haze colour. Brick (`NAMES.bld`) and `glass` block sides get an emissive window mask
+  (`windowPixels`); the shader hashes each pane's place against the lit share, so no extra meshes. Glass in `LAMP_GLASS` is a lamp: always lit after dark.
+  Uniforms are shared by all layers, so `rebuild()` turns them off first. Natural streets light nothing.
+- **Coasts and biomes across streets (2026-12-26):** `addCoast` follows the planet's coastline on sea streets, `blendBiomes` mixes park/sand colours
+  9 tiles in from a different biome. Both work in planet-wide tiles; terrain.test.js checks real neighbouring streets.
 - **Highways (2026-10-26):** `game/highways.js`, Type I+. Over every 8th north-south road (deck top 6.6 = 19.8 m) and every 6th
   east-west road (8.4 = 25.2 m), both main roads: 4 lanes (2 each way, median barrier, lane dashes, edge lines, asphalt on a
   concrete slab), widening to 6 inside an interchange (merging lanes). Hammerhead piers on the centre line clear of junctions;
@@ -402,7 +411,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - **Speed (2026-10-26):** all street simulation (roads, crowd, highway, sky) costs < 0.1 ms a frame. Render fps NOT measured: the
   browser pane throttles frames (8 fps seen while hidden); measure in a normal browser window.
 - **Suns can't be entered** (`canEnter`). 3D clicks: `userData.solid` swallows, `userData.pick` gives a tile, anything else passes through.
-- Hunters (relation ≤ −2) still run at the controlled character and keep fighting it; see the backlog item about hunters.
+- Hunters (relation ≤ −2) run at the controlled character until they win, or lose decisively (`endHunt`, relation back to −1); a close loss keeps the hunt on.
 - `Empower` caps at the last tier (High Multiverse) and stats at 99. Relation is clamped to −3…+3. Street (L=0) is the deepest layer.
 - Each layer's NPCs start at its `BASE` tier + 0–2; the hero stays City Block level, so from Planet up the card says "Tiny at this scale".
 - `innerHTML` is used for the card, tooltip and breadcrumb. Every character text field goes through `esc()` there;

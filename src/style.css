@@ -311,6 +311,9 @@
   flex-wrap: wrap;
   gap: 6px;
 }
+.btn--clock {
+  font-variant-numeric: tabular-nums; /* the clock ticks without the button changing width */
+}
 .btn--primary {
   background: var(--accent);
   border-color: var(--accent);

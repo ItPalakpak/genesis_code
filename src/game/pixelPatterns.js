@@ -10,7 +10,8 @@ export const VARIANTS = 3; // each tile kind has 3 looks so a field of grass doe
 const DIRT = '#7a5230';
 const STONE = '#8a8a8a';
 const GLASS = '#a9d8f5';
-const GLASS_LIT = '#ffd98a';
+export const GLASS_LIT = '#ffd98a';
+export const LAMP_GLASS = '#ffe08a'; // a lamp's head: glass in this colour lights up after dark
 const SILL = '#c9c2b5';
 const SKINS = ['#f1c9a0', '#e0ac7e', '#c68a5c', '#8d5a3b', '#5e3a24'];
 const HAIRS = ['#2b1d14', '#5a3a22', '#a8642c', '#d9b25f', '#e8e2d0', '#6b2c2c', '#3a3f6b'];
@@ -187,6 +188,14 @@ function roadSide(base, r) {
   return t;
 }
 
+// The two windows in a brick wall, and which part of one a pixel is (from the window's top-left corner).
+const WALL_WINDOW = { lefts: [u(4), u(18)], w: u(10), h: u(15), top: u(7) };
+function windowPart(x, y) {
+  const { w, h } = WALL_WINDOW;
+  if (y < U || y >= h - U || x < U || x >= w - U) return 'frame';
+  return x === Math.floor(w / 2) || y === Math.floor(h / 2) ? 'mullion' : 'pane';
+}
+
 // One floor of a building: brick courses with bevelled bricks, two four-pane windows with frames, a lintel and a sill.
 function buildingSide(base, r) {
   const t = canvas(base);
@@ -211,21 +220,18 @@ function buildingSide(base, r) {
       }
     }
   }
-  for (const left of [u(4), u(18)]) {
+  const { w, h, top } = WALL_WINDOW;
+  for (const left of WALL_WINDOW.lefts) {
     const lit = r() < 0.25;
     const glass = lit ? GLASS_LIT : GLASS;
-    const w = u(10),
-      h = u(15),
-      top = u(7);
     t.rect(left - U, top - u(2), w + u(2), u(2), shade(base, 0.62)); // lintel
     t.rect(left - U, top - u(2), w + u(2), 1, shade(base, 0.78)); // its lit top
     for (let y = top; y < top + h; y++)
       for (let x = left; x < left + w; x++) {
-        const frame = y < top + U || y >= top + h - U || x < left + U || x >= left + w - U;
-        const mullion = x === left + Math.floor(w / 2) || y === top + Math.floor(h / 2);
+        const part = windowPart(x - left, y - top);
         // the pane is brighter near its top, as if the sky reflects in it
         const pane = shade(glass, 1.08 - ((y - top) / h) * 0.16);
-        t.set(x, y, frame ? shade(base, 0.5) : mullion ? shade(base, 0.62) : pane);
+        t.set(x, y, part === 'frame' ? shade(base, 0.5) : part === 'mullion' ? shade(base, 0.62) : pane);
       }
     if (lit) {
       t.rect(left + U, top + U, u(2), h - u(2), shade('#c0504d', 0.9)); // a curtain, with a fold
@@ -523,6 +529,23 @@ export const MATERIALS = {
   plaster,
   gold: goldLeaf,
 };
+
+// Which pixels of a block's side are window panes, white on black (what glows after dark), or null for a kind
+// without windows.
+export function windowPixels(name) {
+  const t = canvas('#000000');
+  if (name === NAMES.bld) {
+    const { lefts, w, h, top } = WALL_WINDOW;
+    for (const left of lefts)
+      for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++) if (windowPart(x, y) === 'pane') t.set(left + x, top + y, '#ffffff');
+    return t.px;
+  }
+  if (name !== 'glass') return null;
+  for (let y = 0; y < T; y++)
+    for (let x = 0; x < T; x++) if (x % (T / 2) > 0 && y % (T / 2) > 1) t.set(x, y, '#ffffff');
+  return t.px;
+}
 
 // Street and Planet tiles have pixel art; space tiles (stars, nebulae…) keep their flat colour.
 export const hasPattern = (name) => name in TOPS || name in MATERIALS || name === SOIL || name === BARK;

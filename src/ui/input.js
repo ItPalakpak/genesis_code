@@ -1,11 +1,13 @@
-// Mouse on the map, keyboard (WASD/arrows, Z/X, F territory, U underground, I sky islands) and the on-screen pad.
+// Mouse on the map, keyboard (WASD/arrows, Z/X, F territory, U underground, I sky islands, T time of day) and the on-screen pad.
 import { state, characterAt } from '../game/state.js';
 import { zoomIn, zoomOut, jumpTo, move, clickTile } from '../game/actions.js';
 import { tileFromEvent, toggleTerritory } from './canvas.js';
-import { render, showHint, showTip, clearHover } from './panels.js';
+import { render, onRender, showHint, showTip, clearHover } from './panels.js';
 import { report } from './story.js';
 import { $ } from './dom.js';
 import { toggleUnderground } from './underground.js';
+import { dayTime, skipDayPart } from './daytime.js';
+import { clockText } from '../game/dayNight.js';
 import { askSight, onSight, sightShown } from './sights.js';
 
 const KEY_MOVES = {
@@ -37,6 +39,14 @@ function flipUnderground() {
   const shown = toggleUnderground();
   $('ug').setAttribute('aria-pressed', String(shown));
   report(shown ? 'Underground view on: the subway shows under the street (U).' : 'Underground view off (U).');
+}
+
+const showClock = () => ($('tod').textContent = `${clockText(dayTime())} (T)`);
+
+function skipTime() {
+  if (state.view.L !== 0) return report('Day and night pass on the streets: zoom in to one first (T).');
+  report(`${skipDayPart()} on the street (T skips on through the day).`);
+  showClock();
 }
 
 // The Islands button: start the island viewer, or end it when it is on.
@@ -85,6 +95,7 @@ export function bindInput({ isTyping }) {
     else if (key === 'x') act(zoomOut)();
     else if (key === 'f') flipTerritory();
     else if (key === 'u') flipUnderground();
+    else if (key === 't') skipTime();
     else if (key === 'i') askSight(e.shiftKey ? -1 : 1);
     else if (key === 'escape' && sightShown()) askSight(0);
   });
@@ -106,4 +117,6 @@ export function bindInput({ isTyping }) {
   $('terr').onclick = flipTerritory;
   $('ug').onclick = flipUnderground;
   $('isl').onclick = flipSights;
+  $('tod').onclick = skipTime;
+  onRender(showClock);
 }

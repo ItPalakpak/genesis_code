@@ -2,6 +2,7 @@
 // become one InstancedMesh, so thousands of blocks are a few dozen draw calls. Each instance remembers its tile.
 import * as THREE from 'three';
 import { tileCanvas } from '../pixelArt.js';
+import { lightWindows } from './windows.js';
 import { NAMES, P, hs } from '../../game/world.js';
 import { BARK } from '../../game/pixelPatterns.js';
 import { plantVoxels, plantLook, giantVoxels } from '../../game/space.js';
@@ -24,7 +25,11 @@ function texture(name, face, colour, variant) {
 // BoxGeometry faces in order: +x, -x, +y (top), -y (bottom), +z, -z. Glowing blocks ignore the light.
 function materials(name, colour, variant) {
   if (name === 'glow') return new THREE.MeshBasicMaterial({ map: texture(name, 'top', colour, variant) });
-  const side = new THREE.MeshLambertMaterial({ map: texture(name, 'side', colour, variant) });
+  const side = lightWindows(
+    new THREE.MeshLambertMaterial({ map: texture(name, 'side', colour, variant) }),
+    name,
+    colour,
+  );
   const top = new THREE.MeshLambertMaterial({ map: texture(name, 'top', colour, variant) });
   return [side, side, top, side, side, side];
 }

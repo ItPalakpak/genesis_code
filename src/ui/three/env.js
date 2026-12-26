@@ -6,12 +6,26 @@ import { galaxyStars, skyPlaces } from '../../game/space.js';
 const STARS = 1500;
 const STAR_DISTANCE = 150;
 
+const SUN = 1.8; // brightness of the sun and the sky by day
+const SKY = 1.6;
+const NIGHT_SKY = 0.6; // moonlight: dark, but the street stays readable
+const DAY_WHITE = new THREE.Color(0xffffff);
+const MOON_BLUE = new THREE.Color(0x8ea6e8);
+
 // Sky light plus one sun from the upper left: Street and Planet.
 export function daylight() {
-  const sun = new THREE.DirectionalLight(0xffffff, 1.8);
+  const sun = new THREE.DirectionalLight(0xffffff, SUN);
   sun.position.set(-20, 40, 15);
+  const sky = new THREE.HemisphereLight(0xffffff, 0x4a4a52, SKY);
   const group = new THREE.Group();
-  group.add(new THREE.HemisphereLight(0xffffff, 0x4a4a52, 1.6), sun);
+  group.add(sky, sun);
+  // for a layer with day and night: the light (0 to 1) and where the sun stands (game/dayNight.js)
+  group.userData.setLight = (light, { x, y, z }) => {
+    sun.intensity = SUN * light;
+    sun.position.set(x, y, z).multiplyScalar(40);
+    sky.intensity = NIGHT_SKY + (SKY - NIGHT_SKY) * light;
+    sky.color.lerpColors(MOON_BLUE, DAY_WHITE, light);
+  };
   return group;
 }
 

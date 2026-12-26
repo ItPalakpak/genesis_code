@@ -12,11 +12,12 @@ import { buildGalaxy } from './galaxy.js';
 import { buildUniverse } from './universe.js';
 import { buildMultiverse } from './multiverse.js';
 import { createCharacters } from './characters.js';
+import { setWindowLight } from './windows.js';
 import { undergroundShown } from '../underground.js';
 import { takeSightRequest, showSight } from '../sights.js';
 
 // One builder per layer (L counts down: 0 = Street … 5 = Multiverse). A builder returns { world, stand(x, y) → { at, up }, size (character scale), look (sky, camera, spin),
-// update(seconds)? } and gives every clickable object `userData.pick(hit) → tile`.
+// update(seconds)?, air()? (the sky's colour now) } and gives every clickable object `userData.pick(hit) → tile`.
 const BUILDERS = [buildStreet, buildPlanet, buildSystem, buildGalaxy, buildUniverse, buildMultiverse];
 const POINT_PICK = 0.35; // how near (world units) a click must be to a glowing point to count as hitting it
 
@@ -88,6 +89,12 @@ function applyLook(look) {
   camera.position.set(...look.camera);
   controls.target.set(...look.target);
   controls.update();
+}
+
+// The sky and the haze share one colour, so the far land melts into the sky.
+function paintAir(colour) {
+  scene.background.set(colour);
+  scene.fog?.color.set(colour);
 }
 
 // The camera glides from where it is to `to`, looking at `toTarget`; `done` runs on arrival.
@@ -182,6 +189,7 @@ function rebuild() {
     around: (ring) => neighbourStreets(state, state.root, state.path, ring),
     civ: civLevel(state.root, state.path, state.realms), // null: a natural realm with no civilization
   };
+  setWindowLight(0, 0); // only a street has nights; its builder sets this each frame
   layer = BUILDERS[state.view.L](state.view, keyOf(state.path.length), ctx);
   scene.add(layer.world);
   ticks = [];
@@ -209,6 +217,7 @@ function frame() {
   if (fly) stepFlight(dt);
   if (turn) stepTurn(dt);
   layer.update?.(dt);
+  if (layer.air) paintAir(layer.air());
   for (const tick of ticks) tick(dt);
   cast.sync(state.view, layer);
   controls.update();

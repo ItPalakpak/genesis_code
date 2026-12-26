@@ -34,6 +34,9 @@ import { skyIslands, dressSkyIsland, describeSkyIsland } from '../../game/skyIsl
 import { SOIL, tileVariant, lookOf } from '../../game/pixelPatterns.js';
 import { blockSet, addPlant } from './blocks.js';
 import { daylight } from './env.js';
+import { setWindowLight } from './windows.js';
+import { stepDayTime, dayTime } from '../daytime.js';
+import { airColour, lightAt, litShare, sunDirection } from '../../game/dayNight.js';
 import { trafficGroup } from './traffic.js';
 import { crowdGroup } from './crowd.js';
 import { subwayGroup } from './subway.js';
@@ -680,9 +683,10 @@ export function buildStreet(view, seed, { around: listAround = () => [], civ = 0
   const terrain = horizonTerrain(view.seed, look);
   if (terrain) far.add(terrainMesh(terrain));
   const islands = skyIslandGroup(seed, look, civ, terrainHeightAt(view.seed));
+  const light = daylight();
   world.add(
     far,
-    daylight(),
+    light,
     islands.group,
     moversGroup(movers, rows, lift),
     trafficGroup(lights, rows, liftOf),
@@ -701,8 +705,17 @@ export function buildStreet(view, seed, { around: listAround = () => [], civ = 0
   const highways = highwayGroup(view, rows, GROUND, rings[1].length ? 0 : undefined);
   const neighbours = [1, 2].flatMap((ring) => rings[ring].map((n) => ({ ...n, ring })));
   world.add(highways, horizonGroup(neighbours, civ, GROUND, rows, highways.userData.crossings));
+  const daySky = '#' + new THREE.Color(look.sky).getHexString();
   return {
     world,
+    // day and night (game/dayNight.js): the sun, the sky light and the windows
+    update() {
+      const time = stepDayTime();
+      const now = lightAt(time);
+      light.userData.setLight(now, sunDirection(time));
+      setWindowLight(1 - now, litShare(time, civ));
+    },
+    air: () => airColour(daySky, dayTime(), look.oceanMode === 'underwater'),
     underground: (on) => seeThrough(world, on),
     sights: islands.sights,
     // Where a character on tile (x, y) stands, and which way is up there.

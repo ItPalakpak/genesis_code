@@ -4,7 +4,7 @@
 // units (tile (x, y) spans x…x+1, y…y+1), bottom level y above the street's ground, size s (1 = a block; 0.5 and
 // 0.25 for detail), and the material and colour it is drawn in. Pure data from the street's seed: street.js draws it.
 import { hs, rng, NAMES, P, W, SIDE_WIDTH, streetFrame } from './world.js';
-import { BARK } from './pixelPatterns.js';
+import { BARK, LAMP_GLASS } from './pixelPatterns.js';
 import { ELEVATED_FROM, stationFootprints } from './elevated.js';
 
 const MAX_SIDE = 5; // no rectangle wider than this, so big lots hold several structures
@@ -34,7 +34,7 @@ const PARTS = {
   white: ['plaster', '#f4f1e8'],
   red: ['plaster', '#c0392b'],
   dark: ['metal', '#3a3f48'],
-  lamp: ['glass', '#ffe08a'],
+  lamp: ['glass', LAMP_GLASS],
   grass: [NAMES.grass, '#5a9644'],
   water: [NAMES.water, P.water[0]],
   glow: ['glow', 'neon'],

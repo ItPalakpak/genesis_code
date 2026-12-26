@@ -21,11 +21,12 @@ import {
   ROAD_EVERY_Y,
   SIDE_WIDTH,
 } from './world.js';
+import { LAMP_GLASS } from './pixelPatterns.js';
 
 const PAINT = ['plain', '#f2f2ee'];
 const KERB = ['stone', '#b9b6ad'];
 const POLE = ['metal', '#3a3f48'];
-const LAMP = ['glass', '#ffe08a'];
+const LAMP = ['glass', LAMP_GLASS];
 const PAINT_YELLOW = ['plain', '#e8b030'];
 const CONCRETE = ['stone', '#a7a49c'];
 const STEEL = ['metal', '#8a9099'];

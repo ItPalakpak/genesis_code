@@ -7,16 +7,22 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
-- [ ] Interchange on-ramps from the ground roads up to the highways (today only off: helixes down)
 - [ ] Gentler left flyovers (~35% today) once interchanges can be bigger
 - [ ] F6 (open, skipped 2026-10-26) Measure render fps on a busy Type I/II street in a normal browser window (the Claude browser pane throttles frames, so it can't be measured there); baseline before this work: 128 fps. If too slow: drop far-ring highway cars, then far-ring markings. Street build is ~0.26 s, 292 meshes, 140k instances
 
+## Feature order (ranked 2026-12-26: visible payoff against cost and risk)
+1. Night lights: done 2026-12-26
+2. Time keys (Ideas): tiny, fits the new clock
+3. Natural streets: camps, ruins, wildlife (Backlog)
+4. Civilization level tied to factions and the story (Backlog)
+5. Build mode → roads → zones → lots → growth → budget (Ideas): biggest; needs a plan and player edits in the save first
+
 ## Backlog
+- [ ] Night, next: vehicle headlights, light pools under street lamps, lit windows on the far low-detail streets
 - [ ] Tie civilization level to factions, tiers and the story (today it is scenery and a label)
 - [ ] Natural streets: camps, ruins or wildlife instead of only trails
 - [ ] At full zoom-out the low-detail ring comes into the foreground; consider full detail for ring 2 or a closer zoom limit
 - [ ] Territory in the 3D views (today 2D only)
-- [ ] Hunters attack the hero every few ticks forever and dominate the story; let a hunter lose interest after a decisive win
 - [ ] Optional AI narrator (N4): Claude via a local proxy, authored prose as fallback — decide later
 - [ ] Fix: keep a possessed character after changing layers (today `enter()` resets control to the hero)
 - [ ] Decide: `Z` key zooms into the hovered tile, not the hero's tile, when the mouse rests on the canvas
@@ -37,7 +43,6 @@ street (like realm edits in realms.js), a new save version, and a "build mode" b
 - [ ] Buildings that fit their lot: drag a building across the ground and it stretches to the exact lot size (structures.js already has lot rectangles)
 - [ ] Style per district: pick an architecture style per district (roof shapes, materials, colours); by default each faction's territory has its own
 - [ ] Growth stages: a street grows village → town → city → metropolis as it fills up; could tie into the Kardashev level (civilization.js)
-- [ ] Night lights: a day/night cycle where windows light up one by one at dusk; more lit windows on busier or higher-civ streets
 - [ ] Time keys: number keys for tempo 0–3 (today only the slider), Esc pauses
 - [ ] Needs and services: power, water, schools, hospitals; the narrator says what a street lacks or what residents complain about, instead of a menu
 - [ ] Budget: income from zones, costs for roads and services
@@ -45,6 +50,9 @@ street (like realm edits in realms.js), a new save version, and a "build mode" b
 ## Blocked / waiting
 
 ## Done
+- [x] Day and night on streets: sun, sky and haze follow an 8-minute day, windows light one by one (more in higher civilizations), lamps glow, minimap dims with lit dots, clock button / `T` skips on, tempo 0 stops it (2026-12-26)
+- [x] Terrain fixes: coasts, biome colours and ocean-world cities agree across streets; no ponds on natural slopes, no lamps on unsettled land, one character per start tile, added realms get their own land; save v23; hunts end after a decisive result (2026-12-26)
+- [x] Interchange on-ramps from the ground roads up (was already built with the ramp work of 2026-11-05) (2026-12-26)
 - [x] City highways: 6 lanes (3 each way) through city streets with diverge/merge connectors and a wider deck, kept clear of interchanges; streets agree at seams; no overlaps or pop-ins in a 5×5 network; ADR 0011; 517 tests (2026-11-01)
 - [x] No pop-ins (5x5 road/sky traffic, far-bay returns, helix waits, highway network street to street); people never overlap each other or vehicles (one per tile, crowd spacing/keep-right/corner zones, turn yields, 2-tile bays); 505 tests (2026-10-31)
 - [x] Car parks (some lots paved, bay lines in 2D/3D, save v17) and cars that park, wait, pull out and drive planned routes to another car park; 497 tests (2026-10-30)
