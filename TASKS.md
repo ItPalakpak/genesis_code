@@ -8,7 +8,8 @@ project: "[[g_code]]"
 
 ## Next
 - [x] Mountain roads, phase 2: highways detour round the foot (2026-12-27)
-- [ ] Mountain roads, phase 3: cable car with stations, towers, cabins (prompt in MOUNTAIN-ROADS.md)
+- [x] Mountain roads, phase 3: cable cars with stations, towers and cabins (2026-12-27)
+- [ ] Idea: let the hero ride a cable car (get on at a station, off at the next)
 - [x] Mountain roads, phase 1: foot roads and winding climbs instead of straight ones (2026-12-27)
 - [ ] Bug: highway cars can jam for good at coastal T and corner junctions (Thuri World 12,24: 2 of 6 random line-ups, the same before the detours)
 - [ ] Bug: road traffic can gridlock (240 s headless on Thuri World, no highways: Veka Row 32,21 ~23% of vehicles, Kadra Ward 32,22 ~46% still for 90 s; the same before the mountain roads)

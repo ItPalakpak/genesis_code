@@ -14,6 +14,7 @@ import { territoryOf } from '../game/territory.js';
 import { onWater, BOAT_PARTS } from '../game/figure.js';
 import { streetRoads, SIGNALS, BRIDGE_DECK } from '../game/roads.js';
 import { VEHICLE_PARTS, PART_COLOURS, signalAt, streetSpot } from '../game/traffic.js';
+import { cableCarsNear, cabinsAt, offLine, CABIN, ROPE, STATION as CABLE_STATION } from '../game/cableCar.js';
 import { liveTraffic } from './traffic.js';
 import { spotOf } from '../game/crowd.js';
 import { streetSubway, trainsAt, trackAt, TRAIN, TRAIN_LEN, STATION } from '../game/subway.js';
@@ -364,6 +365,34 @@ const STATION_DECK = '#b3b0a8';
 
 // Elevated railways from above: covered platforms and ground-to-station buildings at stations, twin beams in the
 // line's colour, pylon tops between them and the trains on (or under) the beams. Drawn over the traffic.
+// Cable cars from above: ropes, tower heads, station roofs with a stripe in the line's colour, and the cabins.
+let cableLayer = { g: null, lines: [] };
+function drawCableCars(ctx, view) {
+  if (cableLayer.g !== view.g) {
+    const civ = civLevel(state.root, state.path, state.realms);
+    cableLayer = { g: view.g, lines: civ === null ? [] : cableCarsNear(streetFrame(view.seed), 1) };
+  }
+  const t = liveTraffic()?.t ?? 0;
+  for (const line of cableLayer.lines) {
+    // a rectangle about (along, across), in tiles, turned to the line's axis
+    const rect = (along, across, long, wide, colour) => {
+      const [x, y] = offLine(line, along, across);
+      const [w, h] = line.axis === 'ns' ? [wide, long] : [long, wide];
+      ctx.fillStyle = colour;
+      ctx.fillRect((x - w / 2) * T, (y - h / 2) * T, w * T, h * T);
+    };
+    const [from, to] = [line.stations[0].at, line.stations.at(-1).at];
+    for (const side of [-1, 1]) rect((from + to) / 2, side * ROPE, to - from, 0.12, '#1d2026');
+    for (const s of line.supports) if (s.tower) rect(s.at, 0, 0.4, 2 * ROPE + 0.7, '#6b7480');
+    for (const c of cabinsAt(line, t)) rect(c.along, c.across, CABIN.len, CABIN.width, line.colour);
+    for (const s of line.stations) {
+      rect(s.at, 0, 2 * CABLE_STATION.half, 2 * CABLE_STATION.wide, '#4a5560');
+      for (const side of [-1, 1])
+        rect(s.at, side * (CABLE_STATION.wide - 0.15), 2 * CABLE_STATION.half, 0.3, line.colour);
+    }
+  }
+}
+
 function drawElevated(ctx, view) {
   if (elevatedLayer.g !== view.g)
     elevatedLayer = {
@@ -655,6 +684,7 @@ function drawFrame(ctx) {
     drawSubway(ctx, v);
     drawElevated(ctx, v);
     drawHighways(ctx);
+    drawCableCars(ctx, v);
     drawAirAndSea(ctx, v);
     drawSky(ctx);
     drawNight(ctx, v);

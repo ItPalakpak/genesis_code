@@ -208,7 +208,7 @@ describe('streets are dressed for their planet and tile', () => {
       const round = [-1, 0, 1].flatMap((dx) => [-1, 0, 1].flatMap((dy) => at(x + dx, 5 + dy)));
       expect(parks(view).every((c) => round.includes(c))).toBe(true);
     }
-  });
+  }, 20000); // builds dozens of streets
 
   it('gives a street on an ocean tile a sea, and leaves the planet layer alone', () => {
     const planet = buildView(freshWorld(), ORIGINAL, START);

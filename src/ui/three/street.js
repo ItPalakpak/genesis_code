@@ -47,6 +47,7 @@ import { crowdGroup } from './crowd.js';
 import { subwayGroup } from './subway.js';
 import { streetSubway } from '../../game/subway.js';
 import { elevatedGroup } from './elevated.js';
+import { cableCarGroup } from './cableCar.js';
 import { highwayGroup } from './highway.js';
 import { horizonGroup } from './horizon.js';
 import { boxMeshes } from './rails.js';
@@ -705,6 +706,7 @@ export function buildStreet(view, seed, { around: listAround = () => [], civ = 0
     shipTrafficGroup(view.seed, civ, rows), // ships coming in, alongside and going out, with their tugs
     elevatedGroup(elevatedLines(view.g, view.seed, civ), rows, GROUND),
     skyGroup(rows, GROUND),
+    cableCarGroup(view.seed, civ, rows, GROUND),
   );
   if (look.oceanMode === 'underwater') {
     world.add(underwaterDomeGroup(rows));

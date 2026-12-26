@@ -12,6 +12,7 @@
 // Units: map tiles along, blocks (3 m) above the street's ground for heights.
 import { hs, rng, W, NAMES, streetFrame, roadAt, ROAD_EVERY_X, ROAD_EVERY_Y, MAIN_WIDTH } from './world.js';
 import { groundLift } from './mountains.js';
+import { cableCarsNear, onLine, ropeAt } from './cableCar.js';
 
 export const SKY_FROM = 2; // Type II
 export const SKY_LEVEL = { ns: 13.5, ew: 15.5 }; // 40.5 m and 46.5 m: over the interchanges' top flyovers (34.5 m)
@@ -118,6 +119,15 @@ function highGround(frame, areaCols, areaRows) {
       if (h > 0) any = true;
     }
   if (!any) return null;
+  // a cable car's ropes and towers count as ground: flying cars go round or over them
+  for (const line of cableCarsNear(frame, Math.ceil(areaCols / W)))
+    for (let y = 0; y < rows; y++)
+      for (let x = 0; x < cols; x++) {
+        const [along, across] = onLine(line, x - MARGIN + 0.5, y - MARGIN + 0.5);
+        if (Math.abs(across) > 2.5 || along < line.from || along > line.to) continue;
+        const i = y * cols + x;
+        ground[i] = Math.max(ground[i], ropeAt(line, along) + 2);
+      }
   const reach = Math.ceil(WALL_SIDE);
   const high = new Float32Array(cols * rows);
   for (let y = 0; y < rows; y++)

@@ -14,6 +14,7 @@ import { addFields } from './fields.js';
 import { clearSpot, settle } from './obstacles.js';
 import { withPeaks } from './space.js';
 import { mountainStreet } from './mountainRoutes.js';
+import { cableLand } from './cableCar.js';
 import { getPlanetSea } from './coastalLine.js';
 import { streetLook, dressStreet, seaField, wildStreet, tagLiquid, blendBiomes } from './streetLook.js';
 import { civLevel, isCivSetting } from './civilization.js';
@@ -154,6 +155,7 @@ function streetGround(world, root, path) {
   if (civ === null) g = wildStreet(g, look);
   else if (civ >= HIGHWAY_FROM) g = interchangeLand(g, seed, look, civ); // no buildings under the ramps
   g = mountainStreet(g, seed, look, civ === null); // roads go round mountains or wind up them; towns stop at 50 blocks
+  if (civ !== null) g = cableLand(g, seed, look); // nothing stands in a cable car's way
   g = addCarParks(g, seed, civ);
   if (civ !== null) g = addFields(g, seed, look); // farmland outside the cities; nobody farms a natural planet
   g = airportLand(g, seed, civ); // an airfield's slice clears whatever was there

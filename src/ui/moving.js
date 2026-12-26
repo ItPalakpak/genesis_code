@@ -12,6 +12,7 @@ import { hasAirports, planetAirports, PLANET_W } from '../game/airports.js';
 import { planetTraffic, PLANES } from '../game/airTraffic.js';
 import { hasPorts } from '../game/ports.js';
 import { planetShips, SHIPS } from '../game/shipTraffic.js';
+import { cableCarsNear, cabinsAt, offLine } from '../game/cableCar.js';
 import { liveTraffic } from './traffic.js';
 
 const capital = (s) => s[0].toUpperCase() + s.slice(1);
@@ -44,6 +45,12 @@ export function movingThings() {
     x: (((gx - frame.gx0) % PLANET_W) + PLANET_W) % PLANET_W,
     y: gy - frame.gy0,
   });
+  if (civ !== null)
+    for (const line of cableCarsNear(frame))
+      for (const c of cabinsAt(line, live.t)) {
+        const [x, y] = offLine(line, c.along, c.across);
+        put('Cable car cabin', { x, y }, 'gondola');
+      }
   if (hasAirports(civ))
     for (const p of planetTraffic(planetAirports(frame.base), frame.base, live.t))
       put(capital(PLANES[p.kind]?.label ?? GROUND_CREW[p.kind] ?? p.kind), here(p), 'plane aircraft airport');

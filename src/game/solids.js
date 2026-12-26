@@ -25,6 +25,7 @@ import { elevatedLines, elevatedBoxes, stationBuildingBoxes, stationFootprints }
 import { streetHighways, highwayBoxes } from './highways.js';
 import { levelLots } from './mountains.js';
 import { roadHeightAt, streetLift } from './mountainRoutes.js';
+import { cableCarBoxes } from './cableCar.js';
 import { BARK } from './pixelPatterns.js';
 import { civLevel } from './civilization.js';
 import { state } from './state.js';
@@ -224,6 +225,7 @@ function makeSolids(view, civ, only = null, built = null) {
     ...(subway.lines.length ? subwayBoxes(subway, GROUND) : []),
     ...elevatedBoxes(lines, GROUND),
     ...stationBuildingBoxes(lines, GROUND),
+    ...cableCarBoxes(seed, civ, GROUND, rows),
     ...(highways.lanes.length || highways.ramps.length ? highwayBoxes(highways, g, seed, GROUND).boxes : []),
   ])
     add(b);

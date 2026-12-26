@@ -171,20 +171,25 @@ function climbTo(base, summit, within) {
   return new Set(tiles.map((t) => keyOf(t.gx, t.gy))).size === tiles.length ? tiles : null; // never over itself
 }
 
-// The climbs of a range: { climbs, tiles } with `tiles` by keyOf.
+// The climbs of a range: { climbs, tiles, bare } with `tiles` by keyOf and `bare` the main summits no road reaches
+// (cable cars go there: cableCar.js).
 function layClimbs(base, range) {
   const tiles = new Map();
   const mine = new Set(range.map(({ px, py }) => py * W + px));
   const within = (gx, gy) =>
     mine.has(Math.floor(gy / H) * W + Math.floor(mod(gx, W * W) / W)) && !tiles.has(keyOf(gx, gy));
   const climbs = [];
+  const bare = [];
   for (const summit of summitsOf(base, range)) {
     const climb = climbTo(base, summit, within);
-    if (!climb) continue;
+    if (!climb) {
+      bare.push(summit);
+      continue;
+    }
     climbs.push({ summit, tiles: climb });
     for (const t of climb) tiles.set(keyOf(t.gx, t.gy), t);
   }
-  return { climbs, tiles };
+  return { climbs, tiles, bare };
 }
 
 // A planet's ranges, each with its climbs worked out the first time someone comes near it (~0.1 s a range).
@@ -194,7 +199,7 @@ function planetRanges(base) {
     const byTile = new Map(); // planet tile -> its range
     const ranges = rangesOf(planetGround(base)).map((tiles) => {
       let laid;
-      const range = { laid: () => (laid ??= layClimbs(base, tiles)) };
+      const range = { planetTiles: tiles, laid: () => (laid ??= layClimbs(base, tiles)) };
       for (const { px, py } of tiles) byTile.set(py * W + px, range);
       return range;
     });
@@ -206,11 +211,20 @@ function planetRanges(base) {
 // Every climb of planet `base`: [{ summit, tiles }].
 export const planetClimbs = (base) => planetRanges(base).ranges.flatMap((r) => r.laid().climbs);
 
+// The range planet-wide street tile (gx, gy) is on, or undefined: { planetTiles: [{ px, py }], laid() } (layClimbs).
+export const rangeAt = (base, gx, gy) =>
+  planetRanges(base).byTile.get(Math.floor(gy / H) * W + Math.floor(mod(gx, W * W) / W));
+
 // The climb's tile at planet-wide street tile (gx, gy), or undefined.
 export function climbAt(base, gx, gy) {
   if (insideMountain(base, gx, gy) < FOOT) return undefined;
-  const range = planetRanges(base).byTile.get(Math.floor(gy / H) * W + Math.floor(mod(gx, W * W) / W));
-  return range.laid().tiles.get(keyOf(gx, gy));
+  return rangeAt(base, gx, gy).laid().tiles.get(keyOf(gx, gy));
+}
+
+// How high the ground of planet-wide street tile (gx, gy) stands in whole blocks, a climb cut into it or banked up on it.
+export function landAt(base, gx, gy) {
+  const climb = climbAt(base, gx, gy);
+  return Math.round(climb ? (climb.from + climb.to) / 2 : groundLift(base, gx + 0.5, gy + 0.5));
 }
 
 // Whether planet-wide street tile (gx, gy) is on the level road round a mountain's foot.
@@ -259,11 +273,7 @@ export function streetLift(seed, rows = H) {
   if (hasMountain(frame)) {
     for (let y = 0; y < rows; y++)
       for (let x = 0; x < W; x++) {
-        const [gx, gy] = [frame.gx0 + x, frame.gy0 + y];
-        const climb = climbAt(frame.base, gx, gy);
-        const lift = Math.round(
-          climb ? (climb.from + climb.to) / 2 : groundLift(frame.base, gx + 0.5, gy + 0.5, frame.wrap),
-        );
+        const lift = landAt(frame.base, frame.gx0 + x, frame.gy0 + y);
         if (!lift) continue;
         out ??= new Int16Array(W * rows);
         out[y * W + x] = lift;

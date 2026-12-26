@@ -12,6 +12,7 @@ import {
   ELEVATED_TRAIN,
   LEVELS,
 } from '../../game/elevated.js';
+import { cableCarBoxes } from '../../game/cableCar.js';
 import { streetHighways, highwayBoxes, crossingKey } from '../../game/highways.js';
 import { highwaySpot } from '../../game/highwayTraffic.js';
 import { liveTraffic } from '../traffic.js';
@@ -36,6 +37,7 @@ export function horizonGroup(neighbours, civ, ground, rows, drawn = new Set()) {
     const movedWithoutTile = (list) => list.map((b) => ({ ...b, tile: undefined, x: b.x + ox, z: b.z + oz }));
     boxes.push(...moved(elevatedBoxes(rail, ground), ox, oz));
     boxes.push(...movedWithoutTile(stationBuildingBoxes(rail, ground)));
+    boxes.push(...moved(cableCarBoxes(seed, civ, ground, rows), ox, oz)); // its cabins: ./cableCar.js
     lines.push(...rail.map((l) => ({ ...l, offset: [ox, oz] })));
 
     const hw = streetHighways(g, seed, civ);

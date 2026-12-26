@@ -10,6 +10,7 @@ import { grownPlants } from './solids.js';
 import { carParks } from './parking.js';
 import { streetSubway } from './subway.js';
 import { elevatedLines } from './elevated.js';
+import { cableCarsNear, offLine } from './cableCar.js';
 import { streetHighways, highwayBoxes } from './highways.js';
 import {
   GROUND,
@@ -138,6 +139,33 @@ function addRailways(add, built) {
   for (const line of built.elevated()) {
     add(line.name, middleOf(line), 1, 'elevated railway line train beam');
     for (const k of line.pylons) add('Railway pylon', alongLine(line, k), 1, line.kind);
+  }
+}
+
+function addCableCars(add, { seed }) {
+  for (const line of cableCarsNear(streetFrame(seed))) {
+    const tileAt = (along) => {
+      const [x, y] = offLine(line, along, 0);
+      return { x, y };
+    };
+    const also = 'cable car gondola aerial tram ropeway mountain';
+    const near = [...line.stations].sort(
+      (a, b) =>
+        Math.abs(tileAt(a.at).x - W / 2) +
+        Math.abs(tileAt(a.at).y - H / 2) -
+        Math.abs(tileAt(b.at).x - W / 2) -
+        Math.abs(tileAt(b.at).y - H / 2),
+    );
+    for (const s of near)
+      if (inMap(tileAt(s.at)))
+        add(`Cable car ${s.kind === 'foot' ? 'valley' : s.kind} station`, tileAt(s.at), 1, also);
+    for (const s of line.supports)
+      if (s.tower && inMap(tileAt(s.at))) add('Cable car tower', tileAt(s.at), 1, also);
+    for (let along = line.from; along < line.to; along += 1)
+      if (inMap(tileAt(along))) {
+        add(line.name, tileAt(along), 1, also);
+        break;
+      }
   }
 }
 
@@ -281,5 +309,6 @@ export function partSteps(view, key, civ, built) {
     (add) => addRoads(add, view),
     (add) => addRailways(add, built),
     (add) => addHighways(add, view, built),
+    (add) => addCableCars(add, view),
   ];
 }
