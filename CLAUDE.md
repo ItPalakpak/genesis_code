@@ -110,7 +110,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider or keys `0`–`3` (0 = paused), `Esc` pauses and `Esc` again carries on at the last tempo (`game/tempo.js`; Esc first closes an open panel, dialog or the island viewer) · 3D view (drag rotate, wheel zooms to the cursor, right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map) · `T` or the clock button skips to the next part of the day (streets only)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM). 769 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM). 791 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM; only the shapes in three/smoothNature.js, smoothGiants.js and smoothPark.js have some); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -239,7 +239,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   Trees come from one list (`forest`) for both styles; `toonBoxes` stands in for `blockSet`; `inToon` converts civSky's lit parts.
   Edges get several samples a pixel only here (`look.edges: 'samples'`): never turn on the canvas's `antialias`, it slows streets (9.7 → 16.8 ms a frame).
   New shader changes on a toon material need their own `customProgramCacheKey`, or three.js reuses another's shader.
-- **Smooth streets (2026-12-27, steps 1-4 of 9 in TASKS.md):** "Art style" in the Theme panel now covers planets and streets (`artStyle` in the builder's ctx).
+- **Smooth streets (2026-12-27, steps 1-5 of 9 in TASKS.md):** "Art style" in the Theme panel now covers planets and streets (`artStyle` in the builder's ctx).
   `game/streetTerrain.js` makes one surface over the street and both rings from natural tiles only (`isSoft`: park, sand, water, not paved): level land stays
   level, terraces slope between tile middles (every middle keeps its height, so `solids.js` and all rules are unchanged), banks lie inside the
   water's tile. Built tiles have no say; the ground meets them with a wall. `three/smoothStreet.js` draws it, plus a coarse mesh for clicks.
@@ -251,7 +251,11 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   Lamps glow after dark (`lampLight`, windows.js). Past the rings
   (three/smoothFar.js): `farGround` (game/) gives far land the streets' own colours and coastline, drawn as one blended sheet that also runs
   under the mountains; the horizon mesh's level parts dip under it. Ring 2 grows simple trees that thin out with `farKeep`. Sky islands
-  (three/smoothIslands.js) use `dressSkyIsland`'s `ground` and each box's `part`; their city windows light up through `towerMaterial`'s `lit`. Still blocks: roads, buildings, characters, vehicles.
+  (three/smoothIslands.js) use `dressSkyIsland`'s `ground` and each box's `part`; their city windows light up through `towerMaterial`'s `lit`. Still blocks: roads, buildings, vehicles.
+  People: `three/people.js` gives a person's parts, materials and colours in either style (`personParts(smooth)`), for the characters
+  (characters.js), the crowd and the neighbours' people (`peopleMeshes`, one InstancedMesh per part). The rounded shapes and boats
+  (three/smoothFigure.js) hang from the same joints as `FIGURE_PARTS` and stay within the block figure's width (tests check), so poses and rules are
+  unchanged. The face is a painted patch (`role: 'face'`); the hairstyle comes from the name (`hairstyleOf`). Only your own street's people have outlines.
   Edges use FXAA (`look.edges: 'filter'`, ~1 ms); planets keep `'samples'`. Cost at 1920×1080: two city streets the same as in blocks (1.7–1.9M triangles), a forest street 10.3 ms against 16.6, a farm 13 against 25.
   Building a street takes about 0.9 s longer than in blocks (1.7 s against 0.8 on a city street); most of it is the ground.
   On steep wild slopes about 1 step in 200 brushes a bush or trunk at the next tile's edge (a test keeps it under 1 in 100).

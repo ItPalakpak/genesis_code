@@ -18,7 +18,7 @@ project: "[[g_code]]"
   - [x] 2. The other 10 tree kinds, bushes, flowers, grasses, reeds
   - [x] 3. Giant trees, crops, lamps, benches, fountains
   - [x] 4. Outer streets, far land, horizon mountains, sky islands in the same colours and light
-  - [ ] 5. Characters: rounded bodies, simple anime faces, hair, boats; passers-by and neighbours' people too
+  - [x] 5. Characters: rounded bodies, simple anime faces, hair, boats; passers-by and neighbours' people too
   - [ ] 6. Merged buildings with clean window strips, lit at night
   - [ ] 7. Roads, bridges, stations, ports, airports
   - [ ] 8. Cars, trains, planes, ships, cable cars
