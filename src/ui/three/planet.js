@@ -27,6 +27,7 @@ import { SOIL, tileVariant } from '../../game/pixelPatterns.js';
 import { blockSet, addPlant } from './blocks.js';
 import { smoothGround, tileNumbers } from './smoothPlanet.js';
 import { puffGroup, smoothIsland, treeGroup } from './smoothNature.js';
+import { inToon, toonBoxes } from './smoothBuilt.js';
 import { daylight, starfield, glow } from './env.js';
 
 const SPACE = 0x05060f;
@@ -321,9 +322,9 @@ export function buildPlanet(view, seed, { civ = 0, planetStyle = 'smooth' } = {}
   const scale = PLANET_SIZES[planetSize(seed)].scale;
   const city = planetCities(view.g, seed, civ);
   const sites = civSites(view.g, seed, civ, city);
-  const blocks = blockSet();
   const built = tileNumbers([...city, ...sites.bases, ...sites.ports]);
   const smooth = planetStyle === 'smooth' ? smoothGround(view, seed, type, built) : null;
+  const blocks = smooth ? toonBoxes() : blockSet();
   // How far from the globe's centre things on a tile stand.
   const topOf = smooth ? smooth.topOf : (x, y) => globeSurface(view.g[y * W + x]);
   if (!smooth) addColumns(blocks, view, seed, type.colours[NAMES.ice][0]);
@@ -334,11 +335,12 @@ export function buildPlanet(view, seed, { civ = 0, planetStyle = 'smooth' } = {}
   if (!smooth) addTrees(blocks, trees);
   const globe = blocks.build();
   globe.add(...(smooth ? [smooth.group, treeGroup(trees)] : [blockCore()]));
+  const orbit = civSky(seed, civ, GLOBE_R, GLOBE_R + 2 * GLOBE_LAYER); // elevators start at coast height
   globe.add(
     clouds(seed, type.clouds, !!smooth),
     islands(seed, typeName, type, !!smooth),
     glow(type.air, (GLOBE_R + 3) * 2.4, 0.35),
-    civSky(seed, civ, GLOBE_R, GLOBE_R + 2 * GLOBE_LAYER), // elevators start at coast height
+    smooth ? inToon(orbit) : orbit,
   );
   globe.scale.setScalar(scale);
   const world = new THREE.Group();

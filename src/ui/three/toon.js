@@ -8,7 +8,7 @@ const EDGE_SOFT = 0.02; // a hard edge would shimmer
 const RAMP = 256;
 const RIM = 0.38;
 const SHALLOWS = 0.13; // how much lighter they are than the deep water
-const OUTLINE = 0x1a1a2e; // near-black with some blue, softer than ink
+export const OUTLINE = 0x1a1a2e; // near-black with some blue, softer than ink
 const VIVID = { saturation: 1.15, lightness: 1.18 };
 
 let ramp = null; // made once and kept, like the block textures
