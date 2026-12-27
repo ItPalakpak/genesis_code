@@ -375,6 +375,14 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   anyone is on the stretch their body will cover (`peopleAlong`). Stress-tested: 0 overlaps / 0 contacts.
   Crowd (`game/crowd.js`, 24/32/40 for Type 0/I/II+): walks sidewalk lines 1/6 tile in from each road, picks a way at block corners,
   waits at the kerb until the crossed road has red with 6 s to spare, never walks on water or off the map across a road. Drivers stop for it.
+  No gridlock (2026-12-27): nobody enters a junction box without room past it, straight on or turning (`exitFull`); after a whole signal
+  cycle of that a driver turns off another way (`detour`); of two side by side turning into one lane the front one lands further on
+  (`turnSpot`); a driver whose turn is held up waits for it in the box when straight on is full; cars stop short of the walkers' line
+  (`STOP_LINE`); people coming off the road don't queue for the corner's `ZONE`, can always go back to the kerb, and turn back after
+  `GIVE_UP` even where they could still dodge. The 'traffic jams' tests run real streets with highways and crowd. Ramp cars use
+  `Math.random`, so try several seeds when measuring.
+  Nobody is placed where they could only cross roads (`isTrapped`: pavement ending at water both ways), and a driver off a ramp turns
+  from the lane on that side when it has a turn (`rampPlan`), so nobody cuts across the ramp beside theirs.
 - **Subway (2026-10-26):** `game/subway.js`, civilized streets only. Lines under every 2nd north-south road and every 3rd east-west road
   (planet-wide, so they run on into neighbours); north-south one level down (floor −1.6), east-west below (−3.3): everything is under
   y = 0, the bottom of the ground columns, so nothing shows from above. Stations every 24/30 tiles, centred mid-block; openings

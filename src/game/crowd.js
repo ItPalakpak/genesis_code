@@ -129,6 +129,7 @@ export function makeCrowd(g, seed, civ, blocked = new Set()) {
     Object.assign(person, { vertical, line, pos, dir: r() < 0.5 ? 1 : -1 });
     if (!onSidewalk(crowd, person) || crowded(crowd, person)) continue;
     person.to = nextCorner(crowd, person);
+    if (isTrapped(crowd, person)) continue;
     crowd.people.push(person);
   }
   return crowd;
@@ -235,8 +236,9 @@ function clear(crowd, p, pos, others, vehicles) {
     there = spotOf(crowd, { ...p, pos });
   if (touchesVehicle(there, vehicles)) return false;
   if (bumps(crowd, there) && !bumps(crowd, here)) return false; // a pole or a wall
-  // stepping into a corner's zone: only when nobody else is in it
-  const corner = cornerAt(crowd, p, pos);
+  // stepping into a corner's zone: only when nobody else is in it. Someone coming off the road doesn't wait for that:
+  // held up, they would stay on the road, and the traffic with them
+  const corner = onRoad(crowd, p, p.pos) ? null : cornerAt(crowd, p, pos);
   if (corner && corner !== cornerAt(crowd, p, p.pos))
     if (crowd.people.some((q) => q !== p && !q.off && cornerAt(crowd, q, q.pos) === corner)) return false;
   const near = (o, gap) => {
@@ -360,8 +362,8 @@ function canCross(crowd, p, t) {
   return signalAt(offset, t)[axis] === 'red' && signalAt(offset, t + CROSS_NEEDS)[axis] === 'red';
 }
 
-// At a corner: go straight on, turn either way or, with no other way, turn back. A road ahead means a crossing.
-function chooseWay(crowd, p) {
+// The ways on from the corner p stands at: straight on and to either side, as [{ way, kind, straight }].
+function waysOn(crowd, p) {
   const here = { ...p };
   const options = [];
   const consider = (vertical, dir, straight) => {
@@ -377,6 +379,30 @@ function chooseWay(crowd, p) {
   consider(p.vertical, p.dir, true);
   consider(!p.vertical, 1, false);
   consider(!p.vertical, -1, false);
+  return options;
+}
+
+// Whether p, walking to a corner, could do nothing from there but cross roads (the pavement ends at water all round):
+// they would go to and fro over the crossing for ever, and hold up the traffic.
+function isTrapped(crowd, p) {
+  const corners = [{ ...p, pos: p.to }];
+  const seen = new Set();
+  for (const at of corners) {
+    if (at.pos < 0 || at.pos > lengthOf(crowd, at)) return false; // off the map's edge
+    const { x, y } = spotOf(crowd, at, true);
+    if (seen.has(`${x},${y}`)) continue;
+    seen.add(`${x},${y}`);
+    // back the way they are facing away from counts as well
+    const ways = [...waysOn(crowd, at), ...waysOn(crowd, { ...at, dir: -at.dir }).filter((o) => o.straight)];
+    if (ways.some((o) => o.kind !== 'cross')) return false;
+    for (const { way } of ways) corners.push({ ...way, pos: nextCorner(crowd, way) });
+  }
+  return true;
+}
+
+// At a corner: go straight on, turn either way or, with no other way, turn back. A road ahead means a crossing.
+function chooseWay(crowd, p) {
+  const options = waysOn(crowd, p);
   const straight = options.find((o) => o.straight);
   let pick = null;
   if (straight && p.r() < STRAIGHT) pick = straight;
@@ -453,15 +479,17 @@ export function stepCrowd(crowd, t, dt, others = [], vehicles = []) {
             bumps(crowd, spotOf(crowd, turned))))
       ) {
         p.held += step;
-        if (!p.crossing && dodge(crowd, p, others, vehicles)) continue; // stepped aside: try again next step
         const back = turnedBack(p);
-        // back the way they came: along sidewalk, or back over the road they are crossing to the kerb they left
-        const canTurn = ['walk', 'out', ...(p.crossing ? ['cross'] : [])].includes(segment(crowd, back));
+        // back the way they came: along sidewalk, or off the road to the kerb they left (always open: they came that
+        // way)
+        const canTurn =
+          onRoad(crowd, p, p.pos) ||
+          ['walk', 'out', ...(p.crossing ? ['cross'] : [])].includes(segment(crowd, back));
         if (p.held > GIVE_UP && canTurn && !crowdedAt(crowd, back, p, others)) {
           Object.assign(p, back); // someone is in the way for good: go back
           p.to = nextCorner(crowd, p);
           p.held = 0;
-        }
+        } else if (!p.crossing) dodge(crowd, p, others, vehicles); // step aside and try again next step
         continue;
       }
       p.held = 0;

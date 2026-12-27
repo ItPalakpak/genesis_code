@@ -1,10 +1,13 @@
-import { describe, it, expect } from 'vitest';
-import { gen, NAMES, W, H, streetFrame, roadStart } from './world.js';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { gen, NAMES, W, H, rng, streetFrame, roadStart } from './world.js';
 import { streetThrough } from './testStreets.js';
 import { roadKind, streetRoads } from './roads.js';
 import { TRAIL } from './streetLook.js';
 import { makeCrowd, stepCrowd, crowdSpots } from './crowd.js';
 import { ORIGINAL, buildView, neighbourStreets } from './realms.js';
+import { lowObstacles } from './obstacles.js';
+import { streetHighways } from './highways.js';
+import { makeHighwayTraffic, mainLanesOf, linkHighways, stepHighways } from './highwayTraffic.js';
 import {
   makeTraffic,
   stepTraffic,
@@ -427,6 +430,78 @@ describe('car parks and trips', () => {
     expect(carried.length).toBeGreaterThan(0);
     for (const v of carried) expect(spot(to, v)).toBe(parked.get(v.id));
   });
+});
+
+describe('traffic jams', () => {
+  // real streets of Thuri World (Type I) that used to lock up for good, with two rings of neighbours as in the game
+  const SYS = [
+    { x: 12, y: 8 },
+    { x: 25, y: 14 },
+    { x: 19, y: 9 },
+    { x: 11, y: 6 },
+  ];
+  // cars coming down a ramp draw their looks and ways from Math.random: the same ones every run here
+  beforeEach(() => vi.spyOn(Math, 'random').mockImplementation(rng(1)));
+  afterEach(() => vi.restoreAllMocks());
+
+  const streetAt = (x, y) => {
+    const path = SYS.concat({ x, y });
+    const world = { root: ORIGINAL, multiverses: [ORIGINAL], realms: {}, views: {}, path };
+    const view = buildView(world, ORIGINAL, path);
+    const near = [1, 2].flatMap((ring) => neighbourStreets(world, ORIGINAL, path, ring));
+    return { view, near, traffic: makeTraffic(view.g, view.seed, 1, regionOf(view, near, 2)) };
+  };
+  const networkOf = ({ view, near }) => {
+    const sim = (dx, dy, hw, seed) => ({ dx, dy, tr: makeHighwayTraffic(hw, seed) });
+    return linkHighways([
+      sim(0, 0, streetHighways(view.g, view.seed, 1), view.seed),
+      ...near.map((n) => sim(n.dx, n.dy, mainLanesOf(streetHighways(n.view.g, n.view.seed, 1)), n.view.seed)),
+    ]);
+  };
+  // the longest any vehicle still on the road at the end has stood, after four minutes of `step(t)`
+  const longestStand = (traffic, step) => {
+    const lastMoved = new Map();
+    for (let t = 0; t < 240; t += 0.1) {
+      step(t);
+      for (const v of traffic.vehicles) if (v.off || v.parked || v.v > 0.01) lastMoved.set(v, t);
+    }
+    return Math.max(...traffic.vehicles.map((v) => 240 - (lastMoved.get(v) ?? 0)));
+  };
+
+  it.each([
+    ['Veka Row', 32, 21],
+    ['Kadra Ward', 32, 22],
+  ])(
+    'clear by themselves on %s: side by side, two vehicles turn into one lane',
+    (_, x, y) => {
+      const { traffic } = streetAt(x, y);
+      expect(longestStand(traffic, (t) => stepTraffic(traffic, t, 0.1))).toBeLessThan(90);
+    },
+    30000,
+  ); // builds 25 streets and runs four minutes of traffic
+
+  it.each([
+    [32, 21],
+    [32, 22],
+    [16, 22],
+    [35, 21],
+    [30, 22],
+  ])(
+    'clear by themselves with highways and passers-by, as in the game (street %i,%i)',
+    (x, y) => {
+      const street = streetAt(x, y);
+      const { view, traffic } = street;
+      const net = networkOf(street);
+      const crowd = makeCrowd(view.g, view.seed, 1, lowObstacles(view));
+      const stand = longestStand(traffic, (t) => {
+        stepCrowd(crowd, t, 0.1, [], vehicleBoxes(traffic));
+        stepTraffic(traffic, t, 0.1, crowdSpots(crowd));
+        stepHighways(net, 0.1, traffic);
+      });
+      expect(stand).toBeLessThan(90);
+    },
+    30000,
+  );
 });
 
 describe('busyTiles', () => {
