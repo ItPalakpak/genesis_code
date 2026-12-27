@@ -242,6 +242,18 @@ describe('neighbourStreets', () => {
     }
   });
 
+  it('remembers the streets it built, until the player edits a realm', () => {
+    const w = freshWorld();
+    const east = (world) =>
+      neighbourStreets(world, ORIGINAL, street, 1).find((n) => n.dx === 1 && n.dy === 0).view;
+    const first = east(w);
+    expect(east(w)).toBe(first);
+    expect(w.views).toEqual({}); // still nothing added to the save
+    editRealm(w, ORIGINAL, START.concat({ x: 11, y: 5 }), { name: 'Changed Row', desc: '' });
+    expect(east(w).name).toBe('Changed Row');
+    expect(east(freshWorld()).name).toBe(first.name);
+  });
+
   it('wraps east-west round the planet and stops at the poles', () => {
     const w = freshWorld();
     const east = neighbourStreets(w, ORIGINAL, START.concat({ x: 39, y: 0 }), 1);

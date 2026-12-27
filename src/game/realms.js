@@ -351,9 +351,24 @@ export function deleteRealm(world, root, path) {
   redecorateParent(world, root, path);
 }
 
+// Neighbouring streets nobody has visited, kept for a while: the picture and the traffic both ask for the two dozen round
+// a street, and most are still there after a walk next door. They only depend on the player's realm edits.
+const PASSING = 80;
+const passing = { edits: '', views: new Map() };
+function passingView(world, root, path, key) {
+  const edits = JSON.stringify(world.realms);
+  if (passing.edits !== edits) Object.assign(passing, { edits, views: new Map() });
+  const { views } = passing;
+  const view = views.get(key) ?? buildView(world, root, path);
+  views.delete(key); // put back as the newest
+  views.set(key, view);
+  if (views.size > PASSING) views.delete(views.keys().next().value);
+  return view;
+}
+
 // The streets round a street, `ring` tiles out on its planet (1 = the 8 neighbours, 2 = the 16 beyond): each with
 // its offset in streets (dx, dy) and its view. A street already visited gives its own view (characters where they
-// were); any other is built fresh and not stored, so looking around adds nothing to the save. The planet wraps
+// were); any other is built and never stored in `views`, so looking around adds nothing to the save. The planet wraps
 // east-west; past the poles, and on erased tiles, there is no street.
 export function neighbourStreets(world, root, path, ring = 1) {
   const planet = path.slice(0, -1),
@@ -366,7 +381,7 @@ export function neighbourStreets(world, root, path, ring = 1) {
       const at = planet.concat(step);
       if (isErased(world, root, at)) continue;
       const key = realmKey(root, at);
-      out.push({ dx, dy, key, path: at, view: world.views[key] || buildView(world, root, at) });
+      out.push({ dx, dy, key, path: at, view: world.views[key] || passingView(world, root, at, key) });
     }
   return out;
 }

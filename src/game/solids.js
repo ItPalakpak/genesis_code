@@ -44,6 +44,7 @@ const SPOTS = OFFSETS.flatMap((dx) => OFFSETS.map((dy) => [dx, dy])).sort(
   (a, b) => Math.hypot(...a) - Math.hypot(...b),
 );
 const cache = new WeakMap(); // street map → its solids
+const standing = new WeakMap(); // street → the last answer of standingPlaces: neighbours are asked for on every walk
 
 // The plants that really grow on a street, and the tiles they take: not on `closed` tiles (dug out for a subway
 // station, under a station building) nor where the ground is kept clear.
@@ -169,11 +170,16 @@ export function streetSolids(view, civ) {
 // Where to draw each of these people standing on a street that is not the one on screen, as [x, z]: like `place`, from
 // just the solids round them. `built`: the street's structures (game/structures.js), already worked out to draw them.
 export function standingPlaces(view, civ, people, built) {
+  const asked = `${civ}|${people.map((c) => c.x + ',' + c.y).join()}`;
+  const known = standing.get(view);
+  if (known?.asked === asked && known.g === view.g) return known.places;
   const near = new Set(
     people.flatMap(({ x, y }) => [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => (y + dy) * W + x + dx))),
   );
   const { place } = makeSolids(view, civ, near, built);
-  return people.map((c) => place(c.y * W + c.x));
+  const places = people.map((c) => place(c.y * W + c.x));
+  standing.set(view, { asked, g: view.g, places });
+  return places;
 }
 
 // The height of the ground on every tile of a street (a building's: its lot). `lift` and `ramp`: how far a mountain

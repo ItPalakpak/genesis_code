@@ -156,6 +156,8 @@ describe('solid things on a street', () => {
     for (const { view, solids } of streets) {
       const people = view.npcs.filter((c) => !c.away);
       expect(standingPlaces(view, CIV, people)).toEqual(people.map((c) => solids.place(c.y * W + c.x)));
+      const moved = people.map((c, i) => (i ? c : { ...c, x: (c.x + 5) % W })); // asked again after someone walked
+      expect(standingPlaces(view, CIV, moved)).toEqual(moved.map((c) => solids.place(c.y * W + c.x)));
     }
   });
 

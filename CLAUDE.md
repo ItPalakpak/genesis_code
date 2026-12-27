@@ -111,7 +111,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider or keys `0`–`3` (0 = paused), `Esc` pauses and `Esc` again carries on at the last tempo (`game/tempo.js`; Esc first closes an open panel, dialog or the island viewer) · 3D view (drag rotate, wheel zooms to the cursor, right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map) · `T` or the clock button skips to the next part of the day (streets only)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM). 850 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM). 851 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM; only the shapes in three/smoothNature.js, smoothGiants.js and smoothPark.js have some); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -266,7 +266,8 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   (three/smoothFigure.js) hang from the same joints as `FIGURE_PARTS` and stay within the block figure's width (tests check), so poses and rules are
   unchanged. The face is a painted patch (`role: 'face'`); the hairstyle comes from the name (`hairstyleOf`). Only your own street's people have outlines.
   Edges use FXAA (`look.edges: 'filter'`, ~1 ms); planets keep `'samples'`. Cost at 1920×1080: two city streets the same as in blocks (1.7–1.9M triangles), a forest street 10.3 ms against 16.6, a farm 13 against 25.
-  Building a street takes about 0.9 s longer than in blocks (1.7 s against 0.8 on a city street); most of it is the ground.
+  Entering a street: its 24 neighbours' views are kept for a while (`passingView`, realms.js; dropped on any realm edit), as are their people's places
+  (solids.js) and ramp pieces are looked up by square (highways.js), so walking next door takes about half the time. The smooth ground adds ~0.5 s.
   On steep wild slopes about 1 step in 200 brushes a bush or trunk at the next tile's edge (a test keeps it under 1 in 100).
 - **Planets and streets (2026-10-26):** a planet's type and size come from its realm key; a street's look from its planet's type and the
   planet tile it sits on (`streetSetting` in realms.js regenerates the parent planet map to read that tile). Ocean tiles → sea streets.

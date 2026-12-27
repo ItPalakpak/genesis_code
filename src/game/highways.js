@@ -3179,6 +3179,22 @@ export function highwayBoxes(
     return distToSeg2D(x, y, a.x, a.y, b.x, b.y) < RAMP_W / 2;
   };
 
+  // The ramp pieces near a spot, by squares of the map: a junction has hundreds.
+  const NEAR = 2; // tiles
+  const segsBySquare = new Map();
+  for (const seg of allRampSegs) {
+    const [x0, x1] = [Math.min(seg.a.x, seg.b.x), Math.max(seg.a.x, seg.b.x)];
+    const [y0, y1] = [Math.min(seg.a.y, seg.b.y), Math.max(seg.a.y, seg.b.y)];
+    const square = (v) => Math.floor(v / NEAR);
+    for (let sy = square(y0 - RAMP_W); sy <= square(y1 + RAMP_W); sy++)
+      for (let sx = square(x0 - RAMP_W); sx <= square(x1 + RAMP_W); sx++) {
+        const key = sx + ',' + sy;
+        if (!segsBySquare.has(key)) segsBySquare.set(key, []);
+        segsBySquare.get(key).push(seg);
+      }
+  }
+  const segsNear = (x, y) => segsBySquare.get(Math.floor(x / NEAR) + ',' + Math.floor(y / NEAR)) ?? [];
+
   // Push sub-stepped vertex-aligned parapet ribbons (and white ramp edge markings) along side s (+1 or -1) of a ramp.
   const pushEdgeParapet = (seg, s) => {
     const { a, b, nA, nB } = seg;
@@ -3211,7 +3227,7 @@ export function highwayBoxes(
       // concentric curve). Two ramps still on one line both keep their outer walls.
       const px = ex + (outX / nLen) * 0.05,
         py = ey + (outY / nLen) * 0.05;
-      const sharedWithSister = allRampSegs.some(
+      const sharedWithSister = segsNear(px, py).some(
         (other) => other.ramp !== seg.ramp && Math.abs(other.avgH - eh) < 0.24 && onRampPiece(px, py, other),
       );
       if (sharedWithSister) continue;
