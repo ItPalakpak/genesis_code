@@ -90,3 +90,28 @@ export function mergeCubes(cubes) {
   );
   return [...alike.values()].flatMap(mergeAlike);
 }
+
+const round = (v) => Math.round(v * 1000);
+
+// Joins boxes { x, y, z (lowest corner), w, h, d, look } that share a `look` and touch end to end into longer ones:
+// roads, kerbs and railings come in pieces of one tile. A corner or a gap stays as it is.
+export function joinBoxes(boxes) {
+  const axes = [
+    ['x', 'w', 'y', 'h', 'z', 'd'],
+    ['z', 'd', 'x', 'w', 'y', 'h'],
+    ['y', 'h', 'x', 'w', 'z', 'd'],
+  ];
+  return axes.reduce((list, [at, long, ...same]) => {
+    const rows = Map.groupBy(list, (b) => b.look + '|' + same.map((k) => round(b[k])).join());
+    return [...rows.values()].flatMap((row) => {
+      const joined = [];
+      for (const b of row.sort((p, q) => p[at] - q[at])) {
+        const last = joined.at(-1);
+        if (last && b[at] <= last[at] + last[long] + 0.002)
+          last[long] = Math.max(last[long], b[at] + b[long] - last[at]);
+        else joined.push({ ...b });
+      }
+      return joined;
+    });
+  }, boxes);
+}

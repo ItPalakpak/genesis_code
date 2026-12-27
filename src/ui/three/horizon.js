@@ -23,8 +23,8 @@ import { signMesh, vehicleMeshes } from './highway.js';
 const moved = (boxes, ox, oz) => boxes.map((b) => ({ ...b, x: b.x + ox, z: b.z + oz }));
 
 // neighbours: [{ dx, dy, view, ring }]; drawn: crossing keys the current street already drew. Highway cars come from
-// the live traffic's network (ui/traffic.js), where they drive on from street to street.
-export function horizonGroup(neighbours, civ, ground, rows, drawn = new Set()) {
+// the live traffic's network (ui/traffic.js), where they drive on from street to street. `style`: see rails.js boxMeshes.
+export function horizonGroup(neighbours, civ, ground, rows, drawn = new Set(), style) {
   const group = new THREE.Group();
   const boxes = [];
   const lines = [];
@@ -51,7 +51,7 @@ export function horizonGroup(neighbours, civ, ground, rows, drawn = new Set()) {
     for (const sign of signs) group.add(signMesh({ ...sign, x: sign.x + ox, z: sign.z + oz }, rows));
     for (const c of [...hw.crossings, ...(hw.coastalNodes ?? [])]) done.add(crossingKey(seed, c));
   }
-  if (boxes.length) boxMeshes(group, boxes, rows);
+  if (boxes.length) boxMeshes(group, boxes, rows, style);
 
   const base = (line) => ground + LEVELS[line.kind].floor;
   const trains = [

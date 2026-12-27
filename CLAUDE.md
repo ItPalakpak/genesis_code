@@ -110,7 +110,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider or keys `0`–`3` (0 = paused), `Esc` pauses and `Esc` again carries on at the last tempo (`game/tempo.js`; Esc first closes an open panel, dialog or the island viewer) · 3D view (drag rotate, wheel zooms to the cursor, right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map) · `T` or the clock button skips to the next part of the day (streets only)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM). 799 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM). 806 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM; only the shapes in three/smoothNature.js, smoothGiants.js and smoothPark.js have some); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -239,7 +239,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   Trees come from one list (`forest`) for both styles; `toonBoxes` stands in for `blockSet`; `inToon` converts civSky's lit parts.
   Edges get several samples a pixel only here (`look.edges: 'samples'`): never turn on the canvas's `antialias`, it slows streets (9.7 → 16.8 ms a frame).
   New shader changes on a toon material need their own `customProgramCacheKey`, or three.js reuses another's shader.
-- **Smooth streets (2026-12-27, steps 1-6 of 9 in TASKS.md):** "Art style" in the Theme panel now covers planets and streets (`artStyle` in the builder's ctx).
+- **Smooth streets (2026-12-27, steps 1-7 of 9 in TASKS.md):** "Art style" in the Theme panel now covers planets and streets (`artStyle` in the builder's ctx).
   `game/streetTerrain.js` makes one surface over the street and both rings from natural tiles only (`isSoft`: park, sand, water, not paved): level land stays
   level, terraces slope between tile middles (every middle keeps its height, so `solids.js` and all rules are unchanged), banks lie inside the
   water's tile. Built tiles have no say; the ground meets them with a wall. `three/smoothStreet.js` draws it, plus a coarse mesh for clicks.
@@ -251,7 +251,10 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   Lamps glow after dark (`lampLight`, windows.js). Past the rings
   (three/smoothFar.js): `farGround` (game/) gives far land the streets' own colours and coastline, drawn as one blended sheet that also runs
   under the mountains; the horizon mesh's level parts dip under it. Ring 2 grows simple trees that thin out with `farKeep`. Sky islands
-  (three/smoothIslands.js) use `dressSkyIsland`'s `ground` and each box's `part`; their city windows light up through `towerMaterial`'s `lit`. Still blocks: roads, stations, ports, airports, vehicles.
+  (three/smoothIslands.js) use `dressSkyIsland`'s `ground` and each box's `part`; their city windows light up through `towerMaterial`'s `lit`. Still blocks: vehicles (trains, cars, planes, ships, cable car cabins).
+  Roads and all other built boxes: three/joinedBoxes.js stands in for `blockSet` and serves `boxMeshes` (`{ smooth, outlines }`, rails.js). It joins
+  one-tile pieces end to end (`joinBoxes`), uses one road grey, and outlines only what has some body (`isLined`: no paint, posts, ground or turned
+  curve pieces). In `toonBoxes` a box without a tile has no `pick`, so clicks pass through highway decks as in blocks.
   Buildings: `mergeCubes` (game/) turns a structure's cubes into few boxes (same outside; closed-in hollows are filled), drawn by
   three/smoothBuildings.js through `toonBoxes`; `windows(name)` there picks each material's window strips (`towerMaterial`). Rules still use the cubes.
   Ring 2 buildings stay one plain tower per tile (`farTowers`). A click gives the tile under the pointer. A box's outline vanishes while the camera is inside it.

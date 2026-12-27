@@ -71,17 +71,27 @@ function towerMaterial({ storey = STOREY, lit = false, pane = 0, tall = 0.4 } = 
 
 // Collects boxes like blocks.js blockSet, and can stand in for it: textures and variants make no difference here.
 // `windows(name)`: how a kind's windows look (towerMaterial's options), or null for none. `outlines`: off for things far
-// away; `line`: their width. `lit`: neon and lamps glow. `tile`: what a click gives, or a function of the hit.
+// away, or a test (name, matrix, size); `line`: their width. `lit`: neon, lights and lamps glow. `clear`: how solid see-through kinds are. `tile`: what a click gives, or a function of the hit; null lets clicks through.
 const PLANET_TOWERS = {};
 const planetWindows = (name) => (name === NAMES.bld ? PLANET_TOWERS : null);
-export function toonBoxes({ windows = planetWindows, outlines = true, line: width = LINE, lit } = {}) {
+export function toonBoxes({
+  windows = planetWindows,
+  outlines = true,
+  line: width = LINE,
+  lit,
+  clear = {},
+} = {}) {
   const kinds = new Map(); // 'plain', 'glow', 'lamp' or a kind of windows → its boxes
   const kindOf = (name, colour) => {
-    if (lit && name === 'glow') return 'glow';
+    if (clear[name]) return name;
+    if (lit && (name === 'glow' || name === 'light')) return 'glow';
     if (lit && colour === LAMP_GLASS) return 'lamp';
     return windows(name) ?? 'plain';
   };
   const materials = {
+    ...Object.fromEntries(
+      Object.entries(clear).map(([name, opacity]) => [name, () => toon({ transparent: true, opacity })]),
+    ),
     plain: () => toon(),
     lamp: () => lampLight(toon()),
     glow: () => new THREE.MeshBasicMaterial(), // neon: as bright by night
@@ -90,27 +100,35 @@ export function toonBoxes({ windows = planetWindows, outlines = true, line: widt
     add(name, colour, _variant, matrix, tile) {
       const kind = kindOf(name, colour);
       if (!kinds.has(kind)) kinds.set(kind, []);
-      kinds.get(kind).push({ colour, matrix: matrix.clone(), tile });
+      kinds.get(kind).push({ name, colour, matrix: matrix.clone(), tile });
     },
     build() {
       const group = new THREE.Group();
       const box = new THREE.BoxGeometry(1, 1, 1);
       const size = new THREE.Vector3();
-      for (const [kind, list] of kinds) {
+      const hasLine = ({ name, matrix }) => outlines(name, matrix, size.setFromMatrixScale(matrix));
+      const meshes = [...kinds].flatMap(([kind, all]) =>
+        [all.filter((b) => b.tile), all.filter((b) => !b.tile)].map((list) => [kind, list]),
+      );
+      for (const [kind, list] of meshes) {
+        if (!list.length) continue;
         const mesh = new THREE.InstancedMesh(box, materials[kind]?.() ?? towerMaterial(kind), list.length);
         list.forEach(({ colour, matrix }, i) => {
           mesh.setMatrixAt(i, matrix);
           mesh.setColorAt(i, vivid(colour));
         });
-        mesh.userData.pick = (hit) => {
-          const { tile } = list[hit.instanceId];
-          return typeof tile === 'function' ? tile(hit) : tile;
-        };
+        // things without a tile let clicks through to what is behind them
+        if (list[0].tile)
+          mesh.userData.pick = (hit) => {
+            const { tile } = list[hit.instanceId];
+            return typeof tile === 'function' ? tile(hit) : tile;
+          };
         group.add(mesh);
-        if (!outlines) continue;
+        const lined = !outlines || clear[kind] ? [] : outlines === true ? list : list.filter(hasLine);
+        if (!lined.length) continue;
         // the outline: a slightly bigger box, seen from the inside, so its corners meet
-        const line = new THREE.InstancedMesh(box, boxLineMaterial(), list.length);
-        list.forEach(({ matrix }, i) => {
+        const line = new THREE.InstancedMesh(box, boxLineMaterial(), lined.length);
+        lined.forEach(({ matrix }, i) => {
           size.setFromMatrixScale(matrix);
           size.set(1 + (2 * width) / size.x, 1 + (2 * width) / size.y, 1 + (2 * width) / size.z);
           line.setMatrixAt(i, matrix.scale(size));

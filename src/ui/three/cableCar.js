@@ -8,11 +8,12 @@ import { boxMeshes } from './rails.js';
 
 const SEEN = 3; // planet tiles round the street whose cable cars show their cabins
 
-export function cableCarGroup(seed, civ, rows, ground) {
+// `style`: see rails.js boxMeshes.
+export function cableCarGroup(seed, civ, rows, ground, style) {
   const group = new THREE.Group();
   if (civ === null || civ === undefined) return group;
   const boxes = cableCarBoxes(seed, civ, ground, rows);
-  if (boxes.length) boxMeshes(group, boxes, rows);
+  if (boxes.length) boxMeshes(group, boxes, rows, style);
   const lines = cableCarsNear(streetFrame(seed), SEEN);
   const count = lines.reduce((n, line) => n + line.round.cabins, 0);
   if (!count) return group;

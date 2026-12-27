@@ -98,13 +98,14 @@ export function vehicleMeshes(group) {
   };
 }
 
-export function highwayGroup(view, rows, ground, past) {
+// `style`: see rails.js boxMeshes.
+export function highwayGroup(view, rows, ground, past, style) {
   const group = new THREE.Group();
   const live = liveTraffic();
   const hw = live?.highway.hw;
   if (!hw || (!hw.lanes.length && !hw.ramps.length)) return group;
   const { boxes, signs } = highwayBoxes(hw, view.g, view.seed, ground, { past });
-  boxMeshes(group, boxes, rows);
+  boxMeshes(group, boxes, rows, style);
   for (const sign of signs) group.add(signMesh(sign, rows));
   group.userData.crossings = new Set(
     [...hw.crossings, ...(hw.coastalNodes ?? [])].map((c) => crossingKey(view.seed, c)),

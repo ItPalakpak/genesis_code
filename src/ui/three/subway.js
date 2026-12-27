@@ -15,11 +15,12 @@ const CAR_PARTS = [
   [TRAIN.height - 0.08, 0.08, 0.95, 0.9, '#9a9ea6'],
 ];
 
-export function subwayGroup(subway, rows, ground) {
+// `style`: see rails.js boxMeshes.
+export function subwayGroup(subway, rows, ground, style) {
   const group = new THREE.Group();
   group.userData.keepSolid = true;
   if (!subway.lines.length) return group;
-  boxMeshes(group, subwayBoxes(subway, ground), rows);
+  boxMeshes(group, subwayBoxes(subway, ground), rows, style);
   const place = railTrains(
     group,
     subway.lines,

@@ -3,24 +3,47 @@
 import * as THREE from 'three';
 import { W } from '../../game/world.js';
 import { trainsAt, trackAt } from '../../game/subway.js';
+import { joinedBoxes } from './joinedBoxes.js';
 import { elevatedTrackPose, STATION_HALF } from '../../game/elevated.js';
 
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 const SEE_THROUGH = { glass: 0.35, noise: 0.55 }; // skylights; highway noise barrier panels
 const MAX_TRAINS = 3; // per track: a track holds one train every two stations, so at most three reach into a street
 
+const turn = new THREE.Matrix4(),
+  tilt = new THREE.Matrix4(),
+  scale = new THREE.Vector3();
+// A box with a yaw is turned to that map heading (its w along it) and tipped up by its pitch.
+function placeBox(m, b, rows) {
+  m.makeTranslation(b.x - W / 2, b.y + b.h / 2, b.z - rows / 2);
+  if (b.yaw !== undefined) m.multiply(turn.makeRotationY(-b.yaw)).multiply(tilt.makeRotationZ(b.pitch ?? 0));
+  return m.scale(scale.set(b.w, b.h, b.d));
+}
+
+function smoothBoxMeshes(group, boxes, rows, outlines) {
+  const m = new THREE.Matrix4();
+  for (const isRoof of [false, true]) {
+    const set = joinedBoxes({ outlines, clear: true });
+    for (const b of boxes)
+      if ((b.kind === 'roof') === isRoof) set.add(b.kind, b.c, 0, placeBox(m, b, rows), b.tile);
+    const drawn = set.build();
+    if (isRoof) drawn.children.forEach((mesh) => (mesh.userData.roof = true));
+    group.add(drawn);
+  }
+}
+
 // Boxes { x, y, z, w, h, d, kind, c, tile?, yaw?, pitch? } (y = bottom, from the bottom of the ground). `light` glows, `glass` is
 // see-through, `roof` meshes are marked so the underground view can lift them, and boxes with a tile pick it.
-export function boxMeshes(group, boxes, rows) {
+// `style`: { smooth, outlines } for the smooth style, where they are joined and drawn by joinedBoxes.js.
+export function boxMeshes(group, boxes, rows, { smooth = false, outlines = false } = {}) {
+  if (smooth) return smoothBoxMeshes(group, boxes, rows, outlines);
   const byLook = new Map();
   for (const b of boxes) {
     const key = `${b.kind}|${b.c}`;
     if (!byLook.has(key)) byLook.set(key, []);
     byLook.get(key).push(b);
   }
-  const m = new THREE.Matrix4(),
-    turn = new THREE.Matrix4(),
-    tilt = new THREE.Matrix4();
+  const m = new THREE.Matrix4();
   for (const list of byLook.values()) {
     const { kind, c } = list[0];
     const material =
@@ -33,12 +56,7 @@ export function boxMeshes(group, boxes, rows) {
           });
     const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), material, list.length);
     list.forEach((b, i) => {
-      m.makeTranslation(b.x - W / 2, b.y + b.h / 2, b.z - rows / 2);
-      // a box with a yaw is turned to that map heading (its w along it) and tipped up by its pitch
-      if (b.yaw !== undefined)
-        m.multiply(turn.makeRotationY(-b.yaw)).multiply(tilt.makeRotationZ(b.pitch ?? 0));
-      m.scale(new THREE.Vector3(b.w, b.h, b.d));
-      mesh.setMatrixAt(i, m);
+      mesh.setMatrixAt(i, placeBox(m, b, rows));
     });
     if (kind === 'roof') mesh.userData.roof = true;
     if (list.some((b) => b.tile)) mesh.userData.pick = (hit) => list[hit.instanceId].tile ?? null; // see tileAt()

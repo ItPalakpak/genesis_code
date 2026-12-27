@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { mergeCubes } from './mergeCubes.js';
+import { joinBoxes, mergeCubes } from './mergeCubes.js';
 import { STRUCTURE_TYPES, ADVANCED_TYPES, streetStructures } from './structures.js';
 import { streetThrough } from './testStreets.js';
 import { gen } from './world.js';
@@ -87,5 +87,34 @@ describe('mergeCubes', () => {
       expect(boxCount).toBeLessThan(cubeCount / 5);
     }
     expect(seen.size).toBeGreaterThan((STRUCTURE_TYPES.length + ADVANCED_TYPES.length) / 2);
+  });
+});
+
+describe('joinBoxes', () => {
+  const piece = (x, z, extra = {}) => ({ x, y: 0, z, w: 1, h: 0.1, d: 1, look: 'road', ...extra });
+
+  it('makes one box of a paved rectangle, and keeps a gap open', () => {
+    const paved = [0, 1, 2].flatMap((x) => [0, 1].map((z) => piece(x, z)));
+    expect(joinBoxes(paved)).toEqual([piece(0, 0, { w: 3, d: 2 })]);
+    expect(joinBoxes([piece(0, 0), piece(2, 0)])).toHaveLength(2);
+    expect(joinBoxes([])).toEqual([]);
+  });
+
+  it('keeps an L-shaped corner, other looks, heights and widths apart', () => {
+    const corner = joinBoxes([piece(0, 0), piece(1, 0), piece(0, 1)]);
+    expect(corner.reduce((sum, b) => sum + b.w * b.d, 0)).toBe(3);
+    const others = [
+      piece(0, 0),
+      piece(1, 0, { look: 'kerb' }),
+      piece(2, 0, { h: 0.2 }),
+      piece(3, 0, { d: 2 }),
+    ];
+    expect(joinBoxes(others)).toHaveLength(4);
+  });
+
+  it('joins overlapping pieces without changing the ones it was given', () => {
+    const given = [piece(0, 0), piece(0.5, 0)];
+    expect(joinBoxes(given)).toEqual([piece(0, 0, { w: 1.5 })]);
+    expect(given[0].w).toBe(1);
   });
 });

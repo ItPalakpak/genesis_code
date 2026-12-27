@@ -26,10 +26,11 @@ export const HANGING = [
   [ELEVATED_TRAIN.height, HANG, 0.25, 0.18, DARK], // the hanger up to the bogie on the beam
 ];
 
-export function elevatedGroup(lines, rows, ground) {
+// `style`: see rails.js boxMeshes.
+export function elevatedGroup(lines, rows, ground, style) {
   const group = new THREE.Group();
   if (!lines.length) return group;
-  boxMeshes(group, [...elevatedBoxes(lines, ground), ...stationBuildingBoxes(lines, ground)], rows);
+  boxMeshes(group, [...elevatedBoxes(lines, ground), ...stationBuildingBoxes(lines, ground)], rows, style);
   const base = (line) => ground + LEVELS[line.kind].floor;
   const runs = [
     railTrains(

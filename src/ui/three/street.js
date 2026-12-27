@@ -49,7 +49,8 @@ import { farSheet, farTrees, smoothHorizon } from './smoothFar.js';
 import { crownOf, plantGroup } from './smoothNature.js';
 import { giantGroup } from './smoothGiants.js';
 import { cropGroup, featureGroup } from './smoothPark.js';
-import { buildingGroup, farTowers } from './smoothBuildings.js';
+import { buildingGroup, farTowers, windowsOf } from './smoothBuildings.js';
+import { joinedBoxes } from './joinedBoxes.js';
 import { daylight } from './env.js';
 import { setWindowLight } from './windows.js';
 import { toon, vivid } from './toon.js';
@@ -331,8 +332,9 @@ function liftedBlocks(blocks, lift, rows, g, roadAt) {
 
 // A road tile on a climbing road: soil up to just under the deck, and the deck itself, a thick slab tilted to the
 // road's smooth heights at the tile's corners (`roadAt`), with the road's own surface on top.
+const DECK_PROUD = 0.02; // wider than the soil it reaches into (smooth style), or their sides would flicker
 const DECK_SLAB = 1.6; // thick enough to reach down past the soil's top under its lowest corner
-function addRoadDeck(blocks, p, x, y, colour, variant, tile, roadAt) {
+function addRoadDeck(blocks, p, x, y, colour, variant, tile, roadAt, proud = 0) {
   const [nw, ne, sw, se] = roadAt.corners(x, y);
   const low = Math.floor(Math.min(nw, ne, sw, se));
   const m = new THREE.Matrix4();
@@ -341,7 +343,7 @@ function addRoadDeck(blocks, p, x, y, colour, variant, tile, roadAt) {
   const [sx, sz] = [(ne + se - nw - sw) / 2, (sw + se - nw - ne) / 2]; // rise per tile east and south
   const mid = (nw + ne + sw + se) / 4;
   m.makeRotationFromEuler(new THREE.Euler(-Math.atan(sz), 0, Math.atan(sx), 'XZY'))
-    .scale(new THREE.Vector3(Math.hypot(1, sx), DECK_SLAB, Math.hypot(1, sz)))
+    .scale(new THREE.Vector3(Math.hypot(1, sx) + proud, DECK_SLAB, Math.hypot(1, sz) + proud))
     .setPosition(p.x, GROUND + mid - DECK_SLAB / 2, p.z);
   blocks.add(NAMES.road, colour, variant, m, tile);
 }
@@ -549,12 +551,18 @@ function addStreet(blocks, street, civ, terrain) {
       continue;
     }
     if (roadAt && col.n === NAMES.road) {
-      addRoadDeck(blocks, p, col.x, col.y, col.c, variant, tile, roadAt);
+      addRoadDeck(blocks, p, col.x, col.y, col.c, variant, tile, roadAt, terrain ? DECK_PROUD : 0);
       continue;
     }
     const built = col.n === NAMES.bld || stations.has(idx);
     // structures and station buildings stand on a plaza at ground level; soil fills under a lifted tile
     const h = (built ? GROUND : col.h) + (lift?.[idx] ?? 0);
+    if (terrain) {
+      const [, colour] = built ? PLAZA : [col.tex, col.c];
+      blocks.add(SOIL, '', 0, m.makeScale(1, h - 1, 1).setPosition(p.x, (h - 1) / 2, p.z), tile);
+      blocks.add('plaza', colour, 0, m.makeTranslation(p.x, h - 0.5, p.z), tile);
+      continue;
+    }
     for (let level = 0; level < h; level++) {
       const top = level === h - 1;
       const [name, colour] = !top ? [SOIL, ''] : built ? PLAZA : [col.tex, col.c];
@@ -866,11 +874,12 @@ export function buildStreet(
   const look = view.look || streetLook(seed);
   // the neighbouring streets, listed once: each listing builds their views
   const rings = { 1: listAround(1), 2: listAround(2) };
-  const blocks = blockSet();
+  const isSmooth = artStyle === 'smooth';
+  const blocks = isSmooth ? joinedBoxes({ windows: windowsOf }) : blockSet();
+  const around = isSmooth ? joinedBoxes({ windows: windowsOf, outlines: false }) : blocks; // the streets round it
   const subway = streetSubway(view.g, view.seed, civ); // the map's own seed, as the 2D map and traffic use
   const here = layStreet({ view, key: seed }, civ, true, subway.openings);
   const near = rings[1].map((n) => layStreet(n, civ));
-  const isSmooth = artStyle === 'smooth';
   const outer = rings[2].map((n) => layFarStreet(n, civ, isSmooth));
   const ground = isSmooth ? terrainOf([here, ...near], outer, view.seed) : null;
   addStreet(blocks, here, civ, ground);
@@ -878,7 +887,7 @@ export function buildStreet(
   const liftOf = roadHeightAt(view.seed); // cars and passers-by ride the roads' smooth ramps, across streets too
   const rise = lift?.[Math.floor(view.g.length / W / 2) * W + W / 2] ?? 0;
   const towers = isSmooth ? farTowers() : null;
-  const present = addSurroundings(blocks, near, outer, civ, ground, towers);
+  const present = addSurroundings(around, near, outer, civ, ground, towers);
   // beyond the drawn streets: the land, roads, highways and elevated lines carry on into the fog (and fill streets
   // missing past a pole); a map with no planet round it gets the plain landscape ring instead
   const roadColour = view.g.find((c) => c.n === NAMES.road)?.c;
@@ -888,7 +897,9 @@ export function buildStreet(
     groundAt,
   });
   if (!farBoxes.length) addLandscape(blocks, seed, look, present);
+  const style = { smooth: isSmooth, outlines: true };
   const world = blocks.build();
+  if (isSmooth) world.add(around.build());
   const rows = view.g.length / W;
   const far = new THREE.Group();
   const [farLands, farBuilt] = [true, false].map((is) =>
@@ -896,7 +907,7 @@ export function buildStreet(
   );
   if (isSmooth && farLands.length) far.add(farSheet(farLands, rows, look));
   else boxMeshes(far, farLands, rows);
-  boxMeshes(far, farBuilt, rows);
+  boxMeshes(far, farBuilt, rows, { smooth: isSmooth });
   // the land out to the horizon, the planet's mountains rising from it
   const terrain = horizonTerrain(view.seed, look, groundAt);
   if (terrain) far.add(isSmooth ? smoothHorizon(terrain) : terrainMesh(terrain));
@@ -914,12 +925,12 @@ export function buildStreet(
     ),
     trafficGroup(here.roads.lights, rows, liftOf),
     crowdGroup(rows, liftOf, isSmooth),
-    subwayGroup(subway, rows, GROUND),
+    subwayGroup(subway, rows, GROUND, style),
     airTrafficGroup(view.seed, civ, rows), // planes landing, taxiing, parked and taking off
     shipTrafficGroup(view.seed, civ, rows), // ships coming in, alongside and going out, with their tugs
-    elevatedGroup(elevatedLines(view.g, view.seed, civ), rows, GROUND),
+    elevatedGroup(elevatedLines(view.g, view.seed, civ), rows, GROUND, style),
     skyGroup(rows, GROUND),
-    cableCarGroup(view.seed, civ, rows, GROUND),
+    cableCarGroup(view.seed, civ, rows, GROUND, style),
   );
   if (ground)
     world.add(
@@ -937,9 +948,12 @@ export function buildStreet(
   }
   // the current street's highways, then the neighbours' transport out to the horizon (each interchange drawn once);
   // with neighbours drawn, the current street's main decks stop at its edges and the neighbours carry them on
-  const highways = highwayGroup(view, rows, GROUND, rings[1].length ? 0 : undefined);
+  const highways = highwayGroup(view, rows, GROUND, rings[1].length ? 0 : undefined, style);
   const neighbours = [1, 2].flatMap((ring) => rings[ring].map((n) => ({ ...n, ring })));
-  world.add(highways, horizonGroup(neighbours, civ, GROUND, rows, highways.userData.crossings));
+  world.add(
+    highways,
+    horizonGroup(neighbours, civ, GROUND, rows, highways.userData.crossings, { smooth: isSmooth }),
+  );
   const solids = view.look ? streetSolids(view, civ) : null;
   const daySky = '#' + new THREE.Color(look.sky).getHexString();
   return {
