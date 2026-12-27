@@ -198,7 +198,8 @@ export const underDrawn = (x, z) => Math.abs(x) < DRAWN.x && Math.abs(z) < DRAWN
 // The terrain round the street: { positions, colours (0…1 rgb), index, rise } for an indexed triangle mesh, in world
 // units centred on the street's middle (x east, z south, y up; `rise` = each point's height above the flat land),
 // or null when the street has no planet round it.
-export function horizonTerrain(seed, look) {
+// `groundAt`: the flat land's own colours, in the smooth style (farGround.js).
+export function horizonTerrain(seed, look, groundAt = null) {
   const planet = planetOf(seed);
   if (!planet) return null;
   const { g, frame } = planet;
@@ -210,6 +211,7 @@ export function horizonTerrain(seed, look) {
   const positions = new Float32Array(count * 3);
   const rise = new Float32Array(count);
   const kinds = new Array(count);
+  const flats = new Array(count); // each point's colour from `groundAt`
   for (let i = 0; i < rings; i++)
     for (let j = 0; j < segments; j++) {
       const k = i * segments + j;
@@ -225,8 +227,9 @@ export function horizonTerrain(seed, look) {
       positions.set([x, flat + h, z], k * 3);
       rise[k] = h;
       kinds[k] = cell?.n ?? NAMES.ice; // past a pole: the ice cap
+      if (groundAt && h < 2 && !underDrawn(x, z)) flats[k] = groundAt(gx, gy)?.c;
     }
-  const colours = colourTerrain(frame.base, look, positions, rise, kinds);
+  const colours = colourTerrain(frame.base, look, positions, rise, kinds, flats);
   const index = [];
   for (let i = 0; i < rings - 1; i++)
     for (let j = 0; j < segments; j++) {
@@ -240,7 +243,7 @@ export function horizonTerrain(seed, look) {
 }
 
 // Each point's colour: what grows or lies there by height, steepness and the planet tile under it.
-function colourTerrain(base, look, positions, rise, kinds) {
+function colourTerrain(base, look, positions, rise, kinds, flats) {
   const { rings, segments } = TERRAIN;
   const bare = look.biome === 'volcanic' || look.biome === 'desert';
   const snows = look.biome !== 'desert';
@@ -269,7 +272,7 @@ function colourTerrain(base, look, positions, rise, kinds) {
       const wobble = (noise(base + ':lines', positions[k * 3], positions[k * 3 + 2], 40) - 0.5) * 2 * RAGGED;
       const h = rise[k];
       let c;
-      if (h < 2) c = flatColour[kinds[k]] ?? look.groundColour;
+      if (h < 2) c = flats[k] ?? flatColour[kinds[k]] ?? look.groundColour;
       else if (snows && h > SNOW_LINE + wobble && slope < STEEP) c = look.peakColour;
       else if (h > TREE_LINE + wobble || slope > STEEP) c = look.rock;
       else c = forest;

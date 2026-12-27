@@ -6,6 +6,7 @@ import { LAVA_EDGE, WATER_EDGE, toon, vivid, waterMaterial } from './toon.js';
 
 const NEAR_DETAIL = 4; // mesh steps per tile, on the street itself and along every shore
 const FAR_DETAIL = 2; // …on the neighbours' land; even, so tile middles are corners of the mesh
+const OUTER_RING = 2; // streets this far out: level land there is a plain square
 const EARTH = '#7a5230'; // where the ground is cut to a wall
 const SIDES = [
   { to: [0, -1], from: [0, 0], along: [1, 0] },
@@ -15,7 +16,7 @@ const SIDES = [
 ]; // each side of a tile: the tile beyond it, and its edge, walked with the outside on the right
 
 // Collects triangles with a colour (or a bed height, for water) at every corner.
-function sheet() {
+export function sheet() {
   const [positions, normals, extra, index] = [[], [], [], []];
   return {
     index,
@@ -68,7 +69,7 @@ export function smoothStreetGround(terrain, look, rows) {
 
   for (const t of terrain.softTiles()) {
     const shore = t.water && terrain.hasShore(t);
-    const detail = shore || (t.land && !t.dx && !t.dy) ? NEAR_DETAIL : FAR_DETAIL;
+    const detail = detailOf(t, shore);
     const spots = Array.from({ length: (detail + 1) ** 2 }, (_, k) => [
       t.x + (k % (detail + 1)) / detail,
       t.y + Math.floor(k / (detail + 1)) / detail,
@@ -76,8 +77,8 @@ export function smoothStreetGround(terrain, look, rows) {
     const heights = spots.map(([x, y]) => terrain.heightIn(t, x, y));
     if (t.land || shore) {
       const first = spots.map(([x, y], k) => {
-        const slope = terrain.slopeAt(t, x, y);
-        return place(land, x, heights[k], y, uphill(slope), colourIn(t, x, y, slope));
+        const slope = terrain.slopeAt(t, x, y, heights[k]);
+        return place(land, x, heights[k], y, uphill(slope), colourIn(t, x, y, slope, heights[k]));
       })[0];
       land.grid(first, detail);
     }
@@ -95,6 +96,12 @@ export function smoothStreetGround(terrain, look, rows) {
     })[0];
     touch.grid(first, 1);
     touched.push(tilePicked(t, rows));
+  }
+
+  function detailOf(t, shore) {
+    const ring = Math.max(Math.abs(t.dx), Math.abs(t.dy));
+    if (ring >= OUTER_RING) return t.land && terrain.isLevel(t) ? 1 : FAR_DETAIL;
+    return shore || (t.land && !ring) ? NEAR_DETAIL : FAR_DETAIL;
   }
 
   // Where land ends at something built or dug out that lies lower, it is cut straight down.
@@ -134,7 +141,7 @@ export function smoothStreetGround(terrain, look, rows) {
   return group;
 }
 
-function liquidMaterial({ liquid, water, peakColour }) {
+export function liquidMaterial({ liquid, water, peakColour }) {
   if (liquid === 'ice') return toon({ color: vivid(peakColour) });
   return waterMaterial(null, vivid(water), liquid === 'lava' ? LAVA_EDGE : WATER_EDGE);
 }

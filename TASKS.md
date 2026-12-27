@@ -17,7 +17,7 @@ project: "[[g_code]]"
   - [x] 1. Ground, shores, water, Art style switch, cheap edge smoothing, the 7 finished tree kinds (show Rex screenshots before step 2)
   - [x] 2. The other 10 tree kinds, bushes, flowers, grasses, reeds
   - [x] 3. Giant trees, crops, lamps, benches, fountains
-  - [ ] 4. Outer streets, far land, horizon mountains, sky islands in the same colours and light
+  - [x] 4. Outer streets, far land, horizon mountains, sky islands in the same colours and light
   - [ ] 5. Characters: rounded bodies, simple anime faces, hair, boats; passers-by and neighbours' people too
   - [ ] 6. Merged buildings with clean window strips, lit at night
   - [ ] 7. Roads, bridges, stations, ports, airports

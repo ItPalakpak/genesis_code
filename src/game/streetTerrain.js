@@ -11,6 +11,7 @@ const SOFT = new Set([NAMES.grass, NAMES.sand, NAMES.water]);
 const PAD = 0.36; // a tile that carries a fountain or a crop is level this far out from its middle
 const BANK = [0.08, 0.24]; // tiles: how far into its tile the water's edge lies, wandering between these
 const ROUND = 2.5; // how tightly shores turn their corners (lower: rounder)
+const BANK_TOP = 1; // blocks the land stands above the water
 const DEEP = -0.6; // the bed under open water
 const DEEP_AT = 0.95; // tiles from the shore where it gets there; under 1, as only the tiles next door are asked
 const WOBBLE = 0.22; // tiles: how far the edge between two kinds of land wanders
@@ -20,6 +21,7 @@ const STEEP = [2, 3.2]; // rise per tile: grass gives way to bare rock between t
 
 const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
 const ease = (t) => t * t * (3 - 2 * t);
+const LEVEL = [0, 0];
 const NEAR = [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => [dx, dy]));
 
 // Whether a tile is part of the smooth ground: natural land or water, not paved.
@@ -80,12 +82,16 @@ export function streetTerrain(streets, seed) {
     };
   }
 
+  // The tiles round a tile, itself included; kept, as every corner of the surface asks.
+  const near9 = (t) => (t.round ??= NEAR.map(([dx, dy]) => tileAt(t.x + dx, t.y + dy)).filter(Boolean));
+
   const shoreline = wander(frame.base + ':shore', 0.9, frame);
   const [borderX, borderY] = ['X', 'Y'].map((axis) => wander(frame.base + ':border' + axis, 1.3, frame));
 
   // The land's height at a spot in tile t (its edges included): the land tiles whose middles are round the spot, each
   // by how near it is. Built tiles have no say, so the ground runs level up to them.
   function landIn(t, x, y) {
+    if (isLevel(t)) return t.top;
     const [i, j] = [Math.floor(x - 0.5), Math.floor(y - 0.5)];
     const [u, v] = [x - 0.5 - i, y - 0.5 - j];
     let sum = 0,
@@ -112,12 +118,11 @@ export function streetTerrain(streets, seed) {
   function shoreOf(t, x, y) {
     let best = null,
       pull = 0;
-    for (const [dx, dy] of NEAR) {
-      const land = tileAt(t.x + dx, t.y + dy);
-      if (!land?.land) continue;
+    for (const land of near9(t)) {
+      if (!land.land) continue;
       const [nx, ny] = [clamp(x, land.x, land.x + 1), clamp(y, land.y, land.y + 1)];
       const far = Math.hypot(x - nx, y - ny);
-      if (!dx || !dy) pull += Math.max(0, Math.exp(-ROUND * far) - Math.exp(-ROUND)); // nothing a tile away
+      if (land.x === t.x || land.y === t.y) pull += Math.max(0, Math.exp(-ROUND * far) - Math.exp(-ROUND)); // nothing a tile away
       if (!best || far < best.far) best = { far, h: landIn(land, nx, ny) };
     }
     if (pull) best.far = clamp(-Math.log(pull / (1 - Math.exp(-ROUND))) / ROUND, 0, best.far);
@@ -144,19 +149,20 @@ export function streetTerrain(streets, seed) {
     return t.water ? Math.max(t.top, bedIn(t, x, y)) : heightIn(t, x, y);
   }
 
-  // Which way the ground rises at a spot, as rise per tile [east, south]; only across the surface itself.
+  // Which way the ground rises at a spot of height `here`, as rise per tile [east, south]; only across the surface itself.
   const STEP = 0.06;
-  function slopeAt(t, x, y) {
-    const here = heightIn(t, x, y);
+  function slopeAt(t, x, y, here) {
+    if (isLevel(t)) return LEVEL;
     const along = (ex, ey) => {
-      const [ahead, behind] = [heightAt(x + ex, y + ey), heightAt(x - ex, y - ey)];
-      const spans = (ahead !== null) + (behind !== null);
-      return spans ? ((ahead ?? here) - (behind ?? here)) / (spans * STEP) : 0;
+      const ahead = heightAt(x + ex, y + ey);
+      if (ahead !== null) return (ahead - here) / STEP;
+      const behind = heightAt(x - ex, y - ey);
+      return behind === null ? 0 : (here - behind) / STEP;
     };
     return [along(STEP, 0), along(0, STEP)];
   }
 
-  // Returns colourIn(t, x, y, slope): the ground's colour as [r, g, b] in the units of `rgb(c)`. Kinds of land meet in
+  // Returns colourIn(t, x, y, slope, h), h the height there: the ground's colour as [r, g, b] in the units of `rgb(c)`. Kinds of land meet in
   // a soft, wandering border; banks are sand and steep faces bare rock.
   function painter({ sand, rock }, rgb) {
     const [sandy, rocky] = [rgb(sand), rgb(rock)];
@@ -166,14 +172,13 @@ export function streetTerrain(streets, seed) {
       return kinds.get(name) ?? kinds.set(name, kinds.size).get(name);
     };
     const mixer = kindMixer(3); // park, sand, crops
-    return (t, x, y, [east, south]) => {
+    return (t, x, y, [east, south], h) => {
       mixer.clear();
       const px = x + (borderX(x, y) - 0.5) * 2 * WOBBLE,
         py = y + (borderY(x, y) - 0.5) * 2 * WOBBLE;
       let found = false;
-      for (const [dx, dy] of NEAR) {
-        const near = tileAt(t.x + dx, t.y + dy);
-        if (!near?.land) continue;
+      for (const near of near9(t)) {
+        if (!near.land) continue;
         const far = (near.x + 0.5 - px) ** 2 + (near.y + 0.5 - py) ** 2;
         if (far > REACH * REACH && near !== t) continue;
         mixer.add(kindOf(near), rgb(near.cell.c), Math.exp(-SPREAD * far));
@@ -182,7 +187,7 @@ export function streetTerrain(streets, seed) {
       const out = found ? mixer.mix() : [...sandy];
       const steep = hasWater(t) ? 0 : Math.hypot(east, south); // a bank is steep too, but no rock face
       const bare = ease(clamp((steep - STEEP[0]) / (STEEP[1] - STEEP[0]), 0, 1));
-      const beach = t.water ? ease(clamp((shoreOf(t, x, y)?.far ?? 1) / 0.12, 0, 1)) : 0;
+      const beach = t.water ? ease(clamp((t.top + BANK_TOP - h) / 0.3, 0, 1)) : 0;
       for (let k = 0; k < 3; k++) {
         const ground = out[k] + (rocky[k] - out[k]) * bare;
         out[k] = ground + (sandy[k] - ground) * beach;
@@ -196,8 +201,13 @@ export function streetTerrain(streets, seed) {
     streets.flatMap(({ dx, dy, g }) =>
       g.map((_, i) => tileAt(dx * W + (i % W), dy * H + Math.floor(i / W))).filter((t) => t.land || t.water),
     );
-  const hasWater = (t) => NEAR.some(([dx, dy]) => tileAt(t.x + dx, t.y + dy)?.water);
-  const hasShore = (t) => NEAR.some(([dx, dy]) => tileAt(t.x + dx, t.y + dy)?.land);
+  // Whether a land tile and all the land round it lie at one height, away from water: most do, and they need no working out.
+  function isLevel(t) {
+    t.level ??= t.land && !hasWater(t) && near9(t).every((near) => !near.land || near.top === t.top);
+    return t.level;
+  }
+  const hasWater = (t) => (t.wet ??= near9(t).some((near) => near.water));
+  const hasShore = (t) => near9(t).some((near) => near.land);
 
-  return { tileAt, heightIn, heightAt, walkAt, slopeAt, painter, softTiles, hasShore };
+  return { tileAt, heightIn, heightAt, walkAt, isLevel, slopeAt, painter, softTiles, hasShore };
 }

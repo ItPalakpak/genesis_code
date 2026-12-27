@@ -254,22 +254,30 @@ const highest = (shapes) =>
   );
 
 // A kind's crown, everything but its trunk, in cube units: how far it reaches out, where it starts, and whether it can
-// be lifted (a cactus has no trunk to lift it on). `trunk`: how high the trunk goes.
+// be lifted (a cactus has no trunk to lift it on). `top`: how high it goes; `trunk`: how high the trunk does.
 const crowns = new Map();
 export function crownOf(kind) {
   if (crowns.has(kind)) return crowns.get(kind);
   const parts = Object.entries(SHAPES[kind]());
   const [trunk, crown] = [true, false].map((is) => parts.filter(([part]) => TRUNK.has(part) === is).flatMap(([, shapes]) => shapes)); // prettier-ignore
   let reach = 0,
-    bottom = Infinity;
+    bottom = Infinity,
+    top = 0;
   for (const shape of crown) {
     const at = shape.getAttribute('position');
     for (let i = 0; i < at.count; i++) {
       reach = Math.max(reach, Math.hypot(at.getX(i), at.getZ(i)));
       bottom = Math.min(bottom, at.getY(i));
+      top = Math.max(top, at.getY(i));
     }
   }
-  crowns.set(kind, { reach, bottom, canLift: trunk.length > 0, trunk: trunk.length ? highest(trunk) : 0 });
+  crowns.set(kind, {
+    reach,
+    bottom,
+    top,
+    canLift: trunk.length > 0,
+    trunk: trunk.length ? highest(trunk) : 0,
+  });
   return crowns.get(kind);
 }
 

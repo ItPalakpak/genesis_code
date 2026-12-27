@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { NAMES, W, H } from '../../game/world.js';
 import {
   GROUND,
+  WALK_THROUGH,
   streetColumns,
   streetHeight,
   tileToWorld,
@@ -42,6 +43,8 @@ import { SOIL, tileVariant, lookOf } from '../../game/pixelPatterns.js';
 import { streetTerrain } from '../../game/streetTerrain.js';
 import { blockSet, addPlant } from './blocks.js';
 import { smoothStreetGround } from './smoothStreet.js';
+import { smoothSkyIsland } from './smoothIslands.js';
+import { farSheet, farTrees, smoothHorizon } from './smoothFar.js';
 import { crownOf, plantGroup } from './smoothNature.js';
 import { giantGroup } from './smoothGiants.js';
 import { cropGroup, featureGroup } from './smoothPark.js';
@@ -59,6 +62,7 @@ import { highwayGroup } from './highway.js';
 import { horizonGroup } from './horizon.js';
 import { boxMeshes } from './rails.js';
 import { farLand, farKeep } from '../../game/farLand.js';
+import { farGround } from '../../game/farGround.js';
 import { horizonTerrain, terrainHeightAt, levelLots } from '../../game/mountains.js';
 import { streetLift, roadHeightAt } from '../../game/mountainRoutes.js';
 import { parkingBoxes } from '../../game/parking.js';
@@ -183,11 +187,12 @@ function addLandscape(blocks, seed, look, present) {
 // planet and civilization (game/skyIslands.js). They are landmarks: the fog leaves them clear. Scenery: no pick, so
 // clicks pass through to whatever is behind. `sights` tells the island viewer (ui/sights.js) where each one hangs,
 // how far it reaches and what it is.
-function skyIslandGroup(seed, look, civ, groundAt) {
+function skyIslandGroup(seed, look, civ, groundAt, isSmooth) {
   const blocks = blockSet();
   const m = new THREE.Matrix4();
   const isles = skyIslands(seed, look.typeName || 'earthlike', groundAt);
   const sights = [];
+  const rounded = new THREE.Group();
   for (const [i, isle] of isles.entries()) {
     const dressed = dressSkyIsland(isle, look, civ);
     const depth = -Math.min(...isle.shape.cells.map((c) => c.bottom));
@@ -199,6 +204,10 @@ function skyIslandGroup(seed, look, civ, groundAt) {
       reach: isle.reach,
       label: describeSkyIsland(i, isles.length, isle, dressed, look),
     });
+    if (isSmooth) {
+      rounded.add(smoothSkyIsland(isle, dressed, look, PLANT_CUBE));
+      continue;
+    }
     for (const b of dressed.boxes)
       blocks.add(
         b.name,
@@ -220,7 +229,7 @@ function skyIslandGroup(seed, look, civ, groundAt) {
       addPlant(blocks, plant.kind, plant.seed, place, null);
     }
   }
-  const group = blocks.build();
+  const group = isSmooth ? rounded : blocks.build();
   group.traverse((o) => {
     delete o.userData.pick;
     if (o.material) for (const mat of [o.material].flat()) mat.fog = false;
@@ -481,21 +490,24 @@ function layStreet({ view, key: seed, dx = 0, dy = 0 }, civ, live = false, open 
 }
 
 // The laid streets' natural ground as one smooth surface (game/streetTerrain.js).
-const terrainOf = (streets, seed) =>
+const terrainOf = (streets, outer, seed) =>
   streetTerrain(
-    streets.map(({ view, dx, dy, groundOf, stations, roads, features, open }) => ({
-      dx,
-      dy,
-      g: view.g,
-      groundOf,
-      shut: open,
-      built: new Set(stations.keys()),
-      decks: roads.piers,
-      pads: new Set([
-        ...features.map(({ x, y }) => y * W + x),
-        ...view.g.flatMap((cell, i) => (cell.crop ? [i] : [])),
-      ]),
-    })),
+    [
+      ...streets.map(({ view, dx, dy, groundOf, stations, roads, features, open }) => ({
+        dx,
+        dy,
+        g: view.g,
+        groundOf,
+        shut: open,
+        built: new Set(stations.keys()),
+        decks: roads.piers,
+        pads: new Set([
+          ...features.map(({ x, y }) => y * W + x),
+          ...view.g.flatMap((cell, i) => (cell.crop ? [i] : [])),
+        ]),
+      })),
+      ...outer,
+    ],
     seed,
   );
 
@@ -562,22 +574,14 @@ function terrainMesh(terrain) {
 // included), in the tile's own colour. Patterns would smear when stretched; at that distance colour is enough.
 // Buildings thin out towards the drawn world's edge (game/farLand.js farKeep), whole buildings at a time: the lot
 // of one that no longer stands is bare ground. `dx, dy`: how many streets away this one is.
-function addFarStreet(blocks, view, seed, civ, dx, dy) {
-  const { structures, tops } = streetStructures(view.g, seed, civ);
-  const gone = new Set();
-  for (const { rect } of structures)
-    if (!farKeep(dx, dy, rect, seed))
-      for (let ty = rect.y; ty < rect.y + rect.h; ty++)
-        for (let tx = rect.x; tx < rect.x + rect.w; tx++) gone.add(ty * W + tx);
+// On smooth ground (`terrain`) only what is built is drawn here.
+function addFarStreet(blocks, { view, key: seed, dx, dy, tops, gone, lift }, terrain) {
   const bare = view.look?.groundColour;
-  const lift = levelLots(
-    streetLift(seed, view.g.length / W),
-    structures.map((s) => s.rect),
-  );
   const m = new THREE.Matrix4();
   view.g.forEach((cell, i) => {
     const x = i % W,
       y = (i - x) / W;
+    if (terrain && isNatural(terrain, x + dx * W, y + dy * H)) return;
     const p = tileToWorld(x, y);
     const empty = cell.n === NAMES.bld && gone.has(i);
     const h =
@@ -586,6 +590,34 @@ function addFarStreet(blocks, view, seed, civ, dx, dy) {
     const colour = empty ? (bare ?? cell.c) : cell.c;
     blocks.add('plain', colour, 0, m.makeScale(1, h, 1).setPosition(p.x, h / 2, p.z), { x, y });
   });
+}
+
+// What a far street needs worked out before it is drawn: how high its buildings stand (`tops`), the lots of those that
+// no longer do (`gone`), and how far its tiles rise. For smooth ground also `g`, where such a lot is land again, the
+// ground's heights, and its trees, thinning out like the buildings.
+function layFarStreet({ view, key: seed, dx, dy }, civ, isSmooth) {
+  const { structures, tops } = streetStructures(view.g, seed, civ);
+  const gone = new Set();
+  for (const { rect } of structures)
+    if (!farKeep(dx, dy, rect, seed))
+      for (let ty = rect.y; ty < rect.y + rect.h; ty++)
+        for (let tx = rect.x; tx < rect.x + rect.w; tx++) gone.add(ty * W + tx);
+  const lift = levelLots(
+    streetLift(seed, view.g.length / W),
+    structures.map((s) => s.rect),
+  );
+  const street = { view, key: seed, dx, dy, tops, gone, lift };
+  if (!isSmooth) return street;
+  const [bare] = view.look.park;
+  return {
+    ...street,
+    g: view.g.map((cell, i) => (gone.has(i) ? { n: NAMES.grass, c: bare } : cell)),
+    groundOf: groundHeights(view, lift, lift ? roadHeightAt(view.seed) : null),
+    plants: grownPlants(view, view.look, new Set()).plants.filter(
+      ({ x, y, kind }) =>
+        !WALK_THROUGH.has(kind) && kind !== 'bush' && farKeep(dx, dy, { x, y, w: 1, h: 1 }, seed),
+    ),
+  };
 }
 
 // The streets round this one (game/realms.js neighbourStreets), placed edge to edge: the 8 nearest in full, the
@@ -652,7 +684,7 @@ function addSurroundings(blocks, near, far, civ, terrain) {
     addStreet(shifted, street, civ, terrain);
     addStandingFigures(shifted, street, civ, terrain);
   }
-  for (const n of far) addFarStreet(offsetBlocks(blocks, n.dx, n.dy), n.view, n.key, civ, n.dx, n.dy);
+  for (const street of far) addFarStreet(offsetBlocks(blocks, street.dx, street.dy), street, terrain);
   return new Set([...near, ...far].map((n) => n.dx + ',' + n.dy));
 }
 
@@ -775,25 +807,36 @@ export function buildStreet(
   const subway = streetSubway(view.g, view.seed, civ); // the map's own seed, as the 2D map and traffic use
   const here = layStreet({ view, key: seed }, civ, true, subway.openings);
   const near = rings[1].map((n) => layStreet(n, civ));
-  const ground = artStyle === 'smooth' ? terrainOf([here, ...near], view.seed) : null;
+  const isSmooth = artStyle === 'smooth';
+  const outer = rings[2].map((n) => layFarStreet(n, civ, isSmooth));
+  const ground = isSmooth ? terrainOf([here, ...near], outer, view.seed) : null;
   addStreet(blocks, here, civ, ground);
   const { tops, lift, roadAt } = here;
   const liftOf = roadHeightAt(view.seed); // cars and passers-by ride the roads' smooth ramps, across streets too
   const rise = lift?.[Math.floor(view.g.length / W / 2) * W + W / 2] ?? 0;
-  const present = addSurroundings(blocks, near, rings[2], civ, ground);
+  const present = addSurroundings(blocks, near, outer, civ, ground);
   // beyond the drawn streets: the land, roads, highways and elevated lines carry on into the fog (and fill streets
   // missing past a pole); a map with no planet round it gets the plain landscape ring instead
   const roadColour = view.g.find((c) => c.n === NAMES.road)?.c;
-  const farBoxes = farLand(view.seed, look, civ, new Set([...present, '0,0']), { road: roadColour });
+  const groundAt = isSmooth ? farGround(view.seed) : null;
+  const farBoxes = farLand(view.seed, look, civ, new Set([...present, '0,0']), {
+    road: roadColour,
+    groundAt,
+  });
   if (!farBoxes.length) addLandscape(blocks, seed, look, present);
   const world = blocks.build();
   const rows = view.g.length / W;
   const far = new THREE.Group();
-  boxMeshes(far, farBoxes, rows);
+  const [farLands, farBuilt] = [true, false].map((is) =>
+    farBoxes.filter((b) => (b.kind === 'farland') === is),
+  );
+  if (isSmooth && farLands.length) far.add(farSheet(farLands, rows, look));
+  else boxMeshes(far, farLands, rows);
+  boxMeshes(far, farBuilt, rows);
   // the land out to the horizon, the planet's mountains rising from it
-  const terrain = horizonTerrain(view.seed, look);
-  if (terrain) far.add(terrainMesh(terrain));
-  const islands = skyIslandGroup(seed, look, civ, terrainHeightAt(view.seed));
+  const terrain = horizonTerrain(view.seed, look, groundAt);
+  if (terrain) far.add(isSmooth ? smoothHorizon(terrain) : terrainMesh(terrain));
+  const islands = skyIslandGroup(seed, look, civ, terrainHeightAt(view.seed), isSmooth);
   const light = daylight();
   world.add(
     far,
@@ -818,6 +861,7 @@ export function buildStreet(
       smoothStreetGround(ground, look, rows),
       smoothPark([here], ground, look, true),
       smoothPark(near, ground, look, false),
+      farTrees(outer.flatMap((street) => smoothPlants(street, ground.heightAt).filter((p) => !p.giant))),
     );
   if (look.oceanMode === 'underwater') {
     world.add(underwaterDomeGroup(rows));

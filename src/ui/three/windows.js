@@ -6,13 +6,13 @@ import { GLASS_LIT, LAMP_GLASS } from '../../game/pixelPatterns.js';
 import { windowCanvas } from '../pixelArt.js';
 
 // Shared by every lit material: how dark it is and the share of windows lit (both 0 to 1).
-const uniforms = { uDark: { value: 0 }, uLitShare: { value: 0 } };
+export const windowLight = { uDark: { value: 0 }, uLitShare: { value: 0 } };
 const PANE_ROWS = { [NAMES.bld]: 1, glass: 2 }; // windows up a block's face; two across on both
 const masks = new Map(); // kept across views, like the block textures
 
 export function setWindowLight(dark, share) {
-  uniforms.uDark.value = dark;
-  uniforms.uLitShare.value = share;
+  windowLight.uDark.value = dark;
+  windowLight.uLitShare.value = share;
 }
 
 function maskOf(name) {
@@ -41,7 +41,7 @@ const FRAGMENT = `#include <emissivemap_fragment>
   #endif`;
 
 function addLight(shader) {
-  Object.assign(shader.uniforms, uniforms);
+  Object.assign(shader.uniforms, windowLight);
   shader.vertexShader =
     'varying vec4 vWindow;\n' + shader.vertexShader.replace('#include <begin_vertex>', VERTEX);
   shader.fragmentShader =
@@ -63,7 +63,7 @@ export function lightWindows(material, name, colour) {
 export function lampLight(material) {
   material.emissive.set(GLASS_LIT);
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.uDark = uniforms.uDark;
+    shader.uniforms.uDark = windowLight.uDark;
     shader.fragmentShader =
       'uniform float uDark;\n' +
       shader.fragmentShader.replace(
