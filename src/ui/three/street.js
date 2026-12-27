@@ -58,6 +58,7 @@ import { stepDayTime, dayTime } from '../daytime.js';
 import { airColour, lightAt, litShare, sunDirection } from '../../game/dayNight.js';
 import { trafficGroup } from './traffic.js';
 import { crowdGroup } from './crowd.js';
+import { wildlifeGroup } from './wildlife.js';
 import { peopleMeshes } from './people.js';
 import { boatMaterial, boatShapes } from './smoothFigure.js';
 import { subwayGroup } from './subway.js';
@@ -956,6 +957,7 @@ export function* streetSteps(
     ),
     trafficGroup(here.roads.lights, rows, liftOf, style),
     crowdGroup(rows, liftOf, isSmooth),
+    wildlifeGroup(rows, ground?.walkAt, isSmooth),
     subwayGroup(subway, rows, GROUND, style),
     foundationGroup(here, subway, rows, style),
     airTrafficGroup(view.seed, civ, rows, style), // planes landing, taxiing, parked and taking off

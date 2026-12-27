@@ -16,7 +16,9 @@ import {
   vehicleBoxes,
 } from '../game/traffic.js';
 import { makeCrowd, stepCrowd, spotOf, crowdSpots } from '../game/crowd.js';
-import { lowObstacles } from '../game/obstacles.js';
+import { lowObstacles, obstacles } from '../game/obstacles.js';
+import { solidsOf } from '../game/solids.js';
+import { makeWildlife, stepWildlife, animalTiles } from '../game/wildlife.js';
 import { streetHighways } from '../game/highways.js';
 import {
   makeHighwayTraffic,
@@ -127,7 +129,7 @@ function areaTraffic(view, civ, area, before) {
 let waiting = () => false;
 export const holdTraffic = (fn) => (waiting = fn);
 
-// { traffic, crowd, highway, sky, t } for the current street (t = seconds of street time, for the lights), or null off the street and on the way to one.
+// { traffic, crowd, highway, sky, wildlife, t } for the current street (t = seconds of street time, for the lights), or null off the street and on the way to one.
 export function liveTraffic() {
   const view = state.view;
   if (view.L !== 0 || (live?.view !== view && waiting())) return null;
@@ -144,6 +146,7 @@ export function liveTraffic() {
       highways,
       highway: highways.sims[0].tr, // the current street's own (with its ramps)
       sky: makeSkyTraffic(view.g, view.seed, civ, area),
+      wildlife: civ === null && view.look ? makeWildlife(view, solidsOf(view), obstacles(view)) : null,
       t: live?.t ?? 0, // the lights carry on too, so cars carried over meet the same signals
       last: now,
     };
@@ -156,9 +159,11 @@ export function liveTraffic() {
     stepTraffic(live.traffic, live.t, dt, people(live.crowd));
     stepHighways(live.highways, dt, live.traffic); // street to street; helix ramps hand vehicles to the roads below
     stepSky(live.sky, dt);
+    if (live.wildlife) stepWildlife(live.wildlife, dt, characterSpots());
     live.t += dt;
     ease(dt);
     state.busy = busyTiles(live.traffic, crowdSpots(live.crowd), view.g.length / W); // characters keep off these
+    if (live.wildlife) for (const i of animalTiles(live.wildlife)) state.busy.add(i);
   }
   return live;
 }
