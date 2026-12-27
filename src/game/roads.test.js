@@ -103,6 +103,26 @@ describe('streetRoads', () => {
     expect(count).toBeGreaterThan(3);
   });
 
+  it('rounds the outer side of a road that only turns (an L), clear of who drives round it', () => {
+    // a crossroads whose north and west arms are gone
+    const key = streetThrough(8, 8);
+    const g = gen(0, key).slice();
+    const { gx0, gy0 } = streetFrame(key);
+    const [x0, y0] = [roadStart(8, 'x') - gx0, roadStart(8, 'y') - gy0];
+    g.forEach((cell, i) => {
+      const [x, y] = [i % W, Math.floor(i / W)];
+      if (cell.n === NAMES.road && (x < x0 || y < y0)) g[i] = { n: NAMES.grass, c: '#4a8a3a' };
+    });
+    const onRoad = (list) =>
+      list.filter((b) => b.c === '#b9b6ad' && b.x > x0 && b.z > y0 && b.x < x0 + 2 && b.z < y0 + 2);
+    const kerb = onRoad(streetRoads(g, key).boxes);
+    expect(kerb.length).toBeGreaterThan(10);
+    // all of it lies outside the curve of radius 2 round the point two tiles in from the corner
+    for (const b of kerb.filter((o) => o.yaw !== undefined))
+      expect(Math.hypot(b.x - x0 - 2, b.z - y0 - 2) - b.d / 2).toBeCloseTo(2, 5);
+    expect(onRoad(streetRoads(gen(0, key), key).boxes)).toEqual([]); // a crossroads has none
+  });
+
   it('turns a lane with water beside it into a pier, with posts down into the water', () => {
     let found = 0;
     for (let i = 0; i < 40 && !found; i++) {

@@ -36,7 +36,10 @@ project: "[[g_code]]"
 - [x] Mountain roads, phase 3: cable cars with stations, towers and cabins (2026-12-27)
 - [ ] Idea: let the hero ride a cable car (get on at a station, off at the next)
 - [x] Mountain roads, phase 1: foot roads and winding climbs instead of straight ones (2026-12-27)
-- [ ] Bug: highway cars can jam for good at coastal T and corner junctions (Thuri World 12,24: 2 of 6 random line-ups, the same before the detours)
+- [x] Curves at junctions (2026-12-27, Rex): round block corners with a 3 m kerb, round outer sides of L-corners, longer curved ramp joins, vehicles steer round turns, wider highway corners (radius 12.5) and T-junction turns (8), median and lane lines round highway corners; save v29
+- [x] Bug: highway cars could jam for good at coastal T and corner junctions (2026-12-27): 36 of 104 runs on 8 planets locked up, now 0
+- [ ] Idea: two buses side by side in a highway detour's curve (radius 8) clip each other's corners for a moment; a wider `TURN_R` would fix it but moves the detours
+- [ ] Bug: a main highway's deck can clip the edge of a building where the road under it was cut short (planet 12,8/25,14/19,9/20,10, street 0,24, x 38)
 - [x] Highways and traffic (2026-12-27, Rex's screenshot): no walls across interchange lanes, interchanges only where both highways pass, plants/buildings/lamps clear of decks and piers, asphalt bridges, no U-turns at cut-off roads, sparse sky traffic
 - [x] Bug: road traffic could gridlock for good (Veka Row 32,21, Kadra Ward 32,22): vehicles side by side turning into one lane, full junction boxes, and people and cars waiting for each other at crossings; tests run the real streets for four minutes; 736 tests (2026-12-27)
 - [x] Bug: Thuri World 30,22 jammed with highways and crowd: people placed where the pavement ends at a canal could only cross the road there and back for ever, and a car off one ramp turned across the foot of the ramp beside it; 738 tests (2026-12-27)

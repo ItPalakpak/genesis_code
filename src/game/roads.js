@@ -38,6 +38,7 @@ const DASH = 0.3; // 0.9 m dashes, two to a tile
 export const KERB_W = SIDE_WIDTH * 0.25; // 25% of a 2-lane road (0.5 tiles) sidewalk on each side
 export const KERB_H = 0.05; // 15 cm kerb
 export const CORNER_R = 1; // tiles (3 m): the kerb's curve where two roads meet, from the road's edge to its middle
+const OUTER_R = 2; // …and its outer side where a road only turns: the curve a vehicle turning in the outer lane keeps clear of
 const CORNER_STEPS = 10; // straight pieces each curve is made of
 const LAMP_EVERY = 4; // tiles between street lamps (12 m)
 const LAMP_H = 2.5; // 7.5 m lamp post
@@ -150,7 +151,18 @@ export function streetRoads(g, seed, { live = false } = {}) {
         box(boxes, CONCRETE, x + 0.5, -1, y + 0.5, 0.3, 1 - DECK_THICK, 0.3);
       }
       const kind = roadKind(gx, gy, city);
-      if (kind?.dir === 'junction') part('Junction', x, y, 'road crossroads');
+      if (kind?.dir === 'junction') {
+        part('Junction', x, y, 'road crossroads');
+        const turn = outerCorner(kindAt, x, y);
+        if (turn) {
+          addOuterCorner(boxes, turn);
+          // where the pavements along the two roads meet, past the corner
+          const { dx, dy } = turn;
+          if ([NAMES.water, undefined].includes(at(x + dx, y + dy)?.n)) return;
+          const [px, pz] = [turn.x + (dx * KERB_W) / 2, turn.y + (dy * KERB_W) / 2];
+          box(boxes, KERB, px, 0, pz, KERB_W, KERB_H, KERB_W);
+        }
+      }
       if (!kind || kind.dir === 'junction') return;
       const ns = kind.dir === 'ns';
       const [ax, ay] = ns ? [0, 1] : [1, 0]; // along the road
@@ -268,6 +280,44 @@ function addCorner(out, { x, y, dx, dy }, road) {
   }
 }
 const ASPHALT = '#4a4a52';
+
+// The outer corner of a junction two roads only turn in (an L), if it is on tile (x, y): { x, y, dx, dy } as in
+// roadCorners, dx, dy pointing out; else null.
+function outerCorner(kindAt, x, y) {
+  const isBox = (tx, ty) => kindAt(tx, ty)?.dir === 'junction';
+  for (const dx of [-1, 1])
+    for (const dy of [-1, 1]) {
+      if (kindAt(x + dx, y) || kindAt(x, y + dy)) continue;
+      let [w, h] = [1, 1];
+      while (isBox(x - dx * w, y)) w++;
+      while (isBox(x, y - dy * h)) h++;
+      if (Math.min(w, h) < OUTER_R || !kindAt(x - dx * w, y) || !kindAt(x, y - dy * h)) continue;
+      return { x: x + (dx + 1) / 2, y: y + (dy + 1) / 2, dx, dy };
+    }
+  return null;
+}
+
+// Pavement over the outer corner of an L, up to a round kerb that runs on into the pavement along both roads.
+function addOuterCorner(out, { x, y, dx, dy }) {
+  const [cx, cz] = [x - dx * OUTER_R, y - dy * OUTER_R];
+  const [mat, c] = KERB;
+  const step = Math.PI / 2 / CORNER_STEPS;
+  const inner = OUTER_R + KERB_W / 2; // the fill reaches in under the kerb's middle
+  const width = 0.1;
+  for (let k = 0; k < CORNER_STEPS; k++) {
+    const a = (k + 0.5) * step;
+    const [cos, sin] = [Math.cos(a), Math.sin(a)];
+    const r = OUTER_R + KERB_W / 2;
+    const yaw = Math.atan2(dy * cos, -dx * sin);
+    const w = 2 * (OUTER_R + KERB_W) * Math.tan(step / 2);
+    out.push({ x: cx + dx * r * cos, y: 0, z: cz + dy * r * sin, w, h: KERB_H, d: KERB_W, yaw, mat, c });
+  }
+  for (let u = 0; u < OUTER_R; u += width) {
+    const len = OUTER_R - Math.sqrt(Math.max(0, inner ** 2 - (OUTER_R - u) ** 2));
+    if (len <= 0) break;
+    box(out, KERB, x - (dx * len) / 2, 0, y - dy * (u + width / 2), len, KERB_H, width);
+  }
+}
 
 // A street lamp at the kerb, its arm reaching out over the road.
 function addLamp(out, x, y, dx, dy, shift = 0) {

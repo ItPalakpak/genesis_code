@@ -124,10 +124,10 @@ const offCross = (p) => Math.abs(p.u) > OFF_DECK;
 
 export const LAYOUT = {
   exitAt: -REACH, // the trunk starts leaving the outer lane here
-  exitLen: 3,
-  trunk: 1, // then runs this far in the merging lane before it splits
+  exitLen: 4,
+  trunk: 0, // then runs this far in the merging lane before it splits
   // the right turn's radius follows: it must end on the crossing highway's merging lane
-  right: { straight: 0, after: 0, joinLen: 3, branchAt: (35 * Math.PI) / 180, apart: 5 },
+  right: { straight: 0, after: 0, joinLen: 4, branchAt: (35 * Math.PI) / 180, apart: 5 },
   left: { outLen: 11, out: 3.5, end: 4.2, after: 0, joinLen: 7 },
   down: { R: 8, straight: 2, helixR: 5, turns: 2.5, leave: (50 * Math.PI) / 180, footR: 8 },
 };

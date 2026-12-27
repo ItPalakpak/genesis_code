@@ -59,7 +59,7 @@ export const SPEED = { main: 7, ramp: 3.5 }; // tiles a second: about 75 and 40 
 // In roads: north-south highways every 16th road (3 round the planet), east-west ones every 8th (the planet is only
 // 676 rows tall against 1600 columns, so 3 of them too: rows 147, 339 and 643).
 export const EVERY = { ns: 16, ew: 8 }; // also read by game/airports.js, which keeps clear of every highway
-const TAPER = 3; // tiles over which the deck widens from four lanes to six
+const TAPER = 4; // tiles over which the deck widens from four lanes to six
 const PYLON = 0.16;
 const PYLON_EVERY = 3;
 const MEDIAN_PIER = 0.14; // tiles across: slim enough for a truck in the lane on either side
@@ -321,7 +321,10 @@ const NODE_REACH = 56;
 const BEND_R = 12.5; // a highway's corner at the coast: wide enough for two buses to pass each other in it
 const T_FLY = 1.65;
 const T_TURN = 3.2;
-const T_STEM = 4.7 + rampRun(2 * T_FLY);
+// Tiles over which a ramp at a T-junction leaves or joins the stem, and the parkway, where it moves a lane across: long
+// enough for a curve, not a kink.
+const JOIN = { stem: 4, parkway: 5 };
+const T_STEM = 2.9 + JOIN.stem + rampRun(2 * T_FLY);
 const DETOUR_CLEAR = 4; // tiles kept free each side of a detour's centre line (its deck is 2.2 wide each way)
 const coastalNetworkCache = new Map();
 
@@ -1451,25 +1454,28 @@ function coastalNodeGeometries(T, Ox, Oy) {
   const flyHigh = flyLow + T_FLY;
   const lowRun = rampRun(T_FLY); // 20° up to the lower flyover and down from it
   const highRun = rampRun(2 * T_FLY); // the same for the higher one
-  const straightR = Math.max(0, L_stem - (R_R + 1.5) - 2.0);
-  const climbLineLen = L_stem - 2.4;
+  const straightR = Math.max(0, L_stem - (R_R + 1.5) - JOIN.stem);
+  const climbLineLen = L_stem - JOIN.stem - 0.6;
   const lenOf = (pts) =>
     pts.reduce((s, p, i) => (i ? s + Math.hypot(p.u - pts[i - 1].u, p.w - pts[i - 1].w) : 0), 0);
 
   // left off the stem: up to the lower flyover on the stem's own line, round over the parkway, down beside it
-  const stemLeftPen = pen(-L_stem, LANE.inner, 0).shift(1.8, 0.25);
+  const stemLeftPen = pen(-L_stem, LANE.inner, 0).shift(JOIN.stem, 0.25);
   const sClimb = lenOf(stemLeftPen.pts);
   stemLeftPen.line(climbLineLen).arc(R_L, -Math.PI / 2);
   const sArcEnd = lenOf(stemLeftPen.pts);
-  const stemLeftRaw = stemLeftPen.line(lowRun).shift(2.0, -1.1).pts;
+  const stemLeftRaw = stemLeftPen.line(lowRun).shift(JOIN.parkway, -1.1).pts;
   const sUp = sClimb + lowRun;
 
   // left off the parkway: out beside it and up to the higher flyover, round over everything, down onto the stem
-  const coastLeftPen = pen(LANE.outer, R_L - 0.75 + highRun + 2.0, -Math.PI / 2).shift(2.0, 1.1);
+  const coastLeftPen = pen(LANE.outer, R_L - 0.75 + highRun + JOIN.parkway, -Math.PI / 2).shift(
+    JOIN.parkway,
+    1.1,
+  );
   const cClimb = lenOf(coastLeftPen.pts);
   coastLeftPen.line(highRun).arc(R_L, -Math.PI / 2);
   const cOverEnd = lenOf(coastLeftPen.pts) + 2.3; // clear of the parkway's far side
-  const coastLeftRaw = coastLeftPen.line(climbLineLen).shift(1.8, -0.25).pts;
+  const coastLeftRaw = coastLeftPen.line(climbLineLen).shift(JOIN.stem, -0.25).pts;
   const cDownEnd = cOverEnd + highRun;
 
   return [
@@ -1482,7 +1488,7 @@ function coastalNodeGeometries(T, Ox, Oy) {
       pts: toMap(
         withHeights(
           pen(-L_stem, LANE.outer, 0)
-            .shift(2.0, 0.55)
+            .shift(JOIN.stem, 0.55)
             .line(straightR)
             .arc(R_R, Math.PI / 2).pts,
           [[0, baseH]],
@@ -1500,7 +1506,7 @@ function coastalNodeGeometries(T, Ox, Oy) {
           pen(-LANE.outer, -(2.05 + R_R), Math.PI / 2)
             .arc(R_R, Math.PI / 2)
             .line(straightR)
-            .shift(2.0, -0.55).pts,
+            .shift(JOIN.stem, -0.55).pts,
           [[0, baseH]],
         ),
       ),

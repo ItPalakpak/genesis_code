@@ -52,6 +52,7 @@ function newVehicle(r, id) {
     v: 0,
     plan: null, // the diverge { at, ramp } this driver will take
     off: false,
+    wait: 0,
     r: rng(id),
   };
 }
@@ -216,6 +217,23 @@ const MERGE_LOOK = 1; // seconds of a lane vehicle's travel a merging driver lea
 const isBeside = (v, o, ahead, len, own = v.len) =>
   o.path !== v.path && isTurning(o) && ahead < (own + len) / 2;
 
+// Where drivers on each lane hold back for someone who has long waited to join it from a ramp, as a Map lane → place:
+// on a busy lane nobody would ever leave a gap. After GIVE_IN_TO seconds of it the lane goes first again for a while.
+const LET_IN_AFTER = 6; // seconds
+const GIVE_IN_TO = 20;
+function placesToHold(network) {
+  const holds = new Map();
+  for (const v of network.flatMap((tr) => tr.vehicles)) {
+    const joins = v.path.merge ?? v.path.onto;
+    if (v.off || !(v.wait > LET_IN_AFTER) || !joins) continue;
+    const { lane, at } = joins;
+    const place = at - (v.path.length - v.s) - v.len / 2 - 2 * GAP;
+    holds.set(lane, place);
+    for (const f of lane.feeds ?? []) holds.set(f.path, f.path.length + place - f.at);
+  }
+  return holds;
+}
+
 // How far v may move before it must have stopped: the vehicle ahead (on its path, or over it from a ramp), a
 // ramp's end with no room further on, those ahead on any lane a ramp vehicle reaches over, and anyone else's body
 // across its way (bodiesOf).
@@ -245,6 +263,11 @@ function room(tr, v) {
     }
   }
   limit = Math.min(limit, clearAhead(v, tr.bodies));
+  const hold = tr.holds?.get(v.path);
+  const toHold = hold === undefined ? -1 : hold - v.s - v.len / 2;
+  // whoever can still stop there does (a step's travel to spare, or they would give up as they brake)
+  if (toHold > -GAP / 2 && toHold >= (v.v * v.v) / (2 * BRAKE) - 2 * v.v * MAX_DT)
+    limit = Math.min(limit, Math.max(0, toHold));
   return Math.max(0, limit);
 }
 
@@ -478,18 +501,19 @@ function swingsInto(tr, v, moved) {
     lanesUnderAll(tr, frontOf(next)).some(
       (o) => !before.has(o.lane) && o.lane !== v.path && !gapAt(o.tr, v, o.lane, o.s, o.len),
     );
-  return (
-    newLane ||
-    bodies.some(
-      (b) =>
-        b !== me &&
-        b.v.path !== v.path &&
-        (onMain ? !b.ground && isTurning(b.v) : b.ground || !isTurning(b.v) || b.v.id < v.id) &&
-        Math.abs(b.x - me.x) < 6 &&
-        Math.abs(b.y - me.y) < 6 &&
-        touch(next, b, onMain ? 0 : undefined) &&
-        !touch(me, b),
-    )
+  if (newLane) {
+    v.noGap = true;
+    return true;
+  }
+  return bodies.some(
+    (b) =>
+      b !== me &&
+      b.v.path !== v.path &&
+      (onMain ? !b.ground && isTurning(b.v) : b.ground || !isTurning(b.v) || b.v.id < v.id) &&
+      Math.abs(b.x - me.x) < 6 &&
+      Math.abs(b.y - me.y) < 6 &&
+      touch(next, b, onMain ? 0 : undefined) &&
+      !touch(me, b),
   );
 }
 
@@ -647,6 +671,7 @@ export function stepHighway(tr, dt, ground = null, network = [tr]) {
     const step = Math.min(MAX_DT, dt - done);
     tr.bodies = bodiesOf(network).concat(groundBodies(tr, tr.ground));
     tr.shadows = shadows(tr);
+    tr.holds = placesToHold(network);
     if (tr.ground) for (const ramp of rampsOf(tr)) if (ramp.fromGround) takeUp(tr, tr.ground, ramp);
     for (const v of tr.vehicles) {
       if (v.off) {
@@ -657,10 +682,12 @@ export function stepHighway(tr, dt, ground = null, network = [tr]) {
       const limit = room(tr, v);
       v.v = Math.min(v.v + ACCEL * step, speedLimit(v), Math.sqrt(2 * BRAKE * limit));
       let moved = Math.min(v.v * step, limit);
+      v.noGap = false;
       if (moved > 0 && swingsInto(tr, v, moved)) {
         moved = 0;
         v.v = 0;
       }
+      v.wait = v.noGap && v.wait < GIVE_IN_TO ? v.wait + step : 0; // seconds without a gap to join in (placesToHold)
       advance(tr, v, moved, tr.ground);
     }
     if (tr.ground && !tr.linked) tr.ground.extras = lowBodies(tr, tr.ground);
