@@ -1,12 +1,12 @@
 // Pieces shared by the subway and the elevated railways in 3D: their fixed boxes as one InstancedMesh per look, and
-// their trains as one InstancedMesh per car part, placed each frame from the timetable (game/subway.js trainsAt).
+// their trains as one fleet (fleet.js), placed each frame from the timetable (game/subway.js trainsAt).
 import * as THREE from 'three';
 import { W } from '../../game/world.js';
 import { trainsAt, trackAt } from '../../game/subway.js';
+import { fleet } from './fleet.js';
 import { joinedBoxes } from './joinedBoxes.js';
 import { elevatedTrackPose, STATION_HALF } from '../../game/elevated.js';
 
-const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 const SEE_THROUGH = { glass: 0.35, noise: 0.55 }; // skylights; highway noise barrier panels
 const MAX_TRAINS = 3; // per track: a track holds one train every two stations, so at most three reach into a street
 
@@ -67,30 +67,29 @@ export function boxMeshes(group, boxes, rows, { smooth = false, outlines = false
 // Trains for `lines` that share one car design: `spec` { cars, carLen, gap, width }, `parts` as
 // [up from the car's bottom, height, length share, width share, look] (`stripe` = the line's colour) and
 // `base(line)`, the height of a car's bottom. A line may carry `offset` [x, z] in tiles: it belongs to a neighbouring
-// street drawn that far away. Returns update(t), which places every train for street time t.
-export function railTrains(group, lines, { spec, parts, base }, rows) {
+// street drawn that far away. `style`: see fleet.js. Returns update(t), which places every train for street time t.
+export function railTrains(group, lines, { spec, parts, base }, rows, style) {
   const slots = lines.flatMap((line) =>
     [1, -1].flatMap((dir) => Array.from({ length: MAX_TRAINS }, () => ({ line, dir }))),
   );
   const count = slots.length * spec.cars;
   if (!count) return () => {};
-  const meshes = parts.map(([up, h, len, width, look]) => {
-    const mesh = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(1, 1, 1),
-      new THREE.MeshLambertMaterial(),
-      count,
-    );
-    mesh.frustumCulled = false; // the instances move; the mesh's first bounds would soon be wrong
-    slots.forEach(({ line }, s) => {
-      for (let car = 0; car < spec.cars; car++)
-        mesh.setColorAt(s * spec.cars + car, new THREE.Color(look === 'stripe' ? line.colour : look));
-    });
-    group.add(mesh);
-    return { mesh, up, h, len: len * spec.carLen, width: width * spec.width };
+  // cars along x, as fleet.js boxes; `up`, height and shares of the car's size as in `parts`
+  const boxes = parts.map(([up, h, len, width, look]) => ({
+    x: 0,
+    y: up + h / 2,
+    z: 0,
+    l: len * spec.carLen,
+    h,
+    w: width * spec.width,
+    c: look,
+    shape: 'coach',
+  }));
+  const cars = fleet(group, boxes, count, { own: 'stripe', style });
+  slots.forEach(({ line }, s) => {
+    for (let car = 0; car < spec.cars; car++) cars.paint(s * spec.cars + car, line.colour);
   });
-  const m = new THREE.Matrix4(),
-    carTurn = new THREE.Matrix4(),
-    carScale = new THREE.Vector3();
+  const m = new THREE.Matrix4();
   return (t) => {
     let slot = 0;
     for (const line of lines) {
@@ -120,21 +119,20 @@ export function railTrains(group, lines, { spec, parts, base }, rows) {
             const pose = !outOfBounds && hasSwitch ? elevatedTrackPose(line, dir, along) : null;
             const across = pose ? pose.across : baseAcross;
             const rotY = pose ? pose.rotY : 0;
-            for (const p of meshes) {
-              if (outOfBounds) {
-                p.mesh.setMatrixAt(i, HIDDEN);
-                continue;
-              }
-              const [x, z] = ns ? [across, along] : [along, across];
-              const [w, d] = ns ? [p.width, p.len] : [p.len, p.width];
-              m.makeTranslation(x + ox - W / 2, bottom + p.up + p.h / 2, z + oz - rows / 2);
-              if (Math.abs(rotY) > 1e-5) m.multiply(carTurn.makeRotationY(rotY));
-              m.scale(carScale.set(w, p.h, d));
-              p.mesh.setMatrixAt(i, m);
+            if (outOfBounds) {
+              cars.place(i, null);
+              continue;
             }
+            const [x, z] = ns ? [across, along] : [along, across];
+            m.makeRotationY(rotY + (ns ? Math.PI / 2 : 0)).setPosition(
+              x + ox - W / 2,
+              bottom,
+              z + oz - rows / 2,
+            );
+            cars.place(i, m);
           }
       }
     }
-    for (const p of meshes) p.mesh.instanceMatrix.needsUpdate = true;
+    cars.moved();
   };
 }

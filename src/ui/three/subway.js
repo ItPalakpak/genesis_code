@@ -26,6 +26,7 @@ export function subwayGroup(subway, rows, ground, style) {
     subway.lines,
     { spec: TRAIN, parts: CAR_PARTS, base: (line) => line.floor + TUNNEL.slab },
     rows,
+    style,
   );
   const update = () => place(liveTraffic()?.t ?? 0);
   update();

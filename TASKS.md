@@ -29,7 +29,7 @@ project: "[[g_code]]"
   - [x] 5. Characters: rounded bodies, simple anime faces, hair, boats; passers-by and neighbours' people too
   - [x] 6. Merged buildings with clean window strips, lit at night
   - [x] 7. Roads, bridges, stations, ports, airports
-  - [ ] 8. Cars, trains, planes, ships, cable cars
+  - [x] 8. Cars, trains, planes, ships, cable cars
   - [ ] 9. Final speed check, notes, decision record
 - [x] Mountain roads, phase 2: highways detour round the foot (2026-12-27)
 - [x] Mountain roads, phase 3: cable cars with stations, towers and cabins (2026-12-27)

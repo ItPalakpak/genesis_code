@@ -38,12 +38,14 @@ export function elevatedGroup(lines, rows, ground, style) {
       lines.filter((l) => l.kind === 'monorail'),
       { spec: ELEVATED_TRAIN, parts: MONORAIL, base },
       rows,
+      style,
     ),
     railTrains(
       group,
       lines.filter((l) => l.kind === 'hanging'),
       { spec: ELEVATED_TRAIN, parts: HANGING, base },
       rows,
+      style,
     ),
   ];
   const update = () => {

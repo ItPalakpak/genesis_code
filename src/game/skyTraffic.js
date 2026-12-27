@@ -35,8 +35,8 @@ export const SKY_VEHICLES = {
 // the hull, `body` the vehicle's colour.
 const skyParts = ([len, h, width]) => [
   [0, 0, len * 0.8, 0.06, width * 0.7, 'glow'],
-  [0, 0.06, len, h * 0.55, width, 'body'],
-  [-len * 0.05, 0.06 + h * 0.55, len * 0.6, h * 0.4, width * 0.85, 'glass'],
+  [0, 0.06, len, h * 0.55, width, 'body', 'car'],
+  [-len * 0.05, 0.06 + h * 0.55, len * 0.6, h * 0.4, width * 0.85, 'glass', 'cabin'],
   [-len * 0.45, 0.06 + h * 0.3, len * 0.1, h * 0.6, width * 0.1, 'body'], // tail fin
 ];
 export const SKY_PARTS = Object.fromEntries(

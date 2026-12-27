@@ -420,11 +420,22 @@ export function vehicleParts(kind) {
   const { len: L, span: S, body: D, height: Ht, gear: G } = P;
   const belly = G + D / 2; // the fuselage's middle
   const body = WHITE;
+  const plane = { long: L, r: D / 2, y: belly }; // for the smooth style's rounded skin
   const parts = [
-    { x: L * 0.03, y: belly, z: 0, l: L * 0.8, h: D, w: D, c: body }, // fuselage
-    { x: L * 0.46, y: belly - D * 0.05, z: 0, l: L * 0.08, h: D * 0.72, w: D * 0.75, c: body }, // nose
-    { x: L * 0.475, y: belly + D * 0.18, z: 0, l: L * 0.03, h: D * 0.2, w: D * 0.6, c: DARK }, // cockpit windows
-    { x: -L * 0.44, y: belly + D * 0.2, z: 0, l: L * 0.12, h: D * 0.55, w: D * 0.55, c: body }, // tail cone
+    { x: L * 0.03, y: belly, z: 0, l: L * 0.8, h: D, w: D, c: body, shape: 'fuselage', plane }, // fuselage
+    { x: L * 0.46, y: belly - D * 0.05, z: 0, l: L * 0.08, h: D * 0.72, w: D * 0.75, c: body, shape: 'none' }, // nose
+    {
+      x: L * 0.475,
+      y: belly + D * 0.18,
+      z: 0,
+      l: L * 0.03,
+      h: D * 0.2,
+      w: D * 0.6,
+      c: DARK,
+      shape: 'cockpit',
+      plane,
+    }, // cockpit windows
+    { x: -L * 0.44, y: belly + D * 0.2, z: 0, l: L * 0.12, h: D * 0.55, w: D * 0.55, c: body, shape: 'none' }, // tail cone
     {
       x: -L * 0.41,
       y: (G + D * 0.9 + Ht) / 2,
@@ -433,24 +444,85 @@ export function vehicleParts(kind) {
       h: Ht - G - D * 0.9,
       w: 0.1,
       c: 'livery',
+      shape: 'fin',
     }, // fin
-    { x: L * 0.0, y: belly - D * 0.42, z: 0, l: L * 0.7, h: D * 0.12, w: D * 1.01, c: 'livery' }, // cheat line
+    {
+      x: L * 0.0,
+      y: belly - D * 0.42,
+      z: 0,
+      l: L * 0.7,
+      h: D * 0.12,
+      w: D * 1.01,
+      c: 'livery',
+      shape: 'stripe',
+      plane,
+      off: -D * 0.42,
+    }, // cheat line
   ];
   if (!P.cargo)
-    parts.push({ x: L * 0.05, y: belly + D * 0.2, z: 0, l: L * 0.7, h: D * 0.1, w: D * 1.02, c: DARK }); // windows
+    parts.push({
+      x: L * 0.05,
+      y: belly + D * 0.2,
+      z: 0,
+      l: L * 0.7,
+      h: D * 0.1,
+      w: D * 1.02,
+      c: DARK,
+      shape: 'windows',
+      plane,
+      off: D * 0.2,
+    }); // windows
   const wingY = P.high ? G + D * 0.95 : belly - D * 0.25;
-  parts.push({ x: L * 0.02, y: wingY, z: 0, l: L * 0.15, h: 0.12, w: S, c: GREY }); // wings
+  parts.push({
+    x: L * 0.02,
+    y: wingY,
+    z: 0,
+    l: L * 0.15,
+    h: 0.12,
+    w: S,
+    c: GREY,
+    shape: 'wing',
+    sweep: P.high ? 0 : 0.6,
+  }); // wings
   const tailY = P.high ? G + D * 0.9 + (Ht - G - D) * 0.9 : belly + D * 0.3;
-  parts.push({ x: -L * 0.43, y: tailY, z: 0, l: L * 0.08, h: 0.08, w: S * 0.36, c: GREY }); // tailplane
+  parts.push({ x: -L * 0.43, y: tailY, z: 0, l: L * 0.08, h: 0.08, w: S * 0.36, c: GREY, shape: 'wing' }); // tailplane
   for (const side of [-1, 1]) {
     const z = side * S * (P.high ? 0.17 : 0.18);
     if (P.high) {
-      parts.push({ x: L * 0.08, y: wingY - 0.05, z, l: L * 0.15, h: D * 0.35, w: D * 0.3, c: WHITE }); // nacelle
-      parts.push({ x: L * 0.16, y: wingY - 0.05, z, l: 0.05, h: D * 1.2, w: D * 1.2, c: DARK }); // propeller disc
-    } else parts.push({ x: L * 0.1, y: wingY - D * 0.3, z, l: L * 0.14, h: D * 0.48, w: D * 0.48, c: GREY }); // engine
-    parts.push({ x: -L * 0.02, y: G / 2, z: side * D * 0.45, l: 0.3, h: G, w: 0.2, c: GEAR }); // main gear
+      parts.push({
+        x: L * 0.08,
+        y: wingY - 0.05,
+        z,
+        l: L * 0.15,
+        h: D * 0.35,
+        w: D * 0.3,
+        c: WHITE,
+        shape: 'engine',
+      }); // nacelle
+      parts.push({
+        x: L * 0.16,
+        y: wingY - 0.05,
+        z,
+        l: 0.05,
+        h: D * 1.2,
+        w: D * 1.2,
+        c: DARK,
+        shape: 'propeller',
+      }); // propeller disc
+    } else
+      parts.push({
+        x: L * 0.1,
+        y: wingY - D * 0.3,
+        z,
+        l: L * 0.14,
+        h: D * 0.48,
+        w: D * 0.48,
+        c: GREY,
+        shape: 'engine',
+      }); // engine
+    parts.push({ x: -L * 0.02, y: G / 2, z: side * D * 0.45, l: 0.3, h: G, w: 0.2, c: GEAR, shape: 'gear' }); // main gear
   }
-  parts.push({ x: L * 0.36, y: G / 2, z: 0, l: 0.2, h: G, w: 0.15, c: GEAR }); // nose gear
+  parts.push({ x: L * 0.36, y: G / 2, z: 0, l: 0.2, h: G, w: 0.15, c: GEAR, shape: 'gear' }); // nose gear
   return parts;
 }
 export const VEHICLE_KINDS = [...Object.keys(PLANES), ...Object.keys(SERVICE)];

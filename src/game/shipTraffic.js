@@ -157,7 +157,7 @@ export function planetShips(base, t, ports = planetPorts(base)) {
 }
 
 // A vessel as boxes in its own frame: x toward the bow, y up from the waterline, z to starboard, each
-// { x, y, z, l, h, w, c } (centre; c a colour, or 'hull' for the vessel's own hull colour).
+// { x, y, z, l, h, w, c } (centre; c a colour, or 'hull' for the vessel's own hull colour; `shape`: its rounded form, three/smoothVehicles.js).
 const WHITE = '#f2f2ee',
   DECK = '#8a8a90',
   DARK = '#2a3644',
@@ -167,10 +167,19 @@ export function shipParts(kind) {
   const { len: L, beam: B, hull: Hh, draft: Dr, decks = 0 } = SHIPS[kind];
   const hullH = Hh + Dr;
   const parts = [
-    { x: -L * 0.06, y: (Hh - Dr) / 2, z: 0, l: L * 0.88, h: hullH, w: B, c: 'hull' }, // the hull
-    { x: L * 0.44, y: (Hh - Dr) / 2 + 0.1, z: 0, l: L * 0.12, h: hullH - 0.2, w: B * 0.62, c: 'hull' }, // the bow
-    { x: -L * 0.06, y: Hh, z: 0, l: L * 0.86, h: 0.08, w: B * 0.96, c: DECK }, // the deck
-    { x: -L * 0.06, y: 0.05, z: 0, l: L * 0.88, h: 0.12, w: B * 1.01, c: RED }, // boot-top at the waterline
+    { x: -L * 0.06, y: (Hh - Dr) / 2, z: 0, l: L * 0.88, h: hullH, w: B, c: 'hull', shape: 'hull' }, // the hull
+    {
+      x: L * 0.44,
+      y: (Hh - Dr) / 2 + 0.1,
+      z: 0,
+      l: L * 0.12,
+      h: hullH - 0.2,
+      w: B * 0.62,
+      c: 'hull',
+      shape: 'none',
+    }, // the bow
+    { x: -L * 0.06, y: Hh, z: 0, l: L * 0.86, h: 0.08, w: B * 0.96, c: DECK, shape: 'deck' }, // the deck
+    { x: -L * 0.06, y: 0.05, z: 0, l: L * 0.88, h: 0.12, w: B * 1.01, c: RED, shape: 'belt' }, // boot-top at the waterline
   ];
   const bridge = (x, l, h, w = B * 0.9) => {
     parts.push({ x, y: Hh + h / 2, z: 0, l, h, w, c: WHITE });
@@ -189,6 +198,7 @@ export function shipParts(kind) {
         h: tiers * 0.87,
         w: B * 0.85,
         c: BOXES[(bay * 3) % BOXES.length],
+        shape: 'containers',
       });
     }
   } else if (kind === 'tanker') {
@@ -239,7 +249,7 @@ export function shipParts(kind) {
     parts.push({ x: -L / 2 + 2.8, y: Hh + 2.25, z: 0, l: 0.8, h: 0.3, w: B * 0.52, c: DARK });
   } else if (kind === 'tug') {
     bridge(L * 0.05, L * 0.3, 1.3, B * 0.6);
-    parts.push({ x: 0, y: Hh * 0.6, z: 0, l: L, h: 0.4, w: B * 1.06, c: '#16181c' }); // the rubber fender
+    parts.push({ x: 0, y: Hh * 0.6, z: 0, l: L, h: 0.4, w: B * 1.06, c: '#16181c', shape: 'fender' }); // the rubber fender
   }
   return parts;
 }
