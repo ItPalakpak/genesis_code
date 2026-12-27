@@ -359,6 +359,7 @@ export function buildPlanet(view, seed, { civ = 0, planetStyle = 'smooth' } = {}
       target: [0, 0, 0],
       distance: [11 * scale, 60 * scale],
       maxPolar: Math.PI,
+      fineEdges: !!smooth, // block edges stay crisp, like the pixel art
       spin: 0.5, // turns slowly until you grab it
     },
   };

@@ -8,7 +8,7 @@ import { GLOBE_R, GLOBE_LAYER, planetHeight, snowCap } from './space.js';
 export const SEA_LEVEL = 1; // the same height as an ocean column
 const SEABED = -1;
 const SHORE = 0.25; // open land stays this far above the sea and open sea this far below it: no stray puddles or islets
-const DETAIL = 8; // mesh steps per tile; even, so every tile centre is a corner of the mesh
+const DETAIL = 6; // mesh steps per tile; even, so every tile centre is a corner of the mesh
 const FLAT_IN = 0.36; // a built-on tile is level this far out from its centre, then eases into the slope by its edge
 const SNOW_LINE = 10; // layers: every mountain is white from here up
 const SNOW_FADE = 2.5; // layers over which rock turns to snow: on steep slopes a sharp line shows the mesh

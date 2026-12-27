@@ -12,6 +12,7 @@ import { buildGalaxy } from './galaxy.js';
 import { buildUniverse } from './universe.js';
 import { buildMultiverse } from './multiverse.js';
 import { createCharacters } from './characters.js';
+import { fineEdges } from './fineEdges.js';
 import { setWindowLight } from './windows.js';
 import { undergroundShown } from '../underground.js';
 import { takeSightRequest, showSight, setSights } from '../sights.js';
@@ -27,7 +28,7 @@ const POINT_PICK = 0.35; // how near (world units) a click must be to a glowing 
 const WIDTH = 640;
 const HEIGHT = 416;
 
-let renderer, scene, camera, controls, layer, cast;
+let renderer, scene, camera, controls, layer, cast, edges;
 let ticks = []; // userData.tick of every moving decoration in the layer (see bodies.js)
 const MAX_STEP = 0.1; // seconds: after a pause (hidden tab) things carry on instead of jumping
 let builtFor = null; // the view the current objects were built from
@@ -45,7 +46,8 @@ let turn = null; // the camera swinging round its target: { from, to (azimuths, 
 const FAR = 400; // the camera's far limit unless a layer asks for more
 
 function setup(canvas) {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
+  edges = fineEdges(renderer);
   scene = new THREE.Scene(); // each layer brings its own lights
 
   camera = new THREE.PerspectiveCamera(50, WIDTH / HEIGHT, 0.5, FAR); // far enough for the distant sky
@@ -207,6 +209,7 @@ function rebuild() {
   setSights(layer.sights ?? []);
   if (sight >= 0) showSight(null, null); // a new layer starts on its usual camera
   sight = -1;
+  if (!layer.look.fineEdges) edges.release();
   applyLook(layer.look);
 }
 
@@ -241,7 +244,7 @@ function frame() {
   for (const tick of ticks) tick(dt);
   cast.sync(state.view, layer);
   controls.update();
-  renderer.render(scene, camera);
+  (layer.look.fineEdges ? edges : renderer).render(scene, camera);
   requestAnimationFrame(frame);
 }
 

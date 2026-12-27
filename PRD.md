@@ -18,7 +18,7 @@ Rex, for fun and exploration. No outside users, no deadline.
 ## v1 scope (must have)
 1. **Zoomable world (have):** 6 nested layers (Street, Planet, Star System, Galaxy, Universe, Multiverse), procedural and reproducible from the zoom path.
 2. **3D views for every layer (built 2026-10-26):** a 3D view mode (`V`) you can rotate and zoom. Street is a block city,
-   Planet a spinning block globe, Star System a sun with tilted orbits and far galaxies, Galaxy a round warped spiral with a
+   Planet a spinning globe (smooth and cel-shaded since 2026-12-27, or blocks: Theme panel), Star System a sun with tilted orbits and far galaxies, Galaxy a round warped spiral with a
    halo, Universe a cosmic web, Multiverse bubble universes. Changed 2026-10-26 at Rex's request: Street is 3D too
    (it was "Street stays 2D"). The 2D map stays, now with Terraria-style 16×16 pixel art. See ADR [[0007-g-code-3d-views-over-the-2d-grid]].
    Space layers also carry decorations you can see but not enter (dead planets, comets, black holes, pulsars, quasars,

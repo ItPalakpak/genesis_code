@@ -33,6 +33,7 @@ g_code/
 │  │  ├─ territory.js      # which faction holds each tile: seats, reach, wobbly borders; territoryOf() caches per map
 │  │  ├─ planetTypes.js    # planet atmospheres (8 types: colours, air, clouds, labels, flooding), sizes, city tiles
 │  │  ├─ planetKinds.js    # which type a planet is and which tiles flood (split out so world.js can use it)
+│  │  ├─ globeTerrain.js   # smooth planet ground: heightAt, painter (colours), globeGrid (mesh corners), globeTile (point → tile)
 │  │  ├─ dayNight.js       # time of day → light, air colour, share of lit windows, clock text
 │  │  ├─ streetLook.js     # a street's look from its planet type + planet tile: biome, colours, sea/shore, boats
 │  │  ├─ structures.js     # building lots → rectangles → 28 structure types as cubes; park fountains/lamps/benches
@@ -78,6 +79,8 @@ g_code/
 │  │  ├─ log.js            # the book: chapters, paragraphs, small notes (textContent); story.js = report()
 │  │  ├─ compass.js        # heading tape under the top bar on the street (game/compass.js); click = face north
 │  │  │                    # three/airTraffic.js, three/shipTraffic.js: planes and ships in 3D (instanced parts, live clock); canvas.js drawAirAndSea = the same from above
+│  │  ├─ artStyle.js       # Planet style switch (Smooth / Blocks) in the Theme panel, saved as g_code-planet-style
+│  │  │                    # three/: toon.js (flat light, outlines), smoothPlanet.js (land, sea), smoothNature.js (trees, clouds, islands), smoothBuilt.js (cities, orbit), fineEdges.js (smoothed edges)
 │  │  ├─ daytime.js        # the street's clock (runs on real time, stops at tempo 0); three/windows.js = lit windows in the shader
 │  │  ├─ sights.js         # sky island viewer requests (I / Shift+I / Esc / Islands button); scene.js flies the camera
 │  │  ├─ theme.js          # Theme panel: palette + Auto/Light/Dark, saved as g_code-palette / g_code-mode
@@ -107,7 +110,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider or keys `0`–`3` (0 = paused), `Esc` pauses and `Esc` again carries on at the last tempo (`game/tempo.js`; Esc first closes an open panel, dialog or the island viewer) · 3D view (drag rotate, wheel zooms to the cursor, right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map) · `T` or the clock button skips to the next part of the day (streets only)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM). 743 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM). 755 tests across `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -228,6 +231,14 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   ice colour and is drawn as ice). `liquidOf(cell)` in world.js. Lava and acid are in `obstacles()` (no walking, wading,
   boats or starting there; flyers cross and never land on them); ice is walked on (`tileCost` 1, no boat). Open lava/acid
   sea streets get 6 rock islets (`addRockIslets`), else nobody could stand anywhere; `clearSpot` searches the whole map.
+- **Smooth planets (2026-12-27, ADR [[0018-g-code-smooth-planet-style]]):** the default planet style; Blocks is the switch in the Theme panel
+  (`planetStyle` in the builder's ctx, `restyle` in scene.js keeps the camera). `globeTerrain` runs one surface through every tile's
+  `planetHeight` (Catmull-Rom, each curve kept between its two tiles, so no steps at tile edges); only rows by the poles are evened out, so
+  anything standing on a planet takes `topOf(x, y)`, never `globeSurface`. Built-on tiles are level. `DETAIL` must stay even (corners at tile centres).
+  Clicks hit `touchSurface`, a coarse mesh never drawn (hovering the drawn one cost 17 ms); drawn surfaces and outlines have an empty `raycast`.
+  Trees come from one list (`forest`) for both styles; `toonBoxes` stands in for `blockSet`; `inToon` converts civSky's lit parts.
+  Edges are smoothed only here (`look.fineEdges`): never turn on the canvas's `antialias`, it slows streets (9.7 → 16.8 ms a frame).
+  New shader changes on a toon material need their own `customProgramCacheKey`, or three.js reuses another's shader.
 - **Planets and streets (2026-10-26):** a planet's type and size come from its realm key; a street's look from its planet's type and the
   planet tile it sits on (`streetSetting` in realms.js regenerates the parent planet map to read that tile). Ocean tiles → sea streets.
   Tile labels (`cell.label`, e.g. 'lava sea') show in the hint; `cell.n` stays the kind. Floating islands, clouds and sky islands carry
@@ -444,6 +455,8 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   checks every crossing pair (with a truck on a deck, a bus in the sky); change one height and re-run it.
 - **Speed (2026-10-26):** all street simulation (roads, crowd, highway, sky) costs < 0.1 ms a frame. Render fps NOT measured: the
   browser pane throttles frames (8 fps seen while hidden); measure in a normal browser window.
+  Drawing cost can be measured in the pane (2026-12-27): own renderer, render + `readPixels` in a loop, take the median. A real street 9.7 ms,
+  a smooth planet 5.1 ms, a block planet 4.1 ms (1920×1080, AMD Radeon graphics; drawing only, no game or page work).
 - **Suns can't be entered** (`canEnter`). 3D clicks: `userData.solid` swallows, `userData.pick` gives a tile, anything else passes through.
 - Hunters (relation ≤ −2) run at the controlled character until they win, or lose decisively (`endHunt`, relation back to −1); a close loss keeps the hunt on.
 - `Empower` caps at the last tier (High Multiverse) and stats at 99. Relation is clamped to −3…+3. Street (L=0) is the deepest layer.

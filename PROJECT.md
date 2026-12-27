@@ -35,6 +35,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm install; npm run dev
 ## Decisions
 - [[0006-g-code-draftline-redesign-and-module-split]] — Draftline design system 1:1 from arsenic_rf_project; code split into game/ui/storage with ESLint + Prettier.
 - [[0007-g-code-3d-views-over-the-2d-grid]] — 3D view mode (Three.js, lazy-loaded) drawn from the unchanged grid; pixel art as data; noise hash fix (save v5).
+- [[0018-g-code-smooth-planet-style]] — planets smooth and cel-shaded, with Blocks as a switch.
 
 ## Notes
 - Code and notes merged into `g_code/` on 2026-10-25 (was `genesis_code/`).
