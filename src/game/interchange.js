@@ -1,7 +1,7 @@
 // A four-level stack interchange, after a multi-level interchange engineering sheet. Where a north-south highway
 // (level 1) crosses an east-west one (level 2), every way in has one exit on the right: a trunk off the merging lane
 // that splits in two. Right turns curve out over the corner park onto the crossing highway's merging lane, and
-// halfway round a branch peels off into the corner and spirals down a helix to the ground road under the highway.
+// part of the way round a branch peels off into the corner and spirals down a helix to the ground road under the highway.
 // Left turns swing out to the right, climb onto a flyover (levels 3 and 4) that crosses the middle in an X, and come
 // down onto the far side's merging lane. Merging lanes run beside the main lanes inside the interchange, so ramps
 // leave and join tangentially at the main deck's level, never deck on deck.
@@ -15,7 +15,7 @@ export const LANE = { inner: 0.5, outer: 1.5, merge: 2.5 }; // lane centres from
 export const MAIN_HALF = { plain: 2.2, zone: 3.1 }; // half the main deck: 4 lanes, or 6 inside the interchange
 export const RAMP_W = 1.2; // a ramp deck: one 3 m lane and shoulders
 export const REACH = 30; // the merging lanes and the land kept clear reach this far from the crossing
-export const LOW_REACH = 21; // anything that comes down near the ground stays this close (elevated lines run further out)
+export const LOW_REACH = 25; // anything that comes down near the ground stays this close (elevated lines run further out)
 const OFF_DECK = MAIN_HALF.zone + RAMP_W / 2 + 0.1; // a ramp this far from a highway's centre line is clear of its deck
 const STEP = 0.5; // tiles between sampled path points
 // Ramps climb at 160° and come down at 200°: 20° off level at their steepest.
@@ -127,10 +127,12 @@ export const LAYOUT = {
   exitLen: 3,
   trunk: 1, // then runs this far in the merging lane before it splits
   // the right turn's radius follows: it must end on the crossing highway's merging lane
-  right: { straight: 0, after: 0, joinLen: 3, branchAt: Math.PI / 4 },
+  right: { straight: 0, after: 0, joinLen: 3, branchAt: (35 * Math.PI) / 180, apart: 5 },
   left: { outLen: 11, out: 3.5, end: 4.2, after: 0, joinLen: 7 },
-  down: { R: 4, helixR: 2.5, turns: 2.5, flat: 1, slip: 8 },
+  down: { R: 8, straight: 2, helixR: 5, turns: 2.5, leave: (50 * Math.PI) / 180, footR: 8 },
 };
+// How far down its ramp the helix begins: after the curve into the corner and the short straight.
+export const HELIX_FROM = LAYOUT.down.R * (Math.PI - LAYOUT.right.branchAt) + LAYOUT.down.straight;
 
 // Every ramp for one way in, in its own frame: { trunk, right, branch, left, down }, each a list of points
 // { u, w, th, h, s }. `levels`: from (this highway's deck), right / left (the decks the turns join), flyover.
@@ -155,29 +157,32 @@ export function stackRamps(levels) {
   const rLeave = firstWhere(rightPts, offOwn);
   const rJoin = lastWhere(rightPts, offCross);
   const branchS = r.straight + R * r.branchAt;
-  const rStart = Math.max(rLeave, branchS + 1);
+  const rStart = Math.max(rLeave, branchS + r.apart); // the two decks overlap until then: both stay level
   const rEnd = Math.min(rJoin, rStart + rampRun(levels.right - levels.from));
   const rightAll = withHeights(rightPts, [
     [0, levels.from],
     [rStart, levels.from],
     [rEnd, levels.right],
   ]);
-  // split the right turn where the branch down leaves it (halfway round its curve)
+  // split the right turn where the branch down leaves it (part of the way round its curve)
   const cut = rightAll.findIndex((p) => p.s >= branchS);
   const branch = rightAll.slice(0, cut + 1);
   const right = rightAll.slice(cut).map((p) => ({ ...p, s: p.s - rightAll[cut].s }));
 
   // down: off the right turn into the corner, a helix down (turning right, so it comes out heading towards the
-  // crossing) and a ground-level slip road into the outer lane of the road below
+  // crossing) that it leaves `leave` early, pointing at the road: a straight ground-level slip road, then one curve
+  // into the outer lane, so the whole way down turns right and never tightens
   const d = L.down;
   const start = rightAll[cut];
   const downPen = pen(start.u, start.w, start.th).arc(d.R, Math.PI - start.th); // heading −u, into the corner
-  downPen.line(2).arc(d.helixR, d.turns * 2 * Math.PI); // round and down
+  downPen.line(d.straight).arc(d.helixR, d.turns * 2 * Math.PI - d.leave); // round and down
   const helixEnd = distances(downPen.pts).at(-1);
   const bottom = downPen.pts.at(-1);
-  downPen.line(d.flat).shift(d.slip, LANE.outer - bottom.w);
+  const curveIn = d.footR * (1 - Math.cos(d.leave)); // how far across the last curve carries it
+  downPen.line((bottom.w - LANE.outer - curveIn) / Math.sin(d.leave)).arc(d.footR, d.leave);
   const down = withHeights(downPen.pts, [
     [0, start.h],
+    [r.apart, start.h],
     [helixEnd, 0],
   ]);
 

@@ -21,7 +21,7 @@ import {
   planetInterchanges,
   planetCoastalNetwork,
 } from './highways.js';
-import { LANE, MAIN_HALF, RAMP_W, LAYOUT } from './interchange.js';
+import { LANE, MAIN_HALF, RAMP_W, LAYOUT, HELIX_FROM } from './interchange.js';
 import {
   makeHighwayTraffic,
   stepHighway,
@@ -253,6 +253,53 @@ describe('highwayBoxes', () => {
       if (tx >= 0 && ty >= 0 && tx < W && ty < g.length / W) {
         expect(g[ty * W + tx].n).not.toBe(NAMES.road);
       }
+    }
+  });
+
+  it('keeps both outer walls where a spiral splits off, its slip road marked, off the city road and free of piers', () => {
+    const g = landOf(AT_CROSSING);
+    const hw = streetHighways(g, AT_CROSSING, 1);
+    const { boxes } = highwayBoxes(hw, g, AT_CROSSING, 2);
+    const near = (kind, x, y, r) => boxes.some((b) => b.kind === kind && Math.hypot(b.x - x, b.z - y) < r);
+    const isRoad = (x, y) =>
+      x >= 0 && y >= 0 && x < W && y < g.length / W && g[Math.floor(y) * W + Math.floor(x)].n === NAMES.road;
+    const downRamps = hw.ramps.filter((r) => r.crossing && r.part === 'down');
+    expect(downRamps).toHaveLength(4);
+    for (const down of downRamps) {
+      // one smooth curve all the way: never tighter than the helix, never turning back the other way
+      const yaws = down.pts.slice(1).map((p, i) => Math.atan2(p.y - down.pts[i].y, p.x - down.pts[i].x));
+      yaws.slice(1).forEach((yaw, i) => {
+        const turn = Math.atan2(Math.sin(yaw - yaws[i]), Math.cos(yaw - yaws[i]));
+        expect(turn).toBeGreaterThan(-1e-6);
+        const [p, q] = [down.pts[i + 1], down.pts[i + 2]];
+        expect(turn / Math.hypot(q.x - p.x, q.y - p.y)).toBeLessThan(1 / (LAYOUT.down.helixR - 0.1));
+      });
+      // level with the turn it splits from while their decks overlap, so neither wall sinks into the other
+      const right = hw.ramps.find((r) => r.id === down.id.replace(/down$/, 'right'));
+      for (const p of down.pts.slice(0, 20))
+        for (const q of right.pts)
+          if (Math.hypot(p.x - q.x, p.y - q.y) < RAMP_W - 0.1) expect(Math.abs(p.h - q.h)).toBeLessThan(0.05);
+      const joint = down.pts[0];
+      const yaw = Math.atan2(down.pts[1].y - joint.y, down.pts[1].x - joint.x);
+      for (const s of [-1, 1])
+        for (const along of [-0.5, -0.25, 0, 0.25, 0.5]) {
+          const x = joint.x + Math.cos(yaw) * along - Math.sin(yaw) * s * (RAMP_W / 2);
+          const y = joint.y + Math.sin(yaw) * along + Math.cos(yaw) * s * (RAMP_W / 2);
+          expect(near('parapet', x, y, 0.2), `wall ${s} at ${along} of ${down.id}`).toBe(true);
+        }
+      for (const p of down.pts.filter((q) => q.h < 0.04)) {
+        const pier = boxes.find(
+          (b) => b.kind === 'pylon' && b.y === 0 && Math.hypot(b.x - p.x, b.z - p.y) < RAMP_W / 2 + b.w / 2,
+        );
+        expect(pier, `pier in the slip road of ${down.id}`).toBeUndefined();
+        const byRoad = [-1, 0, 1].some((dx) => [-1, 0, 1].some((dy) => isRoad(p.x + dx, p.y + dy)));
+        if (!byRoad) expect(near('line', p.x, p.y, RAMP_W / 2 + 0.2)).toBe(true);
+      }
+      const foot = down.pts.at(-1);
+      const slab = boxes.some(
+        (b) => b.kind === 'asphalt' && b.y < 2.1 && Math.hypot(b.x - foot.x, b.z - foot.y) < 0.3,
+      );
+      expect(isRoad(foot.x, foot.y) && slab, `slab on the road at ${foot.x}`).toBe(false);
     }
   });
 
@@ -548,7 +595,7 @@ describe('all 4 spiral supporting pillars and coastal highway curves / T-interch
       let sx = 0,
         sy = 0;
       for (let m = 0; m < 16; m++) {
-        const sp = pathPoint(ramp, 18 + (m / 16) * loopTurnLen);
+        const sp = pathPoint(ramp, HELIX_FROM + (m / 16) * loopTurnLen);
         sx += sp.x;
         sy += sp.y;
       }

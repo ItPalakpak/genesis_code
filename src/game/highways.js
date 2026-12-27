@@ -36,6 +36,7 @@ import {
   withHeights,
   rampRun,
   LAYOUT,
+  HELIX_FROM,
   FLYOVER,
   LANE,
   MAIN_HALF,
@@ -52,6 +53,7 @@ export const HIGHWAY_FROM = 1;
 // Deck tops above the street: 19.8 m and 25.2 m, over the suspended railway's cross-heads (18.9 m, elevated.js BANDS).
 export const LEVEL = { ns: 6.6, ew: 8.4 };
 export const DECK = { slab: 0.2, asphalt: 0.04, parapet: 0.15, barrier: 0.25, lane: RAMP_W };
+const SLIP_TOP = 0.055; // a slip road's asphalt on the ground, just over the city road's
 export const ROAD_CLEAR = 23; // streets other than the two main roads are taken out this close to a crossing
 export const SPEED = { main: 7, ramp: 3.5 }; // tiles a second: about 75 and 40 km/h
 // In roads: north-south highways every 16th road (3 round the planet), east-west ones every 8th (the planet is only
@@ -3168,6 +3170,15 @@ export function highwayBoxes(
       return Math.abs(v - d.centre) <= d.sideHalfAt(u, Math.sign(v - d.centre) || 1) + 0.05;
     });
 
+  // Whether (x, y) lies on this piece of a ramp's deck. Past either end of the ramp there is no deck: a ramp that
+  // carries on from another must not count as beside it, or both lose their walls at the joint.
+  const onRampPiece = (x, y, { ramp, i, a, b }) => {
+    const t =
+      ((x - a.x) * (b.x - a.x) + (y - a.y) * (b.y - a.y)) / ((b.x - a.x) ** 2 + (b.y - a.y) ** 2 || 1);
+    if ((i === 1 && t < 0) || (i === ramp.pts.length - 1 && t > 1)) return false;
+    return distToSeg2D(x, y, a.x, a.y, b.x, b.y) < RAMP_W / 2;
+  };
+
   // Push sub-stepped vertex-aligned parapet ribbons (and white ramp edge markings) along side s (+1 or -1) of a ramp.
   const pushEdgeParapet = (seg, s) => {
     const { a, b, nA, nB } = seg;
@@ -3192,12 +3203,16 @@ export function highwayBoxes(
       // Suppress sub-piece where it would stand on a main carriageway
       if (onMainDeck(ex, ey, eh)) continue;
 
-      // Suppress sub-piece where this edge lies inside a coplanar sister ramp in a Y-split, merge, or concentric curve
+      const outX = (nA[0] + (nB[0] - nA[0]) * tMid) * s;
+      const outY = (nA[1] + (nB[1] - nA[1]) * tMid) * s;
+      const nLen = Math.hypot(outX, outY) || 1;
+
+      // Suppress sub-piece where a coplanar sister ramp's deck carries on just outside this edge (a Y-split, merge or
+      // concentric curve). Two ramps still on one line both keep their outer walls.
+      const px = ex + (outX / nLen) * 0.05,
+        py = ey + (outY / nLen) * 0.05;
       const sharedWithSister = allRampSegs.some(
-        (other) =>
-          other.ramp !== seg.ramp &&
-          Math.abs(other.avgH - eh) < 0.24 &&
-          distToSeg2D(ex, ey, other.a.x, other.a.y, other.b.x, other.b.y) < RAMP_W / 2 + 0.04,
+        (other) => other.ramp !== seg.ramp && Math.abs(other.avgH - eh) < 0.24 && onRampPiece(px, py, other),
       );
       if (sharedWithSister) continue;
 
@@ -3216,12 +3231,9 @@ export function highwayBoxes(
         pitch: ePitch,
       });
       if (detail) {
-        const inNormX = -(nA[0] + (nB[0] - nA[0]) * tMid) * s;
-        const inNormY = -(nA[1] + (nB[1] - nA[1]) * tMid) * s;
-        const nLen = Math.hypot(inNormX, inNormY) || 1;
         push({
-          x: ex + (inNormX / nLen) * 0.09,
-          z: ey + (inNormY / nLen) * 0.09,
+          x: ex - (outX / nLen) * 0.09,
+          z: ey - (outY / nLen) * 0.09,
           y: ground + eh,
           w: eLen + 0.02,
           h: 0.005,
@@ -3236,9 +3248,7 @@ export function highwayBoxes(
 
   const downRamps = hw.ramps.filter((r) => r.part === 'down');
   const clearOfDownDecks = (colX, colY) =>
-    !downRamps.some((dr) =>
-      dr.pts.some((q) => q.h > 0.5 && Math.hypot(colX - q.x, colY - q.y) < RAMP_W / 2 + 0.16),
-    );
+    !downRamps.some((dr) => dr.pts.some((q) => Math.hypot(colX - q.x, colY - q.y) < RAMP_W / 2 + 0.16));
   const clearOfMainDecks = (colX, colY) =>
     !allDecks.some((d) => {
       const along = d.ns ? colY : colX;
@@ -3261,7 +3271,15 @@ export function highwayBoxes(
       if (atGround) {
         const midCell = cellAt(mx, my);
         const onWater = Boolean(midCell && midCell.n === NAMES.water);
-        const onRoad = Boolean(midCell && midCell.n === NAMES.road);
+        // both edges of this piece of slip road, corner to corner with the next piece's
+        const edges = [-1, 1].map((s) => {
+          const [x0, y0] = [a.x + seg.nA[0] * s * (RAMP_W / 2), a.y + seg.nA[1] * s * (RAMP_W / 2)];
+          const [x1, y1] = [b.x + seg.nB[0] * s * (RAMP_W / 2), b.y + seg.nB[1] * s * (RAMP_W / 2)];
+          const [x, y] = [(x0 + x1) / 2, (y0 + y1) / 2];
+          const onRoad = cellAt(x - nx * s * 0.12, y - ny * s * 0.12)?.n === NAMES.road; // but for a sliver
+          return { s, x, y, onRoad, len: Math.hypot(x1 - x0, y1 - y0), yaw: Math.atan2(y1 - y0, x1 - x0) };
+        });
+        if (edges.every((e) => e.onRoad)) continue; // on the city road: its own asphalt and markings carry on
 
         if (onWater) {
           // Low culvert slab so slip roads never suffer missing chunks over canals or ungraded water edges
@@ -3282,28 +3300,38 @@ export function highwayBoxes(
           x: mx,
           z: my,
           y: ground,
-          w: len + (onRoad ? 0.25 : 0.08),
-          h: onRoad ? 0.04 : 0.055,
-          d: onRoad ? RAMP_W + 0.4 : RAMP_W,
+          w: segLen,
+          h: SLIP_TOP,
+          d: RAMP_W,
           kind: 'asphalt',
           yaw,
           pitch: 0,
         });
 
-        for (const s of [-1, 1]) {
-          const wallX = mx + nx * s * (RAMP_W / 2);
-          const wallY = my + ny * s * (RAMP_W / 2);
-          if (onRoad || onWater || cellAt(wallX, wallY)?.n === NAMES.road || isNearRoad(wallX, wallY, 0.45))
-            continue;
+        for (const e of edges) {
+          if (e.onRoad) continue;
+          if (detail)
+            push({
+              x: e.x - nx * e.s * 0.09,
+              z: e.y - ny * e.s * 0.09,
+              y: ground + SLIP_TOP,
+              w: e.len + 0.02,
+              h: 0.005,
+              d: 0.035,
+              kind: 'line',
+              yaw: e.yaw,
+              pitch: 0,
+            });
+          if (onWater || isNearRoad(e.x, e.y, 0.45)) continue;
           push({
-            x: wallX,
-            z: wallY,
+            x: e.x,
+            z: e.y,
             y: ground,
-            w: len + 0.06,
+            w: e.len + 0.06,
             h: 0.2,
             d: 0.08,
             kind: 'wall',
-            yaw,
+            yaw: e.yaw,
             pitch: 0,
           });
         }
@@ -3480,7 +3508,7 @@ export function highwayBoxes(
         sumY = 0;
       const N_SAMPLES = 16;
       for (let m = 0; m < N_SAMPLES; m++) {
-        const sp = pathPoint(ramp, 18 + (m / N_SAMPLES) * loopTurnLen);
+        const sp = pathPoint(ramp, HELIX_FROM + (m / N_SAMPLES) * loopTurnLen);
         sumX += sp.x;
         sumY += sp.y;
       }
@@ -3585,8 +3613,8 @@ export function highwayBoxes(
         }
       }
 
-      // Upper spiral approach piers before the helix loop begins (s < 11.2)
-      for (let s = PYLON_EVERY; s < Math.min(11.2, ramp.length - 1); s += PYLON_EVERY) {
+      // Upper spiral approach piers before the helix loop begins
+      for (let s = PYLON_EVERY; s < Math.min(HELIX_FROM, ramp.length - 1); s += PYLON_EVERY) {
         const p = pathPoint(ramp, s);
         if (p.h < 0.7) continue;
         const [nx, ny] = [-Math.sin(p.yaw), Math.cos(p.yaw)];
