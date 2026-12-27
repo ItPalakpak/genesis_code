@@ -1807,7 +1807,7 @@ export function interchangeLand(g, seed, look, civ = 1) {
 // clear by `headroom` too.
 const TREE_ROOM = 6; // the tallest ordinary tree (5.3), and a little air
 const FEATURE_ROOM = 3.6;
-const CANOPY = 0.9; // tiles an ordinary tree reaches out past its own tile
+const CANOPY = 1.35; // tiles from its trunk an ordinary tree's crown may reach (as treeRoom.js CROWN)
 export function clearUnderHighways(g, seed, civ) {
   const hw = streetHighways(g, seed, civ);
   if (!hw.roads.length && !hw.coastalRoads.length && !hw.ramps.length && !hw.coastalCurves.length) return g;

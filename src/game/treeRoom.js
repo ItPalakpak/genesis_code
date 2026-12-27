@@ -3,51 +3,43 @@
 // drawn in instead (solids.js plantStand). Big and giant trees need every tile under them free of the mark (space.js).
 import { W, NAMES, streetFrame, streetLayout } from './world.js';
 import { elevatedLines, elevatedBoxes, stationBuildingBoxes, BANDS } from './elevated.js';
-import { streetHighways, highwayBoxes } from './highways.js';
+import { streetHighways } from './highways.js';
 import { streetSubway, subwayBoxes } from './subway.js';
 import { streetRoads } from './roads.js';
 
 const CROWN = 1.35; // tiles from its trunk an ordinary tree's crown may reach
 const TALLEST = 6; // blocks: the tallest ordinary tree (5.3), and a little air
 const KNEE = 0.3; // blocks: kerbs, paint and paving under a tree are no matter
-const NEXT_DOOR = [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => [dx, dy])).filter(([dx, dy]) => dx || dy);
-const known = new WeakMap(); // a street's ground → { boxes, hasRamps } of its highways: its neighbours all ask for them
-function highwaysOf({ g, seed }, civ) {
-  if (!known.has(g)) {
-    const hw = streetHighways(g, seed, civ);
-    const isEmpty =
-      !hw.roads.length && !hw.coastalRoads.length && !hw.ramps.length && !hw.coastalCurves.length;
-    const boxes = isEmpty ? [] : highwayBoxes(hw, g, seed, 0).boxes;
-    // only what a tree could grow into
-    known.set(g, {
-      boxes: boxes.filter((b) => b.y < TALLEST && b.y + b.h > KNEE),
-      hasRamps: hw.ramps.length > 0,
-    });
-  }
-  return known.get(g);
-}
+const RAMP_SIDE = 0.8; // tiles from a ramp's middle its deck and piers reach
+const DECK_LEGS = 2.55; // ...and from a main deck's middle to the legs at its edges
 
-// `beside(dx, dy)`: the ground of a street next door as { g, seed }, or null; (0, 0) is this street's own, as they see it.
-export function clearOfTrees(g, seed, civ, beside = () => null) {
+// Runs after clearUnderHighways (highways.js), which sees to the main decks and their piers.
+export function clearOfTrees(g, seed, civ) {
   if (civ === null || civ === undefined) return g;
   const rows = g.length / W;
   const taken = new Uint8Array(g.length);
-  const posts = new Set(); // tiles a tall pier or post stands on, where not even grass has room
-  // `ox`, `oz`: how far the box's own street lies from this one, in tiles
-  const take = (b, ox = 0, oz = 0) => {
+  const bare = new Set(); // tiles under a ramp, where a pier may stand and not even grass has room
+  const take = (b) => {
     if (b.y > TALLEST || b.y + b.h < KNEE) return;
-    const [bx, bz] = [b.x + ox, b.z + oz];
-    const half = Math.max(b.w, b.d) + CROWN;
-    if (bx < -half || bz < -half || bx > W + half || bz > rows + half) return;
     const cos = Math.abs(Math.cos(b.yaw ?? 0)),
       sin = Math.abs(Math.sin(b.yaw ?? 0));
     const rx = (cos * b.w + sin * b.d) / 2 + CROWN,
       rz = (sin * b.w + cos * b.d) / 2 + CROWN;
     // a tree stands in the middle of its tile
-    const [x1, y1] = [Math.min(W - 1, bx + rx - 0.5), Math.min(rows - 1, bz + rz - 0.5)];
-    for (let y = Math.max(0, Math.ceil(bz - rz - 0.5)); y <= y1; y++)
-      for (let x = Math.max(0, Math.ceil(bx - rx - 0.5)); x <= x1; x++) taken[y * W + x] = 1;
-    if (b.y < KNEE && b.h > TALLEST && bx >= 0 && bx < W) posts.add(Math.floor(bz) * W + Math.floor(bx));
+    const [x1, y1] = [Math.min(W - 1, b.x + rx - 0.5), Math.min(rows - 1, b.z + rz - 0.5)];
+    for (let y = Math.max(0, Math.ceil(b.z - rz - 0.5)); y <= y1; y++)
+      for (let x = Math.max(0, Math.ceil(b.x - rx - 0.5)); x <= x1; x++) taken[y * W + x] = 1;
+  };
+  const wide = RAMP_SIDE + CROWN;
+  // clears the ground round a spot under a deck: no tree near it, nothing at all where a pier may stand
+  const clearRound = (px, py) => {
+    if (px < -wide || py < -wide || px > W + wide || py > rows + wide) return;
+    for (let y = Math.max(0, Math.ceil(py - wide - 0.5)); y <= Math.min(rows - 1, py + wide - 0.5); y++)
+      for (let x = Math.max(0, Math.ceil(px - wide - 0.5)); x <= Math.min(W - 1, px + wide - 0.5); x++) {
+        const far = Math.hypot(x + 0.5 - px, y + 0.5 - py);
+        if (far <= wide) taken[y * W + x] = 1;
+        if (far <= RAMP_SIDE + 0.5) bare.add(y * W + x);
+      }
   };
   const lines = elevatedLines(g, seed, civ);
   for (const line of lines) {
@@ -58,13 +50,16 @@ export function clearOfTrees(g, seed, civ, beside = () => null) {
     const [x, z, w, d] = line.axis === 'ns' ? [across, along, 2, to - from] : [along, across, to - from, 2];
     take({ x, z, w, d, y: low, h: high - low });
   }
-  // an interchange's ramps and piers are drawn by one street, but stand on its neighbours' ground too
-  const own = highwaysOf(beside(0, 0) ?? { g, seed }, civ);
-  for (const b of own.boxes) take(b);
-  for (const [dx, dy] of own.hasRamps ? NEXT_DOOR : []) {
-    const near = beside(dx, dy);
-    if (near) for (const b of highwaysOf(near, civ).boxes) take(b, dx * W, dy * rows);
-  }
+  // An interchange's ramps and their piers are drawn by one street but stand on its neighbours' ground too. Every street
+  // knows the way of all those near it, which is enough: working out the parts themselves would take far longer.
+  const hw = streetHighways(g, seed, civ);
+  for (const { pts } of hw.ramps) for (const p of pts) clearRound(p.x, p.y);
+  // beside a coastal curve the next street's main deck runs on over this one, on legs at its edges
+  if (hw.coastalCurves.length)
+    for (const { axis, centre, rawMin, rawMax } of hw.around)
+      for (const across of [centre - DECK_LEGS, centre + DECK_LEGS])
+        for (let k = Math.max(-wide, rawMin); k <= Math.min(W + wide, rawMax); k++)
+          axis === 'ns' ? clearRound(across, k) : clearRound(k, across);
   const subway = streetSubway(g, seed, civ);
   for (const list of [
     elevatedBoxes(lines, 0),
@@ -80,7 +75,7 @@ export function clearOfTrees(g, seed, civ, beside = () => null) {
     ['bld', 'road'].includes(streetLayout(frame, frame.gx0 + x, frame.gy0 + y));
   return g.map((cell, i) => {
     if (cell.n !== NAMES.grass) return cell;
-    if (posts.has(i)) return { ...cell, noTree: true, noPlant: true };
+    if (bare.has(i)) return { ...cell, noTree: true, noPlant: true };
     if (cell.noTree) return cell;
     const [x, y] = [i % W, Math.floor(i / W)];
     const isEdge = x === 0 || y === 0 || x === W - 1 || y === rows - 1;

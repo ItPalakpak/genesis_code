@@ -210,12 +210,8 @@ export function buildView(world, root, path) {
     view.g = blendBiomes(view.g, seed, look, (dx, dy) => lookBeside(world, root, path, dx, dy));
     // last, when every road and lawn is where it stays: plants, lamps and crops keep clear of the highways
     const civ = civLevel(root, path, world.realms);
-    const beside = (dx, dy) => {
-      const at = pathBeside(world, root, path, dx, dy);
-      return at && { g: streetGround(world, root, at).g, seed: seedKey(world.realms, root, at) };
-    };
     view.g = clearUnderHighways(view.g, seed, civ);
-    view.g = clearOfTrees(view.g, seed, civ, own ? undefined : beside);
+    view.g = clearOfTrees(view.g, seed, civ);
   }
   if (view.L === 1) view.g = withPeaks(tintPlanet(view.g, planetType(key)), seed);
   view.baseG = view.g;
