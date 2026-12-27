@@ -1,6 +1,7 @@
 // The smooth style's look: light in three flat bands, a rim of air light round the edges, a thin dark outline and
 // brighter, cleaner colours than the pixel art's.
 import * as THREE from 'three';
+import { windowLight } from './windows.js';
 
 const BANDS = [0.38, 0.72, 1]; // how bright shade, half light and full light are
 const BAND_EDGES = [0.42, 0.68]; // where they meet, from 0 (facing away from the sun) to 1 (facing it)
@@ -31,6 +32,15 @@ export function vivid(c) {
   const colour = new THREE.Color(c);
   const { h, s, l } = colour.getHSL({});
   return colour.setHSL(h, Math.min(1, s * VIVID.saturation), Math.min(0.96, l * VIVID.lightness));
+}
+
+// The same for a street's ground. Level snow and ice in full sun would burn out to one white sheet, so they stay a little
+// darker, and their shades show.
+const PALEST = 0.86;
+export function groundTone(c) {
+  const colour = vivid(c);
+  const { h, s, l } = colour.getHSL({});
+  return l > PALEST ? colour.setHSL(h, s, PALEST) : colour;
 }
 
 // Flat light in bands; `settings` are MeshToonMaterial's own.
@@ -70,6 +80,7 @@ export function toonMaterial(air, settings, paint = null) {
 // The line where water meets the land and the shallows' hue: water turns greener, lava glows yellower.
 export const WATER_EDGE = { foam: '#ffffff', turn: -0.03 };
 export const LAVA_EDGE = { foam: '#ffd24a', turn: 0.04 };
+export const ICE_EDGE = { foam: '#ffffff', turn: 0 }; // snow along a frozen sea
 
 // Water in three flat colours by how high the seabed under it reaches (the `bed` attribute, in layers): deep, paler
 // shallows, and a line of `foam` where it meets the land. `turn`: how far round the colour wheel the shallows go.
@@ -92,22 +103,33 @@ export const waterMaterial = (air, deep, { foam, turn }) =>
     },
   );
 
+// What outlines are drawn with: the inside of a shape, unlit, but darker by night, or it would stand out from the shadows.
+// `vertex`: shader code that makes the shape bigger; `name` tells one such code from another.
+export function lineMaterial(vertex, name, uniforms = {}) {
+  const material = new THREE.MeshBasicMaterial({ color: OUTLINE, side: THREE.BackSide });
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms, { uDark: windowLight.uDark });
+    shader.vertexShader = 'uniform float uWidth;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n  ${vertex}`); // prettier-ignore
+    shader.fragmentShader =
+      'uniform float uDark;\n' +
+      shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        '#include <color_fragment>\n  diffuseColor.rgb *= 1.0 - 0.8 * uDark;',
+      );
+  };
+  material.customProgramCacheKey = () => 'line ' + name;
+  return material;
+}
+
 // The dark line round a shape (or round each of an InstancedMesh's): the same shape a little fatter, seen from the
 // inside only. Add it beside the mesh. `width` is in the shape's own units, or, with `even`, in world units: every
 // instance's line is equally thin, however big it is.
 export function outlineOf(mesh, width, even = false) {
-  const material = new THREE.MeshBasicMaterial({ color: OUTLINE, side: THREE.BackSide });
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.uWidth = { value: width };
-    shader.vertexShader =
-      'uniform float uWidth;\n' +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        '#include <begin_vertex>\n  transformed += normalize(normal) * uWidth' +
-          (even ? ' / length(instanceMatrix[1].xyz);' : ';'),
-      );
-  };
-  if (even) material.customProgramCacheKey = () => 'even line';
+  const material = lineMaterial(
+    `transformed += normalize(normal) * uWidth${even ? ' / length(instanceMatrix[1].xyz)' : ''};`,
+    even ? 'even' : 'plain',
+    { uWidth: { value: width } },
+  );
   let line;
   if (mesh.isInstancedMesh) {
     line = new THREE.InstancedMesh(mesh.geometry, material, mesh.count);

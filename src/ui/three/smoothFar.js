@@ -7,7 +7,7 @@ import { UNDER } from '../../game/mountains.js';
 import { plantLook } from '../../game/space.js';
 import { crownOf, wears } from './smoothNature.js';
 import { liquidMaterial, sheet } from './smoothStreet.js';
-import { toon, vivid } from './toon.js';
+import { groundTone, toon, vivid } from './toon.js';
 
 const SEA_TOP = 1;
 const BED = 0; // the land's height under water: its edge, half-way up to the ground, is where the water ends
@@ -19,7 +19,7 @@ const EDGE = 12; // tiles in from the far land's edge where the horizon's mesh s
 // each cell to the next, so coasts run at a slant and ice lies in drifts.
 export function farSheet(boxes, rows, look) {
   const palette = new Map();
-  const rgb = (c) => palette.get(c) ?? palette.set(c, vivid(c).toArray()).get(c);
+  const rgb = (c) => palette.get(c) ?? palette.set(c, groundTone(c).toArray()).get(c);
   const sand = rgb(look.sand);
   const at = new Map();
   const key = (x, z) => Math.round(x * 2) * 65536 + Math.round(z * 2);
@@ -66,7 +66,7 @@ export function smoothHorizon({ positions, colours, index, rise }) {
     const [x, z] = [place[i * 3], place[i * 3 + 2]];
     if (rise[i] === 0 && Math.abs(x) < farX && Math.abs(z) < farZ) place[i * 3 + 1] = UNDER;
     colour.setRGB(...colours.subarray(i * 3, i * 3 + 3), THREE.SRGBColorSpace);
-    paint.set(vivid(colour).toArray(), i * 3);
+    paint.set(groundTone(colour).toArray(), i * 3);
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(place, 3));

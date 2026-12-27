@@ -2,7 +2,7 @@
 // instead of block columns, with a flat sheet of water in the shores. Clicks go to a coarse one, never drawn.
 import * as THREE from 'three';
 import { W } from '../../game/world.js';
-import { LAVA_EDGE, WATER_EDGE, toon, vivid, waterMaterial } from './toon.js';
+import { ICE_EDGE, LAVA_EDGE, WATER_EDGE, groundTone, toon, vivid, waterMaterial } from './toon.js';
 
 const NEAR_DETAIL = 4; // mesh steps per tile, on the street itself and along every shore
 const FAR_DETAIL = 2; // …on the neighbours' land; even, so tile middles are corners of the mesh
@@ -60,7 +60,7 @@ const tilePicked = ({ x, y, dx, dy }, rows) => ({
 // `terrain`: game/streetTerrain.js; `look`: the street's (streetLook.js); `rows`: the map's height.
 export function smoothStreetGround(terrain, look, rows) {
   const palette = new Map(); // colour text → [r, g, b], linear
-  const rgb = (c) => palette.get(c) ?? palette.set(c, vivid(c).toArray()).get(c);
+  const rgb = (c) => palette.get(c) ?? palette.set(c, groundTone(c).toArray()).get(c);
   const colourIn = terrain.painter({ sand: look.sand, rock: look.rock }, rgb);
   const earth = rgb(EARTH);
   const [land, water, touch] = [sheet(), sheet(), sheet()];
@@ -142,6 +142,6 @@ export function smoothStreetGround(terrain, look, rows) {
 }
 
 export function liquidMaterial({ liquid, water, peakColour }) {
-  if (liquid === 'ice') return toon({ color: vivid(peakColour) });
+  if (liquid === 'ice') return waterMaterial(null, groundTone(peakColour).offsetHSL(0, 0, -0.12), ICE_EDGE); // bluer than the snow round it
   return waterMaterial(null, vivid(water), liquid === 'lava' ? LAVA_EDGE : WATER_EDGE);
 }

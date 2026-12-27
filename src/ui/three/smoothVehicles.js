@@ -15,13 +15,17 @@ const SKIN = '#e0ac7e';
 const CARGO = ['#c0392b', '#2e6fb5', '#2f8a4c', '#e8b030', '#7a4a9a', '#d9822b', '#8a8a90'];
 
 const plainBox = (l, h, w, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(l, h, w).translate(x, y, z);
-const softBox = (l, h, w, r = 0.12) => {
+// A model's own box, its edges rounded unless it is only seen from afar (`far`).
+const softBox = ({ l, h, w, far }, r = 0.12) => {
   const radius = Math.min(r, 0.3 * Math.min(l, h, w));
-  return radius < 0.012 ? plainBox(l, h, w) : new RoundedBoxGeometry(l, h, w, 1, radius);
+  return far || radius < 0.012 ? plainBox(l, h, w) : new RoundedBoxGeometry(l, h, w, 1, radius);
 };
 // A wheel or a disc standing along the way it rolls.
-const wheel = (r, wide, x, y, z, sides = 12) =>
+const wheel = (r, wide, x, y, z, sides = 10) =>
   new THREE.CylinderGeometry(r, r, wide, sides).rotateX(Math.PI / 2).translate(x, y, z);
+
+const hub = (r, x, y, z, side) =>
+  new THREE.CircleGeometry(r, 8).rotateY(side > 0 ? 0 : Math.PI).translate(x, y, z);
 
 // Pulls the top of a shape in: `front`, `back` and `sides` say by which share of the box.
 function leaning(shape, { l, h, w }, front, back, sides) {
@@ -120,15 +124,15 @@ function hullOf(top, bottom, h) {
 
 const SHAPES = {
   none: () => [], // drawn by another part
-  box: ({ l, h, w }) => [[softBox(l, h, w)]],
+  box: (b) => [[softBox(b)]],
   // road vehicles
-  car: (b) => [[softBox(b.l, b.h, b.w, 0.07)], ...lights(b, 0.1)],
-  van: (b) => [[leaning(softBox(b.l, b.h, b.w, 0.1), b, 0.02, 0, 0.08)], ...lights(b, -0.25)],
-  bus: (b) => [[softBox(b.l, b.h, b.w, 0.1)], ...lights(b, -0.36)],
-  cab: (b) => [[leaning(softBox(b.l, b.h, b.w, 0.1), b, 0.02, 0, 0.04)], ...lights(b, -0.3).slice(0, 2)],
+  car: (b) => [[softBox(b, 0.07)], ...lights(b, 0.1)],
+  van: (b) => [[leaning(softBox(b, 0.1), b, 0.02, 0, 0.08)], ...lights(b, -0.25)],
+  bus: (b) => [[softBox(b, 0.1)], ...lights(b, -0.36)],
+  cab: (b) => [[leaning(softBox(b, 0.1), b, 0.02, 0, 0.04)], ...lights(b, -0.3).slice(0, 2)],
   cabin: (b) => [
-    [leaning(softBox(b.l, b.h, b.w, 0.05), b, 0.24, 0.14, 0.2)],
-    [softBox(b.l * 0.6, 0.035, b.w * 0.8).translate(-b.l * 0.05, b.h / 2, 0), 'body'],
+    [leaning(softBox(b, 0.05), b, 0.24, 0.14, 0.2)],
+    [plainBox(b.l * 0.6, 0.035, b.w * 0.8, -b.l * 0.05, b.h / 2), 'body'],
   ],
   wheels: ({ l, h, w }) => {
     const r = l > 2 ? 0.14 : 0.115;
@@ -136,7 +140,7 @@ const SHAPES = {
     return [-1, 1].flatMap((end) =>
       [-1, 1].flatMap((s) => [
         [wheel(r, 0.12, end * l * 0.38, y, s * (w / 2 - 0.06))],
-        [wheel(r * 0.5, 0.012, end * l * 0.38, y, s * (w / 2 + 0.002), 8), HUB],
+        [hub(r * 0.5, end * l * 0.38, y, s * (w / 2 + 0.004), s), HUB],
       ]),
     );
   },
@@ -156,7 +160,7 @@ const SHAPES = {
     ],
   ],
   // trains and cable cars
-  coach: ({ l, h, w }) => [[softBox(l, h, w, 0.16)]],
+  coach: (b) => [[softBox(b, 0.16)]],
   // planes
   fuselage: (b) => [onPlane(b, skin(b.plane, [0, 1], [0, 2 * Math.PI], 18, 16))],
   stripe: (b) =>
@@ -230,11 +234,12 @@ const bare = (geometry) => {
 };
 
 // One model's boxes ({ x, y, z (middle), l, h, w, c, shape? }) as at most four shapes: `paint` (what takes each vehicle's
-// own colour, `own` being that colour's name), `fixed` (all other colours, in the shape itself), LAMP and GLOW.
-export function smoothModel(boxes, own) {
+// own colour, `own` being that colour's name), `fixed` (all other
+// colours, in the shape itself), LAMP and GLOW. `far`: no rounded edges.
+export function smoothModel(boxes, own, far = false) {
   const kinds = {};
   for (const b of boxes)
-    for (const [geometry, c = b.c] of SHAPES[b.shape ?? 'box'](b)) {
+    for (const [geometry, c = b.c] of SHAPES[b.shape ?? 'box']({ ...b, far })) {
       const kind = c === own ? 'paint' : c === LAMP || c === GLOW ? c : 'fixed';
       const placed = bare(geometry).translate(b.x, b.y, b.z);
       (kinds[kind] ??= []).push(kind === 'fixed' ? painted(placed, c) : placed);

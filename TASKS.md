@@ -22,7 +22,7 @@ project: "[[g_code]]"
   - [ ] 4. Faster street arrival: measure, then build a street in small pieces behind the clouds. Changes `street.js`: wait until the smooth street view is done
   - [ ] 5. Final speed check, notes, decision record
   - Kickoff for step 2: "Continue the G_Code zoom on `feat/g-code-zoom`: read CLAUDE.md 'Zooming between layers' and TASKS.md 'Continuous zoom', then build step 2 only."
-- [ ] Smooth street view (plan approved 2026-12-27): 9 steps
+- [x] Smooth street view (plan approved 2026-12-27, ADR 0019): 9 steps
   - [x] 1. Ground, shores, water, Art style switch, cheap edge smoothing, the 7 finished tree kinds (show Rex screenshots before step 2)
   - [x] 2. The other 10 tree kinds, bushes, flowers, grasses, reeds
   - [x] 3. Giant trees, crops, lamps, benches, fountains
@@ -31,7 +31,7 @@ project: "[[g_code]]"
   - [x] 6. Merged buildings with clean window strips, lit at night
   - [x] 7. Roads, bridges, stations, ports, airports
   - [x] 8. Cars, trains, planes, ships, cable cars
-  - [ ] 9. Final speed check, notes, decision record
+  - [x] 9. Final speed check, notes, decision record (ADR 0019)
 - [x] Mountain roads, phase 2: highways detour round the foot (2026-12-27)
 - [x] Mountain roads, phase 3: cable cars with stations, towers and cabins (2026-12-27)
 - [ ] Idea: let the hero ride a cable car (get on at a station, off at the next)
