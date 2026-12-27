@@ -893,44 +893,19 @@ export function giantSize(kind, seed) {
   };
 }
 
-// The cubes of a giant tree, { x, y, z, part } in GIANT_CUBE units round its tile's centre; y = 0 is the ground.
-// Cubes buried on every side are left out.
-export function giantVoxels(kind, seed) {
+// How a giant tree is built, as simple pieces in GIANT_CUBE units round its tile's centre (y = 0 is the ground): what
+// giantVoxels turns into cubes and the smooth style into rounded shapes (ui/three/smoothGiants.js). Pieces, later ones
+// over earlier ones: { ball: [x, y, z], rx, ry, from? (nothing below) }, { line: [from, to] },
+// { column: top, thick, roots? }, { cone: from, reach, height }, { frond: angle, long, top },
+// { spire: [x, z], tall, base }, each with its `part`.
+export function giantPieces(kind, seed) {
   const { height, trunk: t, reachCubes: R } = giantSize(kind, seed);
   const r = rng(hs(seed + ':giantshape'));
-  const cubes = new Map();
-  const put = (x, y, z, part) => {
-    if (y < 0 || y >= height || Math.max(Math.abs(x), Math.abs(z)) > R + 1) return;
-    [x, y, z] = [x + 0, y + 0, z + 0]; // Math.round can give -0
-    cubes.set(`${x},${y},${z}`, { x, y, z, part });
-  };
-  const lo = -Math.floor(t / 2);
-  const column = (top, part = 'trunk', thick = t) => {
-    const from = -Math.floor(thick / 2);
-    for (let y = 0; y <= top; y++)
-      for (let x = from; x < from + thick; x++) for (let z = from; z < from + thick; z++) put(x, y, z, part);
-  };
-  const line = ([ax, ay, az], [bx, by, bz], part = 'trunk') => {
-    const steps = Math.ceil(Math.max(Math.abs(bx - ax), Math.abs(by - ay), Math.abs(bz - az))) || 1;
-    for (let i = 0; i <= steps; i++) {
-      const k = i / steps;
-      put(
-        Math.round(ax + (bx - ax) * k),
-        Math.round(ay + (by - ay) * k),
-        Math.round(az + (bz - az) * k),
-        part,
-      );
-    }
-  };
-  const ball = (cx, cy, cz, rx, ry, part) => {
-    for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++)
-      for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++)
-        for (let z = Math.floor(cz - rx); z <= Math.ceil(cz + rx); z++) {
-          const d = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 + ((z - cz) / rx) ** 2;
-          const ragged = ((hs(`${seed}:b${x},${y},${z}`) % 100) / 100) * 0.35; // leafy, uneven edges
-          if (d <= 1.15 - ragged) put(x, y, z, part);
-        }
-  };
+  const pieces = [];
+  const ball = (x, y, z, rx, ry, part, from) => pieces.push({ ball: [x, y, z], rx, ry, from, part });
+  const line = (from, to, part = 'trunk') => pieces.push({ line: [from, to], part });
+  const roots = !['spire', 'column', 'dome'].includes(GIANT_FORMS[kind]); // flaring out round the foot of the trunk
+  const column = (top, part = 'trunk', thick = t) => pieces.push({ column: top, thick, roots, part });
   const leaf = kind === 'cherry' ? 'blossom' : 'leaves';
   const form = GIANT_FORMS[kind];
   if (form === 'round') {
@@ -956,14 +931,7 @@ export function giantVoxels(kind, seed) {
   } else if (form === 'cone') {
     const from = Math.floor(height * (kind === 'sequoia' ? 0.4 : 0.2));
     const wide = kind === 'cypress' ? 0.45 : kind === 'sequoia' ? 0.7 : 1;
-    for (let y = from; y < height; y++) {
-      const tier = y % 4 === 0 ? 0.75 : 1; // tiers of branches, like a real fir
-      const rad = R * wide * (1 - (y - from) / (height - from)) * tier + 0.6;
-      for (let x = -Math.ceil(rad); x <= Math.ceil(rad); x++)
-        for (let z = -Math.ceil(rad); z <= Math.ceil(rad); z++)
-          if (Math.hypot(x, z) <= rad + ((hs(`${seed}:c${x},${y},${z}`) % 100) / 100 - 0.5) * 0.8)
-            put(x, y, z, 'leaves');
-    }
+    pieces.push({ cone: from, reach: R * wide, height, part: 'leaves' });
     column(height - 2, 'trunk', kind === 'cypress' ? Math.min(t, 2) : t);
   } else if (form === 'flat') {
     const top = height - 3;
@@ -972,41 +940,20 @@ export function giantVoxels(kind, seed) {
     column(Math.floor(height * 0.55), 'trunk', Math.min(t, 3));
   } else if (form === 'palm') {
     const top = height - 3;
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * 2 * Math.PI + r() * 0.3;
-      for (let d = 1; d <= R; d++)
-        put(
-          Math.round(Math.cos(a) * d),
-          top + 1 - Math.floor((d * d) / (R * 1.2)), // fronds droop toward their tips
-          Math.round(Math.sin(a) * d),
-          'leaves',
-        );
-    }
+    for (let i = 0; i < 8; i++)
+      pieces.push({ frond: (i / 8) * 2 * Math.PI + r() * 0.3, long: R, top: top + 1, part: 'leaves' });
     ball(0, top + 1, 0, 1.5, 1.2, 'leaves');
     column(top, 'trunk', Math.min(t, 2));
   } else if (form === 'dome') {
     const capBase = Math.floor(height * 0.65);
-    ball(0, capBase, 0, R, height - 1 - capBase, 'cap');
-    for (const c of [...cubes.values()]) if (c.y < capBase) cubes.delete(`${c.x},${c.y},${c.z}`);
+    ball(0, capBase, 0, R, height - 1 - capBase, 'cap', capBase);
     column(capBase - 1, 'stalk', t + 1);
   } else if (form === 'spire') {
-    const spire = (cx, cz, tall, base) => {
-      for (let y = 0; y < tall; y++) {
-        const rad = base * (1 - y / tall) + 0.5;
-        for (let x = -Math.ceil(rad); x <= Math.ceil(rad); x++)
-          for (let z = -Math.ceil(rad); z <= Math.ceil(rad); z++)
-            if (Math.abs(x) + Math.abs(z) <= rad) put(cx + x, y, cz + z, 'crystal');
-      }
-    };
-    spire(0, 0, height, t);
+    pieces.push({ spire: [0, 0], tall: height, base: t, part: 'crystal' });
     for (let i = 0; i < 3; i++) {
       const a = (i / 3) * 2 * Math.PI + r();
-      spire(
-        Math.round(Math.cos(a) * R * 0.5),
-        Math.round(Math.sin(a) * R * 0.5),
-        Math.floor(height * 0.4),
-        1.5,
-      );
+      const at = [Math.round(Math.cos(a) * R * 0.5), Math.round(Math.sin(a) * R * 0.5)];
+      pieces.push({ spire: at, tall: Math.floor(height * 0.4), base: 1.5, part: 'crystal' });
     }
   } else if (form === 'bare') {
     for (let i = 0; i < 6; i++) {
@@ -1027,8 +974,80 @@ export function giantVoxels(kind, seed) {
     }
     column(height - 1, 'cactus');
   }
+  return pieces;
+}
+
+// The cubes of a giant tree, { x, y, z, part } in GIANT_CUBE units round its tile's centre; y = 0 is the ground.
+// Cubes buried on every side are left out.
+export function giantVoxels(kind, seed) {
+  const { height, trunk: t, reachCubes: R } = giantSize(kind, seed);
+  const cubes = new Map();
+  const put = (x, y, z, part) => {
+    if (y < 0 || y >= height || Math.max(Math.abs(x), Math.abs(z)) > R + 1) return;
+    [x, y, z] = [x + 0, y + 0, z + 0]; // Math.round can give -0
+    cubes.set(`${x},${y},${z}`, { x, y, z, part });
+  };
+  const DRAW = {
+    column({ column: top, thick, part }) {
+      const from = -Math.floor(thick / 2);
+      for (let y = 0; y <= top; y++)
+        for (let x = from; x < from + thick; x++)
+          for (let z = from; z < from + thick; z++) put(x, y, z, part);
+    },
+    line({ line: [[ax, ay, az], [bx, by, bz]], part }) {
+      const steps = Math.ceil(Math.max(Math.abs(bx - ax), Math.abs(by - ay), Math.abs(bz - az))) || 1;
+      for (let i = 0; i <= steps; i++) {
+        const k = i / steps;
+        put(
+          Math.round(ax + (bx - ax) * k),
+          Math.round(ay + (by - ay) * k),
+          Math.round(az + (bz - az) * k),
+          part,
+        );
+      }
+    },
+    ball({ ball: [cx, cy, cz], rx, ry, from = -Infinity, part }) {
+      for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++)
+        for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++)
+          for (let z = Math.floor(cz - rx); z <= Math.ceil(cz + rx); z++) {
+            const d = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 + ((z - cz) / rx) ** 2;
+            const ragged = ((hs(`${seed}:b${x},${y},${z}`) % 100) / 100) * 0.35; // leafy, uneven edges
+            if (y >= from && d <= 1.15 - ragged) put(x, y, z, part);
+          }
+    },
+    cone({ cone: from, reach, height: top, part }) {
+      for (let y = from; y < top; y++) {
+        const tier = y % 4 === 0 ? 0.75 : 1; // tiers of branches, like a real fir
+        const rad = reach * (1 - (y - from) / (top - from)) * tier + 0.6;
+        for (let x = -Math.ceil(rad); x <= Math.ceil(rad); x++)
+          for (let z = -Math.ceil(rad); z <= Math.ceil(rad); z++)
+            if (Math.hypot(x, z) <= rad + ((hs(`${seed}:c${x},${y},${z}`) % 100) / 100 - 0.5) * 0.8)
+              put(x, y, z, part);
+      }
+    },
+    frond({ frond: a, long, top, part }) {
+      for (let d = 1; d <= long; d++)
+        put(
+          Math.round(Math.cos(a) * d),
+          top - Math.floor((d * d) / (long * 1.2)), // fronds droop toward their tips
+          Math.round(Math.sin(a) * d),
+          part,
+        );
+    },
+    spire({ spire: [cx, cz], tall, base, part }) {
+      for (let y = 0; y < tall; y++) {
+        const rad = base * (1 - y / tall) + 0.5;
+        for (let x = -Math.ceil(rad); x <= Math.ceil(rad); x++)
+          for (let z = -Math.ceil(rad); z <= Math.ceil(rad); z++)
+            if (Math.abs(x) + Math.abs(z) <= rad) put(cx + x, y, cz + z, part);
+      }
+    },
+  };
+  const pieces = giantPieces(kind, seed);
+  for (const piece of pieces) DRAW[Object.keys(DRAW).find((name) => name in piece)](piece);
   // roots flare a cube out round the foot of the trunk
-  if (form !== 'spire' && form !== 'column' && form !== 'dome')
+  const lo = -Math.floor(t / 2);
+  if (pieces.some((p) => p.roots))
     for (let y = 0; y < 2; y++)
       for (let i = lo; i < lo + t; i++) {
         put(lo - 1, y, i, 'trunk');

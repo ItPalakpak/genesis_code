@@ -71,62 +71,66 @@ export function addFields(g, seed, look) {
   return out;
 }
 
-// The crop on one field tile as boxes { u, v, y, wu, wv, h, mat, c }: (u, v) is the box's centre across the tile
+// The crop on one field tile as boxes { u, v, y, wu, wv, h, mat, c, shape }: (u, v) is the box's centre across the tile
 // (0…1, u along the rows), y its bottom above the ground, wu × wv its footprint and h its height, all in tiles.
-// `key` varies the plants from tile to tile; `water` colours a rice paddy.
+// `key` varies the plants from tile to tile; `water` colours a rice paddy; `shape` is what the smooth style draws inside
+// the box (ui/three/smoothPark.js).
 export function fieldBoxes(crop, key, water = '#3668a8') {
   const boxes = [];
   const roll = (salt) => (hs(key + salt) % 1000) / 1000;
-  const put = (u, v, y, wu, wv, h, mat, c) => boxes.push({ u, v, y, wu, wv, h, mat, c });
+  const put = (u, v, y, wu, wv, h, mat, c, shape) => boxes.push({ u, v, y, wu, wv, h, mat, c, shape });
   const grid = (rows, per, plant) => {
     for (let i = 0; i < rows; i++)
       for (let k = 0; k < per; k++) plant((k + 0.5) / per, (i + 0.5) / rows, roll(`:${i},${k}`));
   };
   if (crop === 'wheat')
     grid(3, 3, (u, v, n) =>
-      put(u, v, 0, 0.3, 0.26, 0.26 + n * 0.08, 'plain', n < 0.5 ? '#d8b850' : '#e2c866'),
+      put(u, v, 0, 0.3, 0.26, 0.26 + n * 0.08, 'plain', n < 0.5 ? '#d8b850' : '#e2c866', 'ears'),
     );
   else if (crop === 'corn')
     grid(2, 2, (u, v) => {
-      put(u, v, 0, 0.12, 0.12, 0.7, 'plain', '#5a8a2e');
-      put(u, v, 0.7, 0.16, 0.16, 0.08, 'plain', '#d8c050');
+      put(u, v, 0, 0.12, 0.12, 0.7, 'plain', '#5a8a2e', 'stalk');
+      put(u, v, 0.7, 0.16, 0.16, 0.08, 'plain', '#d8c050', 'tassel');
     });
   else if (crop === 'rice') {
-    put(0.5, 0.5, 0, 0.94, 0.94, 0.04, NAMES.water, water);
-    grid(3, 3, (u, v) => put(u, v, 0.04, 0.1, 0.1, 0.22, 'plain', '#7ab04a'));
+    put(0.5, 0.5, 0, 0.94, 0.94, 0.04, NAMES.water, water, 'sheet');
+    grid(3, 3, (u, v) => put(u, v, 0.04, 0.1, 0.1, 0.22, 'plain', '#7ab04a', 'blades'));
   } else if (crop === 'vegetables')
-    grid(3, 3, (u, v, n) => put(u, v, 0, 0.22, 0.22, 0.16, NAMES.forest, n < 0.3 ? '#8a4a8a' : '#6aa84a'));
+    grid(3, 3, (u, v, n) =>
+      put(u, v, 0, 0.22, 0.22, 0.16, NAMES.forest, n < 0.3 ? '#8a4a8a' : '#6aa84a', 'cabbage'),
+    );
   else if (crop === 'pumpkins')
     grid(2, 2, (u, v, n) => {
-      put(u, v, 0, 0.32, 0.28, 0.07, NAMES.forest, '#4f8a34');
-      if (n < 0.55) put(u, v, 0.02, 0.2, 0.2, 0.17, 'plain', '#e07a20');
+      put(u, v, 0, 0.32, 0.28, 0.07, NAMES.forest, '#4f8a34', 'leaves');
+      if (n < 0.55) put(u, v, 0.02, 0.2, 0.2, 0.17, 'plain', '#e07a20', 'pumpkin');
     });
   else if (crop === 'vineyard')
     grid(2, 1, (u, v, n) => {
-      put(0.5, v, 0.05, 0.94, 0.2, 0.45, NAMES.forest, '#4a7a2e');
-      put(0.25 + n * 0.5, v, 0.15, 0.1, 0.26, 0.12, 'plain', '#5a2a6a');
+      put(0.5, v, 0.05, 0.94, 0.2, 0.45, NAMES.forest, '#4a7a2e', 'hedge');
+      put(0.25 + n * 0.5, v, 0.15, 0.1, 0.26, 0.12, 'plain', '#5a2a6a', 'grapes');
     });
   else if (crop === 'orchard') {
-    put(0.5, 0.5, 0, 0.12, 0.12, 0.4, BARK, '#6b4a2b');
-    put(0.5, 0.5, 0.4, 0.6, 0.6, 0.42, NAMES.forest, '#3f8a3c');
+    put(0.5, 0.5, 0, 0.12, 0.12, 0.4, BARK, '#6b4a2b', 'post');
+    put(0.5, 0.5, 0.4, 0.6, 0.6, 0.42, NAMES.forest, '#3f8a3c', 'canopy');
     const fruit = roll(':fruit') < 0.5 ? '#d8382e' : '#f0a020';
     for (const [u, v] of [
       [0.22, 0.4],
       [0.7, 0.24],
       [0.6, 0.78],
     ])
-      put(u, v, 0.55, 0.08, 0.08, 0.08, 'plain', fruit);
+      put(u, v, 0.55, 0.08, 0.08, 0.08, 'plain', fruit, 'fruit');
   } else if (crop === 'sunflowers')
     grid(2, 2, (u, v) => {
-      put(u, v, 0, 0.06, 0.06, 0.6, 'plain', '#5a8a2e');
-      put(u, v, 0.6, 0.24, 0.24, 0.06, 'plain', '#f4c430');
-      put(u, v, 0.66, 0.1, 0.1, 0.02, 'plain', '#5a3a1e');
+      put(u, v, 0, 0.06, 0.06, 0.6, 'plain', '#5a8a2e', 'stalk');
+      put(u, v, 0.6, 0.24, 0.24, 0.06, 'plain', '#f4c430', 'petals');
+      put(u, v, 0.66, 0.1, 0.1, 0.02, 'plain', '#5a3a1e', 'fruit');
     });
-  else if (crop === 'lavender') grid(3, 3, (u, v) => put(u, v, 0, 0.24, 0.24, 0.2, NAMES.forest, '#9a6ad0'));
+  else if (crop === 'lavender')
+    grid(3, 3, (u, v) => put(u, v, 0, 0.24, 0.24, 0.2, NAMES.forest, '#9a6ad0', 'spikes'));
   else if (crop === 'sugarcane')
     grid(3, 3, (u, v) => {
-      put(u, v, 0, 0.08, 0.08, 0.85, 'plain', '#8ab04a');
-      put(u, v, 0.85, 0.22, 0.22, 0.05, NAMES.forest, '#6a9a3a');
+      put(u, v, 0, 0.08, 0.08, 0.85, 'plain', '#8ab04a', 'post');
+      put(u, v, 0.85, 0.22, 0.22, 0.05, NAMES.forest, '#6a9a3a', 'leaves');
     });
   return boxes;
 }

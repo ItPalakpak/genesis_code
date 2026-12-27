@@ -58,3 +58,19 @@ export function lightWindows(material, name, colour) {
   material.onBeforeCompile = addLight;
   return material;
 }
+
+// Makes a plain material a lamp: it glows after dark.
+export function lampLight(material) {
+  material.emissive.set(GLASS_LIT);
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uDark = uniforms.uDark;
+    shader.fragmentShader =
+      'uniform float uDark;\n' +
+      shader.fragmentShader.replace(
+        '#include <emissivemap_fragment>',
+        '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= uDark;',
+      );
+  };
+  material.customProgramCacheKey = () => 'lamp';
+  return material;
+}
