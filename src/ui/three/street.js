@@ -26,6 +26,7 @@ import {
   STREET_FIGURE_SIZE,
   figureColours,
   idleTurn,
+  hairstyleOf,
 } from '../../game/figure.js';
 import { streetLook } from '../../game/streetLook.js';
 import {
@@ -50,10 +51,13 @@ import { giantGroup } from './smoothGiants.js';
 import { cropGroup, featureGroup } from './smoothPark.js';
 import { daylight } from './env.js';
 import { setWindowLight } from './windows.js';
+import { vivid } from './toon.js';
 import { stepDayTime, dayTime } from '../daytime.js';
 import { airColour, lightAt, litShare, sunDirection } from '../../game/dayNight.js';
 import { trafficGroup } from './traffic.js';
 import { crowdGroup } from './crowd.js';
+import { peopleMeshes } from './people.js';
+import { boatMaterial, boatShapes } from './smoothFigure.js';
 import { subwayGroup } from './subway.js';
 import { streetSubway } from '../../game/subway.js';
 import { elevatedGroup } from './elevated.js';
@@ -636,26 +640,14 @@ function heightAt(view, seed, tops, x, y, lift, roadAt = null) {
 }
 
 // A neighbouring street's characters, standing still where they are, each facing its own way (in a boat on
-// water). Drawn as plain blocks in the shared block set: dozens of figures, no extra draw calls; a double-click
-// walks across to them.
-// Seated in a boat: legs turn about the hip, then the whole body drops onto the bench (see SEAT in figure.js).
-const hip = new THREE.Vector3(0, PIVOT_Y.leg, 0);
-const seatedLeg = new THREE.Matrix4()
-  .makeTranslation(hip.x, hip.y, hip.z)
-  .multiply(new THREE.Matrix4().makeRotationX(SEAT.legTurn))
-  .multiply(new THREE.Matrix4().makeTranslation(-hip.x, -hip.y, -hip.z));
-const seated = new THREE.Matrix4().makeTranslation(0, seatedDrop(), SEAT.z);
-
-function addStandingFigures(blocks, { view, seed, dx, dy, structures, tops, lift, roadAt }, civ, terrain) {
-  const m = new THREE.Matrix4();
-  const place = new THREE.Matrix4();
+// water). A double-click walks across to them.
+function standingFigures({ view, seed, dx, dy, structures, tops, lift, roadAt }, civ, terrain) {
   const people = view.npcs.filter((c) => !c.away); // nobody stands on a runway or in a harbour basin (obstacles.js settle)
   const places = standingPlaces(view, civ, people, { structures, tops });
-  for (const [n, c] of people.entries()) {
+  return people.map((c, n) => {
     const [px, py] = places[n];
     const p = tileToWorld(px - 0.5, py - 0.5);
-    const afloat = onWater(view.g[c.y * W + c.x]);
-    place
+    const matrix = new THREE.Matrix4()
       .makeRotationY(idleTurn(c.name))
       .scale(new THREE.Vector3(STREET_FIGURE_SIZE, STREET_FIGURE_SIZE, STREET_FIGURE_SIZE))
       .setPosition(
@@ -664,6 +656,22 @@ function addStandingFigures(blocks, { view, seed, dx, dy, structures, tops, lift
         p.z,
       );
     const colours = figureColours(lookOf(c.name, c.col || view.fac[c.f].c));
+    return { c, matrix, colours, afloat: onWater(view.g[c.y * W + c.x]) };
+  });
+}
+
+// Seated in a boat: legs turn about the hip, then the whole body drops onto the bench (see SEAT in figure.js).
+const hip = new THREE.Vector3(0, PIVOT_Y.leg, 0);
+const seatedLeg = new THREE.Matrix4()
+  .makeTranslation(hip.x, hip.y, hip.z)
+  .multiply(new THREE.Matrix4().makeRotationX(SEAT.legTurn))
+  .multiply(new THREE.Matrix4().makeTranslation(-hip.x, -hip.y, -hip.z));
+const seated = new THREE.Matrix4().makeTranslation(0, seatedDrop(), SEAT.z);
+
+// In the block style: plain blocks in the shared block set, dozens of figures and no extra draw calls.
+function addStandingFigures(blocks, street, civ) {
+  const m = new THREE.Matrix4();
+  for (const { c, matrix, colours, afloat } of standingFigures(street, civ, null)) {
     const tile = { x: c.x, y: c.y };
     for (const q of FIGURE_PARTS) {
       m.makeScale(...q.size).setPosition(...q.at);
@@ -671,14 +679,45 @@ function addStandingFigures(blocks, { view, seed, dx, dy, structures, tops, lift
         if (q.pivot === 'leg') m.premultiply(seatedLeg); // turned forward about the hip
         m.premultiply(seated);
       }
-      blocks.add('plain', colours[q.role], 0, m.premultiply(place), tile);
+      blocks.add('plain', colours[q.role], 0, m.premultiply(matrix), tile);
     }
     if (afloat)
       for (const q of BOAT_PARTS) {
         m.makeScale(...q.size).setPosition(...q.at);
-        blocks.add('plain', q.colour, 0, m.premultiply(place), tile);
+        blocks.add('plain', q.colour, 0, m.premultiply(matrix), tile);
       }
   }
+}
+
+// In the smooth style: everyone on the streets round this one, drawn together.
+function smoothFigures(streets, terrain, civ) {
+  const people = streets.flatMap((street) =>
+    standingFigures(street, civ, terrain).map(({ c, matrix, ...rest }) => ({
+      ...rest,
+      hair: hairstyleOf(c.name),
+      matrix: matrix.premultiply(new THREE.Matrix4().makeTranslation(street.dx * W, 0, street.dy * H)),
+      tile: pickTile(street, c.x, c.y),
+    })),
+  );
+  const meshes = peopleMeshes(people, { smooth: true, pickOf: (i) => people[i].tile });
+  const { group } = meshes;
+  const body = new THREE.Matrix4();
+  people.forEach(({ matrix, afloat }, i) =>
+    meshes.place(i, afloat ? body.multiplyMatrices(matrix, seated) : matrix, (pivot) =>
+      afloat && pivot === 'leg' ? SEAT.legTurn : 0,
+    ),
+  );
+  const rowers = people.filter((p) => p.afloat);
+  for (const { geometry, colour } of boatShapes()) {
+    const mesh = new THREE.InstancedMesh(geometry, boatMaterial(), rowers.length);
+    rowers.forEach(({ matrix }, i) => {
+      mesh.setMatrixAt(i, matrix);
+      mesh.setColorAt(i, vivid(colour));
+    });
+    mesh.userData.pick = (hit) => rowers[hit.instanceId].tile;
+    group.add(mesh);
+  }
+  return group;
 }
 
 // Neighbours share the street's planet, so they share its civilization too.
@@ -686,7 +725,7 @@ function addSurroundings(blocks, near, far, civ, terrain) {
   for (const street of near) {
     const shifted = offsetBlocks(blocks, street.dx, street.dy);
     addStreet(shifted, street, civ, terrain);
-    addStandingFigures(shifted, street, civ, terrain);
+    if (!terrain) addStandingFigures(shifted, street, civ); // else smoothFigures draws them
   }
   for (const street of far) addFarStreet(offsetBlocks(blocks, street.dx, street.dy), street, terrain);
   return new Set([...near, ...far].map((n) => n.dx + ',' + n.dy));
@@ -852,7 +891,7 @@ export function buildStreet(
       lift,
     ),
     trafficGroup(here.roads.lights, rows, liftOf),
-    crowdGroup(rows, liftOf),
+    crowdGroup(rows, liftOf, isSmooth),
     subwayGroup(subway, rows, GROUND),
     airTrafficGroup(view.seed, civ, rows), // planes landing, taxiing, parked and taking off
     shipTrafficGroup(view.seed, civ, rows), // ships coming in, alongside and going out, with their tugs
@@ -865,6 +904,7 @@ export function buildStreet(
       smoothStreetGround(ground, look, rows),
       smoothPark([here], ground, look, true),
       smoothPark(near, ground, look, false),
+      smoothFigures(near, ground, civ),
       farTrees(outer.flatMap((street) => smoothPlants(street, ground.heightAt).filter((p) => !p.giant))),
     );
   if (look.oceanMode === 'underwater') {

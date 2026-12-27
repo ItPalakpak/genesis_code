@@ -1,4 +1,4 @@
-// Characters in 3D: block figures in the 2D sprite's colours (hair, skin, faction clothes), standing where the layer
+// Characters in 3D: figures in the 2D sprite's colours (hair, skin, faction clothes), as the art style draws them (people.js), standing where the layer
 // says (on a column, on a globe). They face the way they walk and swing their limbs; they never turn to the camera.
 // On water (a layer's stand() says so) they sit in a small rowboat, legs forward, arms rowing. From the Planet
 // layer up a person is too small to see at true scale, so each character shows as a map pin instead.
@@ -9,11 +9,11 @@ import { state, characters, colourOf } from '../../game/state.js';
 import { clamp } from '../../game/sim.js';
 import { lookOf } from '../../game/pixelPatterns.js';
 import {
-  FIGURE_PARTS,
   PIVOT_Y,
   figureColours,
   limbSwing,
   idleTurn,
+  hairstyleOf,
   BOAT_PARTS,
   PIN,
   usesPin,
@@ -22,6 +22,10 @@ import {
   STREET_FIGURE_SIZE,
 } from '../../game/figure.js';
 import { THEME_EVENT } from '../theme.js';
+import { artStyle } from '../artStyle.js';
+import { personColour, personMaterial, personParts } from './people.js';
+import { FIGURE_LINE, boatMaterial, boatShapes } from './smoothFigure.js';
+import { outlineOf, vivid } from './toon.js';
 import { stepPosition, stepHeight } from '../../game/motion.js';
 import { swims, flightHeight } from '../../game/behaviour.js';
 import { poseFor, flatShift } from '../../game/poses.js';
@@ -38,7 +42,7 @@ const HURT_GLOW = 0x5a0c0c;
 const FLY_HEIGHT = 3; // blocks above the ground, rooftops and treetops at cruising height: 9 m
 const KERB_EASE = 0.3; // share of the way up onto (or down off) a kerb the feet go each frame
 const AT_WATER = 0.15; // blocks above the water at which someone is in it, for the ripples
-const BOX = new THREE.BoxGeometry(1, 1, 1); // shared by every figure part, never disposed
+const BOX = new THREE.BoxGeometry(1, 1, 1); // shared by every block boat and pin, never disposed
 
 const theme = { ink: '#201b17', paper: '#eee6d8', accent: '#1547c5' };
 function refreshTheme() {
@@ -46,8 +50,19 @@ function refreshTheme() {
   for (const k of Object.keys(theme)) theme[k] = css.getPropertyValue('--' + k).trim() || theme[k];
 }
 
-// The rowboat under a figure on water: one material per colour, hidden on land.
-function makeBoat(c) {
+function smoothBoat() {
+  const boat = new THREE.Group();
+  for (const { geometry, colour, lined } of boatShapes()) {
+    const mesh = new THREE.Mesh(geometry, boatMaterial());
+    mesh.material.color.copy(vivid(colour));
+    boat.add(mesh);
+    if (lined) boat.add(outlineOf(mesh, FIGURE_LINE));
+  }
+  return boat;
+}
+
+// One material per colour.
+function blockBoat() {
   const boat = new THREE.Group();
   const materials = new Map();
   for (const part of BOAT_PARTS) {
@@ -56,14 +71,12 @@ function makeBoat(c) {
     const mesh = new THREE.Mesh(BOX, materials.get(part.colour));
     mesh.scale.set(...part.size);
     mesh.position.set(...part.at);
-    mesh.userData.character = c;
     boat.add(mesh);
   }
-  boat.visible = false;
-  return { boat, materials: [...materials.values()], meshes: boat.children };
+  return boat;
 }
 
-// One figure: a group at the feet holding the boat and the body (a box per part). Arms and legs hang from
+// One figure: a group at the feet holding the boat (hidden on land) and the body (a mesh per part). Arms and legs hang from
 // joints so they can swing; the body rises onto the boat's floor on water.
 const ease = (v) => {
   const s = Math.max(0, Math.min(1, v));
@@ -88,7 +101,10 @@ function makePin(c) {
 function makeFigure(c) {
   const root = new THREE.Group();
   const body = new THREE.Group();
-  const { boat, materials: boatMaterials, meshes: boatMeshes } = makeBoat(c);
+  const smooth = artStyle() === 'smooth';
+  const boat = smooth ? smoothBoat() : blockBoat();
+  boat.visible = false;
+  for (const mesh of boat.children) mesh.userData.character = c;
   const { pin, pinMaterial, pinMeshes } = makePin(c);
   // rings spreading on the water round anyone in it
   const ripple = new THREE.Mesh(
@@ -100,27 +116,25 @@ function makeFigure(c) {
   root.add(body, boat, pin, ripple);
   const materials = {};
   const joints = new Map(); // 'leg-1' → joint group
-  for (const part of FIGURE_PARTS) {
-    const material = (materials[part.role] ||= new THREE.MeshLambertMaterial());
-    const mesh = new THREE.Mesh(BOX, material);
-    mesh.scale.set(...part.size);
+  const hair = hairstyleOf(c.name);
+  for (const part of personParts(smooth)) {
+    if (part.hair && part.hair !== hair) continue;
+    const mesh = new THREE.Mesh(part.geometry, (materials[part.role] ||= personMaterial(smooth, part.role)));
     mesh.userData.character = c;
+    const drawn = smooth && part.lined ? [mesh, outlineOf(mesh, FIGURE_LINE)] : [mesh];
     if (!part.pivot) {
-      mesh.position.set(...part.at);
-      body.add(mesh);
+      body.add(...drawn);
       continue;
     }
     const key = part.pivot + part.side;
     if (!joints.has(key)) {
       const joint = new THREE.Group();
-      joint.position.set(part.at[0], PIVOT_Y[part.pivot], 0);
+      joint.position.y = PIVOT_Y[part.pivot];
       joint.userData = { pivot: part.pivot, side: part.side };
       joints.set(key, joint);
       body.add(joint);
     }
-    const joint = joints.get(key);
-    mesh.position.set(part.at[0] - joint.position.x, part.at[1] - joint.position.y, part.at[2]);
-    joint.add(mesh);
+    joints.get(key).add(...drawn);
   }
   const meshes = [];
   body.traverse((o) => o.isMesh && meshes.push(o));
@@ -128,12 +142,11 @@ function makeFigure(c) {
     root,
     body,
     boat,
-    boatMaterials,
-    boatMeshes,
     pin,
     pinMaterial,
     pinMeshes,
     ripple,
+    smooth,
     materials,
     joints: [...joints.values()],
     meshes,
@@ -353,7 +366,7 @@ export function createCharacters(scene) {
     e.figure.colourKey = key;
     const colours = figureColours(look);
     for (const [role, material] of Object.entries(e.figure.materials)) {
-      material.color.set(colours[role]);
+      material.color.copy(personColour(e.figure.smooth, colours[role]));
       material.emissive.set(look.hurt ? HURT_GLOW : 0x000000);
     }
     e.figure.pinMaterial.color.set(look.cloth);
@@ -380,11 +393,8 @@ export function createCharacters(scene) {
   function drop(c) {
     const e = entries.get(c);
     group.remove(e.figure.root);
-    Object.values(e.figure.materials).forEach((m) => m.dispose());
-    e.figure.boatMaterials.forEach((m) => m.dispose());
-    e.figure.pinMaterial.dispose();
+    e.figure.root.traverse((o) => o.material?.dispose()); // the parts' shapes are shared and stay
     e.figure.ripple.geometry.dispose();
-    e.figure.ripple.material.dispose();
     e.figure.pinMeshes[1].geometry.dispose();
     remove(e.ring);
     entries.delete(c);
@@ -460,7 +470,7 @@ export function createCharacters(scene) {
       e.figure.pin.visible
         ? e.figure.pinMeshes
         : e.figure.boat.visible
-          ? [...e.figure.meshes, ...e.figure.boatMeshes]
+          ? [...e.figure.meshes, ...e.figure.boat.children]
           : e.figure.meshes,
     );
 

@@ -70,6 +70,7 @@ export const figureColours = (look) => ({
   pants: PANTS,
   boots: BOOTS,
   eyes: look.hurt ? HURT : OUTLINE,
+  face: look.hurt ? HURT : '#ffffff', // the smooth style's painted face takes this tint
 });
 
 const SWING = 0.7; // radians at full stride
@@ -81,6 +82,10 @@ export const limbSwing = (t, side, pivot, walking) =>
 
 // The way a character faces before they first move: a fixed angle from their name, so a crowd doesn't all stare one way.
 export const idleTurn = (name) => (hs(name + ':face') / 4294967296) * 2 * Math.PI;
+
+// A person's hairstyle in the smooth style, fixed by their name.
+export const HAIRSTYLES = ['short', 'bob', 'ponytail'];
+export const hairstyleOf = (name) => HAIRSTYLES[hs(name + ':hairstyle') % HAIRSTYLES.length];
 
 // Real-world scale on the street: one block is one storey, 3 m, so a person of 1.75 m stands 0.58 blocks tall.
 export const METRES_PER_BLOCK = 3;
