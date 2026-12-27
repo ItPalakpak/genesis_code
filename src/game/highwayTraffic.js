@@ -14,6 +14,7 @@ import {
   landFromRamp,
   footLeadsOn,
   takeFromGround,
+  nextUp,
   streetSpot,
 } from './traffic.js';
 import { pathPoint } from './highways.js';
@@ -405,15 +406,16 @@ function lowBodies(tr, ground) {
 // vehicle (type, colour, speed, place) leaves the street's traffic and comes on here, still short of the foot.
 function takeUp(tr, ground, ramp) {
   const info = footOf(tr, ground, ramp);
-  if (!info || !fits(tr, ramp, 0, BIGGEST + GAP, null)) return;
-  const start = pathPoint(ramp, 0); // room for the longest vehicle there, clear of anyone on the ramps beside it
+  const next = info && nextUp(ground, info.where);
+  if (!next || !fits(tr, ramp, 0, next.len + GAP, null)) return;
+  const start = pathPoint(ramp, 0); // room for it there, clear of anyone on the ramps beside it
   const [ox, oy] = tr.offset ?? [0, 0];
   const spot = {
     x: start.x + ox,
     y: start.y + oy,
     yaw: start.yaw,
-    hl: BIGGEST / 2,
-    hw: LANE_HALF,
+    hl: next.len / 2,
+    hw: VEHICLES[next.type].size[2] / 2,
     h0: start.h,
     h1: start.h + 1.2,
   };
@@ -430,7 +432,6 @@ function takeUp(tr, ground, ramp) {
   put(v, ramp, -fromG.behind);
   Object.assign(v, { v: fromG.v, offset: tr.offset ?? [0, 0], atSeam: false, joining: false });
 }
-const BIGGEST = Math.max(...TYPES.map((type) => VEHICLES[type].size[0]));
 
 // Every vehicle's body over the whole network: centre (network tiles), heading, half length and width, height band.
 function bodiesOf(trs) {

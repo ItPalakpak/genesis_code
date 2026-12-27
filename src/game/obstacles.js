@@ -42,7 +42,8 @@ function solidOf(view) {
     if (SOLID_FEATURES.has(f.kind)) for (const set of [all, low]) set.add(f.y * W + f.x);
   for (const set of [all, low]) for (const i of set) if (view.g[i].n !== NAMES.grass) set.delete(i); // park only
   view.g.forEach((cell, i) => UNSAFE_LIQUIDS.has(liquidOf(cell)) && all.add(i)); // nobody wades into lava or acid
-  view.g.forEach((cell, i) => cell.private && all.add(i)); // airside and port premises: authorized personnel only
+  // airside and port premises: authorized personnel only; and the end of a highway's ramp
+  view.g.forEach((cell, i) => (cell.private || cell.rampArm) && all.add(i));
   const sets = { all, low };
   cache.set(view.g, sets);
   return sets;

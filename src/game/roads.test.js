@@ -139,6 +139,44 @@ describe('streetRoads', () => {
   });
 });
 
+describe('where a highway ramp comes down', () => {
+  // Thuri World 10,24: an end ramp from the east meets the north-south road at x 20 to 22, y 19 to 23
+  const path = [
+    [12, 8],
+    [25, 14],
+    [19, 9],
+    [11, 6],
+    [10, 24],
+  ].map(([x, y]) => ({ x, y }));
+  const world = { root: ORIGINAL, multiverses: [ORIGINAL], realms: {}, views: {}, path };
+  const { g, seed } = buildView(world, ORIGINAL, path);
+  const { gx0, gy0, base } = streetFrame(seed);
+
+  it('counts as an arm of the junction, with round kerbs and a traffic light beside it', () => {
+    for (let y = 19; y < 23; y++) expect(g[y * W + 22].rampArm).toBe('ew');
+    expect(roadCorners(g, seed).get(23 * W + 22)).toEqual({ x: 22, y: 23, dx: -1, dy: -1 });
+    const { boxes, parts } = streetRoads(g, seed);
+    expect(parts.some((q) => q.name === 'Traffic light' && q.x === 22 && q.y === 23)).toBe(true);
+    // the road turns into the ramp: its far corner, at 20,19, is round as well
+    const far = boxes.filter(
+      (b) => b.yaw !== undefined && b.c === '#b9b6ad' && b.x < 21 && b.z < 21 && b.z > 18.5,
+    );
+    expect(far.length).toBeGreaterThan(5);
+    // no kerb on the ramp
+    expect(boxes.some((b) => b.c === '#b9b6ad' && b.x > 22 && b.x < 23 && b.z > 19 && b.z < 22.9)).toBe(
+      false,
+    );
+  });
+
+  it('leaves no loose slabs of road round it', () => {
+    g.forEach((cell, i) => {
+      const [x, y] = [i % W, Math.floor(i / W)];
+      if (cell.n !== NAMES.road || cell.label || y < 11) return;
+      expect(roadKind(gx0 + x, gy0 + y, base)).not.toBeNull();
+    });
+  });
+});
+
 describe('main roads and bridges', () => {
   it('paints a double yellow line down the middle of main roads and white dashes between their lanes', () => {
     let yellow = 0,

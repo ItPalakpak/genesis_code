@@ -85,10 +85,12 @@ const isTrail = (g) =>
       cell.n === NAMES.road && (cell.label === 'trail' || cell.label === 'dirt' || cell.c === '#8a7350'),
   );
 
-// The kind of road on tile (x, y) of a street, or null. Past the street's edge, where its map ends, the road grid says.
+// The kind of road on tile (x, y) of a street, or null; the end of a highway's ramp at a junction counts (lane -1). Past the street's edge, where its map ends, the road grid says.
 function kindOf(g, frame, city, x, y) {
   const isInside = x >= 0 && y >= 0 && x < W && y < g.length / W;
-  if (isInside && g[y * W + x].n !== NAMES.road) return null;
+  const cell = isInside ? g[y * W + x] : null;
+  if (cell?.rampArm) return { dir: cell.rampArm, lane: -1, width: 4 };
+  if (cell && cell.n !== NAMES.road) return null;
   return roadKind(frame.gx0 + x, frame.gy0 + y, city);
 }
 
@@ -101,7 +103,7 @@ export function roadCorners(g, seed) {
   const city = cityBase(frame);
   const isRoad = (x, y) => Boolean(kindOf(g, frame, city, x, y));
   g.forEach((cell, i) => {
-    if (cell.n === NAMES.road || cell.n === NAMES.water || isLow(cell, KERB_ROOM)) return;
+    if (cell.n === NAMES.road || cell.rampArm || cell.n === NAMES.water || isLow(cell, KERB_ROOM)) return;
     const x = i % W,
       y = (i - x) / W;
     for (const dx of [-1, 1])
@@ -177,7 +179,7 @@ export function streetRoads(g, seed, { live = false } = {}) {
       }
       return;
     }
-    if (cell.n === NAMES.water || isLow(cell, KERB_ROOM)) return;
+    if (cell.n === NAMES.water || cell.rampArm || isLow(cell, KERB_ROOM)) return;
     const corner = corners.get(i);
     if (corner) {
       addCorner(boxes, corner, at(x + corner.dx, y) ?? at(x, y + corner.dy));
@@ -202,14 +204,15 @@ export function streetRoads(g, seed, { live = false } = {}) {
       // on a round corner poles stand further along, or they would be on the road: how far, the way the road runs
       const polesOn = roundsOff ? (dx ? -corner.dy : -corner.dx) : 0;
       const along = dx ? gy : gx;
-      const lampFits = !isLow(cell, LAMP_ROOM) && !isLow(roadCell, LAMP_ROOM);
+      const ahead = dx ? [x + dx, y + 1, x + dx, y - 1] : [x + 1, y + dy, x - 1, y + dy];
+      const junction = [0, 2].find((k) => kindAt(ahead[k], ahead[k + 1])?.dir === 'junction');
+      const hasLight = road.dir !== 'junction' && junction !== undefined;
+      const lampFits = !isLow(cell, LAMP_ROOM) && !isLow(roadCell, LAMP_ROOM) && !(hasLight && roundsOff); // one pole there
       if (lampFits && road.dir !== 'junction' && ((along % LAMP_EVERY) + LAMP_EVERY) % LAMP_EVERY === 0) {
         addLamp(boxes, x, y, dx, dy, polesOn * 0.25);
         part('Street lamp', x, y, 'light post');
       }
-      const ahead = dx ? [x + dx, y + 1, x + dx, y - 1] : [x + 1, y + dy, x - 1, y + dy];
-      const junction = [0, 2].find((k) => kindAt(ahead[k], ahead[k + 1])?.dir === 'junction');
-      if (road.dir !== 'junction' && junction !== undefined) {
+      if (hasLight) {
         const signal = {
           axis: road.dir, // the light stops the traffic on the road it stands beside
           offset: junctionOffset(
@@ -219,7 +222,7 @@ export function streetRoads(g, seed, { live = false } = {}) {
             city,
           ),
         };
-        addTrafficLight(boxes, x, y, dx, dy, live ? { ...signal, list: lights } : null, polesOn * 0.15);
+        addTrafficLight(boxes, x, y, dx, dy, live ? { ...signal, list: lights } : null, polesOn * 0.25);
         part('Traffic light', x, y, 'signal');
       }
     }
@@ -331,8 +334,8 @@ function addLamp(out, x, y, dx, dy, shift = 0) {
 // A traffic light on the corner of the sidewalk by a crossing: pole, dark head, red, amber and green.
 // A live light lists its bulbs ({ x, y, z, s } each, top to bottom) in `live.list` instead of adding them as boxes.
 function addTrafficLight(out, x, y, dx, dy, live, shift = 0) {
-  const px = dx ? x + (dx > 0 ? 0.85 : 0.15) : x + 0.5 + shift;
-  const pz = dy ? y + (dy > 0 ? 0.85 : 0.15) : y + 0.5 + shift;
+  const px = dx ? x + (dx > 0 ? 0.93 : 0.07) : x + 0.5 + shift;
+  const pz = dy ? y + (dy > 0 ? 0.93 : 0.07) : y + 0.5 + shift;
   box(out, POLE, px, KERB_H, pz, 0.05, LIGHT_H, 0.05);
   box(out, POLE, px, KERB_H + LIGHT_H, pz, 0.1, 0.3, 0.1);
   const bulbs = SIGNALS.map((c, k) => ({

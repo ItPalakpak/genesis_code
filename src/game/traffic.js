@@ -530,6 +530,13 @@ function turnLane(traffic, lane, turn) {
   return lane.tile === (turn === 'right' ? kerb : centre);
 }
 
+// Whether o has a light ahead that isn't green.
+function atRed(traffic, o) {
+  const lane = traffic.lanes[o.lane];
+  const next = nextJunction(lane, o.p + o.len / 2);
+  return Boolean(next) && signalAt(next.j.offset, traffic.t ?? 0)[lane.axis] !== 'green';
+}
+
 // A left turn crosses every oncoming lane of the road (two on a main road), so it waits for traffic on any of them.
 function oncomingNear(traffic, lane, at) {
   const near = (other) =>
@@ -539,7 +546,10 @@ function oncomingNear(traffic, lane, at) {
     .map((o) => ({ o, d: travel(traffic.lanes[o.lane], coordOf(lane, at)) - o.p }))
     .filter(({ o, d }) => d > -(1 + o.len / 2));
   // someone standing to turn left themself is no danger, nor is anyone behind them: they can't get past
-  const waits = coming.filter(({ o }) => o.plan?.turn === 'left' && o.v < STOPPED).map(({ o }) => o);
+  // …and nobody comes from behind a red light: whoever stands in the box clears it then
+  const waits = coming
+    .filter(({ o }) => o.v < STOPPED && (o.plan?.turn === 'left' || atRed(traffic, o)))
+    .map(({ o }) => o);
   return coming.some(({ o, d }) => d < YIELD && !waits.some((w) => w.lane === o.lane && w.p >= o.p));
 }
 
@@ -575,6 +585,22 @@ function facingLeft(traffic, v, j) {
     return (
       o.id < v.id && o.v > STOPPED && d >= 0 && d < DECIDE && travel(lane, coordOf(other, o.plan.at)) < j.end
     );
+  });
+}
+
+// Whether someone from the lane beside v's is ahead of it in turning onto the lane of a ramp whose foot is in the
+// junction's box. Nobody lands past the foot, so of two side by side neither would find room: they go one at a time.
+function rampTurnTaken(traffic, v) {
+  if (!v.plan || v.plan.turn === 'straight') return false;
+  const { upAt } = traffic.lanes[v.plan.to];
+  if (upAt === undefined || !inJunction(traffic.lanes[v.plan.to], upAt)) return false;
+  const lane = traffic.lanes[v.lane];
+  return traffic.vehicles.some((o) => {
+    if (o === v || !onRoad(o) || o.lane === v.lane || o.plan?.to !== v.plan.to) return false;
+    const other = traffic.lanes[o.lane];
+    if (other.axis !== lane.axis || other.dir !== lane.dir) return false;
+    const d = o.plan.j.start - (o.p + o.len / 2);
+    return d < 0 || (o.id < v.id && o.v > STOPPED && d < DECIDE);
   });
 }
 const ROAD_REACH = 5; // lanes of one road lie this close across; roads are far further apart
@@ -799,7 +825,8 @@ function room(traffic, v, t, people) {
       (light === 'amber' && canStop) ||
       boxBlocked ||
       crossingInBox(traffic, v, j) ||
-      facingLeft(traffic, v, j)
+      facingLeft(traffic, v, j) ||
+      rampTurnTaken(traffic, v)
     )
       limit = Math.min(limit, d - STOP_LINE);
   }
@@ -915,7 +942,6 @@ function turnNow(traffic, v, people, onward = 0) {
   if (plan.turn === 'left' && oncomingNear(traffic, traffic.lanes[v.lane], plan.at)) return null;
   if (peopleAlong(traffic.lanes[plan.to], plan.entry - v.len, plan.entry + CROSSING_REACH, people))
     return null;
-  if (plan.turn === 'right' && someoneOffKerb(traffic, v, people)) return null;
   return turnSpot(traffic, v, plan, onward);
 }
 
@@ -925,11 +951,16 @@ function advance(traffic, v, moved, people = []) {
   if (plan && plan.turn !== 'straight') {
     const toTurn = plan.at - v.p;
     // steers into it (curveSpot) while it can turn; held up, it waits straight in its lane
-    plan.begun = toTurn >= 0 && toTurn <= turnRadius(v) && turnNow(traffic, v, people) !== null;
+    // (nor does it cut a corner where someone stands off the kerb: it turns sharp then, out in the road)
+    plan.begun =
+      toTurn >= 0 &&
+      toTurn <= turnRadius(v) &&
+      !(plan.turn === 'right' && someoneOffKerb(traffic, v, people)) &&
+      turnNow(traffic, v, people) !== null;
     if (toTurn >= 0 && toTurn <= moved + 1e-6) {
       const p = turnNow(traffic, v, people, Math.max(0, moved - toTurn));
       if (p !== null) {
-        const turned = { lane: plan.to, entry: plan.entry, dir: headingOf(lane) };
+        const turned = plan.begun ? { lane: plan.to, entry: plan.entry, dir: headingOf(lane) } : null;
         Object.assign(v, { lane: plan.to, p, plan: null, turned });
         return;
       }
@@ -1119,6 +1150,7 @@ export function landFromRamp(traffic, foot, type, speed = 0, from = null) {
     turned: null,
   });
   if (foot.j) v.plan = rampPlan(traffic, v, foot.j);
+  v.drawn = curveSpot(traffic, { ...v, plan: null }); // where it came down: it steers into its turn from there
   return v;
 }
 
@@ -1142,6 +1174,14 @@ function rampPlan(traffic, v, j) {
 // short of the foot) or null when nobody is there.
 const TAKE_UP_FROM = 1.2; // tiles before the foot: a driver braking for it there still goes at about 30 km/h
 export function takeFromGround(traffic, link) {
+  const v = nextUp(traffic, link);
+  if (!v) return null;
+  const behind = Math.max(0, rampFoot(traffic, link).p - v.p);
+  v.off = true;
+  return { type: v.type, colour: v.colour, v: v.v, behind };
+}
+// The vehicle at the foot of an ascending ramp that is next to go up it, or null.
+export function nextUp(traffic, link) {
   const foot = rampFoot(traffic, link);
   if (!foot) return null;
   const v = traffic.vehicles.find(
@@ -1152,10 +1192,7 @@ export function takeFromGround(traffic, link) {
       foot.p - o.p <= TAKE_UP_FROM &&
       o.type !== 'bicycle',
   );
-  if (!v) return null;
-  const out = { type: v.type, colour: v.colour, v: v.v, behind: Math.max(0, foot.p - v.p) };
-  v.off = true;
-  return out;
+  return v ?? null;
 }
 
 // Runs the traffic from time t for dt seconds. `people` are characters on the map ({ x, y } tile centres).
@@ -1341,7 +1378,9 @@ export function vehicleBoxes(traffic) {
       const [dx, dy] = s.dir;
       const [hx, hy] = dx !== 0 ? [(len + ahead) / 2, width / 2] : [width / 2, (len + ahead) / 2];
       const box = { x: s.x + (dx * ahead) / 2, y: s.y + (dy * ahead) / 2, hx, hy };
-      return v.drawn ? around(box, drawnSpot(traffic, v), len, width) : box;
+      const drawn = drawnSpot(traffic, v);
+      const isNear = Math.hypot(drawn.x - s.x, drawn.y - s.y) < JUMP; // else nobody draws it now (easeDrawn)
+      return isNear ? around(box, drawn, len, width) : box;
     });
 }
 

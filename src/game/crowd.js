@@ -287,7 +287,7 @@ const cellAt = (crowd, x, y) => {
 // airport's or port's private ground (game/airports.js, game/ports.js).
 function walkable(crowd, { x, y }) {
   const cell = cellAt(crowd, x, y);
-  if (!cell || cell.n === NAMES.water || cell.private || isRoad(cell)) return false;
+  if (!cell || cell.n === NAMES.water || cell.private || cell.rampArm || isRoad(cell)) return false;
   return !crowd.blocked.has(Math.floor(y) * W + Math.floor(x)) && !bumps(crowd, { x, y });
 }
 // Whether someone at a spot is in a pole, a bench or a wall.
@@ -353,7 +353,8 @@ function segment(crowd, p) {
     const pos = p.pos + ((to - p.pos) * k) / samples;
     const cell = cellAt(crowd, along(pos).x, along(pos).y);
     if (!cell) return road ? null : 'out'; // nobody walks off the map across a road with no crossing
-    if (cell.n === NAMES.water || cell.private) return null; // no way through water or private premises
+    // no way through water or private premises, nor over the end of a highway's ramp
+    if (cell.n === NAMES.water || cell.private || cell.rampArm) return null;
     if (crowd.blocked.has(Math.floor(along(pos).y) * W + Math.floor(along(pos).x))) return null;
     if (isShut(crowd, p, pos)) return null;
     if (isRoad(cell)) {
