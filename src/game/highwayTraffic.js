@@ -76,7 +76,10 @@ function plan(v) {
   v.plan = ahead.length && leaves ? ahead[Math.floor(v.r() * ahead.length)] : null;
 }
 
-function put(v, path, s) {
+// Puts v on `path` at s. Coming from another path, which led on into this one at `entry`, its rear axle is still there for
+// a while: `v.tail` (highwaySpot), `shift` tiles away when that path is another street's.
+function put(v, path, s, entry = null, shift = [0, 0]) {
+  v.tail = entry === null ? null : { path: v.path, s: v.s, entry, shift };
   Object.assign(v, { path, s, off: false });
   v.plan = null;
   const open = path.next.filter((p) => leadsFrom(p));
@@ -85,11 +88,12 @@ function put(v, path, s) {
   if (path.kind === 'main') plan(v);
 }
 
-// v drives on onto `path` at s; when another street runs that ramp, it waits a moment for stepHighways to pass it on.
-function driveOn(v, path, s) {
-  if (!path.canon) return put(v, path, s);
+// v drives on onto `path`, `over` tiles past the point `at` where its own leads into it; when another street runs that
+// ramp, it waits a moment for stepHighways to pass it on.
+function driveOn(v, path, at, over) {
+  if (!path.canon) return put(v, path, at + over, at);
   v.atSeam = true;
-  v.seamTo = { ...path.canon, s };
+  v.seamTo = { ...path.canon, s: at + over };
 }
 
 export function makeHighwayTraffic(hw, seed) {
@@ -139,11 +143,22 @@ function lanesUnder(tr, body) {
     const across = corners.map(([x, y]) => (y - a.y) * ux - (x - a.x) * uy);
     if (Math.min(...across) >= LANE_HALF || Math.max(...across) <= -LANE_HALF) continue;
     const [s0, s1] = [Math.min(...along), Math.max(...along)];
-    if (s1 < -1 || s0 > lane.length + 1) continue;
+    if (s1 < 0 || s0 > lane.length) continue;
     out.push({ tr, lane, s: (s0 + s1) / 2, len: s1 - s0 });
   }
   return out;
 }
+
+// The front half of a body: where a turning vehicle goes. Its tail may still stick out a little over the lane it leaves.
+const frontOf = (b) => ({
+  ...b,
+  x: b.x + (Math.cos(b.yaw) * b.hl) / 2,
+  y: b.y + (Math.sin(b.yaw) * b.hl) / 2,
+  hl: b.hl / 2,
+});
+
+// Whether v is on a ramp, or already turning onto one: its front axle is past its lane's end.
+const isTurning = (v) => v.path?.kind === 'ramp' || Boolean(v.branch && v.path.length - v.s < v.len * AXLE);
 
 // The same over every street's highway in the network: a ramp near a street's edge reaches the next one's lanes.
 const lanesUnderAll = (tr, body) => (tr.network ?? [tr]).flatMap((t) => lanesUnder(t, body));
@@ -154,8 +169,9 @@ function shadows(tr) {
   const out = new Map();
   for (const body of tr.bodies) {
     const { v } = body;
-    if (body.ground || v.path.kind !== 'ramp') continue;
+    if (body.ground || !isTurning(v)) continue;
     for (const { lane, s, len } of lanesUnder(tr, body)) {
+      if (lane === v.path) continue;
       if (!out.has(lane)) out.set(lane, []);
       out.get(lane).push({ v, s, len });
     }
@@ -170,16 +186,35 @@ const on = (tr, path) =>
     .map((o) => ({ v: o, s: o.s, len: o.len }))
     .concat(tr.shadows?.get(path) ?? []);
 
+// Whether v, coming from another street's piece of the lane, has room at s: from those on it and those merging over it.
+const roomOn = (tr, path, s, v) =>
+  on(tr, path).every((o) => o.v === v || Math.abs(o.s - s) >= (v.len + o.len) / 2 + GAP);
+
 // Whether a ramp vehicle may reach over `lane` at s (covering len): nobody there, and nobody coming up behind who
 // would reach it within MERGE_LOOK.
 function gapAt(tr, v, lane, at, len) {
-  return on(tr, lane).every(({ v: o, s, len: olen }) => {
-    if (o === v) return true;
-    const need = (len + olen) / 2 + GAP;
-    return s >= at ? s - at >= need : at - s >= need + o.v * MERGE_LOOK;
-  });
+  // also those about to drive on into the lane, but for anyone behind v on v's own: they keep their distance to it
+  const behind = (lane.feeds ?? [])
+    .filter((f) => f.path !== v.path)
+    .flatMap((f) => on(f.tr, f.path).map((o) => ({ ...o, s: f.at - f.path.length + o.s })));
+  return on(tr, lane)
+    .concat(behind)
+    .every(({ v: o, s, len: olen }) => {
+      if (o === v) return true;
+      // of two ramps joining side by side the one with the lower id goes first (as in swingsInto), or both would wait
+      const beside = Math.abs(s - at) < (len + olen) / 2;
+      if (beside && isTurning(o) && isTurning(v) && o.id > v.id) return true;
+      const need = (len + olen) / 2 + GAP;
+      return s >= at ? s - at >= need : at - s >= need + o.v * MERGE_LOOK;
+    });
 }
 const MERGE_LOOK = 1; // seconds of a lane vehicle's travel a merging driver leaves free behind them
+
+// Whether o, on a ramp and `ahead` tiles further on over v's lane, is really beside v and not ahead of it. Waiting for
+// the one beside you to go first is for good when they wait for you too, as two leaving one deck side by side do:
+// swingsInto keeps their bodies apart instead.
+const isBeside = (v, o, ahead, len, own = v.len) =>
+  o.path !== v.path && isTurning(o) && ahead < (own + len) / 2;
 
 // How far v may move before it must have stopped: the vehicle ahead (on its path, or over it from a ramp), a
 // ramp's end with no room further on, those ahead on any lane a ramp vehicle reaches over, and anyone else's body
@@ -187,7 +222,8 @@ const MERGE_LOOK = 1; // seconds of a lane vehicle's travel a merging driver lea
 function room(tr, v) {
   let limit = Infinity;
   for (const { v: o, s, len } of on(tr, v.path))
-    if (o !== v && s > v.s) limit = Math.min(limit, s - v.s - (v.len + len) / 2 - GAP);
+    if (o !== v && s > v.s && !isBeside(v, o, s - v.s, len))
+      limit = Math.min(limit, s - v.s - (v.len + len) / 2 - GAP);
   const { merge } = v.path;
   const blocked =
     (v.branch && !fitsOn(tr, v.branch, 0, v.len, v)) ||
@@ -195,9 +231,10 @@ function room(tr, v) {
   if ((v.path.kind === 'ramp' || v.branch) && blocked) limit = Math.min(limit, v.path.length - v.s);
   const me = v.path.kind === 'ramp' && tr.bodies?.find((b) => b.v === v);
   if (me)
-    for (const over of lanesUnderAll(tr, me))
+    for (const over of lanesUnderAll(tr, frontOf(me)))
       for (const { v: o, s, len } of on(over.tr, over.lane))
-        if (o !== v && s > over.s) limit = Math.min(limit, s - over.s - (over.len + len) / 2 - GAP);
+        if (o !== v && s > over.s && !isBeside(v, o, s - over.s, len, over.len))
+          limit = Math.min(limit, s - over.s - (over.len + len) / 2 - GAP);
   const info = v.path.ground && tr.ground && footOf(tr, tr.ground, v.path);
   if (info && !v.joining && (info.mode === 'box' || info.mode === 'merge')) {
     const hold = holdOf(v.path, info, v);
@@ -396,7 +433,7 @@ function bodiesOf(trs) {
 }
 
 // Whether two bodies (bodiesOf) touch, with `pad` tiles to spare: separating axes of two rectangles.
-function touch(a, b, pad = 0.05) {
+function touch(a, b, pad = a.v?.path?.bend && b.v?.path?.bend ? 0 : 0.05) {
   if (a.h1 <= b.h0 || b.h1 <= a.h0) return false;
   for (const yaw of [a.yaw, a.yaw + Math.PI / 2, b.yaw, b.yaw + Math.PI / 2]) {
     const [ux, uy] = [Math.cos(yaw), Math.sin(yaw)];
@@ -412,7 +449,8 @@ function touch(a, b, pad = 0.05) {
 function rampClear(tr, v, ramp, s) {
   const me = tr.bodies?.find((b) => b.v === v);
   if (!me) return true;
-  const p = highwaySpot({ path: ramp, s });
+  const tail = { path: v.path, s: v.s - s, entry: 0, shift: [0, 0] };
+  const p = highwaySpot({ path: ramp, s, len: v.len, tail });
   const [ox, oy] = v.offset ?? [0, 0];
   const body = { ...me, x: p.x + ox, y: p.y + oy, h0: p.h, h1: p.h + (me.h1 - me.h0), yaw: p.yaw };
   return lanesUnderAll(tr, body).every((o) => o.lane === v.path || gapAt(o.tr, v, o.lane, o.s, o.len));
@@ -420,39 +458,36 @@ function rampClear(tr, v, ramp, s) {
 
 // A ramp vehicle angles across lanes as it leaves or joins them, so its corners can swing into a vehicle beside it.
 // It only moves on if that touches nobody it doesn't touch already, and it only reaches over a lane it was not over
-// yet when there is a gap there (gapAt). Main-lane drivers keep going (they only look ahead, clearAhead, and keep
-// their gap to ramp vehicles over their lane); between two ramp vehicles the later one (higher id) gives way, so
+// yet when there is a gap there (gapAt; a curve that only carries lanes on round a bend crosses none). Main-lane drivers
+// keep going past someone beside them unless they would touch; between two ramp vehicles the later one (higher id) gives way, so
 // nobody waits in a circle.
 function swingsInto(tr, v, moved) {
+  const onMain = !isTurning(v);
+  if (onMain && !tr.shadows?.get(v.path)?.some((o) => isBeside(v, o.v, o.s - v.s, o.len))) return false;
   const bodies = tr.bodies;
-  if (v.path.kind === 'main' || !bodies) return false;
-  const me = bodies.find((b) => b.v === v);
+  const me = bodies?.find((b) => b.v === v);
   if (!me) return false;
-  const p = highwaySpot({ path: v.path, s: v.s + moved });
+  const p = spotFurther(v, moved);
   const [ox, oy] = v.offset ?? [0, 0];
   const next = { ...me, x: p.x + ox, y: p.y + oy, h0: p.h, h1: p.h + (me.h1 - me.h0), yaw: p.yaw };
-  // the front half only: a turning vehicle's rear follows inside the turn, it doesn't swing out into the next lane
-  // (the drawn body turns about its centre, so its rear corner seems to)
-  const front = (b) => ({
-    ...b,
-    x: b.x + (Math.cos(b.yaw) * b.hl) / 2,
-    y: b.y + (Math.sin(b.yaw) * b.hl) / 2,
-    hl: b.hl / 2,
-  });
   const before = new Set(lanesUnderAll(tr, me).map((o) => o.lane));
-  const newLane = lanesUnderAll(tr, front(next)).some(
-    (o) => !before.has(o.lane) && o.lane !== v.path && !gapAt(o.tr, v, o.lane, o.s, o.len),
-  );
+  const newLane =
+    !onMain &&
+    !v.path.bend &&
+    !v.branch?.bend &&
+    lanesUnderAll(tr, frontOf(next)).some(
+      (o) => !before.has(o.lane) && o.lane !== v.path && !gapAt(o.tr, v, o.lane, o.s, o.len),
+    );
   return (
     newLane ||
     bodies.some(
       (b) =>
         b !== me &&
         b.v.path !== v.path &&
-        (b.ground || b.v.path.kind === 'main' || b.v.id < v.id) &&
+        (onMain ? !b.ground && isTurning(b.v) : b.ground || !isTurning(b.v) || b.v.id < v.id) &&
         Math.abs(b.x - me.x) < 6 &&
         Math.abs(b.y - me.y) < 6 &&
-        touch(next, b) &&
+        touch(next, b, onMain ? 0 : undefined) &&
         !touch(me, b),
     )
   );
@@ -481,7 +516,33 @@ function clearAhead(v, bodies) {
     if (near < me.hl) continue; // behind, or already touching
     best = Math.min(best, near - me.hl - GAP);
   }
-  return best;
+  // in a bend straight ahead is the oncoming lane: there it counts who is on v's own way
+  const turning = v.path.kind === 'ramp' || (v.branch && v.path.length - v.s < BEND_LOOK);
+  return best < BEND_LOOK && turning ? clearRound(v, me, bodies) : best;
+}
+
+// Where v will be `far` tiles further on along its way.
+function spotFurther(v, far) {
+  const over = v.s + far - v.path.length;
+  if (over <= 0 || !v.branch) return highwaySpot({ ...v, s: v.s + far });
+  const tail = { path: v.path, s: v.path.length, entry: 0, shift: [0, 0] };
+  return highwaySpot({ path: v.branch, s: over, len: v.len, tail });
+}
+
+// clearAhead along v's own path: how far it can go before its body would touch someone's.
+const BEND_LOOK = 3; // tiles: more than a vehicle at ramp speed needs to stop
+const LOOK_STEP = 0.25;
+function clearRound(v, me, bodies) {
+  const [ox, oy] = v.offset ?? [0, 0];
+  const near = bodies.filter(
+    (b) => b.v.path !== v.path && Math.abs(b.x - me.x) < 8 && Math.abs(b.y - me.y) < 8 && !touch(me, b),
+  );
+  for (let far = LOOK_STEP; far <= BEND_LOOK; far += LOOK_STEP) {
+    const p = spotFurther(v, far);
+    const there = { ...me, x: p.x + ox, y: p.y + oy, h0: p.h, h1: p.h + (me.h1 - me.h0), yaw: p.yaw };
+    if (near.some((b) => touch(there, b, 0))) return far - LOOK_STEP;
+  }
+  return Infinity;
 }
 
 // Top speed here: the road's limit, eased down ahead of a planned ramp so the driver takes it at ramp speed.
@@ -506,7 +567,7 @@ function advance(tr, v, moved, ground) {
     }
     const over = v.s - v.plan.at;
     v.s = v.plan.at;
-    driveOn(v, v.plan.ramp, over);
+    driveOn(v, v.plan.ramp, 0, over);
     return;
   }
   if (v.s < v.path.length) return;
@@ -514,10 +575,10 @@ function advance(tr, v, moved, ground) {
   const { merge, kind } = v.path;
   if (v.branch && fitsOn(tr, v.branch, 0, v.len, v)) {
     v.s = v.path.length;
-    driveOn(v, v.branch, over);
+    driveOn(v, v.branch, 0, over);
   } else if (merge && fitsOn(tr, merge.lane, merge.at, v.len, v)) {
     v.s = v.path.length;
-    driveOn(v, merge.lane, merge.at + over);
+    driveOn(v, merge.lane, merge.at, over);
   } else if (v.path.ground) {
     // the foot: onto the road below, where it goes on as a driver on that lane does; else wait at the ramp's end
     const info = ground && footOf(tr, ground, v.path);
@@ -567,7 +628,7 @@ function comeBack(tr, v, step) {
     )
   )
     return;
-  const start = highwaySpot({ path: lane, s });
+  const start = highwaySpot({ path: lane, s, len: v.len });
   const [ox, oy] = tr.offset ?? [0, 0];
   const near = (b) => Math.hypot(b.x - start.x - ox, b.y - start.y - oy) < v.len / 2 + b.hl + GAP;
   if ((tr.bodies ?? []).some((b) => b.v !== v && Math.abs(b.h0 - start.h) < 1.2 && near(b))) return;
@@ -608,8 +669,40 @@ export function stepHighway(tr, dt, ground = null, network = [tr]) {
 
 // Where v is: map tiles, deck height, heading and slope (game/highways.js pathPoint). A vehicle driving in at a
 // lane's start or waiting at its end stands partly past it, on the line of the lane's end segment.
+// Both axles keep to the path, as a real vehicle's do: turned about its middle instead, a bus leaving a lane would swing
+// its tail into the lane beside it, and in a bend its nose, and wait for the driver there, who waits for it.
+const AXLE = 0.36; // of its length each axle is from a vehicle's middle
 export function highwaySpot(v) {
-  const { path, s } = v;
+  const reach = (v.len ?? 0) * AXLE;
+  const front = frontAxle(v, v.s + reach);
+  const rear = rearAxle(v, v.s - reach);
+  const run = Math.hypot(front.x - rear.x, front.y - rear.y);
+  if (run < 0.01) return front;
+  return {
+    x: (rear.x + front.x) / 2,
+    y: (rear.y + front.y) / 2,
+    h: (rear.h + front.h) / 2,
+    yaw: Math.atan2(front.y - rear.y, front.x - rear.x),
+    pitch: Math.atan2(front.h - rear.h, run),
+  };
+}
+
+// Past its path's end the front axle is already on the way v takes from there; before the point v came in at, the rear
+// one is still on the path it came by.
+function frontAxle({ path, branch }, s) {
+  const past = s - path.length;
+  if (past > 0 && branch) return placeOn(branch, past);
+  if (past > 0 && path.merge) return placeOn(path.merge.lane, path.merge.at + past);
+  return placeOn(path, s);
+}
+function rearAxle({ path, tail }, s) {
+  if (!tail || s >= tail.entry) return placeOn(path, s);
+  const p = placeOn(tail.path, tail.s + s - tail.entry);
+  return { ...p, x: p.x + tail.shift[0], y: p.y + tail.shift[1] };
+}
+
+// The point `s` along a path, or on the line of its end segment past either end.
+function placeOn(path, s) {
   if (s >= 0 && s <= path.length) return pathPoint(path, s);
   const end = s < 0 ? 0 : path.length;
   const p = pathPoint(path, end);
@@ -739,6 +832,7 @@ function joinDeadEnds(sims, at) {
       if (under) {
         path.onto = { tr: under.sim.tr, lane: under.lane, at: under.along };
         under.sim.tr.fed.add(under.lane);
+        under.lane.feeds.push({ tr: sim.tr, path, at: under.along });
       }
     }
 }
@@ -750,7 +844,13 @@ export function linkHighways(sims) {
     sim.tr.fed = new Set();
     sim.tr.offset = [sim.dx * W, sim.dy * H];
     for (const v of sim.tr.vehicles) v.offset = [sim.dx * W, sim.dy * H];
+    for (const lane of sim.tr.hw.lanes) lane.feeds = []; // the paths that run on into it: { tr, path, at }
   }
+  // each street's cars were placed without knowing the next one's: at a seam two may stand in one spot
+  const placed = bodiesOf(sims.map((sim) => sim.tr));
+  placed.forEach((b, i) => {
+    if (placed.some((o, j) => j < i && !o.v.off && touch(b, o))) b.v.off = true;
+  });
   // a lane is fed when the street it comes from has the lane that leads into it
   for (const sim of sims)
     for (const lane of sim.tr.hw.lanes) {
@@ -758,7 +858,10 @@ export function linkHighways(sims) {
       if (!out) continue;
       const next = at.get(sim.dx + out[0] + ',' + (sim.dy + out[1]));
       const into = next && laneAcross(next.tr, lane, out, ends(lane)[1]);
-      if (into) next.tr.fed.add(into.lane);
+      if (into) {
+        next.tr.fed.add(into.lane);
+        into.lane.feeds.push({ tr: sim.tr, path: lane, at: into.s });
+      }
     }
   const ramps = ownRamps(sims);
   joinDeadEnds(sims, at);
@@ -812,7 +915,7 @@ function hand(from, to, v, path, s) {
   from.tr.vehicles.splice(from.tr.vehicles.indexOf(v), 1);
   to.tr.vehicles.push(v);
   Object.assign(v, { atSeam: false, seamTo: null, offset: [to.dx * W, to.dy * H] });
-  put(v, path, s);
+  put(v, path, s, s, [(from.dx - to.dx) * W, (from.dy - to.dy) * H]);
 }
 
 // Runs every street's highway for dt seconds (`ground`: the road traffic of the street and those round it, where
@@ -832,7 +935,7 @@ export function stepHighways(net, dt, ground = null) {
       if (v.seamTo) {
         const { tr, path, s } = v.seamTo;
         const to = net.sims.find((o) => o.tr === tr);
-        if (fits(tr, path, s, v.len, null)) hand(sim, to, v, path, s);
+        if (roomOn(tr, path, s, v)) hand(sim, to, v, path, s);
         continue; // no room there yet: it waits where it is
       }
       const out = exitOf(v.path);
@@ -842,7 +945,7 @@ export function stepHighways(net, dt, ground = null) {
         Object.assign(v, { atSeam: false, off: true }); // the network's edge: gone into the haze
         continue;
       }
-      if (!fits(next.tr, into.lane, into.s, v.len, null)) continue; // the next street's lane is full: wait at the seam
+      if (!roomOn(next.tr, into.lane, into.s, v)) continue; // the next street's lane is full: wait at the seam
       hand(sim, next, v, into.lane, into.s);
     }
 }

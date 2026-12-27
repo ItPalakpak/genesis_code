@@ -535,6 +535,32 @@ describe('traffic jams', () => {
     },
     30000,
   );
+
+  // coastal T-junctions and corners that locked up within seconds: a bus's tail swung into the lane beside it, where
+  // the driver waited for the bus and the bus for that driver
+  it.each([
+    ['T-junction', 0, 25],
+    ['T-junction', 12, 25],
+    ['corner', 0, 13],
+    ['corner', 0, 24],
+  ])(
+    'never lock up on the highway at a coastal %s (street %i,%i)',
+    (_, x, y) => {
+      const street = streetAt(x, y);
+      const net = networkOf(street);
+      const moved = new Map();
+      for (let t = 0; t < 100; t += 0.1) {
+        stepTraffic(street.traffic, t, 0.1);
+        stepHighways(net, 0.1, street.traffic);
+        for (const sim of net.sims)
+          for (const v of sim.tr.vehicles) if (v.off || v.v > 0.01 || !moved.has(v)) moved.set(v, t);
+      }
+      const cars = net.sims.flatMap((sim) => sim.tr.vehicles);
+      expect(cars.length).toBeGreaterThan(20);
+      expect(Math.max(...cars.map((v) => 100 - moved.get(v)))).toBeLessThan(70);
+    },
+    30000,
+  );
 });
 
 describe('busyTiles', () => {

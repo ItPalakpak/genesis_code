@@ -318,6 +318,7 @@ const COASTAL_REACH = 15;
 const NODE_REACH = 56;
 // A coastal T's left turns: their flyovers pass this far over the deck below (the second over the first), turning on
 // this radius. The stem reach leaves room for the higher one to come down at 20° after it clears the parkway.
+const BEND_R = 12.5; // a highway's corner at the coast: wide enough for two buses to pass each other in it
 const T_FLY = 1.65;
 const T_TURN = 3.2;
 const T_STEM = 4.7 + rampRun(2 * T_FLY);
@@ -968,17 +969,17 @@ export function planetCoastalNetwork(base, civ, isOcean) {
     if (connRight && connLeft) {
       if (availInland >= T_STEM + 1) {
         T.mode = 'T';
-        T.R_R = Math.min(5.0, Math.max(3.5, availInland - 4.5));
+        T.R_R = Math.min(8, Math.max(3.5, availInland - 4.5));
         T.L_stem = T_STEM; // room for the left turns' flyover ramps at 20°
       } else {
         T.mode = 'compactT';
-        T.R = Math.min(4.0, Math.max(3.0, Math.max(3.0, availInland - 2.0)));
+        T.R = Math.min(8, Math.max(3, availInland - 2));
         T.L_stem = T.R + 1.5;
       }
     } else if (connRight || connLeft) {
       T.mode = 'corner';
       T.turnSign = connRight ? 1 : -1;
-      T.R_mid = Math.min(5.0, Math.max(4.0, Math.max(4.0, availInland - 1.5)));
+      T.R_mid = Math.min(BEND_R, Math.max(4, availInland - 1.5));
       T.L_stem = T.R_mid;
     } else {
       // Either curves 90° at elevated height onto the coastal cross-road and descends at 20° as a straight 4-lane
@@ -2188,6 +2189,7 @@ export function streetHighways(g, seed, civ) {
       const ramp = makePath(`${tagPrefix}:${spec.suffix}`, 'ramp', spec.pts, {
         dir: spec.dir,
         part: spec.part,
+        bend: T.mode === 'corner', // the highway's own lanes going round a corner: they cross no other lane
         coastalNode: node,
         ...(spec.isDownGround ? { ground: groundLinkFor(spec.pts.at(-1), spec.dir) } : {}),
         ...(spec.isUpGround ? { fromGround: groundLinkFor(spec.pts[0], spec.startDir ?? spec.dir) } : {}),
