@@ -7,20 +7,21 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
-- [ ] Realistic buildings, then life on natural streets (plan approved 2026-12-27): two parts
+- [x] Realistic buildings, then life on natural streets (plan approved 2026-12-27): two parts
   - [x] Part A, buildings (ADR 0021): 4 steps
     - [x] 1. Rules (`game/engineering.js`) and a test of every type on every lot size
     - [x] 2. Towers and masts: height by width, corner columns, belts, setbacks
     - [x] 3. Houses, halls, landmarks and the Type II+ kinds
     - [x] 4. Foundations in the Underground view, clear of the subway
     - [ ] Rex to check in a normal browser window: the new skyline, both art styles, `U`
-  - [ ] Part B, natural streets (civ null only; branch `feat/g-code-wilds`, from `feat/g-code-architecture`): 5 steps
+  - [x] Part B, natural streets (ADR 0022; civ null only; branch `feat/g-code-wilds`, from `feat/g-code-architecture`): 5 steps
     - [x] 5. Camps on ~1 in 3 streets (`game/wilds.js`): 2-4 tents, a campfire that glows at night, log seats, crates; beside a trail, on level ground
-    - [x] 6. Ruins on ~1 in 5: broken walls, columns, an arch or a stone circle in the biome's stone, standing by the rules of engineering.js (`standing()`); people walk round (show Rex screenshots)
+    - [x] 6. Ruins on ~1 in 4: broken walls, columns, an arch or a stone circle in the biome's stone, standing by the rules of engineering.js (`standing()`); people walk round (show Rex screenshots)
     - [x] Added by Rex: no plant grows into a building, monorail, highway, lamp or ruin (`game/treeRoom.js`): 485 cases on 14 real streets → 0
     - [x] 7. Ground animals (`game/wildlife.js`, like crowd.js): 1-3 small herds by biome; graze, wander, run from people; scenery, not saved, own street only
     - [x] 8. Birds, and animals on the minimap (show Rex screenshots)
-    - [ ] 9. Search entries, speed check, notes, decision record. Saves are v30 since step 6
+    - [x] 9. Search entries, speed check, notes, decision record. Saves are v31
+    - [ ] Rex to check in a normal browser window: frame rate, the herds and birds, night at a camp
 - [x] Smooth planet (2026-12-27, ADR 0018): 5 steps
   - [x] 1. Smooth land and sea (`game/globeTerrain.js`, `ui/three/smoothPlanet.js`), Planet style switch in the Theme panel
   - [x] 2. Anime shading: three light bands, rim light, outline (show Rex screenshots before step 3)
@@ -60,14 +61,14 @@ project: "[[g_code]]"
 ## Feature order (ranked 2026-12-26: visible payoff against cost and risk)
 1. Night lights: done 2026-12-26
 2. Time keys: done 2026-12-26
-3. Natural streets: camps, ruins, wildlife (Backlog)
+3. Natural streets: done 2026-12-27
 4. Civilization level tied to factions and the story (Backlog)
 5. Build mode → roads → zones → lots → growth → budget (Ideas): biggest; needs a plan and player edits in the save first
 
 ## Backlog
 - [ ] Night, next: vehicle headlights, light pools under street lamps, lit windows on the far low-detail streets
 - [ ] Tie civilization level to factions, tiers and the story (today it is scenery and a label)
-- [ ] Natural streets: camps, ruins or wildlife instead of only trails
+- [ ] Natural streets, next: light on the ground round a campfire; herds and birds on the neighbouring streets too
 - [ ] At full zoom-out the low-detail ring comes into the foreground; consider full detail for ring 2 or a closer zoom limit
 - [ ] Territory in the 3D views (today 2D only)
 - [ ] Optional AI narrator (N4): Claude via a local proxy, authored prose as fallback — decide later

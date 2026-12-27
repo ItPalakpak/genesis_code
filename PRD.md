@@ -29,7 +29,8 @@ Rex, for fun and exploration. No outside users, no deadline.
    block cities, and floating islands hang over them. A street follows its planet and the tile it sits on (an ocean tile is
    a sea street), and its building tiles hold varied structures (28 types). 3D characters are block figures that face
    where they walk. Streets are seamless windows onto one planet-wide layout, and the 3D street shows the real
-   neighbouring streets round it out to the horizon. Realms carry a civilization on the Kardashev scale (or none: natural),
+   neighbouring streets round it out to the horizon. Since 2026-12-27 its buildings keep to realistic proportions and have foundations, and
+   streets with no civilization have camps, ruins, herds and birds. Realms carry a civilization on the Kardashev scale (or none: natural),
    explained in the Realm tab and shown in the world (megacities and bases, orbital rings, Dyson spheres, star-gates…);
    above the street characters are map pins, since a person is too small to see at true scale.
 3. **Add your own characters (new):** place a custom character in a chosen area, planet, universe or any other layer, with name, tier, stats, faction.
