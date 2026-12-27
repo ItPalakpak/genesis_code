@@ -13,7 +13,16 @@ project: "[[g_code]]"
   - [x] 3. Nature: puffy trees, round clouds, smooth floating islands (`ui/three/smoothNature.js`)
   - [x] 4. Built things: clean toon colours, straight edges kept (`ui/three/smoothBuilt.js`)
   - [x] 5. Speed measured and fixed (edge smoothing on planets only, lighter mesh), notes, decision record
-- [ ] Smooth street view: needs its own plan (street ground and plants, then characters, then buildings), in a new session
+- [ ] Smooth street view (plan approved 2026-12-27): 9 steps
+  - [x] 1. Ground, shores, water, Art style switch, cheap edge smoothing, the 7 finished tree kinds (show Rex screenshots before step 2)
+  - [ ] 2. The other 10 tree kinds, bushes, flowers, grasses, reeds
+  - [ ] 3. Giant trees, crops, lamps, benches, fountains
+  - [ ] 4. Outer streets, far land, horizon mountains, sky islands in the same colours and light
+  - [ ] 5. Characters: rounded bodies, simple anime faces, hair, boats; passers-by and neighbours' people too
+  - [ ] 6. Merged buildings with clean window strips, lit at night
+  - [ ] 7. Roads, bridges, stations, ports, airports
+  - [ ] 8. Cars, trains, planes, ships, cable cars
+  - [ ] 9. Final speed check, notes, decision record
 - [x] Mountain roads, phase 2: highways detour round the foot (2026-12-27)
 - [x] Mountain roads, phase 3: cable cars with stations, towers and cabins (2026-12-27)
 - [ ] Idea: let the hero ride a cable car (get on at a station, off at the next)

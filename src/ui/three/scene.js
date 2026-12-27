@@ -16,7 +16,7 @@ import { fineEdges } from './fineEdges.js';
 import { setWindowLight } from './windows.js';
 import { undergroundShown } from '../underground.js';
 import { takeSightRequest, showSight, setSights } from '../sights.js';
-import { planetStyle, STYLE_EVENT } from '../artStyle.js';
+import { artStyle, STYLE_EVENT } from '../artStyle.js';
 
 // One builder per layer (L counts down: 0 = Street … 5 = Multiverse). A builder returns { world, stand(x, y) → { at, up }, size (character scale), look (sky, camera, spin),
 // update(seconds)?, air()? (the sky's colour now) } and gives every clickable object `userData.pick(hit) → tile`.
@@ -194,7 +194,7 @@ function rebuild() {
   const ctx = {
     around: (ring) => neighbourStreets(state, state.root, state.path, ring),
     civ: civLevel(state.root, state.path, state.realms), // null: a natural realm with no civilization
-    planetStyle: planetStyle(),
+    artStyle: artStyle(),
   };
   setWindowLight(0, 0); // only a street has nights; its builder sets this each frame
   layer = BUILDERS[state.view.L](state.view, keyOf(state.path.length), ctx);
@@ -209,19 +209,21 @@ function rebuild() {
   setSights(layer.sights ?? []);
   if (sight >= 0) showSight(null, null); // a new layer starts on its usual camera
   sight = -1;
-  if (!layer.look.fineEdges) edges.release();
+  if (!layer.look.edges) edges.release();
   applyLook(layer.look);
 }
 
-// The planet style changed: draw the planet again, seen from the same place.
+// The art style changed: draw the planet or street again, seen from the same place.
 function restyle() {
-  if (!on3D || state.view.L !== 1 || builtFor !== state.view) return;
+  if (!on3D || state.view.L > 1 || builtFor !== state.view) return;
   const [position, target, spinning] = [
     camera.position.clone(),
     controls.target.clone(),
     controls.autoRotate,
   ];
+  const away = sight >= 0; // in the island viewer: back to the street
   rebuild();
+  if (away) return;
   camera.position.copy(position);
   controls.target.copy(target);
   controls.autoRotate = spinning;
@@ -244,7 +246,8 @@ function frame() {
   for (const tick of ticks) tick(dt);
   cast.sync(state.view, layer);
   controls.update();
-  (layer.look.fineEdges ? edges : renderer).render(scene, camera);
+  if (layer.look.edges) edges.render(scene, camera, layer.look.edges);
+  else renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
 

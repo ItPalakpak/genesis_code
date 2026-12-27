@@ -316,14 +316,14 @@ const blockCore = () =>
     new THREE.MeshLambertMaterial({ color: CORE }),
   );
 
-export function buildPlanet(view, seed, { civ = 0, planetStyle = 'smooth' } = {}) {
+export function buildPlanet(view, seed, { civ = 0, artStyle = 'smooth' } = {}) {
   const typeName = planetType(seed);
   const type = PLANET_TYPES[typeName];
   const scale = PLANET_SIZES[planetSize(seed)].scale;
   const city = planetCities(view.g, seed, civ);
   const sites = civSites(view.g, seed, civ, city);
   const built = tileNumbers([...city, ...sites.bases, ...sites.ports]);
-  const smooth = planetStyle === 'smooth' ? smoothGround(view, seed, type, built) : null;
+  const smooth = artStyle === 'smooth' ? smoothGround(view, seed, type, built) : null;
   const blocks = smooth ? toonBoxes() : blockSet();
   // How far from the globe's centre things on a tile stand.
   const topOf = smooth ? smooth.topOf : (x, y) => globeSurface(view.g[y * W + x]);
@@ -359,7 +359,7 @@ export function buildPlanet(view, seed, { civ = 0, planetStyle = 'smooth' } = {}
       target: [0, 0, 0],
       distance: [11 * scale, 60 * scale],
       maxPolar: Math.PI,
-      fineEdges: !!smooth, // block edges stay crisp, like the pixel art
+      edges: smooth ? 'samples' : null, // block edges stay crisp, like the pixel art
       spin: 0.5, // turns slowly until you grab it
     },
   };

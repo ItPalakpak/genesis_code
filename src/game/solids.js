@@ -85,6 +85,18 @@ export function setBack(g, x, y) {
 const CLUMP = 0.6; // a small plant's width against a whole tile
 const HEADROOM = BODY.tall + 0.05;
 export function plantPlacer(plant, key, g, groundOf) {
+  const { small, dx, dz, s, clearTo } = plantStand(plant, key, g, groundOf);
+  return (c) => {
+    const at = { x: dx + c.x * s, z: dz + c.z * s, y: c.y * s, s };
+    if (small || !softPart(plant, c.part)) return at;
+    const r = s / 2 - 1e-6;
+    const inTheWay = [-r, r].some((ex) => [-r, r].some((ez) => at.y < clearTo(at.x + ex, at.z + ez)));
+    return inTheWay ? null : at;
+  };
+}
+// Where a plant stands from the middle of its tile (dx, dz), the size of its cubes (s), and `clearTo(x, z)`: the
+// height above its ground that must stay clear there.
+export function plantStand(plant, key, g, groundOf) {
   const small = WALK_THROUGH.has(plant.kind);
   const back = setBack(g, plant.x, plant.y);
   const width = back.some(Boolean) ? 1 - PAVEMENT : CLUMP;
@@ -95,7 +107,6 @@ export function plantPlacer(plant, key, g, groundOf) {
     : back;
   const own = groundOf[plant.y * W + plant.x];
   const foot = plant.foot ?? 0;
-  // the height above the plant's ground that must stay clear at (x, z), from the middle of its tile
   const clearTo = (x, z) => {
     const [tx, ty] = [Math.floor(plant.x + 0.5 + x), Math.floor(plant.y + 0.5 + z)];
     if (tx < 0 || ty < 0 || tx >= W || ty >= g.length / W) return -Infinity;
@@ -105,13 +116,28 @@ export function plantPlacer(plant, key, g, groundOf) {
     }
     return climbTop(groundOf, tx, ty) - own + HEADROOM;
   };
-  return (c) => {
-    const at = { x: dx + c.x * s, z: dz + c.z * s, y: c.y * s, s };
-    if (small || !softPart(plant, c.part)) return at;
-    const r = s / 2 - 1e-6;
-    const inTheWay = [-r, r].some((ex) => [-r, r].some((ez) => at.y < clearTo(at.x + ex, at.z + ez)));
-    return inTheWay ? null : at;
-  };
+  return { small, dx, dz, s, clearTo };
+}
+// How a round-crowned tree (the smooth style) keeps clear of the people walking past, like the trimmed cubes above:
+// its crown is lifted on a longer trunk, and drawn in where that is not enough. `crown`: { reach, bottom, canLift }
+// in the tree's own units (its cubes); `sunk`: how far below its tile's height its foot is. Returns { across, lift }: the
+// share of its width it keeps, and how far up the crown goes in its own units.
+const LIFT_MAX = 0.5; // blocks
+const RIM = Array.from({ length: 16 }, (_, k) => [Math.cos((k * Math.PI) / 8), Math.sin((k * Math.PI) / 8)]);
+export function crownFit({ dx, dz, s, clearTo }, { reach, bottom, canLift }, sunk = 0) {
+  const need = (across) =>
+    Math.max(
+      ...[0.4, 0.6, 0.8, 1].flatMap((share) =>
+        RIM.map(([a, b]) =>
+          clearTo(dx + a * reach * s * across * share, dz + b * reach * s * across * share),
+        ),
+      ),
+    ) + sunk;
+  const low = bottom * s;
+  const most = low + (canLift ? LIFT_MAX : 0);
+  let across = 1;
+  while (across > 0.2 && need(across) > most) across -= 0.05;
+  return { across, lift: Math.max(0, Math.min(most, need(across)) - low) / s };
 }
 const treeCube = (plant, key) => plantLook(plant.kind, key).scale * (plant.size ?? 1) * PLANT_CUBE;
 // The highest ground someone on tile (x, y) may be climbing to or from.

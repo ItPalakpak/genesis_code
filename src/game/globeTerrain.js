@@ -96,6 +96,35 @@ function evenPoles(g, heights) {
   });
 }
 
+// Mixes the colours of the tiles round a spot: add() each with its kind and its say; mix() gives the colour as [r, g, b].
+// The kind with the most say wins, in a soft border. Also used by the streets (streetTerrain.js).
+export function kindMixer(kinds) {
+  const says = new Float64Array(kinds);
+  const sums = new Float64Array(kinds * 3);
+  return {
+    clear() {
+      says.fill(0);
+      sums.fill(0);
+    },
+    add(kind, rgb, say) {
+      says[kind] += say;
+      for (let j = 0; j < 3; j++) sums[kind * 3 + j] += rgb[j] * say;
+    },
+    mix() {
+      const most = Math.max(...says);
+      const out = [0, 0, 0];
+      let total = 0;
+      for (let k = 0; k < kinds; k++) {
+        if (!says[k]) continue;
+        const share = (says[k] / most) ** CRISP;
+        total += share;
+        for (let j = 0; j < 3; j++) out[j] += (sums[k * 3 + j] / says[k]) * share;
+      }
+      return out.map((v) => v / total);
+    },
+  };
+}
+
 // `built`: tile numbers (y * W + x) that carry buildings and need level ground.
 export function globeTerrain(g, seed, built = new Set()) {
   const heights = evenPoles(
@@ -163,37 +192,26 @@ export function globeTerrain(g, seed, built = new Set()) {
           cell.n !== NAMES.mtn ? Infinity : capped ? Math.min(SNOW_LINE, heights[i] - CAP_DEPTH) : SNOW_LINE,
       };
     });
-    const says = new Float64Array(kindNames.length);
-    const sums = new Float64Array(kindNames.length * 3);
+    const mixer = kindMixer(kindNames.length);
 
     return (x, y, h) => {
-      says.fill(0);
-      sums.fill(0);
+      mixer.clear();
       let snow = 0,
         rock = 0;
       const ragged = h + SNOW_FADE / 2 + ridge(x, y) * 0.4;
       tilesNear(x + borderX(x, y) * BORDER_WOBBLE, y + borderY(x, y) * BORDER_WOBBLE, (i, near) => {
         const tile = tiles[i];
         const say = near * tile.weight;
-        says[tile.kind] += say;
-        for (let j = 0; j < 3; j++) sums[tile.kind * 3 + j] += tile.rgb[j] * say;
+        mixer.add(tile.kind, tile.rgb, say);
         if (tile.snowLine === Infinity) return;
         snow += near * ease(clamp((ragged - tile.snowLine) / SNOW_FADE, 0, 1));
         rock += near;
       });
-      const most = Math.max(...says);
-      const out = [0, 0, 0];
-      let total = 0;
-      for (let k = 0; k < says.length; k++) {
-        if (!says[k]) continue;
-        const share = (says[k] / most) ** CRISP;
-        total += share;
-        for (let j = 0; j < 3; j++) out[j] += (sums[k * 3 + j] / says[k]) * share;
-      }
+      const out = mixer.mix();
       const beach = 1 - ease(clamp((h - SEA_LEVEL - 0.1) / SHORE, 0, 1));
       const cover = rock && h > 4 ? snow / rock : 0;
       for (let j = 0; j < 3; j++) {
-        const ground = mix(out[j] / total, white[j], cover);
+        const ground = mix(out[j], white[j], cover);
         out[j] = mix(ground, sand[j], beach);
       }
       return out;

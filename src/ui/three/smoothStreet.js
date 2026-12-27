@@ -1,0 +1,140 @@
+// A street's natural ground in the smooth style: one surface over the street and its neighbours (game/streetTerrain.js)
+// instead of block columns, with a flat sheet of water in the shores. Clicks go to a coarse one, never drawn.
+import * as THREE from 'three';
+import { W } from '../../game/world.js';
+import { LAVA_EDGE, WATER_EDGE, toon, vivid, waterMaterial } from './toon.js';
+
+const NEAR_DETAIL = 4; // mesh steps per tile, on the street itself and along every shore
+const FAR_DETAIL = 2; // …on the neighbours' land; even, so tile middles are corners of the mesh
+const EARTH = '#7a5230'; // where the ground is cut to a wall
+const SIDES = [
+  { to: [0, -1], from: [0, 0], along: [1, 0] },
+  { to: [0, 1], from: [1, 1], along: [-1, 0] },
+  { to: [-1, 0], from: [0, 1], along: [0, -1] },
+  { to: [1, 0], from: [1, 0], along: [0, 1] },
+]; // each side of a tile: the tile beyond it, and its edge, walked with the outside on the right
+
+// Collects triangles with a colour (or a bed height, for water) at every corner.
+function sheet() {
+  const [positions, normals, extra, index] = [[], [], [], []];
+  return {
+    index,
+    corner(x, y, z, normal, more) {
+      positions.push(x, y, z);
+      normals.push(...normal);
+      extra.push(...more);
+      return positions.length / 3 - 1;
+    },
+    // A grid of (n + 1) × (n + 1) corners whose first is number `first`, facing up.
+    grid(first, n) {
+      for (let j = 0; j < n; j++)
+        for (let i = 0; i < n; i++) {
+          const a = first + j * (n + 1) + i;
+          index.push(a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2);
+        }
+    },
+    geometry(name, size) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+      if (size) geometry.setAttribute(name, new THREE.Float32BufferAttribute(extra, size));
+      geometry.setIndex(index);
+      return geometry;
+    },
+  };
+}
+
+const UP = [0, 1, 0];
+const uphill = ([east, south]) => {
+  const long = Math.hypot(east, 1, south);
+  return [-east / long, 1 / long, -south / long];
+};
+
+const tilePicked = ({ x, y, dx, dy }, rows) => ({
+  x: x - dx * W,
+  y: y - dy * rows,
+  ...(dx || dy ? { street: { dx, dy } } : {}),
+});
+
+// `terrain`: game/streetTerrain.js; `look`: the street's (streetLook.js); `rows`: the map's height.
+export function smoothStreetGround(terrain, look, rows) {
+  const palette = new Map(); // colour text → [r, g, b], linear
+  const rgb = (c) => palette.get(c) ?? palette.set(c, vivid(c).toArray()).get(c);
+  const colourIn = terrain.painter({ sand: look.sand, rock: look.rock }, rgb);
+  const earth = rgb(EARTH);
+  const [land, water, touch] = [sheet(), sheet(), sheet()];
+  const touched = []; // the tile under every two triangles of `touch`
+  const place = (into, x, h, y, normal, more = []) => into.corner(x - W / 2, h, y - rows / 2, normal, more);
+
+  for (const t of terrain.softTiles()) {
+    const shore = t.water && terrain.hasShore(t);
+    const detail = shore || (t.land && !t.dx && !t.dy) ? NEAR_DETAIL : FAR_DETAIL;
+    const spots = Array.from({ length: (detail + 1) ** 2 }, (_, k) => [
+      t.x + (k % (detail + 1)) / detail,
+      t.y + Math.floor(k / (detail + 1)) / detail,
+    ]);
+    const heights = spots.map(([x, y]) => terrain.heightIn(t, x, y));
+    if (t.land || shore) {
+      const first = spots.map(([x, y], k) => {
+        const slope = terrain.slopeAt(t, x, y);
+        return place(land, x, heights[k], y, uphill(slope), colourIn(t, x, y, slope));
+      })[0];
+      land.grid(first, detail);
+    }
+    if (t.water) {
+      const n = shore ? detail : 1; // open water is one flat square
+      const corners = shore ? spots.map((s, k) => [...s, heights[k]]) : [0, 1, 2, 3].map((k) => [t.x + (k % 2), t.y + (k >> 1), -9]); // prettier-ignore
+      water.grid(corners.map(([x, y, bed]) => place(water, x, t.top, y, UP, [bed]))[0], n);
+    }
+    if (t.land) addWalls(t, detail);
+    if (t.deck) continue; // clicks land on the bridge
+    const lid = (x, y) => Math.max(t.water ? t.top : -Infinity, terrain.heightIn(t, x, y));
+    const first = [0, 1, 2, 3].map((k) => {
+      const [x, y] = [t.x + (k % 2), t.y + (k >> 1)];
+      return place(touch, x, lid(x, y), y, UP);
+    })[0];
+    touch.grid(first, 1);
+    touched.push(tilePicked(t, rows));
+  }
+
+  // Where land ends at something built or dug out that lies lower, it is cut straight down.
+  function addWalls(t, detail) {
+    for (const { to, from, along } of SIDES) {
+      const beyond = terrain.tileAt(t.x + to[0], t.y + to[1]);
+      if (beyond?.land || beyond?.water) continue;
+      const foot = Math.max(0, (beyond?.top ?? 0) - (beyond?.top % 1 ? 1 : 0)); // a climbing road's edge dips
+      const edge = Array.from({ length: detail + 1 }, (_, k) => {
+        const [x, y] = [t.x + from[0] + (along[0] * k) / detail, t.y + from[1] + (along[1] * k) / detail];
+        return [x, y, terrain.heightIn(t, x, y)];
+      });
+      if (edge.every(([, , h]) => h <= foot + 0.01)) continue;
+      const normal = [to[0], 0, to[1]];
+      const at = edge.map(([x, y, h]) => [
+        place(land, x, h, y, normal, earth),
+        place(land, x, Math.min(foot, h), y, normal, earth),
+      ]);
+      for (let k = 0; k < detail; k++) {
+        const [[a, b], [c, d]] = [at[k], at[k + 1]];
+        land.index.push(a, c, b, c, d, b);
+      }
+    }
+  }
+
+  const group = new THREE.Group();
+  const quiet = (mesh) => {
+    mesh.raycast = () => {};
+    return mesh;
+  };
+  group.add(quiet(new THREE.Mesh(land.geometry('color', 3), toon({ vertexColors: true }))));
+  if (water.index.length) group.add(quiet(new THREE.Mesh(water.geometry('bed', 1), liquidMaterial(look))));
+  const touchMesh = new THREE.Mesh(touch.geometry());
+  touchMesh.visible = false; // the raycaster still finds it
+  touchMesh.userData.pick = (hit) => touched[hit.faceIndex >> 1];
+  group.add(touchMesh);
+  return group;
+}
+
+function liquidMaterial({ liquid, water, peakColour }) {
+  if (liquid === 'ice') return toon({ color: vivid(peakColour) });
+  return waterMaterial(null, vivid(water), liquid === 'lava' ? LAVA_EDGE : WATER_EDGE);
+}

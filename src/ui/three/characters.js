@@ -232,7 +232,7 @@ export function createCharacters(scene) {
     const fresh = !e.at;
     const before = e.at;
     const up = (e.up = target.up);
-    if (layer.solids) e.at = onStreet(c, e, layer.solids, at, start.at.y, target.at.y, now);
+    if (layer.solids) e.at = onStreet(c, e, layer, at, start.at.y, target.at.y, now);
     else {
       e.at = start.at.clone().lerp(target.at, at.k);
       e.at.addScaledVector(up, flightHeight(c, now) * FLY_HEIGHT * (size / STREET_FIGURE_SIZE));
@@ -285,14 +285,25 @@ export function createCharacters(scene) {
   }
 
   // Where someone on a street is: on their way round what stands there, up on kerbs, climbing a bank before its edge
-  // and dropping after it; in the air, clear of everything below and beside them.
-  function onStreet(c, e, solids, at, fromY, toY, now) {
+  // and dropping after it; in the air, clear of everything below and beside them. On smooth ground (`walkAt`) their feet
+  // follow its slopes; a step onto or off something built goes from the ground's own height there.
+  function onStreet(c, e, { solids, walkAt }, at, fromY, toY, now) {
     e.kerb += (solids.kerbAt(at.x + 0.5, at.y + 0.5) - e.kerb) * KERB_EASE;
-    const ground = stepHeight(at.moving ? c.step : null, at.k, fromY, toY) + e.kerb;
+    const ground = feetOn(walkAt, c, at, fromY, toY) + e.kerb;
     const [skyFrom, skyTo] = [solids.skyAt(at.fromY * W + at.fromX), solids.skyAt(c.y * W + c.x)];
     const sky = skyFrom + (skyTo - skyFrom) * at.k + FLY_HEIGHT;
     const { x, z } = tileToWorld(at.x, at.y);
     return new THREE.Vector3(x, ground + (sky - ground) * flightHeight(c, now), z);
+  }
+
+  function feetOn(walkAt, c, at, fromY, toY) {
+    if (!walkAt) return stepHeight(at.moving ? c.step : null, at.k, fromY, toY);
+    const here = [at.x + 0.5, at.y + 0.5];
+    if (!at.moving) return walkAt(...here) ?? toY;
+    const path = c.step.path ?? [[at.fromX + 0.5, at.fromY + 0.5], [c.x + 0.5, c.y + 0.5]]; // prettier-ignore
+    const [from, to] = [walkAt(...path[0]), walkAt(...path.at(-1))];
+    const onGround = from !== null && to !== null && c.step.over === undefined;
+    return (onGround ? walkAt(...here) : null) ?? stepHeight(c.step, at.k, from ?? fromY, to ?? toY);
   }
 
   // The body and limbs for what the character is doing (game/poses.js). In a boat the figure sits: legs straight out

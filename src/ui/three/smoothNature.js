@@ -76,11 +76,35 @@ const TREES = {
   }),
 };
 const SNOW = '#f4f8fb';
-const TREE_LINE = 0.14; // outline width, in the same units
+const TREE_LINE = 0.14; // outline width, in the same units…
+const STREET_LINE = 0.022; // …and on a street, where trees come in very different sizes, in world units
 
-// `trees`: [{ kind, seed, matrix, tile }], `matrix` putting a tree of cube units where it stands. Clicking a tree
-// picks its `tile`; without one, clicks pass through.
-export function treeGroup(trees) {
+// The kinds with a rounded shape of their own.
+export const isSmoothTree = (kind) => Boolean(TREES[kind]);
+
+// A kind's crown, everything but its trunk, in cube units: how far it reaches out, where it starts, and whether it can
+// be lifted (a cactus has no trunk to lift it on).
+const crowns = new Map();
+export function crownOf(kind) {
+  if (crowns.has(kind)) return crowns.get(kind);
+  const { bark, ...rest } = TREES[kind]();
+  let reach = 0,
+    bottom = Infinity;
+  for (const shape of Object.values(rest).flat()) {
+    const at = shape.getAttribute('position');
+    for (let i = 0; i < at.count; i++) {
+      reach = Math.max(reach, Math.hypot(at.getX(i), at.getZ(i)));
+      bottom = Math.min(bottom, at.getY(i));
+    }
+  }
+  crowns.set(kind, { reach, bottom, canLift: Boolean(bark) });
+  return crowns.get(kind);
+}
+
+// `trees`: [{ kind, seed, matrix, tile, fit }], `matrix` putting a tree of cube units where it stands. Clicking a tree
+// picks its `tile`; without one, clicks pass through. `fit` (streets; game/solids.js crownFit): { across, lift }, the
+// tree's exact size, keeping people's way clear; without one each tree is a little bigger or smaller by its look.
+export function treeGroup(trees, { outlines = true } = {}) {
   const group = new THREE.Group();
   const byKind = Map.groupBy(trees, (t) => (TREES[t.kind] ? t.kind : 'oak'));
   const turn = new THREE.Matrix4(),
@@ -89,15 +113,25 @@ export function treeGroup(trees) {
   for (const [kind, list] of byKind) {
     const looks = list.map((t) => ({ ...plantLook(t.kind, t.seed), snow: SNOW }));
     for (const [part, shapes] of Object.entries(TREES[kind]())) {
-      const mesh = new THREE.InstancedMesh(mergeGeometries(shapes), toon(), list.length);
+      const shape = mergeGeometries(shapes);
+      shape.computeBoundingBox();
+      const mesh = new THREE.InstancedMesh(shape, toon(), list.length);
       list.forEach((t, i) => {
         turn.makeRotationY(((hs(t.seed + ':turn') % 360) / 180) * Math.PI);
-        size.setScalar(0.7 + 0.35 * looks[i].scale); // 0.9 to 1.25: as on the street, no two alike
-        mesh.setMatrixAt(i, m.multiplyMatrices(t.matrix, turn).scale(size));
+        m.multiplyMatrices(t.matrix, turn);
+        if (!t.fit)
+          m.scale(size.setScalar(0.7 + 0.35 * looks[i].scale)); // 0.9 to 1.25: as on the street, no two alike
+        else {
+          const { across, lift } = t.fit;
+          if (part === 'bark') m.scale(size.set(1, 1 + lift / shape.boundingBox.max.y, 1));
+          else m.multiply(turn.makeTranslation(0, lift, 0)).scale(size.set(across, 1, across));
+        }
+        mesh.setMatrixAt(i, m);
         mesh.setColorAt(i, vivid(looks[i][part]));
       });
       if (list[0].tile) mesh.userData.pick = (hit) => list[hit.instanceId].tile;
-      group.add(mesh, outlineOf(mesh, TREE_LINE));
+      group.add(mesh);
+      if (outlines) group.add(list[0].fit ? outlineOf(mesh, STREET_LINE, true) : outlineOf(mesh, TREE_LINE));
     }
   }
   return group;

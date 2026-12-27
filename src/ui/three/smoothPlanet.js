@@ -4,11 +4,8 @@ import * as THREE from 'three';
 import { W, NAMES } from '../../game/world.js';
 import { globeUp } from '../../game/space.js';
 import { SEA_LEVEL, globeGrid, globeTerrain, globeTile, layerRadius } from '../../game/globeTerrain.js';
-import { outlineOf, toonMaterial, vivid, waterMaterial } from './toon.js';
+import { LAVA_EDGE, WATER_EDGE, outlineOf, toonMaterial, vivid, waterMaterial } from './toon.js';
 
-// The line where the sea meets the land and the shallows' hue: water turns greener, lava glows yellower.
-const WATER_EDGE = { foam: '#ffffff', turn: -0.03 };
-const LAVA_EDGE = { foam: '#ffd24a', turn: 0.04 };
 const OUTLINE_WIDTH = 0.045; // world units
 
 const TOUCH_DETAIL = 2; // mesh steps per tile of the surface clicks hit: hovering tests every triangle

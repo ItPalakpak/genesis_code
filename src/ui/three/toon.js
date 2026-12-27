@@ -37,11 +37,11 @@ export function vivid(c) {
 export const toon = (settings) => new THREE.MeshToonMaterial({ gradientMap: lightRamp(), ...settings });
 
 // For shapes centred on a globe. The rim follows the globe's own roundness, not each slope, so it stays one clean arc.
-// `air`: its colour. `settings`: MeshToonMaterial's own. `paint` (optional): shader code that changes `diffuseColor`
+// `air`: its colour, or null for no rim (a street's ground). `settings`: MeshToonMaterial's own. `paint` (optional): shader code that changes `diffuseColor`
 // before the light falls on it, with the `uniforms` and `declare`d names it needs.
 export function toonMaterial(air, settings, paint = null) {
   const material = toon(settings);
-  const rim = { value: new THREE.Color(air).multiplyScalar(RIM) };
+  const rim = { value: new THREE.Color(air ?? 0).multiplyScalar(RIM) };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { uRim: rim }, paint?.uniforms);
     shader.vertexShader =
@@ -67,6 +67,10 @@ export function toonMaterial(air, settings, paint = null) {
   return material;
 }
 
+// The line where water meets the land and the shallows' hue: water turns greener, lava glows yellower.
+export const WATER_EDGE = { foam: '#ffffff', turn: -0.03 };
+export const LAVA_EDGE = { foam: '#ffd24a', turn: 0.04 };
+
 // Water in three flat colours by how high the seabed under it reaches (the `bed` attribute, in layers): deep, paler
 // shallows, and a line of `foam` where it meets the land. `turn`: how far round the colour wheel the shallows go.
 export const waterMaterial = (air, deep, { foam, turn }) =>
@@ -89,8 +93,9 @@ export const waterMaterial = (air, deep, { foam, turn }) =>
   );
 
 // The dark line round a shape (or round each of an InstancedMesh's): the same shape a little fatter, seen from the
-// inside only. Add it beside the mesh. `width` is in the shape's own units.
-export function outlineOf(mesh, width) {
+// inside only. Add it beside the mesh. `width` is in the shape's own units, or, with `even`, in world units: every
+// instance's line is equally thin, however big it is.
+export function outlineOf(mesh, width, even = false) {
   const material = new THREE.MeshBasicMaterial({ color: OUTLINE, side: THREE.BackSide });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uWidth = { value: width };
@@ -98,14 +103,17 @@ export function outlineOf(mesh, width) {
       'uniform float uWidth;\n' +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\n  transformed += normalize(normal) * uWidth;',
+        '#include <begin_vertex>\n  transformed += normalize(normal) * uWidth' +
+          (even ? ' / length(instanceMatrix[1].xyz);' : ';'),
       );
   };
+  if (even) material.customProgramCacheKey = () => 'even line';
   let line;
   if (mesh.isInstancedMesh) {
     line = new THREE.InstancedMesh(mesh.geometry, material, mesh.count);
     line.instanceMatrix = mesh.instanceMatrix;
   } else line = new THREE.Mesh(mesh.geometry, material);
   line.raycast = () => {};
+  line.userData.outline = true; // the underground view hides these
   return line;
 }

@@ -1,10 +1,10 @@
-// How planets are drawn in 3D: 'smooth' (rounded land) or 'blocks' (the pixel-art globe). Chosen in the Theme panel
-// and remembered per browser, like the theme.
+// How planets and streets are drawn in 3D: 'smooth' (rounded land, flat light) or 'blocks' (pixel-art blocks). Chosen in
+// the Theme panel and remembered per browser, like the theme.
 import { $ } from './dom.js';
 
-const KEY = 'g_code-planet-style';
+const KEY = 'g_code-planet-style'; // from when only planets had a style; kept, so a saved choice still counts
 const DEFAULT = 'smooth';
-export const STYLE_EVENT = 'g_code:planet-style'; // fired on document after the style changes
+export const STYLE_EVENT = 'g_code:art-style'; // fired on document after the style changes
 
 let style = DEFAULT;
 try {
@@ -13,7 +13,7 @@ try {
   // Storage blocked: the default style.
 }
 
-export const planetStyle = () => style;
+export const artStyle = () => style;
 
 function choose(value) {
   if (value === style) return;
@@ -27,13 +27,13 @@ function choose(value) {
   document.dispatchEvent(new Event(STYLE_EVENT));
 }
 
-export function bindPlanetStyle() {
-  const buttons = [...$('tpanel').querySelectorAll('[data-planet-style]')];
+export function bindArtStyle() {
+  const buttons = [...$('tpanel').querySelectorAll('[data-art-style]')];
   const mark = () =>
-    buttons.forEach((b) => b.setAttribute('aria-checked', String(b.dataset.planetStyle === style)));
+    buttons.forEach((b) => b.setAttribute('aria-checked', String(b.dataset.artStyle === style)));
   for (const b of buttons)
     b.addEventListener('click', () => {
-      choose(b.dataset.planetStyle);
+      choose(b.dataset.artStyle);
       mark();
     });
   mark();
