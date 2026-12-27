@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { state, keyOf } from '../../game/state.js';
+import { W } from '../../game/world.js';
 import { neighbourStreets } from '../../game/realms.js';
 import { civLevel } from '../../game/civilization.js';
 import { buildStreet } from './street.js';
@@ -19,6 +20,7 @@ import { takeSightRequest, showSight, setSights } from '../sights.js';
 import { artStyle, STYLE_EVENT } from '../artStyle.js';
 import { crossing, isSolidMap, thingsOn } from '../../game/zoom.js';
 import { closeUp, backOff, arrival, createPicture } from './crossing.js';
+import { veilFor, createVeil } from './veil.js';
 
 // One builder per layer (L counts down: 0 = Street … 5 = Multiverse). A builder returns { world, stand(x, y) → { at, up }, size (character scale), look (sky, camera, spin),
 // update(seconds)?, air()? (the sky's colour now), focus(x, y)? (where a moving thing on the tile is now) } and gives every clickable object `userData.pick(hit) → tile`.
@@ -48,6 +50,7 @@ const ARRIVE_TIME = 1.1; // and to settle in the new layer
 let leaving = null; // the old layer on its way out: { way, waited } (frames since its picture was taken, or null)
 let unveil = 0; // frames of the new layer still to draw before the picture over it fades
 let picture;
+let veil; // the clouds, glow or bubble skin the player passes through (veil.js)
 const calm = matchMedia('(prefers-reduced-motion: reduce)'); // then layers change with a plain cut
 const TURN_TIME = 0.6; // seconds the camera takes to swing round to face north
 let turn = null; // the camera swinging round its target: { from, to (azimuths, radians), t }
@@ -69,6 +72,7 @@ function setup(canvas) {
   controls.addEventListener('start', () => (controls.autoRotate = false)); // a spinning planet stops when grabbed
   cast = createCharacters(scene);
   picture = createPicture(canvas);
+  veil = createVeil(picture.element);
   document.addEventListener(STYLE_EVENT, restyle);
 }
 
@@ -265,6 +269,13 @@ function leave() {
     plan.way === 'in'
       ? closeUp(layer, plan.tile, position.clone().sub(target))
       : backOff(layer, position, target.clone());
+  const inward = plan.way === 'in';
+  const [outer, inner] = inward ? [builtFor, state.path] : [state.view, builtAt.path];
+  veil.rise(
+    plan.way,
+    veilFor(state.root, inner, outer.g[plan.tile.y * W + plan.tile.x].c),
+    LEAVE_TIME * 1000,
+  );
   turn = null;
   leaving = { way: plan.way, waited: null };
   controls.enabled = controls.autoRotate = false;
@@ -343,7 +354,10 @@ function frame() {
   cast.sync(state.view, layer);
   controls.update();
   draw();
-  if (unveil && --unveil === 0) picture.fade();
+  if (unveil && --unveil === 0) {
+    picture.fade();
+    veil.fade();
+  }
   requestAnimationFrame(frame);
 }
 

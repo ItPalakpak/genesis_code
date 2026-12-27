@@ -64,6 +64,7 @@ export function createPicture(canvas) {
   }
 
   return {
+    element: picture,
     // Must run right after the frame is drawn: the 3D canvas is empty again once the browser has shown it.
     take(way) {
       clear();

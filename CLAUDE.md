@@ -522,6 +522,8 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - The game changes layer at once (`actions.js`); only the 3D view takes its time. scene.js `leave` → `leaveFrame` → `arrive`: the camera flies
   at the tile, the last frame is kept as a picture over the canvas, the next layer is built behind it, the picture fades, the camera settles.
   Only one layer is loaded at a time. Camera places and the picture: `three/crossing.js`; which way and which tile: `game/zoom.js`.
+- Seams (`three/veil.js`): an overlay above the picture, painted once per crossing and moved by CSS: clouds in the planet type's cloud colour over a
+  street, the glow of a planet's air or of the tile's colour in space, a bubble skin round a universe. `veilFor` picks by the inner realm's depth.
 - Wheel (`ui/wheel.js`): scrolling in shrinks the view round the thing under the pointer (`zoomOnto`), so it stays there; the controls' own zoom
   slid past things further off. ~3 notches past a limit cross (`wheelPush`); a layer takes ~30 notches in, ~15 out. Enters only things
   (`thingsOn`: planets, stars, clusters, filaments; any tile of a planet or multiverse), the nearest within 12% of the view's height. `glideIn` / `glideOut`

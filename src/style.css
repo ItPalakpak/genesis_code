@@ -84,9 +84,13 @@
   cursor: grabbing;
 }
 /* The last frame of the layer being left, over the next one while it is built (three/crossing.js) */
-.map3d--picture {
+.map3d--picture,
+.map3d--veil {
   pointer-events: none;
   will-change: transform, opacity;
+}
+.stage .map3d--veil {
+  image-rendering: auto; /* soft clouds and glows, not pixels */
 }
 /* With 3D on, the 2D map becomes an interactive minimap in the bottom-right corner, over the control bar
    (view3d.js sets data-minimap). 0.65 = 416 / 640, the map's shape. */
