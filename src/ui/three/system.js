@@ -69,7 +69,15 @@ function planet(cell, x, y, seed) {
     group.add(ring);
   }
   const orbit = orbitOf(x, y);
-  return { group, body, orbit, tilt: orbitTilt(seed, x, y), angle: orbit.angle, speed: orbitSpeed(orbit.r) };
+  return {
+    tile,
+    group,
+    body,
+    orbit,
+    tilt: orbitTilt(seed, x, y),
+    angle: orbit.angle,
+    speed: orbitSpeed(orbit.r),
+  };
 }
 
 function orbitLine(r, tilt) {
@@ -217,6 +225,8 @@ export function buildSystem(view, seed, { civ = 0 } = {}) {
       const top = hasSun && r < SUN_RADIUS ? Math.sqrt(SUN_RADIUS ** 2 - r ** 2) : 0.15;
       return { at: new THREE.Vector3(p.x, top, p.z), up: UP };
     },
+    // A planet is wherever its orbit has taken it, not on its tile.
+    focus: (x, y) => planets.find((p) => p.tile.x === x && p.tile.y === y)?.group.position.clone(),
     size: 0.7,
     look: {
       background: SPACE,

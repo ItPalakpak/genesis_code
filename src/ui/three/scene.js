@@ -17,9 +17,11 @@ import { setWindowLight } from './windows.js';
 import { undergroundShown } from '../underground.js';
 import { takeSightRequest, showSight, setSights } from '../sights.js';
 import { artStyle, STYLE_EVENT } from '../artStyle.js';
+import { crossing } from '../../game/zoom.js';
+import { closeUp, backOff, arrival, createPicture } from './crossing.js';
 
 // One builder per layer (L counts down: 0 = Street … 5 = Multiverse). A builder returns { world, stand(x, y) → { at, up }, size (character scale), look (sky, camera, spin),
-// update(seconds)?, air()? (the sky's colour now) } and gives every clickable object `userData.pick(hit) → tile`.
+// update(seconds)?, air()? (the sky's colour now), focus(x, y)? (where a moving thing on the tile is now) } and gives every clickable object `userData.pick(hit) → tile`.
 const BUILDERS = [buildStreet, buildPlanet, buildSystem, buildGalaxy, buildUniverse, buildMultiverse];
 const POINT_PICK = 0.35; // how near (world units) a click must be to a glowing point to count as hitting it
 
@@ -32,6 +34,7 @@ let renderer, scene, camera, controls, layer, cast, edges;
 let ticks = []; // userData.tick of every moving decoration in the layer (see bodies.js)
 const MAX_STEP = 0.1; // seconds: after a pause (hidden tab) things carry on instead of jumping
 let builtFor = null; // the view the current objects were built from
+let builtAt = null; // and its place in the world: { root, path }
 let seeThroughOn = false; // whether the current layer shows the underground view
 const timer = new THREE.Timer(); // seconds between frames, for orbits
 let on3D = false; // off until the first set3D(true), after Three.js loads
@@ -39,7 +42,13 @@ let onShow = () => {};
 const FLY_TIME = 1.2; // seconds the camera takes to fly to an island and back
 let sight = -1; // the island on screen in the island viewer (-1 = none, the usual street camera)
 let home = null; // where the camera was before the viewer took it
-let fly = null; // the camera's flight under way: { from, fromTarget, to, toTarget, t, done }
+let fly = null; // the camera's flight under way: { from, fromTarget, to, toTarget, t, done, time, ease, round }
+const LEAVE_TIME = 0.6; // seconds the camera takes to fly at a tile before the next layer is built
+const ARRIVE_TIME = 1.1; // and to settle in the new layer
+let leaving = null; // the old layer on its way out: { way, waited } (frames since its picture was taken, or null)
+let unveil = 0; // frames of the new layer still to draw before the picture over it fades
+let picture;
+const calm = matchMedia('(prefers-reduced-motion: reduce)'); // then layers change with a plain cut
 const TURN_TIME = 0.6; // seconds the camera takes to swing round to face north
 let turn = null; // the camera swinging round its target: { from, to (azimuths, radians), t }
 
@@ -57,6 +66,7 @@ function setup(canvas) {
   controls.zoomToCursor = true; // the wheel zooms toward what you point at, not the map centre
   controls.addEventListener('start', () => (controls.autoRotate = false)); // a spinning planet stops when grabbed
   cast = createCharacters(scene);
+  picture = createPicture(canvas);
   document.addEventListener(STYLE_EVENT, restyle);
 }
 
@@ -101,15 +111,38 @@ function paintAir(colour) {
   scene.fog?.color.set(colour);
 }
 
-// The camera glides from where it is to `to`, looking at `toTarget`; `done` runs on arrival.
-function flyTo(to, toTarget, done = () => {}) {
-  fly = { from: camera.position.clone(), fromTarget: controls.target.clone(), to, toTarget, t: 0, done };
+const easeInOut = (t) => t * t * (3 - 2 * t);
+const easeIn = (t) => t * t;
+const easeOut = (t) => t * (2 - t);
+
+// The camera glides from where it is to `to`, looking at `toTarget`; `done` runs on arrival. `round`: it goes round
+// the world's centre instead of straight, so it never cuts through a globe.
+function flyTo(to, toTarget, done = () => {}, { time = FLY_TIME, ease = easeInOut, round = false } = {}) {
+  fly = {
+    from: camera.position.clone(),
+    fromTarget: controls.target.clone(),
+    to,
+    toTarget,
+    t: 0,
+    done,
+    time,
+    ease,
+    round,
+  };
+}
+
+function flyRound({ from, to }, k) {
+  const way = new THREE.Quaternion().setFromUnitVectors(from.clone().normalize(), to.clone().normalize());
+  const part = new THREE.Quaternion().slerp(way, k);
+  const reach = THREE.MathUtils.lerp(from.length(), to.length(), k);
+  camera.position.copy(from).applyQuaternion(part).setLength(reach);
 }
 
 function stepFlight(dt) {
-  fly.t = Math.min(1, fly.t + dt / FLY_TIME);
-  const k = fly.t * fly.t * (3 - 2 * fly.t); // ease in and out
-  camera.position.lerpVectors(fly.from, fly.to, k);
+  fly.t = Math.min(1, fly.t + dt / fly.time);
+  const k = fly.ease(fly.t);
+  if (fly.round) flyRound(fly, k);
+  else camera.position.lerpVectors(fly.from, fly.to, k);
   controls.target.lerpVectors(fly.fromTarget, fly.toTarget, k);
   if (fly.t === 1) {
     const { done } = fly;
@@ -122,7 +155,7 @@ function stepFlight(dt) {
 // camera to ask: not in 3D, above the street layer, or away in the island viewer. Orbit azimuth θ puts the camera at
 // (sin θ, cos θ) from its target, so it looks the other way; that holds even looking straight down.
 export function viewHeading() {
-  if (!on3D || !layer || state.view.L !== 0 || sight >= 0 || fly) return null;
+  if (!on3D || !layer || state.view.L !== 0 || sight >= 0 || fly || leaving) return null;
   const theta = controls.getAzimuthalAngle();
   return { dx: -Math.sin(theta), dz: -Math.cos(theta) };
 }
@@ -172,9 +205,14 @@ function goToSight(step) {
   const reach = isle.reach * 1.9; // far enough back to see the whole island in the view
   const to = target.clone().addScaledVector(away, -reach * 0.9);
   to.y += reach * 0.45;
-  [controls.minDistance, controls.maxDistance, controls.maxPolarAngle] = [4, 3000, Math.PI];
+  freeLimits(4);
   flyTo(to, target);
   showSight(isle.label, `${isle.label}. I next, Shift+I back, Esc to the street.`);
+}
+
+// Lets a flight take the camera past the layer's own limits.
+function freeLimits(nearest) {
+  [controls.minDistance, controls.maxDistance, controls.maxPolarAngle] = [nearest, 3000, Math.PI];
 }
 
 function applyLimits(look) {
@@ -203,6 +241,7 @@ function rebuild() {
   layer.world.traverse((o) => o.userData.tick && ticks.push(o.userData.tick));
   cast.clear();
   builtFor = state.view;
+  builtAt = { root: state.root, path: state.path.slice() };
   seeThroughOn = false;
   fly = null;
   turn = null;
@@ -213,9 +252,54 @@ function rebuild() {
   applyLook(layer.look);
 }
 
+// The view changed. When one realm lies inside the other, the old layer stays a moment while the camera flies at the
+// tile between them (or back from it); otherwise the new layer is simply built. The game itself has already moved on.
+function leave() {
+  const plan = builtFor && !calm.matches ? crossing(builtAt, state) : null;
+  if (!plan) return rebuild();
+  const { position } = camera;
+  const { target } = controls;
+  const spot =
+    plan.way === 'in'
+      ? closeUp(layer, plan.tile, position.clone().sub(target))
+      : backOff(layer, position, target.clone());
+  turn = null;
+  leaving = { way: plan.way, waited: null };
+  controls.enabled = controls.autoRotate = false;
+  freeLimits(0);
+  const round = Boolean(layer.look.globe) && plan.way === 'in';
+  flyTo(spot.at, spot.target, () => (leaving.waited = 0), { time: LEAVE_TIME, ease: easeIn, round });
+}
+
+// One frame of leaving. The old layer stands still, since its people and cars are no longer the game's. The picture
+// gets a frame on screen before the build, which holds everything else up.
+function leaveFrame(dt) {
+  if (leaving.waited === null) {
+    stepFlight(dt);
+    controls.update();
+    draw();
+    if (leaving.waited === 0) picture.take(leaving.way);
+  } else if (++leaving.waited > 2) arrive();
+}
+
+function arrive() {
+  const plan = crossing(builtAt, state); // asked again: the player may have gone further meanwhile
+  leaving = null;
+  controls.enabled = true;
+  rebuild();
+  unveil = 2; // the first frame also prepares the new layer's materials, which takes a while
+  if (!plan) return;
+  const { from, to } = arrival(layer, plan);
+  freeLimits(0);
+  camera.position.copy(from.at);
+  controls.target.copy(from.target);
+  const ease = plan.way === 'in' ? easeOut : easeInOut; // inwards it carries the speed on; outwards it lingers a moment
+  flyTo(to.at, to.target, () => applyLimits(layer.look), { time: ARRIVE_TIME, ease });
+}
+
 // The art style changed: draw the planet or street again, seen from the same place.
 function restyle() {
-  if (!on3D || state.view.L > 1 || builtFor !== state.view) return;
+  if (!on3D || leaving || state.view.L > 1 || builtFor !== state.view) return; // a layer being left is redrawn anyway
   const [position, target, spinning] = [
     camera.position.clone(),
     controls.target.clone(),
@@ -229,25 +313,35 @@ function restyle() {
   controls.autoRotate = spinning;
 }
 
+function draw() {
+  if (layer.look.edges) edges.render(scene, camera, layer.look.edges);
+  else renderer.render(scene, camera);
+}
+
 function frame() {
   if (!on3D) return;
-  if (builtFor !== state.view) rebuild();
+  if (builtFor !== state.view && !leaving) leave();
   fitToScreen();
   timer.update();
   const dt = Math.min(timer.getDelta(), MAX_STEP);
+  if (leaving) {
+    leaveFrame(dt);
+    requestAnimationFrame(frame);
+    return;
+  }
   if (layer.underground && undergroundShown() !== seeThroughOn)
     layer.underground((seeThroughOn = undergroundShown()));
   const step = takeSightRequest();
   if (step !== null) goToSight(step);
-  if (fly) stepFlight(dt);
+  if (fly && !unveil) stepFlight(dt); // the flight in starts as the picture fades, not behind it
   if (turn) stepTurn(dt);
   layer.update?.(dt);
   if (layer.air) paintAir(layer.air());
   for (const tick of ticks) tick(dt);
   cast.sync(state.view, layer);
   controls.update();
-  if (layer.look.edges) edges.render(scene, camera, layer.look.edges);
-  else renderer.render(scene, camera);
+  draw();
+  if (unveil && --unveil === 0) picture.fade();
   requestAnimationFrame(frame);
 }
 
@@ -275,7 +369,7 @@ const pointer = new THREE.Vector2();
 // The grid tile under the mouse: a character's own tile if the pointer is on their sprite, else what the
 // first clickable object under it says (a block, a planet, a star, a strand, the invisible floor…).
 export function tileAt(event) {
-  if (!on3D || !layer) return null;
+  if (!on3D || !layer || leaving) return null; // the layer on screen is no longer the current one
   const r = renderer.domElement.getBoundingClientRect();
   pointer.set(((event.clientX - r.left) / r.width) * 2 - 1, -((event.clientY - r.top) / r.height) * 2 + 1);
   raycaster.setFromCamera(pointer, camera);
