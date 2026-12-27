@@ -59,11 +59,11 @@ function polarIce(gx, gy, base) {
 }
 
 // `present`: offsets 'dx,dy' of the streets that are drawn (the street itself included); civ as for the street.
-export function farLand(seed, look, civ, present, colours = {}) {
+// `groundAt`: the smooth style's own ground (farGround.js), which also runs on under the mountains.
+export function farLand(seed, look, civ, present, { road = '#45474c', groundAt = null } = {}) {
   const frame = streetFrame(seed);
   if (!frame.wrap) return []; // a map with no planet round it: the landscape ring is enough
   const { planetG } = getPlanetSea(frame.base, frame.wrap);
-  const road = colours.road ?? '#45474c';
   const boxes = [];
   const sx0 = frame.gx0 / W,
     sy0 = frame.gy0 / H;
@@ -92,10 +92,10 @@ export function farLand(seed, look, civ, present, colours = {}) {
         const cell = airfield
           ? { h: GROUND, c: airfield, flat: false, water: false, airfield: true }
           : tile
-            ? ground(tile.n, tile.c, look)
+            ? (groundAt?.(gx + CELL.w / 2, gy + CELL.d / 2) ?? ground(tile.n, tile.c, look))
             : polarIce(gx, gy, frame.base);
         land.set(`${dx},${dy},${cx},${cy}`, cell);
-        if (tile && RISING.has(tile.n) && !airfield) continue; // the horizon terrain is the ground there, rising as it does
+        if (tile && RISING.has(tile.n) && !airfield && !groundAt) continue; // the horizon terrain is the ground there, rising as it does
         boxes.push({
           x: x + CELL.w / 2,
           z: z + CELL.d / 2,
@@ -105,6 +105,7 @@ export function farLand(seed, look, civ, present, colours = {}) {
           h: cell.h,
           kind: 'farland',
           c: cell.c,
+          ...(groundAt && { water: cell.water }),
         });
       }
   }

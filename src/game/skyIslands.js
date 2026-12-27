@@ -157,8 +157,9 @@ function landUse(seed, shape, look, civ) {
   });
 }
 
-// One island's look for its street: boxes { x, y, z, sx, sy, sz, name, colour, variant } centred at (x, y, z)
-// from the island's top middle, real trees { kind, seed, x, y, z } standing at height y, and a summary of what is
+// One island's look for its street: boxes { x, y, z, sx, sy, sz, name, colour, variant, part } centred at (x, y, z)
+// from the island's top middle (`part` = 'ground', 'woods', 'building' or 'fall' where the smooth style draws something
+// rounder, ui/three/smoothIslands.js), the cells' ground { i, j, top, bottom, colour }, real trees { kind, seed, x, y, z } standing at height y, and a summary of what is
 // on it (`parts` counts, for describeIsland). `civ` is the planet's level (0–5) or null for a natural world.
 export function dressSkyIsland(isle, look, civ) {
   const { seed, shape } = isle;
@@ -174,27 +175,38 @@ export function dressSkyIsland(isle, look, civ) {
   const boxes = [];
   const plants = [];
   const parts = { city: 0, town: 0, field: 0, woods: 0, pond: 0, buildings: 0, crops: new Set() };
-  const box = (x, y, z, sx, sy, sz, name, colour, variant = 0) =>
-    boxes.push({ x, y, z, sx, sy, sz, name, colour, variant });
+  const ground = [];
+  const box = (x, y, z, sx, sy, sz, name, colour, variant = 0, part = null) =>
+    boxes.push({ x, y, z, sx, sy, sz, name, colour, variant, part });
   const peak = Math.max(...shape.cells.map((c) => c.top));
   // a building of `storeys` on a footprint w × d whose middle is at (x, z), standing on ground at y
-  const building = (x, ground, z, w, d, storeys, facades, salt) => {
+  const building = (x, floor, z, w, d, storeys, facades, salt) => {
     const [name, colours] = facades[hs(seed + salt) % facades.length];
     const colour = colours[hs(seed + salt + 'c') % colours.length];
-    box(x, ground + storeys / 2, z, w, storeys, d, name, colour, hs(seed + salt + 'v') % 3);
-    if (storeys <= 3)
-      box(x, ground + storeys + 0.25, z, w + 0.4, 0.5, d + 0.4, 'rooftile', pick(ROOFS, salt));
+    box(x, floor + storeys / 2, z, w, storeys, d, name, colour, hs(seed + salt + 'v') % 3, 'building');
+    if (storeys <= 3) box(x, floor + storeys + 0.25, z, w + 0.4, 0.5, d + 0.4, 'rooftile', pick(ROOFS, salt));
     else if (civ >= 3 && hs(seed + salt + 'n') % 4 === 0)
-      box(x, ground + storeys + 0.5, z, w * 0.4, 1, d * 0.4, 'glow', pick(NEON, salt));
+      box(x, floor + storeys + 0.5, z, w * 0.4, 1, d * 0.4, 'glow', pick(NEON, salt));
     parts.buildings++;
   };
   for (const c of landUse(seed, shape, look, civ)) {
     const x = c.i * CELL,
       z = c.j * CELL;
-    const ground = c.top + 0.5; // the cell's walking surface
+    const floor = c.top + 0.5; // the cell's walking surface
     const salt = `:${c.i},${c.j}`;
     // the rock body under the surface layer, down to the cell's bottom
-    box(x, (c.top - 0.5 + c.bottom) / 2, z, CELL, c.top - 0.5 - c.bottom, CELL, NAMES.mtn, look.rock);
+    box(
+      x,
+      (c.top - 0.5 + c.bottom) / 2,
+      z,
+      CELL,
+      c.top - 0.5 - c.bottom,
+      CELL,
+      NAMES.mtn,
+      look.rock,
+      0,
+      'ground',
+    );
     let name = topKind,
       colour = park[hs(seed + salt) % park.length];
     if (c.use === 'city' || c.use === 'town') [name, colour] = [NAMES.road, roadColour];
@@ -205,10 +217,11 @@ export function dressSkyIsland(isle, look, civ) {
       [name, colour] = [NAMES.ice, look.peakColour];
     else if (topKind === NAMES.grass && c.use === 'meadow' && biome === 'volcanic')
       [name, colour] = [SOIL, ''];
-    box(x, c.top, z, CELL, 1, CELL, name, colour, hs(seed + salt + 'v') % 3);
+    box(x, c.top, z, CELL, 1, CELL, name, colour, hs(seed + salt + 'v') % 3, 'ground');
+    ground.push({ i: c.i, j: c.j, top: floor, bottom: c.bottom, colour: colour || look.groundColour });
     parts[c.use] = (parts[c.use] ?? 0) + 1;
-    if (c.track === 'z') box(x, ground + 0.03, z, 2, 0.06, CELL, NAMES.road, roadColour);
-    if (c.track === 'x') box(x, ground + 0.03, z, CELL, 0.06, 2, NAMES.road, roadColour);
+    if (c.track === 'z') box(x, floor + 0.03, z, 2, 0.06, CELL, NAMES.road, roadColour);
+    if (c.track === 'x') box(x, floor + 0.03, z, CELL, 0.06, 2, NAMES.road, roadColour);
     if (c.use === 'city') {
       // a city block: the road shows round the edge, one to four buildings on the lot inside
       const split = c.centre > 0.5 ? 2 : 1 + (hs(seed + salt + 's') % 2);
@@ -219,7 +232,7 @@ export function dressSkyIsland(isle, look, civ) {
           const storeys = Math.max(3, Math.round(tall * (0.5 + (hs(seed + salt + a + b) % 100) / 200)));
           const bx = x - (CELL - 3) / 2 + (a + 0.5) * lot,
             bz = z - (CELL - 3) / 2 + (b + 0.5) * lot;
-          building(bx, ground, bz, lot - 1, lot - 1, storeys, FACADES.tall, salt + a + b);
+          building(bx, floor, bz, lot - 1, lot - 1, storeys, FACADES.tall, salt + a + b);
         }
     } else if (c.use === 'town') {
       // houses round a small square; a Type I town centre has a few taller blocks
@@ -229,7 +242,7 @@ export function dressSkyIsland(isle, look, civ) {
         const u = ((n % 2) - 0.5) * 5,
           v = (Math.floor(n / 2) - 0.5) * 5;
         const storeys = tall ? 4 + (hs(seed + salt + n) % 6) : 1 + (hs(seed + salt + n) % 2);
-        building(x + u, ground, z + v, 3.5, 3.5, storeys, tall ? FACADES.tall : FACADES.low, salt + n);
+        building(x + u, floor, z + v, 3.5, 3.5, storeys, tall ? FACADES.tall : FACADES.low, salt + n);
       }
     } else if (c.use === 'woods') {
       // a wood seen from afar: a few canopy blocks of the street's own trees
@@ -240,8 +253,8 @@ export function dressSkyIsland(isle, look, civ) {
         const h = 3 + (hs(seed + salt + 'h' + n) % 4);
         const u = ((hs(seed + salt + 'u' + n) % 100) / 100 - 0.5) * 5,
           v = ((hs(seed + salt + 'w' + n) % 100) / 100 - 0.5) * 5;
-        box(x + u, ground + 1 + h / 2, z + v, 6, h, 6, NAMES.forest, leaf, n % 3);
-        box(x + u, ground + 0.5, z + v, 1, 1, 1, 'plain', '#5a3a1e');
+        box(x + u, floor + 1 + h / 2, z + v, 6, h, 6, NAMES.forest, leaf, n % 3, 'woods');
+        box(x + u, floor + 0.5, z + v, 1, 1, 1, 'plain', '#5a3a1e', 0, 'ground');
       }
     } else if (c.use === 'field') {
       // crop rows across the field, as tall and coloured as the crop's own (game/fields.js)
@@ -252,7 +265,7 @@ export function dressSkyIsland(isle, look, civ) {
         const off = (n - 1.5) * 2.6;
         box(
           along ? x : x + off,
-          ground + crop.h / 2,
+          floor + crop.h / 2,
           along ? z + off : z,
           along ? CELL - 1 : 1.2,
           crop.h,
@@ -262,8 +275,8 @@ export function dressSkyIsland(isle, look, civ) {
         );
       }
       if (civ <= 2 && hs(seed + salt + 'f') % 14 === 0) {
-        building(x + 3.5, ground, z + 3.5, 3, 4, 2, FACADES.low, salt + 'farm');
-        box(x - 3, ground + 1.5, z + 3.5, 2, 3, 2, 'stone', '#b8b0a0'); // a barn store
+        building(x + 3.5, floor, z + 3.5, 3, 4, 2, FACADES.low, salt + 'farm');
+        box(x - 3, floor + 1.5, z + 3.5, 2, 3, 2, 'stone', '#b8b0a0'); // a barn store
       }
     }
     // a few real trees on open meadow and round farms, up to the cap
@@ -272,16 +285,16 @@ export function dressSkyIsland(isle, look, civ) {
       const u = (r() - 0.5) * (CELL - 2),
         v = (r() - 0.5) * (CELL - 2);
       if (c.use === 'meadow' || Math.abs(u) > 4.5 || Math.abs(v) > 4.5)
-        plants.push({ kind, seed: seed + salt + ':t', x: x + u, y: ground, z: z + v, size: 1.5 + r() * 1.5 });
+        plants.push({ kind, seed: seed + salt + ':t', x: x + u, y: floor, z: z + v, size: 1.5 + r() * 1.5 });
     }
   }
   if (shape.fall && wet) {
     const { i, j, top, bottom } = shape.fall;
     const x = (i + 0.5) * CELL + 1;
-    box(x, (top + bottom - 30) / 2, j * CELL, 2, top - bottom + 30, 4, NAMES.water, look.water);
+    box(x, (top + bottom - 30) / 2, j * CELL, 2, top - bottom + 30, 4, NAMES.water, look.water, 0, 'fall');
     parts.fall = true;
   }
-  return { boxes, plants, parts };
+  return { boxes, plants, parts, ground };
 }
 
 // A line for the island viewer, e.g. "Sky island 2 of 3: a giant temperate island with a city, farmland and woods".

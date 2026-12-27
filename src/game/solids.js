@@ -118,7 +118,7 @@ export function plantStand(plant, key, g, groundOf) {
     const room = g[ty * W + tx].n === NAMES.road ? TRUCK_ROOM : HEADROOM;
     return climbTop(groundOf, tx, ty) - own + room;
   };
-  return { small, dx, dz, s, clearTo };
+  return { small, dx, dz, s, foot, clearTo };
 }
 // How a round-crowned tree (the smooth style) keeps clear of the people walking past, like the trimmed cubes above:
 // its crown is lifted on a longer trunk, and drawn in where that is not enough. `crown`: { reach, bottom, canLift }

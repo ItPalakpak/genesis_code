@@ -1,22 +1,30 @@
 // Plants, clouds and floating islands of the smooth style: rounded shapes in flat light with a thin outline,
 // where the block style has cubes. Each shape is drawn once per plant or puff (instanced), so a forest is a few draws.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hs } from '../../game/world.js';
 import { PART_COLOURS, plantLook } from '../../game/space.js';
 import { islandOutline } from '../../game/islands.js';
+import {
+  ball,
+  blade,
+  cone,
+  crossbar,
+  dot,
+  lathe,
+  leaflet,
+  limb,
+  merged,
+  move,
+  petals,
+  pill,
+  round,
+  shard,
+  stem,
+  strand,
+} from './shapes.js';
 import { outlineOf, toon, vivid } from './toon.js';
 
-// Plant shapes, in the units of the block trees' cubes (space.js PLANTS), feet at y = 0.
-const move = (geometry, x, y, z) => geometry.translate(x, y, z);
-const ball = (x, y, z, r, flat = 0.85) => move(new THREE.SphereGeometry(r, 11, 8).scale(1, flat, 1), x, y, z);
-const stem = (height, r) => move(new THREE.CylinderGeometry(r * 0.7, r, height, 8), 0, height / 2, 0);
-const cone = (y, r, height) => move(new THREE.ConeGeometry(r, height, 14), 0, y + height / 2, 0);
-const pill = (x, y, z, r, length) => move(new THREE.CapsuleGeometry(r, length, 4, 10), x, y, z);
-const strand = (x, y, z, length) => move(new THREE.CapsuleGeometry(0.34, length, 2, 6), x, y, z); // of a willow
-const crossbar = (x, y, r, length) =>
-  move(new THREE.CapsuleGeometry(r, length, 4, 8).rotateZ(Math.PI / 2), x, y, 0);
-
+// Plant shapes are in the units of the block plants' cubes (space.js PLANTS), feet at y = 0.
 const PINE_TIERS = [
   [1, 1.75, 2.7],
   [2.7, 1.4, 2.4],
@@ -36,44 +44,6 @@ const frond = (i) =>
     .rotateY((i / FRONDS) * 2 * Math.PI)
     .translate(0, 4.6, 0);
 
-// A limb from one spot to another, thinner at its end. Open at both ends: too thin to see in.
-function limb(from, to, r, sides = 6) {
-  const [a, b] = [new THREE.Vector3(...from), new THREE.Vector3(...to)];
-  const way = b.clone().sub(a);
-  const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.clone().normalize());
-  return new THREE.CylinderGeometry(r * 0.45, r, way.length(), sides, 1, true)
-    .applyQuaternion(turn)
-    .translate(...a.add(b).divideScalar(2).toArray());
-}
-// `count` things round a circle: make(cos, sin, i).
-const round = (count, make, from = 0) =>
-  Array.from({ length: count }, (_, i) => {
-    const a = from + (i / count) * 2 * Math.PI;
-    return make(Math.cos(a), Math.sin(a), i);
-  });
-const lathe = (profile, sides) =>
-  new THREE.LatheGeometry(
-    profile.map(([r, y]) => new THREE.Vector2(r, y)),
-    sides,
-  );
-// A blade of grass from (x, z), leaning out to its tip.
-const blade = (x, z, lean, height, r = 0.13) => {
-  const out = Math.hypot(x, z) || 1;
-  return limb([x, 0, z], [x + (x / out) * lean, height, z + (z / out) * lean], r, 3);
-};
-const leaflet = (long, wide, thick = 0.1) => new THREE.OctahedronGeometry(1).scale(long, thick, wide);
-
-// Small flowers: petals round a middle at (x, y, z), looking up.
-const petals = (x, y, z, long, count = 5) =>
-  round(count, (_c, _s, i) =>
-    leaflet(long / 2, long * 0.3, 0.07)
-      .translate(long / 2, 0, 0)
-      .rotateZ(0.2)
-      .rotateY((i / count) * 2 * Math.PI)
-      .translate(x, y, z),
-  );
-const dot = (x, y, z, r, flat = 0.6) => move(new THREE.SphereGeometry(r, 6, 4).scale(1, flat, 1), x, y, z);
-
 const TULIPS = [[-0.75, 1.7, -0.5], [0.8, 1.4, -0.1], [0, 1.9, 0.75]]; // prettier-ignore
 const FLOWERS = [[-0.8, 0.85, 0.1], [0.55, 1.05, 0.65], [0.3, 0.75, -0.75]]; // prettier-ignore
 const DAISIES = [[-0.7, 0.6, -0.6], [0.75, 0.75, -0.55], [-0.6, 0.8, 0.7], [0.65, 0.55, 0.7]]; // prettier-ignore
@@ -84,21 +54,6 @@ const SPOTS = [[0, 5.05, 0], [0.95, 4.6, 0.35], [-0.5, 4.65, 0.85], [-0.75, 4.6,
 
 // A sunflower's head on a stalk `y` high at (x, z), its face turned out and a little up.
 const faceOut = (shape, x, y, z) => shape.rotateX(1.05).translate(x, y, z + 0.12);
-
-// A standing crystal, six-sided with a pointed top. Its sides are shaded here, as it glows and takes no light.
-function shard(x, z, height, r, lean) {
-  const shape = lathe([[0, 0], [r, 0], [r * 1.1, height * 0.7], [0, height]], 6) // prettier-ignore
-    .rotateZ(lean)
-    .translate(x, 0, z)
-    .toNonIndexed();
-  shape.computeVertexNormals();
-  const normal = shape.getAttribute('normal');
-  const shades = Array.from({ length: normal.count }, (_, i) => {
-    const light = normal.getX(i) * -0.35 + normal.getY(i) * 0.75 + normal.getZ(i) * 0.4;
-    return Array(3).fill(light > 0.35 ? 1 : light > 0 ? 0.8 : 0.6);
-  });
-  return shape.setAttribute('color', new THREE.Float32BufferAttribute(shades.flat(), 3));
-}
 
 // kind → its parts, each a list of shapes; `wears` says which colour each part has. A sequoia has none: no street
 // grows it.
@@ -281,18 +236,14 @@ const SHAPES = {
 };
 const FIXED = { ...PART_COLOURS, snow: '#f4f8fb', mark: '#4a4640', spot: '#fbf6ea', middle: '#f4c430' };
 // The colour of a plant's part: the plant's own (space.js plantLook), or one all plants share.
-const wears = (part, look) => FIXED[part] ?? { branch: look.bark, crystal: look.leaf }[part] ?? look[part];
+export const wears = (part, look) =>
+  FIXED[part] ?? { branch: look.bark, crystal: look.leaf }[part] ?? look[part];
 const TRUNK = new Set(['bark', 'mark', 'stalk']); // what stands under the crown and grows longer to lift it
 const PLANT_LINE = 0.14; // outline width, in the same units…
-const STREET_LINE = 0.022; // …and on a street, where plants come in very different sizes, in world units
+export const STREET_LINE = 0.022; // …and on a street, where plants come in very different sizes, in world units
 
 // The kinds with a rounded shape of their own.
 export const isSmoothPlant = (kind) => Boolean(SHAPES[kind]);
-
-function merged(shapes) {
-  const loose = shapes.some((s) => !s.index); // shapes merge only when all share corners or none do
-  return mergeGeometries(loose ? shapes.map((s) => (s.index ? s.toNonIndexed() : s)) : shapes);
-}
 
 const highest = (shapes) =>
   Math.max(
@@ -303,22 +254,30 @@ const highest = (shapes) =>
   );
 
 // A kind's crown, everything but its trunk, in cube units: how far it reaches out, where it starts, and whether it can
-// be lifted (a cactus has no trunk to lift it on). `trunk`: how high the trunk goes.
+// be lifted (a cactus has no trunk to lift it on). `top`: how high it goes; `trunk`: how high the trunk does.
 const crowns = new Map();
 export function crownOf(kind) {
   if (crowns.has(kind)) return crowns.get(kind);
   const parts = Object.entries(SHAPES[kind]());
   const [trunk, crown] = [true, false].map((is) => parts.filter(([part]) => TRUNK.has(part) === is).flatMap(([, shapes]) => shapes)); // prettier-ignore
   let reach = 0,
-    bottom = Infinity;
+    bottom = Infinity,
+    top = 0;
   for (const shape of crown) {
     const at = shape.getAttribute('position');
     for (let i = 0; i < at.count; i++) {
       reach = Math.max(reach, Math.hypot(at.getX(i), at.getZ(i)));
       bottom = Math.min(bottom, at.getY(i));
+      top = Math.max(top, at.getY(i));
     }
   }
-  crowns.set(kind, { reach, bottom, canLift: trunk.length > 0, trunk: trunk.length ? highest(trunk) : 0 });
+  crowns.set(kind, {
+    reach,
+    bottom,
+    top,
+    canLift: trunk.length > 0,
+    trunk: trunk.length ? highest(trunk) : 0,
+  });
   return crowns.get(kind);
 }
 
