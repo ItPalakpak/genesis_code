@@ -16,7 +16,7 @@ import { withPeaks } from './space.js';
 import { mountainStreet } from './mountainRoutes.js';
 import { cableLand } from './cableCar.js';
 import { getPlanetSea } from './coastalLine.js';
-import { addCamp } from './wilds.js';
+import { addCamp, addRuin } from './wilds.js';
 import { streetLook, dressStreet, seaField, wildStreet, tagLiquid, blendBiomes } from './streetLook.js';
 import { civLevel, isCivSetting } from './civilization.js';
 import { factionsFor, linkParents } from './factions.js';
@@ -156,7 +156,7 @@ function streetGround(world, root, path) {
   if (civ === null) g = wildStreet(g, look);
   else if (civ >= HIGHWAY_FROM) g = interchangeLand(g, seed, look, civ); // no buildings under the ramps
   g = mountainStreet(g, seed, look, civ === null); // roads go round mountains or wind up them; towns stop at 50 blocks
-  if (civ === null) g = addCamp(g, seed);
+  if (civ === null) g = addRuin(addCamp(g, seed), seed, look);
   if (civ !== null) g = cableLand(g, seed, look); // nothing stands in a cable car's way
   g = addCarParks(g, seed, civ);
   if (civ !== null) g = addFields(g, seed, look); // farmland outside the cities; nobody farms a natural planet
@@ -208,7 +208,8 @@ export function buildView(world, root, path) {
     view.g = trimRoadStubs(g, seed, look, own ? null : (dx, dy) => groundBeside(world, root, path, dx, dy));
     view.g = blendBiomes(view.g, seed, look, (dx, dy) => lookBeside(world, root, path, dx, dy));
     // last, when every road and lawn is where it stays: plants, lamps and crops keep clear of the highways
-    view.g = clearUnderHighways(view.g, seed, civLevel(root, path, world.realms));
+    const civ = civLevel(root, path, world.realms);
+    view.g = clearUnderHighways(view.g, seed, civ);
   }
   if (view.L === 1) view.g = withPeaks(tintPlanet(view.g, planetType(key)), seed);
   view.baseG = view.g;

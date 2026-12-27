@@ -1,10 +1,11 @@
 // What stands in the way on a street besides buildings: trees, bushes and cacti (game/space.js streetPlants), and
-// fountains, tents, campfires and crates (structures.js parkFeatures). People walk round them; flyers go over. Flowers,
+// fountains, tents, campfires and crates (structures.js parkFeatures), and the thick of a ruin (ruins.js). People walk round them; flyers go over. Flowers,
 // grasses, ferns, reeds, lamps, benches and logs are small enough to step past. A trunk wider than its tile (a big or giant tree's `foot`)
 // blocks the tiles round it too. The same plants and features as the 3D street draws (both use the map's own seed).
 import { W, H, NAMES, liquidOf, UNSAFE_LIQUIDS } from './world.js';
 import { streetPlants, WALK_THROUGH } from './space.js';
 import { parkFeatures } from './structures.js';
+import { streetRuins, fullTiles } from './ruins.js';
 
 const SOLID_FEATURES = new Set(['fountain', 'tent', 'campfire', 'crate']);
 const LOW = new Set(['bush', 'cactus']); // fill their tile at people's height, right to its edges
@@ -40,6 +41,8 @@ function solidOf(view) {
   }
   for (const f of parkFeatures(view.g, view.seed, planted))
     if (SOLID_FEATURES.has(f.kind)) for (const set of [all, low]) set.add(f.y * W + f.x);
+  for (const { cubes } of streetRuins(view.g, view.seed))
+    for (const i of fullTiles(cubes)) for (const set of [all, low]) set.add(i);
   for (const set of [all, low]) for (const i of set) if (view.g[i].n !== NAMES.grass) set.delete(i); // park only
   view.g.forEach((cell, i) => UNSAFE_LIQUIDS.has(liquidOf(cell)) && all.add(i)); // nobody wades into lava or acid
   view.g.forEach((cell, i) => cell.private && all.add(i)); // airside and port premises: authorized personnel only

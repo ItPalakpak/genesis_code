@@ -4,6 +4,7 @@
 // are one entry with a count and the tile nearest the middle of the map, or no tile when they hang in the sky.
 import { W, H, NAMES, planetCityClusters, streetFrame, hs } from './world.js';
 import { streetStructures, parkFeatures } from './structures.js';
+import { RUIN_KINDS } from './ruins.js';
 import { streetRoads } from './roads.js';
 import { streetBoats } from './streetLook.js';
 import { grownPlants } from './solids.js';
@@ -101,7 +102,7 @@ function addBuildings(add, built) {
       BUILDING_NAMES[kind] ?? words(kind),
       { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 },
       1,
-      'building',
+      RUIN_KINDS.includes(kind) ? 'ruins' : 'building',
     );
 }
 

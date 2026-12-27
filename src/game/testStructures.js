@@ -62,3 +62,21 @@ export function standing(cubes) {
     reach: Math.max(0, ...reach.values()),
   };
 }
+
+// The pieces a list of cubes falls into: those joined to each other, each piece a list.
+export function piecesOf(cubes) {
+  const left = new Set(cubes);
+  const pieces = [];
+  for (const first of left) {
+    const piece = [first];
+    left.delete(first);
+    for (const a of piece)
+      for (const b of left)
+        if (joined(a, b)) {
+          left.delete(b);
+          piece.push(b);
+        }
+    pieces.push(piece);
+  }
+  return pieces;
+}

@@ -7,6 +7,7 @@ import { hs, rng, NAMES, P, W, SIDE_WIDTH } from './world.js';
 import { BARK, LAMP_GLASS } from './pixelPatterns.js';
 import { ELEVATED_FROM, stationFootprints } from './elevated.js';
 import { storeysFor } from './engineering.js';
+import { streetRuins } from './ruins.js';
 
 const MAX_SIDE = 5; // no rectangle wider than this, so big lots hold several structures
 const EPS = 1e-6;
@@ -891,7 +892,8 @@ export const fitsLot = (kind, lot) => TYPES[kind].fits(lot.w, lot.h);
 
 // The street's structures: { kind, rect, cubes, movers } for every rectangle, and tops[tile index] = the highest level
 // any cube reaches over that tile (where a character standing there stands). A lot with a highway deck too low over it
-// for anything (`headroom`, highways.js clearUnderHighways) stays an open yard.
+// for anything (`headroom`, highways.js clearUnderHighways) stays an open yard. Ruins on wild streets are on the list too;
+// people walk between them, not on top, so they have no `tops`.
 export function streetStructures(g, key, civ = 0) {
   const r = rng(hs(key + ':structures'));
   const kinds = structureTypesFor(civ);
@@ -947,7 +949,7 @@ export function streetStructures(g, key, civ = 0) {
     }
     structures.push({ kind, rect, ...built });
   }
-  return { structures, tops };
+  return { structures: structures.concat(streetRuins(g, key)), tops };
 }
 
 // Park features on park tiles that have no plant: fountains, lamp posts and benches, and on wild streets the things of a

@@ -1,9 +1,10 @@
-// What people without a civilization leave on the wild streets of a natural planet: camps. A camp is part of the ground
-// (its tiles say what stands on them), so the 3D view, the map, walking and search all see the same one.
+// What people leave on the wild streets of a natural planet: camps, and the ruins of whoever was there before. Both are
+// part of the ground (its tiles say what stands on them), so the 3D view, the map, walking and search see the same.
 import { W, NAMES, hs, rng } from './world.js';
 import { mixColour } from './dayNight.js';
 import { streetLift } from './mountainRoutes.js';
 import { TRAIL } from './streetLook.js';
+import { RUIN_KINDS, ruinSize, ruinCubes, stonesOn } from './ruins.js';
 
 const CAMP_ONE_IN = 3; // streets
 const HALF = 2; // tiles from the fire to a camp's edge: tents stand there, facing the fire
@@ -82,5 +83,58 @@ export function addCamp(g, seed) {
       noPlant: true,
       camp: things.get(i),
     };
+  return out;
+}
+
+const RUIN_ONE_IN = 4; // streets
+const PAVED = 0.35; // how much of the old floor still shows through the ground
+// The stone of a ruin, by the street's biome.
+const STONES = {
+  temperate: '#a8a497',
+  desert: '#d3ad7c',
+  snowy: '#aeb8c2',
+  tropical: '#8f9a80',
+  alpine: '#98989c',
+  beach: '#c9bb98',
+  volcanic: '#6a605a',
+  toxic: '#8d8a6a',
+  crystal: '#9aa4c4',
+};
+
+// The ground of a natural street with its ruin, if it has one, somewhere on open level ground clear of trails and the
+// camp. The tile at its corner carries `ruin` (ruins.js); grass and flowers grow between the stones, trees do not.
+export function addRuin(g, seed, look) {
+  if (hs(seed + ':ruin') % RUIN_ONE_IN) return g;
+  const r = rng(hs(seed + ':ruin site'));
+  const kind = RUIN_KINDS[Math.floor(r() * RUIN_KINDS.length)];
+  const turned = r() < 0.5;
+  const [w, h] = ruinSize(kind, turned);
+  const lift = streetLift(seed, g.length / W);
+  // the tiles of the ruin's rectangle with its corner on tile i, `edge` wider all round
+  const tilesOf = (i, edge) => {
+    const tiles = [];
+    for (let dy = -edge; dy < h + edge; dy++)
+      for (let dx = -edge; dx < w + edge; dx++) tiles.push(i + dy * W + dx);
+    return tiles;
+  };
+  const isFree = (i) => g[i].n === NAMES.grass && !g[i].noPlant && !g[i].noTree && !g[i].private;
+  const sites = [];
+  for (let y = 1; y < g.length / W - h; y++)
+    for (let x = 1; x < W - w; x++) {
+      const i = y * W + x;
+      if (tilesOf(i, 0).every((j) => isFree(j) && (!lift || lift[j] === lift[i]))) sites.push(i);
+    }
+  if (!sites.length) return g;
+  const corner = sites[Math.floor(r() * sites.length)];
+  const stone = STONES[look.biome] ?? STONES.temperate;
+  const ruin = { kind, turned, stone };
+  const built = stonesOn(ruinCubes(ruin, corner % W, Math.floor(corner / W), seed));
+  const out = g.slice();
+  for (const i of tilesOf(corner, 1)) if (out[i].n === NAMES.grass) out[i] = { ...out[i], noTree: true };
+  for (const i of tilesOf(corner, 0)) {
+    const c = mixColour(out[i].c, stone, PAVED);
+    out[i] = { ...out[i], c, label: 'ruins', ...(built.has(i) && { noPlant: true }) };
+  }
+  out[corner] = { ...out[corner], ruin };
   return out;
 }
