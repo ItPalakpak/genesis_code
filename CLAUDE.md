@@ -52,6 +52,7 @@ g_code/
 │  │  ├─ skyTraffic.js     # flying cars in sky lanes over the roads, Type II+ (second tier from Type III)
 │  │  ├─ compass.js        # heading (0 N = −z, 90 E = +x), 16 point names, heading-tape marks
 │  │  ├─ fields.js         # crop fields (2×2…10×14) on rural park land of civilized streets; fieldBoxes = 3D crop per tile
+│  │  ├─ viewRange.js      # how many streets round a street its 3D view draws
 │  │  ├─ mountains.js      # horizon mountains: the planet's real ranges round a street as real 3D terrain out to the horizon under exponential haze
 │  │  ├─ mountainRoutes.js # level foot roads round mountains, winding climbs to summits (planned per range), streetLift, roadHeightAt, mountainStreet
 │  │  ├─ cableCar.js       # cable cars over summits no road reaches (civilized planets): lines, stations, towers, ropes, cabins' timetable, boxes; ui/three/cableCar.js draws them
@@ -82,6 +83,7 @@ g_code/
 │  │  ├─ addDialog.js      # Add character dialog
 │  │  ├─ realmPanel.js     # Realm panel: multiverse switcher, add/edit/delete realms, shared realm dialog
 │  │  ├─ search.js         # Search panel in the top strip ("/" opens it); clicking a result calls goTo(). moving.js = live traffic by kind, for search
+│  │  ├─ outerStreets.js   # the outer streets of a view, made by streetWorker.js
 │  │  ├─ log.js            # the book: chapters, paragraphs, small notes (textContent); story.js = report()
 │  │  ├─ compass.js        # heading tape under the top bar on the street (game/compass.js); click = face north
 │  │  │                    # three/airTraffic.js, three/shipTraffic.js: planes and ships in 3D (instanced parts, live clock); canvas.js drawAirAndSea = the same from above
@@ -116,7 +118,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider or keys `0`–`3` (0 = paused), `Esc` pauses and `Esc` again carries on at the last tempo (`game/tempo.js`; Esc first closes an open panel, dialog or the island viewer) · 3D view (drag rotate, wheel zooms to the cursor and on into the next layer (or out of this one), right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map) · `T` or the clock button skips to the next part of the day (streets only)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM). 949 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 954 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM; only the shapes in three/smoothNature.js, smoothGiants.js and smoothPark.js have some); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -256,7 +258,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   three/smoothPark.js; each crop box names its `shape` (fields.js) and the shape stays inside the box, park things inside their cubes (tests check).
   Lamps glow after dark (`lampLight`, windows.js). Past the rings
   (three/smoothFar.js): `farGround` (game/) gives far land the streets' own colours and coastline, drawn as one blended sheet that also runs
-  under the mountains; the horizon mesh's level parts dip under it. Ring 2 grows simple trees that thin out with `farKeep`. Sky islands
+  under the mountains; the horizon mesh's level parts dip under it. Ring 2 and the outer streets grow simple trees (`farTrees`, boxes in Blocks); they thin out with `farKeep`. Sky islands
   (three/smoothIslands.js) use `dressSkyIsland`'s `ground` and each box's `part`; their city windows light up through `towerMaterial`'s `lit`. Vehicles: three/fleet.js draws many of one model in either style (cars, trains, planes, ships, flying cars, cabins); three/smoothVehicles.js turns a
   model's boxes into rounded shapes, each box naming its `shape` in the game's data (a new name needs an entry in `SHAPES`, a test checks). They
   keep to the room of their boxes, so gaps in traffic stay true. Headlights glow after dark.
@@ -272,9 +274,17 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   unchanged. The face is a painted patch (`role: 'face'`); the hairstyle comes from the name (`hairstyleOf`). Only your own street's people have outlines.
   Edges use FXAA (`look.edges: 'filter'`, ~1 ms); planets keep `'samples'`. Cost at 1920×1080, drawing only (Smooth / Blocks): highway junction 11 / 14–20 ms, station street 9 / 10–13, wild street 7 / 10.
   Snow and ice use `groundTone` (toon.js), or level ground burns out to white. Outlines darken by night (`lineMaterial`).
-  Entering a street: its 24 neighbours' views are kept for a while (`passingView`, realms.js; dropped on any realm edit), as are their people's places
+  Entering a street: the views round it are kept for a while (`passingView`, realms.js; dropped on any realm edit), as are their people's places
   (solids.js) and ramp pieces are looked up by square (highways.js), so walking next door takes about half the time. The smooth ground adds ~0.5 s.
   On steep wild slopes about 1 step in 200 brushes a bush or trunk at the next tile's edge (a test keeps it under 1 in 100).
+- **Wide street view (2026-12-28, ADR [[0023-g-code-wide-street-view]]):** a view draws 9 × 13 streets, about 1.1 km². `game/viewRange.js` is the one place that sets it:
+  `NEAR_RINGS` 2 (drawn on arrival, live traffic) and `OUTER` 4 × 6 (92 more in low detail). `ui/outerStreets.js` has a worker (`streetWorker.js`) make the outer views;
+  the street layer's `later` steps (`addOuterStreets`, street.js) draw them, run by scene.js `addLater` for about a third of the time once you have arrived. They pause in the
+  underground view. A step with nothing to do yet yields `WAIT` (steps.js). The far land and horizon are made twice: past the near rings, then past the outer streets.
+  The map you walk on is still 40 × 26, and road cars drive only in the near rings. Camera: out to 300; on the way the haze thins (`hazeOut`) and the lowest angle rises
+  (`maxPolarOut`), or it would end up inside a mountain. Sky islands hang past the outer streets (`OUTSIDE`).
+  Measured on the dev server, 1280×960: all in 2.5-4.5 s after arriving, 8-15 ms a frame after that (Smooth), 20-27 ms while filling in. Blocks takes ~50 ms at an interchange, with or without the outer streets.
+- `liveTraffic()` steps at most once in 8 ms (`MIN_STEP`): before 2026-12-28 each of its ~17 callers a frame ran a whole step, 5 ms at an interchange, so those streets drew at ~120 ms a frame.
 - **Planets and streets (2026-10-26):** a planet's type and size come from its realm key; a street's look from its planet's type and the
   planet tile it sits on (`streetSetting` in realms.js regenerates the parent planet map to read that tile). Ocean tiles → sea streets.
   Tile labels (`cell.label`, e.g. 'lava sea') show in the hint; `cell.n` stays the kind. Floating islands, clouds and sky islands carry
@@ -358,7 +368,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   cars turn off before a wall; free flyers only on clear lines. Walking: `stepRise`, `CLIFF` 3, climb cost 0.5.
   Steep mountain streets break into pockets (accepted with tall mountains). Far land skips mountain cells.
 - **Sky islands (2026-11-04, game/skyIslands.js):** 20× wider than before (radius 300–600 blocks), same depth and height
-  (top 48–96; raised over mountains via `terrainHeightAt` so the point clears them by 12). Gaps kept: 50–95 blocks from the city,
+  (top 48–96; raised over mountains via `terrainHeightAt` so the point clears them by 12). Gaps: 10–55 blocks past the outermost drawn streets,
   60–120 between neighbours, so only ~2–3 fit round a city. Built from 12-block cells (`CELL`): a rock column + a 1-block top
   each. Land by civ: natural = woods (canopy blocks) / meadow / lakes; Type 0 farms + village; I town; II+ city on a road grid
   (taller and wider with civ, neon tops from III). ≤400 real trees per island. ~34k boxes, ~55 ms per street. Fog off on them;
@@ -408,7 +418,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   is shared by the monorail, suspended line and subway; subway tunnels run `startK`..`endK` with end walls and buffer stops; coastlines come from the planet's ocean tiles (`seaField`).
   Keys ending in '@gen' keep their own layout. The 3D street draws `neighbourStreets` round it: ring 1 in full (plain-block standing
   characters), ring 2 as one plain block per tile, all in one block set; the hills ring only fills gaps (poles, erased).
-  Neighbour views are built but never stored in `state.views`. Camera max distance 90; past the far land the horizon terrain carries on into the haze.
+  Neighbour views are built but never stored in `state.views`. Past the far land the horizon terrain carries on into the haze.
   Neighbour blocks pick `{x, y, street: {dx, dy}}`: hover names the street, double-click runs `goToStreet` (actions.js; lands on
   that tile), a single click does nothing and Z ignores them.
 - **Traffic (2026-10-26):** `game/traffic.js` runs vehicles on civilized streets (none when natural/trails): right-hand lanes from
@@ -538,7 +548,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - **Far land (2026-10-30):** `game/farLand.js` fills every street round the drawn ones (and missing near ones past a pole)
   out to 7 × 10 streets (280/260 tiles; the horizon terrain carries on past it) with coarse cells (4 × 6.5 tiles) from the planet map, an
   ice cap past the poles, and road / highway (coastal-network stems) / elevated strips over flat dry land, so nothing is cut
-  at the drawn edge. In ring 2 whole buildings thin out (`farKeep`: all at its inner edge, ~1% at its outer edge). The old
+  at the drawn edge. Across the outermost streets whole buildings thin out (`farKeep`: all at their inner edge, ~1% at the outer). The old
   14-tile landscape ring is only used off-planet (`farLand` returns []). Not done: ring-2 trains still vanish at street edges.
 - **Horizon (2026-10-26):** `ui/three/horizon.js` draws the neighbours' elevated railways (trains on the shared timetable,
   `line.offset`) and highways + interchanges (cars on lanes and ramps, from the shared network) over ring 1

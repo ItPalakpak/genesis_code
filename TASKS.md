@@ -7,6 +7,15 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
+- [x] Street views of about 1.1 km² (plan approved 2026-12-28, ADR 0023; branch `feat/g-code-wide-streets`): 6 steps
+  - [x] 1. One setting for the size (`game/viewRange.js`)
+  - [x] 2. 92 more streets in low detail, trees in Blocks too
+  - [x] 3. They fill in after you arrive (`ui/outerStreets.js`, a worker)
+  - [x] 4. Camera out to 300 tiles, thinner haze from high up
+  - [x] 5. Sky islands past the drawn streets
+  - [x] 6. Speed: street traffic stepped ~17 times a frame, now once (interchange ~120 → 12 ms a frame)
+  - [ ] Rex to check in a normal browser window: smoothness while the streets fill in, the wheel out to the planet
+- [ ] Blocks style takes ~50 ms a frame at an interchange (Smooth 12); not from the wide view
 - [x] Realistic buildings, then life on natural streets (plan approved 2026-12-27): two parts
   - [x] Part A, buildings (ADR 0021): 4 steps
     - [x] 1. Rules (`game/engineering.js`) and a test of every type on every lot size
@@ -73,7 +82,7 @@ project: "[[g_code]]"
 - [ ] Night, next: vehicle headlights, light pools under street lamps, lit windows on the far low-detail streets
 - [ ] Tie civilization level to factions, tiers and the story (today it is scenery and a label)
 - [ ] Natural streets, next: light on the ground round a campfire; herds and birds on the neighbouring streets too
-- [ ] At full zoom-out the low-detail ring comes into the foreground; consider full detail for ring 2 or a closer zoom limit
+- [ ] At full zoom-out the low-detail ring comes into the foreground; consider full detail for ring 2
 - [ ] Territory in the 3D views (today 2D only)
 - [ ] Optional AI narrator (N4): Claude via a local proxy, authored prose as fallback — decide later
 - [ ] Fix: keep a possessed character after changing layers (today `enter()` resets control to the hero)
