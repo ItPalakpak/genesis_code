@@ -1,11 +1,15 @@
 // The planet's land and sea in the smooth style: two curved surfaces (game/globeTerrain.js) instead of block columns.
-// The sea is its own even surface, paler over the shallows. Clicks go to a third, coarse and never drawn.
+// The sea is its own even surface, paler over the shallows, with foam at the coast. Clicks go to a third, coarse and never drawn.
 import * as THREE from 'three';
 import { W, NAMES } from '../../game/world.js';
 import { globeUp } from '../../game/space.js';
 import { SEA_LEVEL, globeGrid, globeTerrain, globeTile, layerRadius } from '../../game/globeTerrain.js';
+import { outlineOf, toonMaterial, vivid, waterMaterial } from './toon.js';
 
-const SHALLOWS = 0.45; // how much of the shore's colour shows through the water right at the coast
+// The line where the sea meets the land and the shallows' hue: water turns greener, lava glows yellower.
+const WATER_EDGE = { foam: '#ffffff', turn: -0.03 };
+const LAVA_EDGE = { foam: '#ffd24a', turn: 0.04 };
+const OUTLINE_WIDTH = 0.045; // world units
 
 const TOUCH_DETAIL = 2; // mesh steps per tile of the surface clicks hit: hovering tests every triangle
 
@@ -25,15 +29,12 @@ function globeGeometry({ spots, index }, heights) {
   return geometry;
 }
 
-// A surface to look at. `colourAt(i)`: the colour of a corner, [r, g, b].
-function surface(grid, heights, colourAt, material) {
+// A surface to look at, not to click: touchSurface takes the clicks.
+function surface(grid, heights, material) {
   const geometry = globeGeometry(grid, heights);
-  const colours = new Float32Array(heights.length * 3);
-  for (let i = 0; i < heights.length; i++) colours.set(colourAt(i), i * 3);
-  geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3));
   geometry.computeVertexNormals();
   const mesh = new THREE.Mesh(geometry, material);
-  mesh.raycast = () => {}; // touchSurface takes the clicks
+  mesh.raycast = () => {};
   return mesh;
 }
 
@@ -54,33 +55,27 @@ export function smoothGround(view, seed, type, built) {
   const { heightAt, painter, tileTop } = globeTerrain(view.g, seed, built);
   const heights = grid.spots.map(({ x, y }) => heightAt(x, y));
   const palette = new Map(); // colour text → [r, g, b], linear
-  const rgb = (c) => palette.get(c) ?? palette.set(c, new THREE.Color(c).toArray()).get(c);
+  const rgb = (c) => palette.get(c) ?? palette.set(c, vivid(c).toArray()).get(c);
 
   const colourAt = painter(type.colours, rgb);
 
+  const colours = new Float32Array(heights.length * 3);
+  grid.spots.forEach(({ x, y }, i) => colours.set(colourAt(x, y, heights[i]), i * 3));
+
+  const land = surface(grid, heights, toonMaterial(type.air, { vertexColors: true }));
+  land.geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3));
   const group = new THREE.Group();
-  group.add(
-    touchSurface(heightAt),
-    surface(
-      grid,
-      heights,
-      (i) => colourAt(grid.spots[i].x, grid.spots[i].y, heights[i]),
-      new THREE.MeshLambertMaterial({ vertexColors: true }),
-    ),
-  );
+  group.add(touchSurface(heightAt), land, outlineOf(land, OUTLINE_WIDTH));
   if (view.g.some((cell) => cell.n === NAMES.ocean)) {
-    const [water, shore] = [rgb(type.colours[NAMES.ocean][0]), rgb(type.colours[NAMES.sand][0])];
-    group.add(
-      surface(
-        grid,
-        heights.map(() => SEA_LEVEL),
-        (i) => {
-          const shallow = SHALLOWS * Math.max(0, Math.min(1, heights[i])) ** 2;
-          return water.map((v, j) => v + (shore[j] - v) * shallow);
-        },
-        new THREE.MeshLambertMaterial({ vertexColors: true }),
-      ),
+    const water = waterMaterial(
+      type.air,
+      vivid(type.colours[NAMES.ocean][0]),
+      type.liquid === 'lava' ? LAVA_EDGE : WATER_EDGE,
     );
+    const level = heights.map(() => SEA_LEVEL);
+    const sea = surface(grid, level, water);
+    sea.geometry.setAttribute('bed', new THREE.BufferAttribute(Float32Array.from(heights), 1));
+    group.add(sea);
   }
   return { group, topOf: (x, y) => layerRadius(tileTop(x, y)) };
 }

@@ -1,0 +1,103 @@
+// The smooth style's look: light in three flat bands, a rim of air light round the edges, a thin dark outline and
+// brighter, cleaner colours than the pixel art's.
+import * as THREE from 'three';
+
+const BANDS = [0.38, 0.72, 1]; // how bright shade, half light and full light are
+const BAND_EDGES = [0.42, 0.68]; // where they meet, from 0 (facing away from the sun) to 1 (facing it)
+const EDGE_SOFT = 0.02; // a hard edge would shimmer
+const RAMP = 256;
+const RIM = 0.38;
+const SHALLOWS = 0.13; // how much lighter they are than the deep water
+const OUTLINE = 0x1a1a2e; // near-black with some blue, softer than ink
+const VIVID = { saturation: 1.15, lightness: 1.18 };
+
+let ramp = null; // made once and kept, like the block textures
+
+function lightRamp() {
+  if (ramp) return ramp;
+  const data = Uint8Array.from({ length: RAMP }, (_, i) => {
+    const at = i / (RAMP - 1);
+    const rise = BAND_EDGES.map((e) => THREE.MathUtils.smoothstep(at, e - EDGE_SOFT, e + EDGE_SOFT));
+    return 255 * (BANDS[0] + (BANDS[1] - BANDS[0]) * rise[0] + (BANDS[2] - BANDS[1]) * rise[1]);
+  });
+  ramp = new THREE.DataTexture(data, RAMP, 1, THREE.RedFormat);
+  ramp.magFilter = ramp.minFilter = THREE.LinearFilter;
+  ramp.needsUpdate = true;
+  return ramp;
+}
+
+// A map colour made fit for the smooth style.
+export function vivid(c) {
+  const colour = new THREE.Color(c);
+  const { h, s, l } = colour.getHSL({});
+  return colour.setHSL(h, Math.min(1, s * VIVID.saturation), Math.min(0.96, l * VIVID.lightness));
+}
+
+// For shapes centred on a globe. The rim follows the globe's own roundness, not each slope, so it stays one clean arc.
+// `air`: its colour. `settings`: MeshToonMaterial's own. `paint` (optional): shader code that changes `diffuseColor`
+// before the light falls on it, with the `uniforms` and `declare`d names it needs.
+export function toonMaterial(air, settings, paint = null) {
+  const material = new THREE.MeshToonMaterial({ gradientMap: lightRamp(), ...settings });
+  const rim = { value: new THREE.Color(air).multiplyScalar(RIM) };
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { uRim: rim }, paint?.uniforms);
+    shader.vertexShader =
+      `varying vec3 vUp;\n${paint?.vertexDeclare ?? ''}` +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+  vUp = normalMatrix * normalize(position);
+  ${paint?.vertex ?? ''}`,
+      );
+    shader.fragmentShader =
+      `uniform vec3 uRim;\nvarying vec3 vUp;\n${paint?.fragmentDeclare ?? ''}` +
+      shader.fragmentShader
+        .replace('#include <color_fragment>', `#include <color_fragment>\n  ${paint?.fragment ?? ''}`)
+        .replace(
+          '#include <opaque_fragment>',
+          `float rimEdge = 1.0 - clamp(dot(normalize(vUp), normalize(vViewPosition)), 0.0, 1.0);
+  outgoingLight += uRim * smoothstep(0.62, 1.0, rimEdge);
+  #include <opaque_fragment>`,
+        );
+  };
+  if (paint) material.customProgramCacheKey = () => paint.name; // or three.js reuses the unpainted shader
+  return material;
+}
+
+// Water in three flat colours by how high the seabed under it reaches (the `bed` attribute, in layers): deep, paler
+// shallows, and a line of `foam` where it meets the land. `turn`: how far round the colour wheel the shallows go.
+export const waterMaterial = (air, deep, { foam, turn }) =>
+  toonMaterial(
+    air,
+    { color: deep },
+    {
+      name: 'water',
+      uniforms: {
+        uFoam: { value: new THREE.Color(foam) },
+        uShallows: { value: new THREE.Color(deep).offsetHSL(turn, 0, SHALLOWS) },
+      },
+      vertexDeclare: 'attribute float bed;\nvarying float vBed;\n',
+      vertex: 'vBed = bed;',
+      fragmentDeclare: 'uniform vec3 uFoam;\nuniform vec3 uShallows;\nvarying float vBed;\n',
+      fragment: `float bedSoft = fwidth(vBed) + 0.01;
+  diffuseColor.rgb = mix(diffuseColor.rgb, uShallows, smoothstep(-bedSoft, bedSoft, vBed + 0.3));
+  diffuseColor.rgb = mix(diffuseColor.rgb, uFoam, 0.85 * smoothstep(-bedSoft, bedSoft, vBed - 0.72));`,
+    },
+  );
+
+// The dark line round a shape: the same shape a little fatter, seen from the inside only.
+export function outlineOf(mesh, width) {
+  const material = new THREE.MeshBasicMaterial({ color: OUTLINE, side: THREE.BackSide });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uWidth = { value: width };
+    shader.vertexShader =
+      'uniform float uWidth;\n' +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\n  transformed += normalize(normal) * uWidth;',
+      );
+  };
+  const line = new THREE.Mesh(mesh.geometry, material);
+  line.raycast = () => {};
+  return line;
+}

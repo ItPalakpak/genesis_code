@@ -16,7 +16,7 @@ const BORDER_WOBBLE = 0.3; // tiles: how far the edge between two kinds of land 
 const REACH = 1.6; // tiles: how far a tile's colour is felt
 const SPREAD = 2.2; // how fast it fades on the way (higher: borders keep closer to the tiles)
 const SEA_SAY = 0.3; // the sea's say in the land's colour: small, or beaches would run far inland
-const CRISP = 7; // how sharply one kind of land gives way to the next
+const CRISP = 6; // how sharply one kind of land gives way to the next
 const POLAR = 0.36; // tiles this narrow (share of their width at the equator) or narrower are evened out
 
 const wrapX = (x) => ((x % W) + W) % W;
@@ -127,7 +127,7 @@ export function globeTerrain(g, seed, built = new Set()) {
     const between = 1 - (Math.cos(Math.PI * u) * Math.cos(Math.PI * v)) ** 2;
     if (between > 1e-9) {
       const room = ease(clamp((widthAt(y) - 0.1) / 0.5, 0, 1)); // none by the poles, where it would crease
-      const rough = (0.5 + Math.max(0, h - 4) * 0.3) * room;
+      const rough = (0.3 + Math.max(0, h - 4) * 0.3) * room;
       h += ridge(x, y) * rough * between;
     }
     const [a, b, c, d] = [at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)]; // the tiles round it

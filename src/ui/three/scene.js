@@ -45,7 +45,7 @@ let turn = null; // the camera swinging round its target: { from, to (azimuths, 
 const FAR = 400; // the camera's far limit unless a layer asks for more
 
 function setup(canvas) {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   scene = new THREE.Scene(); // each layer brings its own lights
 
   camera = new THREE.PerspectiveCamera(50, WIDTH / HEIGHT, 0.5, FAR); // far enough for the distant sky
