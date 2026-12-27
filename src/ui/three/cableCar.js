@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { W, streetFrame } from '../../game/world.js';
 import { cableCarBoxes, cableCarsNear, cabinsAt, offLine, CABIN, CABIN_PARTS } from '../../game/cableCar.js';
 import { liveTraffic } from '../traffic.js';
+import { boxesOf, fleet } from './fleet.js';
 import { boxMeshes } from './rails.js';
 
 const SEEN = 3; // planet tiles round the street whose cable cars show their cabins
@@ -18,22 +19,11 @@ export function cableCarGroup(seed, civ, rows, ground, style) {
   const count = lines.reduce((n, line) => n + line.round.cabins, 0);
   if (!count) return group;
 
-  const parts = CABIN_PARTS.map(([forward, up, long, high, wide, colour]) => {
-    const mesh = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(1, 1, 1),
-      new THREE.MeshLambertMaterial(),
-      count,
-    );
-    mesh.frustumCulled = false; // the instances move; the mesh's first bounds would soon be wrong
-    let i = 0;
-    for (const line of lines)
-      for (let k = 0; k < line.round.cabins; k++)
-        mesh.setColorAt(i++, new THREE.Color(colour === 'stripe' ? line.colour : colour));
-    group.add(mesh);
-    return { mesh, forward, up, size: new THREE.Vector3(long, high, wide) };
-  });
-  const m = new THREE.Matrix4(),
-    turn = new THREE.Matrix4(),
+  const cabins = fleet(group, boxesOf(CABIN_PARTS), count, { own: 'stripe', style });
+  lines
+    .flatMap((line) => Array(line.round.cabins).fill(line.colour))
+    .forEach((colour, i) => cabins.paint(i, colour));
+  const turn = new THREE.Matrix4(),
     place = new THREE.Matrix4();
   const update = () => {
     const t = liveTraffic()?.t ?? 0;
@@ -45,13 +35,10 @@ export function cableCarGroup(seed, civ, rows, ground, style) {
         const yaw = line.axis === 'ns' ? Math.PI / 2 - c.turn : c.turn;
         place.makeTranslation(x - W / 2, ground + c.rope - CABIN.hang, z - rows / 2);
         place.multiply(turn.makeRotationY(-yaw));
-        for (const p of parts) {
-          m.makeTranslation(p.forward, p.up + p.size.y / 2, 0).premultiply(place);
-          p.mesh.setMatrixAt(i, m.scale(p.size));
-        }
+        cabins.place(i, place);
         i++;
       }
-    for (const p of parts) p.mesh.instanceMatrix.needsUpdate = true;
+    cabins.moved();
   };
   update();
   group.userData.tick = update;

@@ -923,13 +923,13 @@ export function buildStreet(
       lift,
       isSmooth,
     ),
-    trafficGroup(here.roads.lights, rows, liftOf),
+    trafficGroup(here.roads.lights, rows, liftOf, style),
     crowdGroup(rows, liftOf, isSmooth),
     subwayGroup(subway, rows, GROUND, style),
-    airTrafficGroup(view.seed, civ, rows), // planes landing, taxiing, parked and taking off
-    shipTrafficGroup(view.seed, civ, rows), // ships coming in, alongside and going out, with their tugs
+    airTrafficGroup(view.seed, civ, rows, style), // planes landing, taxiing, parked and taking off
+    shipTrafficGroup(view.seed, civ, rows, style), // ships coming in, alongside and going out, with their tugs
     elevatedGroup(elevatedLines(view.g, view.seed, civ), rows, GROUND, style),
-    skyGroup(rows, GROUND),
+    skyGroup(rows, GROUND, style),
     cableCarGroup(view.seed, civ, rows, GROUND, style),
   );
   if (ground)

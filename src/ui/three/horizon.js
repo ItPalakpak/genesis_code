@@ -18,7 +18,7 @@ import { highwaySpot } from '../../game/highwayTraffic.js';
 import { liveTraffic } from '../traffic.js';
 import { boxMeshes, railTrains } from './rails.js';
 import { MONORAIL, HANGING } from './elevated.js';
-import { signMesh, vehicleMeshes } from './highway.js';
+import { signMesh, vehicleFleets } from './highway.js';
 
 const moved = (boxes, ox, oz) => boxes.map((b) => ({ ...b, x: b.x + ox, z: b.z + oz }));
 
@@ -60,16 +60,18 @@ export function horizonGroup(neighbours, civ, ground, rows, drawn = new Set(), s
       lines.filter((l) => l.kind === 'monorail'),
       { spec: ELEVATED_TRAIN, parts: MONORAIL, base },
       rows,
+      style,
     ),
     railTrains(
       group,
       lines.filter((l) => l.kind === 'hanging'),
       { spec: ELEVATED_TRAIN, parts: HANGING, base },
       rows,
+      style,
     ),
   ];
   // the neighbours' highway cars (the current street's own are drawn by ./highway.js); each keeps its offset up to date
-  const draw = vehicleMeshes(group);
+  const draw = vehicleFleets(group, style);
   const place = new THREE.Matrix4(),
     turn = new THREE.Matrix4(),
     tilt = new THREE.Matrix4(),

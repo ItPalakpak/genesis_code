@@ -40,32 +40,32 @@ export const PART_COLOURS = {
   cargo: '#e8e4dc',
   rider: '#3b4a6b',
 };
-const tyres = (len, width) => [0, 0, len * 0.8, 0.12, width * 1.04, 'tyre'];
+const tyres = (len, width) => [0, 0, len * 0.8, 0.12, width * 1.04, 'tyre', 'wheels'];
 const carParts = (len, width) => [
   tyres(len, width),
-  [0, 0.07, len, 0.22, width, 'body'],
-  [-0.1, 0.29, len * 0.55, 0.2, width * 0.92, 'glass'],
+  [0, 0.07, len, 0.22, width, 'body', 'car'],
+  [-0.1, 0.29, len * 0.55, 0.2, width * 0.92, 'glass', 'cabin'],
 ];
 export const VEHICLE_PARTS = {
   car: carParts(1.5, 0.6),
   taxi: [...carParts(1.5, 0.6), [-0.1, 0.49, 0.25, 0.06, 0.15, 'sign']],
-  van: [tyres(1.8, 0.67), [0, 0.07, 1.8, 0.66, 0.67, 'body'], [0.87, 0.35, 0.08, 0.22, 0.62, 'glass']],
-  bus: [tyres(4, 0.83), [0, 0.07, 4, 1, 0.83, 'body'], [0, 0.55, 4.02, 0.28, 0.85, 'glass']],
+  van: [tyres(1.8, 0.67), [0, 0.07, 1.8, 0.66, 0.67, 'body', 'van'], [0.87, 0.35, 0.08, 0.22, 0.62, 'glass']],
+  bus: [tyres(4, 0.83), [0, 0.07, 4, 1, 0.83, 'body', 'bus'], [0, 0.55, 4.02, 0.28, 0.85, 'glass']],
   truck: [
     tyres(3.3, 0.83),
-    [1.25, 0.07, 0.8, 0.8, 0.83, 'body'],
+    [1.25, 0.07, 0.8, 0.8, 0.83, 'body', 'cab'],
     [-0.4, 0.15, 2.45, 1.02, 0.83, 'cargo'],
     [1.63, 0.5, 0.06, 0.22, 0.78, 'glass'],
   ],
   motorbike: [
-    [0, 0, 0.7, 0.12, 0.08, 'tyre'],
+    [0, 0, 0.7, 0.12, 0.08, 'tyre', 'bike'],
     [0, 0.1, 0.6, 0.15, 0.12, 'body'],
-    [-0.05, 0.22, 0.2, 0.4, 0.2, 'rider'],
+    [-0.05, 0.22, 0.2, 0.4, 0.2, 'rider', 'rider'],
   ],
   bicycle: [
-    [0, 0, 0.6, 0.2, 0.04, 'tyre'],
+    [0, 0, 0.6, 0.2, 0.04, 'tyre', 'bike'],
     [0, 0.12, 0.45, 0.06, 0.05, 'body'],
-    [0, 0.18, 0.18, 0.42, 0.18, 'rider'],
+    [0, 0.18, 0.18, 0.42, 0.18, 'rider', 'rider'],
   ],
 };
 

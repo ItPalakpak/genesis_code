@@ -7,6 +7,7 @@ import { VEHICLE_PARTS, PART_COLOURS } from '../../game/traffic.js';
 import { highwayBoxes, crossingKey } from '../../game/highways.js';
 import { highwaySpot } from '../../game/highwayTraffic.js';
 import { liveTraffic } from '../traffic.js';
+import { boxesOf, fleet } from './fleet.js';
 import { boxMeshes } from './rails.js';
 
 // A gantry sign: a flat panel with its lines of text painted on a canvas, facing the traffic that reads it.
@@ -48,34 +49,17 @@ export function signMesh(sign, rows) {
   return mesh;
 }
 
-// One InstancedMesh per vehicle part and type, as in three/traffic.js. Who is on the highway changes as drivers come
+// One fleet per vehicle type, as in three/traffic.js. Who is on the highway changes as drivers come
 // up from the roads and pass from street to street, so each frame draw(list, placeOf) fills them from the list as it
 // is then, colours included; a type's meshes are made the first time it turns up.
 const ROOM = 128; // vehicles of one type drawn at once
-export function vehicleMeshes(group) {
+export function vehicleFleets(group, style) {
   const byType = new Map();
-  const colour = new THREE.Color();
-  const meshesOf = (type) => {
+  const fleetOf = (type) => {
     if (!byType.has(type))
-      byType.set(
-        type,
-        (VEHICLE_PARTS[type] ?? []).map(([forward, up, len, h, width, look]) => {
-          const body = look === 'body';
-          const mesh = new THREE.InstancedMesh(
-            new THREE.BoxGeometry(1, 1, 1),
-            new THREE.MeshLambertMaterial({ color: body ? '#ffffff' : PART_COLOURS[look] }),
-            ROOM,
-          );
-          mesh.frustumCulled = false; // the instances move; the mesh's first bounds would soon be wrong
-          mesh.count = 0;
-          group.add(mesh);
-          const part = new THREE.Matrix4().makeScale(len, h, width).setPosition(forward, up + h / 2, 0);
-          return { mesh, body, part };
-        }),
-      );
+      byType.set(type, fleet(group, boxesOf(VEHICLE_PARTS[type] ?? [], PART_COLOURS), ROOM, { own: 'body', style })); // prettier-ignore
     return byType.get(type);
   };
-  const m = new THREE.Matrix4();
   return (list, placeOf) => {
     const counts = new Map();
     for (const v of list) {
@@ -83,18 +67,14 @@ export function vehicleMeshes(group) {
       const i = counts.get(v.type) ?? 0;
       if (i >= ROOM) continue;
       counts.set(v.type, i + 1);
-      const at = placeOf(v);
-      for (const { mesh, body, part } of meshesOf(v.type)) {
-        mesh.setMatrixAt(i, m.multiplyMatrices(at, part));
-        if (body) mesh.setColorAt(i, colour.set(v.colour));
-      }
+      const drawn = fleetOf(v.type);
+      drawn.place(i, placeOf(v));
+      drawn.paint(i, v.colour);
     }
-    for (const [type, parts] of byType)
-      for (const { mesh } of parts) {
-        mesh.count = counts.get(type) ?? 0;
-        mesh.instanceMatrix.needsUpdate = true;
-        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      }
+    for (const [type, drawn] of byType) {
+      drawn.show(counts.get(type) ?? 0);
+      drawn.moved();
+    }
   };
 }
 
@@ -110,7 +90,7 @@ export function highwayGroup(view, rows, ground, past, style) {
   group.userData.crossings = new Set(
     [...hw.crossings, ...(hw.coastalNodes ?? [])].map((c) => crossingKey(view.seed, c)),
   ); // drawn here, not by neighbours
-  const draw = vehicleMeshes(group);
+  const draw = vehicleFleets(group, style);
   const place = new THREE.Matrix4(),
     turn = new THREE.Matrix4(),
     tilt = new THREE.Matrix4(),
