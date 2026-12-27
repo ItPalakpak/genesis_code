@@ -34,6 +34,7 @@ import { tempo } from './controls.js';
 import { worldTime } from './clock.js';
 
 const MAX_DT = 1; // seconds: after a hidden tab, traffic carries on instead of jumping (run in short steps)
+const MIN_STEP = 8; // ms: a dozen drawings ask in the same frame, and a busy street's step takes 5 ms, so one step serves them all
 const STEP_RATE = 9; // radians a second a passer-by turns: people turn on the spot, quicker than cars
 
 let live = null;
@@ -166,6 +167,7 @@ export function liveTraffic() {
     };
     ease(0);
   }
+  if (now - live.last < MIN_STEP) return live;
   const dt = Math.min(MAX_DT, (now - live.last) / 1000);
   live.last = now;
   if (dt > 0 && tempo() > 0) {
