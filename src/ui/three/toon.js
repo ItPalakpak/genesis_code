@@ -33,11 +33,14 @@ export function vivid(c) {
   return colour.setHSL(h, Math.min(1, s * VIVID.saturation), Math.min(0.96, l * VIVID.lightness));
 }
 
+// Flat light in bands; `settings` are MeshToonMaterial's own.
+export const toon = (settings) => new THREE.MeshToonMaterial({ gradientMap: lightRamp(), ...settings });
+
 // For shapes centred on a globe. The rim follows the globe's own roundness, not each slope, so it stays one clean arc.
 // `air`: its colour. `settings`: MeshToonMaterial's own. `paint` (optional): shader code that changes `diffuseColor`
 // before the light falls on it, with the `uniforms` and `declare`d names it needs.
 export function toonMaterial(air, settings, paint = null) {
-  const material = new THREE.MeshToonMaterial({ gradientMap: lightRamp(), ...settings });
+  const material = toon(settings);
   const rim = { value: new THREE.Color(air).multiplyScalar(RIM) };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { uRim: rim }, paint?.uniforms);
@@ -85,7 +88,8 @@ export const waterMaterial = (air, deep, { foam, turn }) =>
     },
   );
 
-// The dark line round a shape: the same shape a little fatter, seen from the inside only.
+// The dark line round a shape (or round each of an InstancedMesh's): the same shape a little fatter, seen from the
+// inside only. Add it beside the mesh. `width` is in the shape's own units.
 export function outlineOf(mesh, width) {
   const material = new THREE.MeshBasicMaterial({ color: OUTLINE, side: THREE.BackSide });
   material.onBeforeCompile = (shader) => {
@@ -97,7 +101,11 @@ export function outlineOf(mesh, width) {
         '#include <begin_vertex>\n  transformed += normalize(normal) * uWidth;',
       );
   };
-  const line = new THREE.Mesh(mesh.geometry, material);
+  let line;
+  if (mesh.isInstancedMesh) {
+    line = new THREE.InstancedMesh(mesh.geometry, material, mesh.count);
+    line.instanceMatrix = mesh.instanceMatrix;
+  } else line = new THREE.Mesh(mesh.geometry, material);
   line.raycast = () => {};
   return line;
 }

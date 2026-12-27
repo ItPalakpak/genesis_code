@@ -11,6 +11,7 @@ const SHORE = 0.25; // open land stays this far above the sea and open sea this 
 const DETAIL = 8; // mesh steps per tile; even, so every tile centre is a corner of the mesh
 const FLAT_IN = 0.36; // a built-on tile is level this far out from its centre, then eases into the slope by its edge
 const SNOW_LINE = 10; // layers: every mountain is white from here up
+const SNOW_FADE = 2.5; // layers over which rock turns to snow: on steep slopes a sharp line shows the mesh
 const CAP_DEPTH = 1.6; // how far down a snow-capped lower mountain is white
 const BORDER_WOBBLE = 0.3; // tiles: how far the edge between two kinds of land wanders
 const REACH = 1.6; // tiles: how far a tile's colour is felt
@@ -170,14 +171,14 @@ export function globeTerrain(g, seed, built = new Set()) {
       sums.fill(0);
       let snow = 0,
         rock = 0;
-      const ragged = h + 0.5 + ridge(x, y) * 0.4;
+      const ragged = h + SNOW_FADE / 2 + ridge(x, y) * 0.4;
       tilesNear(x + borderX(x, y) * BORDER_WOBBLE, y + borderY(x, y) * BORDER_WOBBLE, (i, near) => {
         const tile = tiles[i];
         const say = near * tile.weight;
         says[tile.kind] += say;
         for (let j = 0; j < 3; j++) sums[tile.kind * 3 + j] += tile.rgb[j] * say;
         if (tile.snowLine === Infinity) return;
-        snow += near * ease(clamp(ragged - tile.snowLine, 0, 1));
+        snow += near * ease(clamp((ragged - tile.snowLine) / SNOW_FADE, 0, 1));
         rock += near;
       });
       const most = Math.max(...says);

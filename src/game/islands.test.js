@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { gen, NAMES, W } from './world.js';
-import { islandVoxels, planetIslands, islandCount } from './islands.js';
+import { islandOutline, islandVoxels, planetIslands, islandCount } from './islands.js';
 import { PLANET_SIZES, planetSize, planetCities, PLANET_TYPE_NAMES } from './planetTypes.js';
 
 describe('islandVoxels', () => {
@@ -29,6 +29,24 @@ describe('islandVoxels', () => {
       expect(Math.min(...cubes.filter((c) => c.part === 'water').map((c) => c.y))).toBeLessThan(rockBottom);
     }
     expect(islandVoxels('same', 3)).toEqual(islandVoxels('same', 3));
+  });
+});
+
+describe('islandOutline', () => {
+  it('goes round the block island: no further than its cubes, never through the middle, same every time', () => {
+    for (let i = 0; i < 20; i++) {
+      const cubes = islandVoxels('i' + i, 3);
+      const land = cubes.filter((c) => c.part !== 'water');
+      const { reach, depth, fall } = islandOutline('i' + i, 3);
+      const furthest = Math.max(...land.map((c) => Math.hypot(Math.abs(c.x) + 0.5, Math.abs(c.z) + 0.5)));
+      for (const r of reach) {
+        expect(r).toBeGreaterThan(0.5);
+        expect(r).toBeLessThanOrEqual(furthest);
+      }
+      expect(depth).toBeGreaterThanOrEqual(-Math.min(...land.map((c) => c.y)));
+      expect(fall).toBe(land.length < cubes.length);
+      expect(islandOutline('i' + i, 3)).toEqual({ reach, depth, fall });
+    }
   });
 });
 

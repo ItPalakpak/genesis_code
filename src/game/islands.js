@@ -95,6 +95,27 @@ export function islandVoxels(seed, radius) {
   return list;
 }
 
+// The same island as a smooth outline: `reach` = how far its top layer goes out from the middle in OUTLINE_STEPS
+// directions (the first is +x, turning toward +z), `depth` in layers, `fall` = whether water spills over its +x edge.
+const OUTLINE_STEPS = 32;
+export function islandOutline(seed, radius) {
+  const cubes = islandVoxels(seed, radius);
+  const top = new Set(cubes.filter((c) => c.y === 0 && c.part !== 'water').map((c) => c.x + ',' + c.z));
+  const raw = Array.from({ length: OUTLINE_STEPS }, (_, k) => {
+    const a = (k / OUTLINE_STEPS) * 2 * Math.PI;
+    let far = radius * 2.5;
+    while (far > 0.5 && !top.has(Math.round(Math.cos(a) * far) + ',' + Math.round(Math.sin(a) * far)))
+      far -= 0.1;
+    return far;
+  });
+  // the cubes' corners rounded off
+  const reach = raw.map((r, k) => {
+    const at = (step) => raw[(k + step + OUTLINE_STEPS) % OUTLINE_STEPS];
+    return (at(-2) + 2 * at(-1) + 3 * r + 2 * at(1) + at(2)) / 9;
+  });
+  return { reach, depth: islandDepth(seed, radius), fall: cubes.some((c) => c.part === 'water') };
+}
+
 // Islands round a planet: where (lat, lon), how high above the ground (0 = just over the mountains, 1 = at the
 // clouds) and how big.
 export function planetIslands(key, typeName) {

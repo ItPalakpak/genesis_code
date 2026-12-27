@@ -10,7 +10,7 @@ project: "[[g_code]]"
 - [ ] Smooth planet (approved 2026-12-27): 5 steps, one commit each; street view gets its own plan after
   - [x] 1. Smooth land and sea (`game/globeTerrain.js`, `ui/three/smoothPlanet.js`), Planet style switch in the Theme panel
   - [x] 2. Anime shading: three light bands, rim light, outline (show Rex screenshots before step 3)
-  - [ ] 3. Nature: puffy trees, round clouds, smooth floating islands
+  - [x] 3. Nature: puffy trees, round clouds, smooth floating islands (`ui/three/smoothNature.js`)
   - [ ] 4. Built things: clean toon colours, straight edges kept
   - [ ] 5. Speed (antialiasing against street fps), notes, decision record
 - [x] Mountain roads, phase 2: highways detour round the foot (2026-12-27)

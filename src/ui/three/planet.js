@@ -26,11 +26,14 @@ import {
 import { SOIL, tileVariant } from '../../game/pixelPatterns.js';
 import { blockSet, addPlant } from './blocks.js';
 import { smoothGround, tileNumbers } from './smoothPlanet.js';
+import { puffGroup, smoothIsland, treeGroup } from './smoothNature.js';
 import { daylight, starfield, glow } from './env.js';
 
 const SPACE = 0x05060f;
 const CORE = 0x5a3d26; // dirt brown, close to the soil blocks
+const EARTH = '#7a5230'; // the smooth islands' soil
 const PLANT_CUBE = 0.12; // tree cubes on the globe: a tree is about two block layers tall
+const SCATTER = 0.6; // share of its tile a tree on smooth land may stand anywhere in: well clear of the shore
 const CLOUD_CUBE = 0.45;
 const CLOUD_HEIGHT = GLOBE_R + 3.2; // above the highest mountains (6 layers ≈ 2.1)
 const ISLAND_LOW = GLOBE_R + 2.8; // just over the mountain tops (6 layers ≈ 2.1)
@@ -70,26 +73,48 @@ function tileFrame(x, y) {
   return { up, east, north: new THREE.Vector3().crossVectors(east, up) };
 }
 
-// Trees on the forests, standing straight out of the ground wherever they are on the globe. Not inside cities.
-function addTrees(blocks, view, topOf, seed, built, kinds) {
-  for (const plant of planetPlants(view.g, seed)) {
-    if (built.has(plant.y * W + plant.x)) continue;
-    if (kinds) plant.kind = kinds[hs(seed + plant.x + ',' + plant.y) % kinds.length];
-    const { up, east, north } = tileFrame(plant.x, plant.y);
-    const ground = up.clone().multiplyScalar(topOf(plant.x, plant.y));
-    const place = (x, y, z, m) =>
-      m
-        .makeBasis(east, up, north)
-        .scale(new THREE.Vector3(PLANT_CUBE, PLANT_CUBE, PLANT_CUBE))
-        .setPosition(
-          ground
-            .clone()
-            .addScaledVector(east, x * PLANT_CUBE)
-            .addScaledVector(up, (y + 0.5) * PLANT_CUBE)
-            .addScaledVector(north, z * PLANT_CUBE),
-        );
-    addPlant(blocks, plant.kind, seed + ':' + plant.x + ',' + plant.y, place, { x: plant.x, y: plant.y });
-  }
+// The trees on the forests, standing straight out of the ground wherever they are on the globe. Not inside cities.
+// `matrix` turns a tree's own units (its cubes, y up from the ground) into the globe's. With `groundAt` (the smooth
+// land) trees stand anywhere on their tile, not in rows down the middle of it.
+function forest(view, topOf, groundAt, seed, built, kinds) {
+  return planetPlants(view.g, seed)
+    .filter(({ x, y }) => !built.has(y * W + x))
+    .map(({ x, y, kind }) => {
+      const off = (salt) =>
+        groundAt ? ((hs(`${seed}:${x},${y}:${salt}`) % 1000) / 1000 - 0.5) * SCATTER : 0;
+      const [tx, ty] = [x + off('east'), y + off('south')];
+      const { up, east, north } = tileFrame(tx, ty);
+      return {
+        kind: kinds ? kinds[hs(seed + x + ',' + y) % kinds.length] : kind,
+        seed: `${seed}:${x},${y}`,
+        tile: { x, y },
+        matrix: treeMatrix(
+          east,
+          up,
+          north,
+          up.clone().multiplyScalar(groundAt ? groundAt(tx, ty) : topOf(x, y)),
+        ),
+      };
+    });
+}
+
+const treeMatrix = (east, up, north, foot) =>
+  new THREE.Matrix4()
+    .makeBasis(east, up, north)
+    .scale(new THREE.Vector3(PLANT_CUBE, PLANT_CUBE, PLANT_CUBE))
+    .setPosition(foot);
+
+// The same trees in cubes.
+function addTrees(blocks, trees) {
+  const cube = new THREE.Matrix4();
+  for (const { kind, seed, tile, matrix } of trees)
+    addPlant(
+      blocks,
+      kind,
+      seed,
+      (x, y, z, m) => m.multiplyMatrices(matrix, cube.makeTranslation(x, y + 0.5, z)),
+      tile,
+    );
 }
 
 // Little towers on a city tile, standing on the ground; clicking one picks its tile like the ground does.
@@ -164,8 +189,10 @@ function addPort(blocks, topOf, at) {
 }
 
 // Floating islands above the planet. Scenery: their meshes carry no pick, so clicks go through to the ground.
-function islands(seed, typeName, type) {
+function islands(seed, typeName, type, smooth) {
   const blocks = blockSet();
+  const group = new THREE.Group();
+  const trees = [];
   const m = new THREE.Matrix4();
   const look = {
     top: [NAMES.grass, type.colours[NAMES.forest][0]],
@@ -188,36 +215,45 @@ function islands(seed, typeName, type) {
         .makeBasis(east, up, north)
         .scale(new THREE.Vector3(size, size, size))
         .setPosition(base.clone().addScaledVector(east, e).addScaledVector(up, u).addScaledVector(north, n));
-    for (const cube of islandVoxels(isle.seed, isle.radius)) {
-      const [name, colour] = look[cube.part];
-      const at = (v) => v * ISLAND_CUBE;
-      blocks.add(name, colour, 0, place(at(cube.x), at(cube.y + 0.5), at(cube.z), ISLAND_CUBE), null);
-    }
+    if (smooth) {
+      const land = smoothIsland(isle.seed, isle.radius, {
+        top: look.top[1],
+        earth: EARTH,
+        rock: look.rock[1],
+        water: look.water[1],
+      });
+      land.applyMatrix4(place(0, 0, 0, ISLAND_CUBE));
+      group.add(land);
+    } else
+      for (const cube of islandVoxels(isle.seed, isle.radius)) {
+        const [name, colour] = look[cube.part];
+        const at = (v) => v * ISLAND_CUBE;
+        blocks.add(name, colour, 0, place(at(cube.x), at(cube.y + 0.5), at(cube.z), ISLAND_CUBE), null);
+      }
     if (type.trees) {
-      const onTop = ISLAND_CUBE; // the top layer's upper face
-      const tree = (x, y, z) =>
-        place(x * PLANT_CUBE, onTop + (y + 0.5) * PLANT_CUBE, z * PLANT_CUBE, PLANT_CUBE);
       const kinds = type.treeKinds || ['oak', 'pine'];
-      addPlant(blocks, kinds[hs(isle.seed) % kinds.length], isle.seed, tree, null);
+      const foot = base.clone().addScaledVector(up, ISLAND_CUBE * (smooth ? 1.4 : 1)); // the top layer's upper face
+      trees.push({
+        kind: kinds[hs(isle.seed) % kinds.length],
+        seed: isle.seed,
+        tile: null,
+        matrix: treeMatrix(east, up, north, foot),
+      });
     }
   }
-  const group = blocks.build();
-  group.traverse((o) => delete o.userData.pick);
+  if (smooth) group.add(treeGroup(trees));
+  else addTrees(blocks, trees);
+  group.add(blocks.build());
+  group.traverse((o) => {
+    delete o.userData.pick;
+  });
   return group;
 }
 
-// Block clouds above the mountains, drifting slowly round the planet. They are not part of the map: no clicks.
-function clouds(seed, [colour, opacity]) {
-  const list = planetClouds(seed);
-  const total = list.reduce((n, c) => n + c.puffs.length, 0);
-  const puffs = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(1, 1, 1),
-    new THREE.MeshLambertMaterial({ color: colour, transparent: true, opacity }),
-    total,
-  );
-  const m = new THREE.Matrix4();
-  let i = 0;
-  for (const cloud of list) {
+// Clouds above the mountains, block or round, drifting slowly round the planet. They are not part of the map: no clicks.
+function clouds(seed, [colour, opacity], smooth) {
+  const places = []; // a unit cube's matrix per puff
+  for (const cloud of planetClouds(seed)) {
     const up = new THREE.Vector3(
       Math.cos(cloud.lat) * Math.cos(cloud.lon),
       Math.sin(cloud.lat),
@@ -231,12 +267,20 @@ function clouds(seed, [colour, opacity]) {
         .multiplyScalar(CLOUD_HEIGHT)
         .addScaledVector(east, p.a * CLOUD_CUBE)
         .addScaledVector(north, p.b * CLOUD_CUBE);
-      m.makeBasis(east, up, north).scale(new THREE.Vector3(CLOUD_CUBE, CLOUD_CUBE * 0.6, CLOUD_CUBE));
-      puffs.setMatrixAt(i++, m.setPosition(at));
+      const size = new THREE.Vector3(CLOUD_CUBE, CLOUD_CUBE * 0.6, CLOUD_CUBE);
+      places.push(new THREE.Matrix4().makeBasis(east, up, north).scale(size).setPosition(at));
     }
   }
+  const puffs = smooth ? puffGroup(places, colour) : blockPuffs(places, colour, opacity);
   puffs.userData.tick = (dt) => (puffs.rotation.y += dt * 0.03); // winds slightly faster than the planet's turn
   return puffs;
+}
+
+function blockPuffs(places, colour, opacity) {
+  const material = new THREE.MeshLambertMaterial({ color: colour, transparent: true, opacity });
+  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), material, places.length);
+  places.forEach((at, i) => mesh.setMatrixAt(i, at));
+  return mesh;
 }
 
 // A tall mountain's layers above the usual six step in toward an off-centre summit (peakShape), snowy from the
@@ -286,12 +330,13 @@ export function buildPlanet(view, seed, { civ = 0, planetStyle = 'smooth' } = {}
   addCity(blocks, topOf, city, civ);
   for (const at of sites.bases) addBase(blocks, topOf, [at.x, at.y]);
   for (const at of sites.ports) addPort(blocks, topOf, [at.x, at.y]);
-  if (type.trees) addTrees(blocks, view, topOf, seed, built, type.treeKinds);
+  const trees = type.trees ? forest(view, topOf, smooth?.groundAt, seed, built, type.treeKinds) : [];
+  if (!smooth) addTrees(blocks, trees);
   const globe = blocks.build();
-  globe.add(smooth ? smooth.group : blockCore());
+  globe.add(...(smooth ? [smooth.group, treeGroup(trees)] : [blockCore()]));
   globe.add(
-    clouds(seed, type.clouds),
-    islands(seed, typeName, type),
+    clouds(seed, type.clouds, !!smooth),
+    islands(seed, typeName, type, !!smooth),
     glow(type.air, (GLOBE_R + 3) * 2.4, 0.35),
     civSky(seed, civ, GLOBE_R, GLOBE_R + 2 * GLOBE_LAYER), // elevators start at coast height
   );

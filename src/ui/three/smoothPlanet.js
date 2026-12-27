@@ -49,7 +49,8 @@ function touchSurface(heightAt) {
 }
 
 // The ground of a planet of `type` (game/planetTypes.js), level under the `built` tile numbers. Returns its meshes
-// and `topOf(x, y)`, how far from the globe's centre things on a tile stand.
+// and how far from the globe's centre things stand: `topOf(x, y)` on a tile, `groundAt(x, y)` anywhere on the land
+// (whole numbers are tile centres).
 export function smoothGround(view, seed, type, built) {
   const grid = globeGrid();
   const { heightAt, painter, tileTop } = globeTerrain(view.g, seed, built);
@@ -77,5 +78,9 @@ export function smoothGround(view, seed, type, built) {
     sea.geometry.setAttribute('bed', new THREE.BufferAttribute(Float32Array.from(heights), 1));
     group.add(sea);
   }
-  return { group, topOf: (x, y) => layerRadius(tileTop(x, y)) };
+  return {
+    group,
+    topOf: (x, y) => layerRadius(tileTop(x, y)),
+    groundAt: (x, y) => layerRadius(heightAt(x, y)),
+  };
 }
