@@ -9,7 +9,11 @@ import {
   featureCubes,
   structureTypesFor,
   ADVANCED_TYPES,
+  buildStructure,
+  fitsLot,
 } from './structures.js';
+import { SLENDER, SPAN, storeysFor } from './engineering.js';
+import { standing } from './testStructures.js';
 import { hasPattern } from './pixelPatterns.js';
 
 const streets = Array.from({ length: 12 }, (_, i) => 'struct' + i);
@@ -157,19 +161,14 @@ describe('structures by civilization level', () => {
     expect(advanced).toBeGreaterThan(0);
   });
 
-  it('builds every advanced kind from drawable cubes, keeps hovering cubes out of standing heights, and moves along the lot', () => {
+  it('builds every advanced kind from drawable cubes, and moves along the lot', () => {
     const seen = new Set();
     for (const key of streets) {
       const g = gen(0, key);
-      const { structures, tops } = streetStructures(g, key, 3);
+      const { structures } = streetStructures(g, key, 3);
       for (const s of structures) {
         seen.add(s.kind);
         for (const c of s.cubes) expect(hasPattern(c.mat)).toBe(true);
-        const floating = s.cubes.filter((c) => c.float);
-        for (const c of floating) {
-          const i = Math.floor(c.z) * W + Math.floor(c.x);
-          expect(tops.get(i) ?? 0).toBeLessThan(c.y);
-        }
         for (const m of s.movers) {
           const points = m.path === 'line' ? [m.from, m.to] : [m.centre];
           for (const [x, , z] of points) {
@@ -182,5 +181,68 @@ describe('structures by civilization level', () => {
       }
     }
     expect([...seen]).toEqual(expect.arrayContaining(ADVANCED_TYPES));
+  });
+});
+
+describe('engineering', () => {
+  const sides = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5]; // a lot's sides, with and without pavement
+  const lots = sides.flatMap((w) => sides.map((h) => ({ x: 10, y: 10, w, h })));
+  const site = { front: 's', cap: Infinity };
+  // the rolls that vary a type's height and shape
+  const every = (kind, check) => {
+    for (const lot of lots.filter((l) => fitsLot(kind, l)))
+      for (const roll of ['a', 'b', 'c']) check(buildStructure(kind, lot, roll, site), lot, roll);
+  };
+
+  it.each([...STRUCTURE_TYPES, ...ADVANCED_TYPES])(
+    'a %s stands up on every lot it fits',
+    (kind) => {
+      every(kind, ({ cubes }, { w, h }, roll) => {
+        const at = `${kind} on ${w} × ${h}, ${roll}`;
+        const { width, top, loose, reach } = standing(cubes);
+        expect(top / width, at + ': too tall for its width').toBeLessThanOrEqual(SLENDER.tube + 1e-6);
+        expect(loose, at + ': parts joined to nothing').toBe(0);
+        expect(reach, at + ': parts too far from a support').toBeLessThanOrEqual(SPAN);
+      });
+    },
+    20000,
+  );
+
+  it('finds what cannot stand: a gap, a corner touch, a long arm', () => {
+    const cube = (x, y, z = 0) => ({ x, y, z, s: 1 });
+    expect(standing([cube(0, 0), cube(0, 2)]).loose).toBe(1);
+    expect(standing([cube(0, 0), cube(1, 1, 1)]).loose).toBe(1);
+    expect(standing([0, 1, 2, 3].map((x) => cube(x, 1)).concat(cube(0, 0))).reach).toBe(3);
+  });
+
+  it('gives a wider building more storeys, and always one', () => {
+    expect(storeysFor('frame', 9, 1)).toBe(5);
+    expect(storeysFor('frame', 9, 2)).toBe(9); // as many as wanted
+    expect(storeysFor('frame', 9, 1, 1.5)).toBe(3); // the roof counts
+    expect(storeysFor('tube', 9, 5, 0, 4.2)).toBe(4); // under a highway deck
+    expect(storeysFor('masonry', 3, 0.1)).toBe(1);
+  });
+
+  it('stays on its lot at head height, and never reaches far over the pavement', () => {
+    for (const kind of [...STRUCTURE_TYPES, ...ADVANCED_TYPES])
+      every(kind, ({ cubes }, lot) => {
+        const out = ({ x, z, s }) =>
+          Math.max(lot.x - x, x - lot.x - lot.w, lot.y - z, z - lot.y - lot.h) + s / 2;
+        const furthest = (list) => Math.max(0, ...list.map(out));
+        expect(furthest(cubes.filter((c) => c.y < 1)), kind).toBeLessThanOrEqual(1e-3);
+        expect(furthest(cubes), kind).toBeLessThanOrEqual(0.25 + 1e-3);
+      });
+  }, 20000);
+
+  it('keeps under a highway deck, and leaves the lot open where nothing fits', () => {
+    const key = streets[3];
+    const under = (headroom) => {
+      const g = gen(0, key).map((c) => ({ ...c, headroom }));
+      return streetStructures(g, key, 2).structures;
+    };
+    const low = under(3);
+    expect(low.length).toBeGreaterThan(0);
+    for (const { cubes } of low) for (const c of cubes) expect(c.y + c.s).toBeLessThanOrEqual(2.5);
+    expect(under(0.6)).toEqual([]);
   });
 });

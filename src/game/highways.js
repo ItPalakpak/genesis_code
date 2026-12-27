@@ -1803,7 +1803,8 @@ export function interchangeLand(g, seed, look, civ = 1) {
 // The same map with the land under and beside every deck, ramp and pier kept clear of what would reach into it, from
 // the boxes that are drawn: `headroom` on a tile is how high (blocks) the lowest deck over it, or over a tile
 // beside it, hangs. Trees need TREE_ROOM, park lamps and fountains FEATURE_ROOM; where a ramp comes down to the
-// ground, or a pier stands, nothing grows at all. Kerbs and street lamps keep clear by `headroom` too (roads.js).
+// ground, or a pier stands, nothing grows at all. Kerbs, street lamps (roads.js) and buildings (structures.js) keep
+// clear by `headroom` too.
 const TREE_ROOM = 6; // the tallest ordinary tree (5.3), and a little air
 const FEATURE_ROOM = 3.6;
 const CANOPY = 0.9; // tiles an ordinary tree reaches out past its own tile
@@ -1830,7 +1831,7 @@ export function clearUnderHighways(g, seed, civ) {
     lower(near, CANOPY);
   }
   return g.map((cell, i) => {
-    if (near[i] === Infinity || cell.n === NAMES.bld) return cell;
+    if (near[i] === Infinity) return cell;
     const out = room[i] === Infinity ? { ...cell } : { ...cell, headroom: room[i] };
     if (cell.n !== NAMES.grass) return out;
     if (near[i] < TREE_ROOM) out.noTree = true;

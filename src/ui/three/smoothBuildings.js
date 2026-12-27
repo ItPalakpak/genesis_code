@@ -14,6 +14,7 @@ const WINDOWS = {
 };
 // Parts made of small cubes stand a little proud of the walls they run round, or both would be drawn in one place.
 const PROUD = { 0.5: 0.008, 0.25: 0.016 }; // by cube size, blocks
+export const proudBy = (size) => 2 * (PROUD[size] ?? 0); // what it adds to a part's width
 
 export const windowsOf = (name) => WINDOWS[name] ?? null;
 const streetBoxes = (outlines) =>
@@ -28,7 +29,7 @@ export function buildingGroup(buildings, { outlines = true } = {}) {
   const m = new THREE.Matrix4();
   for (const { cubes, x, y, z } of buildings)
     for (const b of mergeCubes(cubes)) {
-      const out = 2 * (PROUD[b.s] ?? 0);
+      const out = proudBy(b.s);
       m.makeScale(b.w + out, b.h, b.d + out).setPosition(x + b.x, y + b.y + b.h / 2, z + b.z);
       boxes.add(b.mat, b.c, 0, m, tileUnder);
     }

@@ -49,7 +49,7 @@ import { farSheet, farTrees, smoothHorizon } from './smoothFar.js';
 import { crownOf, plantGroup } from './smoothNature.js';
 import { giantGroup } from './smoothGiants.js';
 import { cropGroup, featureGroup } from './smoothPark.js';
-import { buildingGroup, farTowers, windowsOf } from './smoothBuildings.js';
+import { buildingGroup, farTowers, windowsOf, proudBy } from './smoothBuildings.js';
 import { joinedBoxes } from './joinedBoxes.js';
 import { daylight } from './env.js';
 import { setWindowLight } from './windows.js';
@@ -61,7 +61,8 @@ import { crowdGroup } from './crowd.js';
 import { peopleMeshes } from './people.js';
 import { boatMaterial, boatShapes } from './smoothFigure.js';
 import { subwayGroup } from './subway.js';
-import { streetSubway } from '../../game/subway.js';
+import { streetSubway, dugTiles } from '../../game/subway.js';
+import { foundationBoxes } from '../../game/foundations.js';
 import { elevatedGroup } from './elevated.js';
 import { cableCarGroup } from './cableCar.js';
 import { highwayGroup } from './highway.js';
@@ -294,7 +295,8 @@ function addStructures(blocks, structures, rows, lift) {
       const tx = Math.floor(c.x),
         ty = Math.floor(c.z);
       const tile = tx >= 0 && tx < W && ty >= 0 && ty < rows ? { x: tx, y: ty } : null;
-      m.makeScale(c.s, c.s, c.s).setPosition(c.x - W / 2, base + c.y + c.s / 2, c.z - rows / 2);
+      const wide = c.s + proudBy(c.s);
+      m.makeScale(wide, c.s, wide).setPosition(c.x - W / 2, base + c.y + c.s / 2, c.z - rows / 2);
       blocks.add(c.mat, c.c, 0, m, tile);
     }
   }
@@ -795,6 +797,16 @@ function moversGroup(movers, rows, lift, smooth) {
   return group;
 }
 
+// The buildings' foundations (game/foundations.js), only there to see in the underground view.
+function foundationGroup({ structures, lift }, subway, rows, style) {
+  const group = new THREE.Group();
+  const boxes = foundationBoxes(structures, { ground: GROUND, lift, dug: dugTiles(subway, rows) });
+  boxMeshes(group, boxes, rows, { ...style, outlines: false });
+  Object.assign(group.userData, { keepSolid: true, underground: (on) => (group.visible = on) });
+  group.visible = false;
+  return group;
+}
+
 const GHOST = 0.07; // how much of the street above still shows in the underground view
 
 // The underground view: everything not marked `keepSolid` (the subway, traffic, crowd) turns faint and stops hiding
@@ -940,6 +952,7 @@ export function* streetSteps(
     trafficGroup(here.roads.lights, rows, liftOf, style),
     crowdGroup(rows, liftOf, isSmooth),
     subwayGroup(subway, rows, GROUND, style),
+    foundationGroup(here, subway, rows, style),
     airTrafficGroup(view.seed, civ, rows, style), // planes landing, taxiing, parked and taking off
     shipTrafficGroup(view.seed, civ, rows, style), // ships coming in, alongside and going out, with their tugs
     elevatedGroup(elevatedLines(view.g, view.seed, civ), rows, GROUND, style),

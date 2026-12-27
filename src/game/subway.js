@@ -260,6 +260,27 @@ export function inSection(line, along, across) {
   return across >= from && across < to;
 }
 
+// The tiles (indices) with a station's platforms, stairs or ticket halls under them, or a tunnel: nothing may be dug
+// deep there (foundations.js). As a map: true where stairs come right up to the street, else false.
+export function dugTiles(subway, rows) {
+  const tiles = new Map();
+  for (const line of subway.lines) {
+    for (const s of line.stations)
+      for (const key of hallTiles(line, s)) {
+        const [x, y] = key.split(',').map(Number);
+        tiles.set(y * W + x, false);
+      }
+    for (let y = 0; y < rows; y++)
+      for (let x = 0; x < W; x++)
+        if (line.axis === 'ns' ? inSection(line, y, x) : inSection(line, x, y)) tiles.set(y * W + x, false);
+    for (const s of line.stations)
+      for (const { across, tiles: stairs } of s.entrances)
+        for (const along of stairs)
+          tiles.set(line.axis === 'ns' ? along * W + across : across * W + along, true);
+  }
+  return tiles;
+}
+
 // What the subway looks like, as boxes { x, y, z, w, h, d, kind, c, tile? } like roads.js: centre x/z in map-grid
 // units, but y is the bottom in blocks from the bottom of the ground (the subway is under the street, y < 0 down
 // there; `ground` is the street's ground level for stairs, skylights and signs). `tile` marks what clicks pick.
