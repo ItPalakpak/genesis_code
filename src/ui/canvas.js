@@ -13,7 +13,7 @@ import { tileCanvas, spriteCanvas } from './pixelArt.js';
 import { territoryOf } from '../game/territory.js';
 import { onWater, BOAT_PARTS } from '../game/figure.js';
 import { streetRoads, SIGNALS } from '../game/roads.js';
-import { VEHICLE_PARTS, PART_COLOURS, signalAt, streetSpot } from '../game/traffic.js';
+import { VEHICLE_PARTS, PART_COLOURS, signalAt, drawnSpot } from '../game/traffic.js';
 import { cableCarsNear, cabinsAt, offLine, CABIN, ROPE, STATION as CABLE_STATION } from '../game/cableCar.js';
 import { liveTraffic } from './traffic.js';
 import { spotOf } from '../game/crowd.js';
@@ -215,7 +215,14 @@ function paintRoads(view, key) {
     ctx.fillStyle = b.c;
     const w = Math.max(1, Math.round(b.w * T)),
       d = Math.max(1, Math.round(b.d * T));
-    ctx.fillRect(Math.round(b.x * T - w / 2), Math.round(b.z * T - d / 2), w, d);
+    if (b.yaw === undefined) ctx.fillRect(Math.round(b.x * T - w / 2), Math.round(b.z * T - d / 2), w, d);
+    else {
+      ctx.save();
+      ctx.translate(b.x * T, b.z * T);
+      ctx.rotate(b.yaw);
+      ctx.fillRect((-b.w * T) / 2, (-b.d * T) / 2, b.w * T, b.d * T);
+      ctx.restore();
+    }
   }
   return canvas;
 }
@@ -261,11 +268,11 @@ function drawTraffic(ctx) {
   const { traffic, t } = live;
   for (const v of traffic.vehicles) {
     if (v.off) continue;
-    const { x, y } = streetSpot(traffic, v);
+    const { x, y, yaw } = drawnSpot(traffic, v);
     if (x < -2 || y < -2 || x > W + 2 || y > H + 2) continue; // in a neighbouring street: off this map
     ctx.save();
     ctx.translate(x * T, y * T);
-    ctx.rotate(v.face);
+    ctx.rotate(yaw);
     for (const [forward, , len, , width, look] of VEHICLE_PARTS[v.type]) {
       if (look === 'tyre') continue; // under the body
       ctx.fillStyle = look === 'body' ? v.colour : PART_COLOURS[look];

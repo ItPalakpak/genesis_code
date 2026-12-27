@@ -15,7 +15,7 @@ import {
 } from '../../game/space.js';
 import { streetStructures, parkFeatures, featureCubes } from '../../game/structures.js';
 import { fieldTile } from '../../game/fields.js';
-import { streetRoads, BRIDGE_DECK, KERB_W, KERB_H } from '../../game/roads.js';
+import { streetRoads, BRIDGE_DECK } from '../../game/roads.js';
 import {
   onWater,
   FIGURE_PARTS,
@@ -377,102 +377,6 @@ function addRoadBoxes(blocks, boxes, rows) {
   }
 }
 
-// Smooth curved corner curb returns, asphalt fillets and painted turning guide lines at road intersections.
-// Only built on asphalt or concrete roads in civilized streets, never in rough/natural streets or dirt trails.
-function addIntersectionCurves(blocks, g, civ = 0) {
-  if (civ === null) return;
-  if (
-    g.some(
-      (c) =>
-        c.n === NAMES.road &&
-        (c.label === 'trail' || c.label === 'dirt' || c.label === 'wilds' || c.c === '#8a7350'),
-    )
-  )
-    return;
-  const rows = g.length / W;
-  const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= rows ? null : g[y * W + x]);
-  const isPavedRoad = (x, y) => {
-    const c = at(x, y);
-    return (
-      c &&
-      c.n === NAMES.road &&
-      c.label !== 'trail' &&
-      c.label !== 'dirt' &&
-      c.label !== 'wilds' &&
-      c.c !== '#8a7350'
-    );
-  };
-  const m = new THREE.Matrix4(),
-    turn = new THREE.Matrix4();
-  const R = KERB_W; // curb return radius matching the sidewalk width (25% of a 2-lane road)
-  const R_GUIDE = 0.85; // turn guide arc radius on the intersection asphalt
-  const SLICES = 8;
-
-  for (let y = 1; y < rows; y++) {
-    for (let x = 1; x < W; x++) {
-      // Check 4 corner quadrants meeting at grid vertex (x, y)
-      const quadrants = [
-        { dx: 1, dy: 1, wx: x - 1, wy: y - 1, rx: x, ry: y - 1, rz: x - 1, rzy: y },
-        { dx: -1, dy: 1, wx: x, wy: y - 1, rx: x - 1, ry: y - 1, rz: x, rzy: y },
-        { dx: 1, dy: -1, wx: x - 1, wy: y, rx: x, ry: y, rz: x - 1, rzy: y - 1 },
-        { dx: -1, dy: -1, wx: x, wy: y, rx: x - 1, ry: y, rz: x, rzy: y - 1 },
-      ];
-
-      for (const { dx, dy, wx, wy, rx, ry, rz, rzy } of quadrants) {
-        const walk = at(wx, wy);
-        if (!walk || walk.n === NAMES.road || walk.n === NAMES.water) continue;
-        if (!isPavedRoad(rx, ry) || !isPavedRoad(rz, rzy)) continue;
-
-        const tile = { x: wx, y: wy };
-        const curbW = KERB_W;
-        const curbH = KERB_H;
-        const centerR = R - curbW / 2;
-
-        // 1) Curved curb return arc in stone joining the two trimmed straight sidewalks tangentially
-        for (let s = 0; s < SLICES; s++) {
-          const th = ((s + 0.5) / SLICES) * (Math.PI / 2);
-          const cx = x - dx * R + dx * centerR * Math.cos(th);
-          const cz = y - dy * R + dy * centerR * Math.sin(th);
-          const yaw = Math.atan2(dy * Math.cos(th), -dx * Math.sin(th));
-          const arcLen = Math.max(0.08, centerR * (Math.PI / 2 / SLICES) + 0.04);
-
-          m.makeTranslation(cx - W / 2, GROUND + curbH / 2, cz - rows / 2)
-            .multiply(turn.makeRotationY(-yaw))
-            .scale(new THREE.Vector3(arcLen, curbH, curbW));
-          blocks.add('stone', '#b9b6ad', 0, m, tile);
-
-          // 2) Smooth asphalt fillet rounding the outer road corner up to the curved stone curb
-          const outerR = Math.max(0.02, R - curbW);
-          const px = x - dx * R + dx * outerR * Math.cos(th);
-          const pz = y - dy * R + dy * outerR * Math.sin(th);
-          const distToApex = Math.hypot(x - px, y - pz);
-          if (distToApex > 0.02) {
-            const midX = (px + x) / 2;
-            const midZ = (pz + y) / 2;
-            const filletYaw = Math.atan2(y - pz, x - px);
-            m.makeTranslation(midX - W / 2, GROUND + 0.008 / 2, midZ - rows / 2)
-              .multiply(turn.makeRotationY(-filletYaw))
-              .scale(new THREE.Vector3(distToApex + 0.02, 0.008, arcLen * 1.15));
-            blocks.add('plain', '#4a4a52', 0, m, tile);
-          }
-        }
-
-        // 3) Curved painted white turn guide dashes out on the road intersection
-        for (let s = 0; s < SLICES; s += 2) {
-          const th = ((s + 0.5) / SLICES) * (Math.PI / 2);
-          const gx = x - dx * R + dx * R_GUIDE * Math.cos(th);
-          const gz = y - dy * R + dy * R_GUIDE * Math.sin(th);
-          const yaw = Math.atan2(dy * Math.cos(th), -dx * Math.sin(th));
-          m.makeTranslation(gx - W / 2, GROUND + 0.01 / 2, gz - rows / 2)
-            .multiply(turn.makeRotationY(-yaw))
-            .scale(new THREE.Vector3(0.18, 0.01, 0.04));
-          blocks.add('plain', '#f2f2ee', 0, m, null);
-        }
-      }
-    }
-  }
-}
-
 // A pier tile: a deck at street level over water (its own liquid; none when the smooth water runs on underneath),
 // paved like the road it carries (`colour`, `variant`).
 function addPierTile(blocks, p, tile, water, colour, variant) {
@@ -575,7 +479,6 @@ function addStreet(blocks, street, civ, terrain) {
   addRoadBoxes(onGround, parkingBoxes(view.g, mapSeed), rows); // car park bay lines
   addRoadBoxes(onGround, airportBoxes(mapSeed, civ, rows), rows); // runway paint, lights, terminal, tower, hangars
   addRoadBoxes(onGround, portBoxes(mapSeed, civ, rows), rows); // cranes, containers, tanks, terminal, lighthouse
-  addIntersectionCurves(onGround, view.g, civ);
   if (terrain) return; // smoothPark draws the rest
   addPlants(onGround, view, seed, street);
   addFeatures(onGround, view, look, features);

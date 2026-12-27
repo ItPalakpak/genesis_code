@@ -1,13 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { gen, NAMES, W, streetFrame, roadStart } from './world.js';
-import { streetRoads, roadKind, BRIDGE_DECK, trimRoadStubs } from './roads.js';
+import { streetRoads, roadKind, roadCorners, BRIDGE_DECK, CORNER_R, KERB_W, trimRoadStubs } from './roads.js';
 import { ORIGINAL, buildView } from './realms.js';
 import { streetThrough } from './testStreets.js';
 import { hasPattern, BARK } from './pixelPatterns.js';
 
 const KEYS = ['road/planet/3,5', 'road/planet/12,9', 'road/planet/30,14'];
 const tileOf = (b) => ({ x: Math.floor(b.x), y: Math.floor(b.z) });
-const isPaint = (b) => b.c === '#f2f2ee';
+const isPaint = (b) => b.c === '#f2f2ee' && b.yaw === undefined; // the turning lines at round corners are apart
 
 describe('roadKind', () => {
   it('finds lanes, road widths and junctions from planet-wide coordinates', () => {
@@ -63,7 +63,7 @@ describe('streetRoads', () => {
   it('lines the road with 1 m kerbed sidewalks on land, never on the road or water', () => {
     for (const key of KEYS) {
       const g = gen(0, key);
-      const kerbs = streetRoads(g, key).boxes.filter((b) => b.c === '#b9b6ad');
+      const kerbs = streetRoads(g, key).boxes.filter((b) => b.c === '#b9b6ad' && b.yaw === undefined);
       expect(kerbs.length).toBeGreaterThan(0);
       for (const b of kerbs) {
         const { x, y } = tileOf(b);
@@ -72,6 +72,35 @@ describe('streetRoads', () => {
         expect(b.h).toBeCloseTo(0.05, 5);
       }
     }
+  });
+
+  it('rounds every block corner: kerb and asphalt meet on one curve, and no pole stands on the road', () => {
+    let count = 0;
+    for (const key of [...KEYS, streetThrough(0, 1), streetThrough(8, 8)]) {
+      const g = gen(0, key);
+      const { boxes } = streetRoads(g, key);
+      for (const { x, y, dx, dy } of roadCorners(g, key).values()) {
+        count++;
+        const from = (b) => [(b.x - x) * dx + CORNER_R, (b.z - y) * dy + CORNER_R]; // from the curve's middle
+        const near = boxes.filter((b) => from(b).every((d) => d > -0.01 && d < CORNER_R + 0.01));
+        const kerb = near.filter((b) => b.c === '#b9b6ad' && b.yaw !== undefined);
+        expect(kerb.length).toBe(10);
+        for (const b of kerb) {
+          expect(Math.hypot(...from(b)) + b.d / 2).toBeCloseTo(CORNER_R, 5);
+          expect(b.d).toBeCloseTo(KERB_W, 5);
+        }
+        // the road reaches the kerb all along: its strips end past the curve, under the kerb
+        for (const b of near.filter((o) => o.mat === NAMES.road)) {
+          const [a, c] = [from(b)[0] - b.w / 2, from(b)[1]];
+          expect(Math.hypot(a, c)).toBeLessThan(CORNER_R);
+          expect(Math.hypot(a, c)).toBeGreaterThan(CORNER_R - KERB_W);
+        }
+        for (const b of near.filter((o) => o.h > 1)) expect(Math.hypot(...from(b))).toBeLessThan(CORNER_R);
+        // no straight kerb is left inside it
+        expect(near.some((b) => b.c === '#b9b6ad' && b.yaw === undefined)).toBe(false);
+      }
+    }
+    expect(count).toBeGreaterThan(3);
   });
 
   it('turns a lane with water beside it into a pier, with posts down into the water', () => {

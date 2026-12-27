@@ -3229,13 +3229,21 @@ export function highwayBoxes(
       // concentric curve). Two ramps still on one line both keep their outer walls.
       const px = ex + (outX / nLen) * 0.05,
         py = ey + (outY / nLen) * 0.05;
-      const sharedWithSister = segsNear(px, py).some(
+      const sister = segsNear(px, py).find(
         (other) => other.ramp !== seg.ramp && Math.abs(other.avgH - eh) < 0.24 && onRampPiece(px, py, other),
-      );
-      if (sharedWithSister) continue;
-
+      )?.ramp;
       const eLen = Math.hypot(sx1 - sx0, sy1 - sy0);
       const eYaw = Math.atan2(sy1 - sy0, sx1 - sx0);
+      if (sister) {
+        // round a highway's corner the lanes go on as they were: a barrier between the two ways, dashes between lanes
+        if (!seg.ramp.bend || !sister.bend || seg.ramp.id > sister.id) continue; // (each line once)
+        const line = { x: ex, z: ey, y: ground + eh, yaw: eYaw, pitch: 0 };
+        if (nameOf(seg.ramp.dir) !== nameOf(sister.dir))
+          push({ ...line, w: eLen + 0.04, h: DECK.barrier, d: 0.12, kind: 'barrier' });
+        else if (detail && u === 1) push({ ...line, w: 0.3, h: 0.005, d: 0.04, kind: 'line' });
+        continue;
+      }
+
       const ePitch = Math.atan2((b.h - a.h) / subCount, Math.max(1e-4, eLen));
       push({
         x: ex,

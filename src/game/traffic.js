@@ -10,7 +10,7 @@
 // on into the next street in view; `origin` is where the current street's top-left tile sits in that area, and the
 // functions that talk to the rest of the game (handOver, takeFromGround, people, streetSpot) work in street tiles.
 import { hs, rng, W, H, NAMES, streetFrame, roadAt, cityBase, ROAD_EVERY_X, ROAD_EVERY_Y } from './world.js';
-import { roadKind, junctionOffset, SIGNAL_CYCLE } from './roads.js';
+import { roadKind, junctionOffset, SIGNAL_CYCLE, CORNER_R } from './roads.js';
 import { carParks } from './parking.js';
 
 export { junctionOffset };
@@ -354,7 +354,7 @@ function leave(traffic, v, t) {
     v.parked.until = t + DWELL[0]; // nowhere to go yet: stay a while longer
     return;
   }
-  Object.assign(v, { parked: null, lane: gate.li, p: gate.p, v: 0, plan: null, trip });
+  Object.assign(v, { parked: null, lane: gate.li, p: gate.p, v: 0, plan: null, trip, turned: null });
 }
 
 // Fills some bays at the start, and gives the driving cars that park a destination.
@@ -398,6 +398,7 @@ function newVehicle(type, r, id) {
     plan: null, // { j, turn, to, at, entry } once the next junction is decided
     trip: null, // { park, gate } where it is driving to, for cars that park
     parked: null, // { bay, park, until } while it stands in a car park
+    turned: null, // { lane, entry, dir }: the lane it last turned onto, where, and the way it was heading before
     r: rng(id), // this driver's own choices, so a street's traffic replays the same way
   };
 }
@@ -894,19 +895,42 @@ function peopleAlong(lane, from, to, people) {
 }
 const CROSSING_REACH = 3;
 
+// Whether someone is on the bit of road inside the round kerb (roads.js CORNER_R) v turns right round.
+const FEET = 0.07; // half a person
+function someoneOffKerb(traffic, v, people) {
+  const [from, to] = [traffic.lanes[v.lane], traffic.lanes[v.plan.to]].map(headingOf);
+  const { x, y } = laneSpot(traffic.lanes[v.lane], v.plan.at);
+  const [cx, cy] = [0, 1].map((k) => [x, y][k] + TURN_R * (to[k] - from[k])); // the middle of the kerb's curve
+  return people.some((p) => {
+    const a = (p.x - cx) * from[0] + (p.y - cy) * from[1],
+      b = (cx - p.x) * to[0] + (cy - p.y) * to[1];
+    return a > 0 && a < CORNER_R && b > 0 && b < CORNER_R && Math.hypot(a, b) > CORNER_R - FEET;
+  });
+}
+
+// Where v would land if it took its planned turn now, `onward` tiles past the turn point, or null while it can't:
+// no room there, someone coming the other way, or people crossing.
+function turnNow(traffic, v, people, onward = 0) {
+  const { plan } = v;
+  if (plan.turn === 'left' && oncomingNear(traffic, traffic.lanes[v.lane], plan.at)) return null;
+  if (peopleAlong(traffic.lanes[plan.to], plan.entry - v.len, plan.entry + CROSSING_REACH, people))
+    return null;
+  if (plan.turn === 'right' && someoneOffKerb(traffic, v, people)) return null;
+  return turnSpot(traffic, v, plan, onward);
+}
+
 function advance(traffic, v, moved, people = []) {
   const lane = traffic.lanes[v.lane];
   const plan = v.plan;
   if (plan && plan.turn !== 'straight') {
     const toTurn = plan.at - v.p;
+    // steers into it (curveSpot) while it can turn; held up, it waits straight in its lane
+    plan.begun = toTurn >= 0 && toTurn <= turnRadius(v) && turnNow(traffic, v, people) !== null;
     if (toTurn >= 0 && toTurn <= moved + 1e-6) {
-      const p = turnSpot(traffic, v, plan, Math.max(0, moved - toTurn));
-      const safe =
-        p !== null &&
-        (plan.turn !== 'left' || !oncomingNear(traffic, lane, plan.at)) &&
-        !peopleAlong(traffic.lanes[plan.to], plan.entry - v.len, plan.entry + CROSSING_REACH, people);
-      if (safe) {
-        Object.assign(v, { lane: plan.to, p, plan: null });
+      const p = turnNow(traffic, v, people, Math.max(0, moved - toTurn));
+      if (p !== null) {
+        const turned = { lane: plan.to, entry: plan.entry, dir: headingOf(lane) };
+        Object.assign(v, { lane: plan.to, p, plan: null, turned });
         return;
       }
       if (plan.mustTurn) {
@@ -975,7 +999,7 @@ function comeBack(traffic, v, step) {
   const li = Math.floor(v.r() * traffic.lanes.length);
   const p = -v.len / 2; // just outside the edge, driving in
   if (!goesOn(traffic, li, 0, v.type) || !fits(traffic, li, p, v.len + GAP, v)) return;
-  Object.assign(v, { lane: li, p, v: v.top / 2, off: false, plan: null });
+  Object.assign(v, { lane: li, p, v: v.top / 2, off: false, plan: null, turned: null });
   v.trip = PARKS.has(v.type) ? pickTrip(traffic, v, li, p) : null;
 }
 
@@ -1092,6 +1116,7 @@ export function landFromRamp(traffic, foot, type, speed = 0, from = null) {
     off: false,
     plan: null,
     trip: null,
+    turned: null,
   });
   if (foot.j) v.plan = rampPlan(traffic, v, foot.j);
   return v;
@@ -1170,12 +1195,81 @@ export function vehicleSpot(traffic, v) {
     const { cx, cy, dir } = v.parked.bay;
     return { x: cx, y: cy, dir };
   }
-  const lane = traffic.lanes[v.lane];
-  const along = coordOf(lane, v.p),
+  return laneSpot(traffic.lanes[v.lane], v.p);
+}
+
+function laneSpot(lane, p) {
+  const along = coordOf(lane, p),
     across = lane.tile + 0.5;
-  return lane.axis === 'ns'
-    ? { x: across, y: along, dir: [0, lane.dir] }
-    : { x: along, y: across, dir: [lane.dir, 0] };
+  const [x, y] = lane.axis === 'ns' ? [across, along] : [along, across];
+  return { x, y, dir: headingOf(lane) };
+}
+
+const headingOf = (lane) => (lane.axis === 'ns' ? [0, lane.dir] : [lane.dir, 0]);
+
+// Where v is drawn: the same place, but round a turn on a curve, { x, y, yaw } on the traffic's own map. The rules move
+// it along its lane to the point where the two lanes cross and on from there along the other; the curve starts TURN_R
+// before that point and ends as far past it, so a right turn keeps half a lane from the round kerb (roads.js CORNER_R).
+// Buses and trucks, whose nose swings out over the next lane, drive further in, turn sharper and cut in closer. Standing, everyone
+// is where the rules have them, clear of the others.
+const TURN_R = CORNER_R + 0.5;
+const LONG = { len: 2.5, turn: 0.8, cut: 0.2 };
+const turnRadius = (v) => (v.len > LONG.len ? LONG.turn : TURN_R);
+export function curveSpot(traffic, v) {
+  const { x, y, dir } = vehicleSpot(traffic, v);
+  const straight = { x, y, yaw: Math.atan2(dir[1], dir[0]) };
+  if (v.parked || v.v < STOPPED) return straight;
+  const { plan, turned } = v;
+  const radius = turnRadius(v);
+  const past = turned?.lane === v.lane ? v.p - turned.entry : Infinity;
+  const [from, to, d] =
+    past >= 0 && past < radius
+      ? [turned.dir, dir, past]
+      : plan?.begun && plan.at >= v.p && plan.at - v.p < radius
+        ? [dir, headingOf(traffic.lanes[plan.to]), v.p - plan.at]
+        : [];
+  if (!from) return straight;
+  const corner = [x - dir[0] * d, y - dir[1] * d];
+  const a = ((d + radius) / (2 * radius)) * (Math.PI / 2);
+  const cut = v.len > LONG.len ? LONG.cut * Math.sin(2 * a) : 0;
+  const [on, over] = [radius * (Math.sin(a) - 1) - cut, radius * (1 - Math.cos(a)) + cut];
+  return {
+    x: corner[0] + from[0] * on + to[0] * over,
+    y: corner[1] + from[1] * on + to[1] * over,
+    yaw: Math.atan2(from[1] * Math.cos(a) + to[1] * Math.sin(a), from[0] * Math.cos(a) + to[0] * Math.sin(a)),
+  };
+}
+
+// Moves every vehicle's drawn place (`v.drawn` { x, y, yaw }) on to its curveSpot over dt seconds. Where the rules jump
+// (a turn lands a long vehicle a little further on, a driver goes straight on after all) it catches up smoothly.
+const CATCH_UP = 2.5; // tiles a second faster than it drives
+const TURN_RATE = 5; // radians a second
+const JUMP = 4; // tiles: further than this it came from somewhere else
+export function easeDrawn(traffic, dt) {
+  for (const v of traffic.vehicles) {
+    if (v.off || v.parked) {
+      v.drawn = null; // it comes back, or out at a gate, right where it is
+      continue;
+    }
+    const to = curveSpot(traffic, v);
+    const [dx, dy] = v.drawn ? [to.x - v.drawn.x, to.y - v.drawn.y] : [Infinity, 0];
+    const gap = Math.hypot(dx, dy);
+    if (gap > JUMP) {
+      v.drawn = to;
+      continue;
+    }
+    const k = gap > 0 ? Math.min(1, ((v.v + CATCH_UP) * dt) / gap) : 1;
+    const turn = Math.atan2(Math.sin(to.yaw - v.drawn.yaw), Math.cos(to.yaw - v.drawn.yaw));
+    const yaw = v.drawn.yaw + Math.sign(turn) * Math.min(Math.abs(turn), TURN_RATE * dt);
+    v.drawn = { x: v.drawn.x + dx * k, y: v.drawn.y + dy * k, yaw };
+  }
+}
+
+// Where v is drawn now, in the current street's tiles.
+export function drawnSpot(traffic, v) {
+  const spot = v.drawn ?? curveSpot(traffic, v);
+  const [ox, oy] = traffic.origin ?? [0, 0];
+  return { ...spot, x: spot.x - ox, y: spot.y - oy };
 }
 
 export function streetSpot(traffic, v) {
@@ -1230,7 +1324,7 @@ export function carryOver(from, to, wrap = W * W) {
     if (li < 0) continue;
     const p = travel(to.lanes[li], along);
     if (fits(result, li, p, v.len, null))
-      result.vehicles.push({ ...v, lane: li, p, plan: null, trip: tripTo(v.trip) });
+      result.vehicles.push({ ...v, lane: li, p, plan: null, turned: null, trip: tripTo(v.trip) });
   }
   return result;
 }
@@ -1246,8 +1340,18 @@ export function vehicleBoxes(traffic) {
       const ahead = v.parked ? 0 : (v.v * v.v) / (2 * BRAKE) + v.v * MAX_DT * 2;
       const [dx, dy] = s.dir;
       const [hx, hy] = dx !== 0 ? [(len + ahead) / 2, width / 2] : [width / 2, (len + ahead) / 2];
-      return { x: s.x + (dx * ahead) / 2, y: s.y + (dy * ahead) / 2, hx, hy };
+      const box = { x: s.x + (dx * ahead) / 2, y: s.y + (dy * ahead) / 2, hx, hy };
+      return v.drawn ? around(box, drawnSpot(traffic, v), len, width) : box;
     });
+}
+
+// `box` made to cover the place a turning vehicle is drawn at too, when that is elsewhere (curveSpot).
+function around(box, { x, y, yaw }, len, width) {
+  const [cos, sin] = [Math.abs(Math.cos(yaw)), Math.abs(Math.sin(yaw))];
+  const [hx, hy] = [(cos * len + sin * width) / 2, (sin * len + cos * width) / 2];
+  const [x0, x1] = [Math.min(box.x - box.hx, x - hx), Math.max(box.x + box.hx, x + hx)];
+  const [y0, y1] = [Math.min(box.y - box.hy, y - hy), Math.max(box.y + box.hy, y + hy)];
+  return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, hx: (x1 - x0) / 2, hy: (y1 - y0) / 2 };
 }
 
 // The current street's tiles that vehicles (parked ones too) and `walkers` ([{ x, y }] street tiles, e.g. the crowd)
