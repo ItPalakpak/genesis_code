@@ -1,4 +1,4 @@
-// What is moving about the street right now (vehicles, flying cars, planes, ships, passers-by), listed by kind for
+// What is moving about the street right now (vehicles, flying cars, planes, ships, passers-by, animals, birds), listed by kind for
 // search: [{ name, tile, count, also }]. The live traffic keeps them; nothing here is stored.
 import { W, H, streetFrame } from '../game/world.js';
 import { state } from '../game/state.js';
@@ -12,6 +12,7 @@ import { hasAirports, planetAirports, PLANET_W } from '../game/airports.js';
 import { planetTraffic, PLANES } from '../game/airTraffic.js';
 import { hasPorts } from '../game/ports.js';
 import { planetShips, SHIPS } from '../game/shipTraffic.js';
+import { animalSpot } from '../game/wildlife.js';
 import { cableCarsNear, cabinsAt, offLine } from '../game/cableCar.js';
 import { liveTraffic } from './traffic.js';
 
@@ -37,6 +38,8 @@ export function movingThings() {
   for (const v of live.sky?.vehicles ?? [])
     if (!v.off) put(SKY_NAMES[v.type] ?? capital(v.type), skyStreetSpot(live.sky, v), 'vehicle sky traffic');
   for (const p of crowdSpots(live.crowd)) put('Passer-by', p, 'people crowd pedestrian');
+  for (const a of live.wildlife?.animals ?? []) put(capital(a.kind), animalSpot(a), 'animal wildlife herd');
+  for (const b of live.birds?.birds ?? []) put(capital(b.kind), b, 'bird wildlife flock');
 
   const civ = civLevel(state.root, state.path, state.realms);
   const frame = streetFrame(state.view.seed);

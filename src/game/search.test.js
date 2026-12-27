@@ -85,6 +85,16 @@ describe('search: places in visited realms', () => {
   it('finds no transport in natural realms', () => {
     expect(find(world(), 'interchange')).toEqual([]); // the starting planet has no civilization
   });
+
+  it('finds the ruins and the camp of a natural street', () => {
+    const street = START.concat({ x: 30, y: 14 }); // with a camp
+    const old = START.concat({ x: 30, y: 20 }); // with an arch
+    const w = { root: ORIGINAL, multiverses: [ORIGINAL], realms: {}, views: {}, path: street };
+    for (const p of [street, old]) w.views[realmKey(ORIGINAL, p)] = buildView(w, ORIGINAL, p);
+    indexPlaces(w, Infinity);
+    expect(find(w, 'ruined arch')[0]).toMatchObject({ name: 'Ruined arch', path: old });
+    for (const q of ['campfire', 'tent']) expect(find(w, q)[0]).toMatchObject({ path: street });
+  });
 });
 
 describe('search', () => {

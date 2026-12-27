@@ -36,7 +36,12 @@ const capital = (s) => s[0].toUpperCase() + s.slice(1);
 // 'glassTower' -> 'Glass tower'
 const words = (id) => capital(id.replace(/([A-Z])/g, ' $1').toLowerCase());
 
-const BUILDING_NAMES = { tower: 'Tower block', lBlock: 'L-shaped building', courtyard: 'Courtyard building' };
+const BUILDING_NAMES = {
+  tower: 'Tower block',
+  lBlock: 'L-shaped building',
+  courtyard: 'Courtyard building',
+  hoverBlock: 'Raised block',
+};
 const PLANT_NAMES = {
   snowpine: 'Snow pine',
   deadtree: 'Dead tree',
