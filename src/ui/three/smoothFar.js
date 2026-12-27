@@ -85,8 +85,9 @@ const POINTED = new Set(['pine', 'snowpine', 'cypress', 'crystal']);
 const BARE = new Set(['deadtree']); // no crown to speak of
 const TRUNK_WIDE = { baobab: 2.4 };
 
-// `trees`: [{ kind, seed, matrix }], `matrix` putting a tree of cube units (smoothNature.js) where it stands.
-export function farTrees(trees) {
+// `trees`: [{ kind, seed, matrix }], `matrix` putting a tree of cube units (smoothNature.js) where it stands. `isSmooth`
+// false: for the block style, every part a plain box.
+export function farTrees(trees, isSmooth = true) {
   const parts = { trunk: [], round: [], pointed: [] };
   for (const { kind, seed, matrix } of trees) {
     const look = plantLook(kind, seed);
@@ -108,10 +109,15 @@ export function farTrees(trees) {
   const group = new THREE.Group();
   for (const [name, list] of Object.entries(parts)) {
     if (!list.length) continue;
-    const mesh = new THREE.InstancedMesh(shapes[name](), toon(), list.length);
+    const shape = isSmooth ? shapes[name]() : new THREE.BoxGeometry(0.8, 1, 0.8).translate(0, 0.5, 0);
+    const mesh = new THREE.InstancedMesh(
+      shape,
+      isSmooth ? toon() : new THREE.MeshLambertMaterial(),
+      list.length,
+    );
     list.forEach(({ colour, matrix }, i) => {
       mesh.setMatrixAt(i, matrix);
-      mesh.setColorAt(i, vivid(colour));
+      mesh.setColorAt(i, isSmooth ? vivid(colour) : new THREE.Color(colour));
     });
     group.add(mesh);
   }

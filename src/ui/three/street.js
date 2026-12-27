@@ -536,9 +536,9 @@ function addFarStreet(blocks, { view, key: seed, dx, dy, tops, gone, lift }, ter
 }
 
 // What a far street needs worked out before it is drawn: how high its buildings stand (`tops`), the lots of those that
-// no longer do (`gone`), and how far its tiles rise. For smooth ground also `g`, where such a lot is land again, the
-// ground's heights, and its trees, thinning out like the buildings.
-function layFarStreet({ view, key: seed, dx, dy }, civ, isSmooth) {
+// no longer do (`gone`), and how far its tiles rise; its trees, thinning out like the buildings, and the ground's heights;
+// and for smooth ground `g`, where a lot without its building is land again.
+function layFarStreet({ view, key: seed, dx, dy }, civ) {
   const { structures, tops } = streetStructures(view.g, seed, civ);
   const gone = new Set();
   for (const { rect } of structures)
@@ -549,11 +549,15 @@ function layFarStreet({ view, key: seed, dx, dy }, civ, isSmooth) {
     streetLift(seed, view.g.length / W),
     structures.map((s) => s.rect),
   );
-  const street = { view, key: seed, dx, dy, tops, gone, lift };
-  if (!isSmooth) return street;
   const [bare] = view.look.park;
   return {
-    ...street,
+    view,
+    key: seed,
+    dx,
+    dy,
+    tops,
+    gone,
+    lift,
     g: view.g.map((cell, i) => (gone.has(i) ? { n: NAMES.grass, c: bare } : cell)),
     groundOf: groundHeights(view, lift, lift ? roadHeightAt(view.seed) : null),
     plants: grownPlants(view, view.look, new Set()).plants.filter(
@@ -562,6 +566,10 @@ function layFarStreet({ view, key: seed, dx, dy }, civ, isSmooth) {
     ),
   };
 }
+
+// A far street's trees for smoothFar.js farTrees; `ground`: the smooth ground they stand on, if any.
+const farTreesOn = (street, ground) =>
+  smoothPlants(street, ground ? ground.heightAt : () => null).filter((p) => !p.giant);
 
 // The streets round this one (game/realms.js neighbourStreets), placed edge to edge: the 8 nearest in full, the
 // 16 beyond in low detail out to the fog. Returns the offsets that have a street.
@@ -826,7 +834,7 @@ function* addOuterStreets(world, making, { laid, ringTwo, near, far, crossings, 
   const made = yield* making;
   const streets = [];
   for (const street of made) {
-    streets.push(layFarStreet(street, civ, isSmooth));
+    streets.push(layFarStreet(street, civ));
     yield;
   }
   const ground = isSmooth ? terrainOf(laid, [...ringTwo, ...streets], seed) : null;
@@ -850,14 +858,14 @@ function* addOuterStreets(world, making, { laid, ringTwo, near, far, crossings, 
       yield;
       group.add(yield* smoothStreetGround(ground, look, rows, batch));
       yield;
-      const trees = [];
-      for (const street of batch) {
-        trees.push(...smoothPlants(street, ground.heightAt).filter((p) => !p.giant));
-        yield;
-      }
-      group.add(farTrees(trees));
+    }
+    const trees = [];
+    for (const street of batch) {
+      trees.push(...farTreesOn(street, ground));
       yield;
     }
+    group.add(farTrees(trees, isSmooth));
+    yield;
     const transport = horizonGroup(batch, civ, GROUND, rows, done, { smooth: isSmooth }, false);
     done = transport.userData.crossings;
     group.add(transport);
@@ -894,7 +902,7 @@ export function* streetSteps(
   const subway = streetSubway(view.g, view.seed, civ); // the map's own seed, as the 2D map and traffic use
   const here = layStreet({ view, key: seed }, civ, true, subway.openings);
   const near = rings[1].map((n) => layStreet(n, civ));
-  const outer = rings[2].map((n) => layFarStreet(n, civ, isSmooth));
+  const outer = rings[2].map((n) => layFarStreet(n, civ));
   yield;
   const ground = isSmooth ? terrainOf([here, ...near], outer, view.seed) : null;
   yield;
@@ -951,14 +959,19 @@ export function* streetSteps(
       () => smoothPark([here], ground, look, true),
       () => smoothPark(near, ground, look, false),
       () => smoothFigures(near, ground, civ),
-      () =>
-        farTrees(outer.flatMap((street) => smoothPlants(street, ground.heightAt).filter((p) => !p.giant))),
     ]) {
       yield;
       world.add(part());
     }
     yield;
   }
+  world.add(
+    farTrees(
+      outer.flatMap((street) => farTreesOn(street, ground)),
+      isSmooth,
+    ),
+  );
+  yield;
   if (look.oceanMode === 'underwater') {
     world.add(underwaterDomeGroup(rows));
   }
