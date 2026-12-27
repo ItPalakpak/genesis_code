@@ -15,6 +15,7 @@ import { createCharacters } from './characters.js';
 import { setWindowLight } from './windows.js';
 import { undergroundShown } from '../underground.js';
 import { takeSightRequest, showSight, setSights } from '../sights.js';
+import { planetStyle, STYLE_EVENT } from '../artStyle.js';
 
 // One builder per layer (L counts down: 0 = Street … 5 = Multiverse). A builder returns { world, stand(x, y) → { at, up }, size (character scale), look (sky, camera, spin),
 // update(seconds)?, air()? (the sky's colour now) } and gives every clickable object `userData.pick(hit) → tile`.
@@ -54,6 +55,7 @@ function setup(canvas) {
   controls.zoomToCursor = true; // the wheel zooms toward what you point at, not the map centre
   controls.addEventListener('start', () => (controls.autoRotate = false)); // a spinning planet stops when grabbed
   cast = createCharacters(scene);
+  document.addEventListener(STYLE_EVENT, restyle);
 }
 
 // Match the drawing buffer and the camera to the canvas's size on screen: it fills the window, so both change
@@ -190,6 +192,7 @@ function rebuild() {
   const ctx = {
     around: (ring) => neighbourStreets(state, state.root, state.path, ring),
     civ: civLevel(state.root, state.path, state.realms), // null: a natural realm with no civilization
+    planetStyle: planetStyle(),
   };
   setWindowLight(0, 0); // only a street has nights; its builder sets this each frame
   layer = BUILDERS[state.view.L](state.view, keyOf(state.path.length), ctx);
@@ -205,6 +208,20 @@ function rebuild() {
   if (sight >= 0) showSight(null, null); // a new layer starts on its usual camera
   sight = -1;
   applyLook(layer.look);
+}
+
+// The planet style changed: draw the planet again, seen from the same place.
+function restyle() {
+  if (!on3D || state.view.L !== 1 || builtFor !== state.view) return;
+  const [position, target, spinning] = [
+    camera.position.clone(),
+    controls.target.clone(),
+    controls.autoRotate,
+  ];
+  rebuild();
+  camera.position.copy(position);
+  controls.target.copy(target);
+  controls.autoRotate = spinning;
 }
 
 function frame() {

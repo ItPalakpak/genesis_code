@@ -11,6 +11,7 @@ import { bindControls, tempo } from './ui/controls.js';
 import { bindAddDialog } from './ui/addDialog.js';
 import { bindRealmPanel, renderRealmPanel } from './ui/realmPanel.js';
 import { bindThemePanel } from './ui/theme.js';
+import { bindPlanetStyle } from './ui/artStyle.js';
 import { bindSearch } from './ui/search.js';
 import { bindView3D } from './ui/view3d.js';
 import { bindHud } from './ui/hud.js';
@@ -25,6 +26,7 @@ const AUTOSAVE_MS = 5000;
 bindHud();
 bindInput({ isTyping }); // game keys pause while a dialog is open or a text field has focus
 bindThemePanel();
+bindPlanetStyle();
 bindSearch();
 bindControls();
 bindView3D();

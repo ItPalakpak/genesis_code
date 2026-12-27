@@ -25,6 +25,7 @@ import {
 } from '../../game/space.js';
 import { SOIL, tileVariant } from '../../game/pixelPatterns.js';
 import { blockSet, addPlant } from './blocks.js';
+import { smoothGround, tileNumbers } from './smoothPlanet.js';
 import { daylight, starfield, glow } from './env.js';
 
 const SPACE = 0x05060f;
@@ -70,12 +71,12 @@ function tileFrame(x, y) {
 }
 
 // Trees on the forests, standing straight out of the ground wherever they are on the globe. Not inside cities.
-function addTrees(blocks, view, seed, built, kinds) {
+function addTrees(blocks, view, topOf, seed, built, kinds) {
   for (const plant of planetPlants(view.g, seed)) {
     if (built.has(plant.y * W + plant.x)) continue;
     if (kinds) plant.kind = kinds[hs(seed + plant.x + ',' + plant.y) % kinds.length];
     const { up, east, north } = tileFrame(plant.x, plant.y);
-    const ground = up.clone().multiplyScalar(globeSurface(view.g[plant.y * W + plant.x]));
+    const ground = up.clone().multiplyScalar(topOf(plant.x, plant.y));
     const place = (x, y, z, m) =>
       m
         .makeBasis(east, up, north)
@@ -92,13 +93,13 @@ function addTrees(blocks, view, seed, built, kinds) {
 }
 
 // Little towers on a city tile, standing on the ground; clicking one picks its tile like the ground does.
-function addCity(blocks, view, tiles, civ) {
+function addCity(blocks, topOf, tiles, civ) {
   const taller = 1 + civ * 0.35; // more advanced civilizations build higher
   const m = new THREE.Matrix4();
   for (const { x, y } of tiles) {
     const { lat } = globeAngles(x, y);
     const { up, east, north } = tileFrame(x, y);
-    const ground = globeSurface(view.g[y * W + x]);
+    const ground = topOf(x, y);
     const wide = (2 * Math.PI * ground * Math.cos(lat)) / W,
       deep = (Math.PI * ground) / H;
     TOWERS.forEach(([a, b], i) => {
@@ -116,10 +117,10 @@ function addCity(blocks, view, tiles, civ) {
 
 // A box standing on tile (x, y) of the globe: centre (a, b) and size (w, d) as shares of the tile, height h and
 // lift above the ground in world units. Clicking it picks the tile.
-function onTile(blocks, view, [x, y], [a, b, w, d], h, lift, mat, colour) {
+function onTile(blocks, topOf, [x, y], [a, b, w, d], h, lift, mat, colour) {
   const { lat } = globeAngles(x, y);
   const { up, east, north } = tileFrame(x, y);
-  const ground = globeSurface(view.g[y * W + x]);
+  const ground = topOf(x, y);
   const wide = (2 * Math.PI * ground * Math.cos(lat)) / W,
     deep = (Math.PI * ground) / H;
   const m = new THREE.Matrix4()
@@ -136,7 +137,7 @@ function onTile(blocks, view, [x, y], [a, b, w, d], h, lift, mat, colour) {
 }
 
 // A military base: a walled compound with two hangars, a radar mast and dish, and a helipad.
-function addBase(blocks, view, at) {
+function addBase(blocks, topOf, at) {
   const L = GLOBE_LAYER;
   const wall = ['stone', '#5a5f52'];
   for (const edge of [
@@ -145,21 +146,21 @@ function addBase(blocks, view, at) {
     [-0.45, 0, 0.08, 1],
     [0.45, 0, 0.08, 1],
   ])
-    onTile(blocks, view, at, edge, 0.5 * L, 0, ...wall);
-  onTile(blocks, view, at, [-0.18, -0.15, 0.3, 0.45], 0.7 * L, 0, 'metal', '#6b7060');
-  onTile(blocks, view, at, [0.18, -0.15, 0.3, 0.45], 0.7 * L, 0, 'metal', '#6b7060');
-  onTile(blocks, view, at, [-0.2, 0.25, 0.04, 0.04], 1.6 * L, 0, 'metal', '#3a3f48');
-  onTile(blocks, view, at, [-0.2, 0.25, 0.3, 0.06], 0.05 * L, 1.6 * L, 'plain', '#d8d8d0');
-  onTile(blocks, view, at, [0.2, 0.25, 0.25, 0.25], 0.05 * L, 0, 'plain', '#3a3f48');
+    onTile(blocks, topOf, at, edge, 0.5 * L, 0, ...wall);
+  onTile(blocks, topOf, at, [-0.18, -0.15, 0.3, 0.45], 0.7 * L, 0, 'metal', '#6b7060');
+  onTile(blocks, topOf, at, [0.18, -0.15, 0.3, 0.45], 0.7 * L, 0, 'metal', '#6b7060');
+  onTile(blocks, topOf, at, [-0.2, 0.25, 0.04, 0.04], 1.6 * L, 0, 'metal', '#3a3f48');
+  onTile(blocks, topOf, at, [-0.2, 0.25, 0.3, 0.06], 0.05 * L, 1.6 * L, 'plain', '#d8d8d0');
+  onTile(blocks, topOf, at, [0.2, 0.25, 0.25, 0.25], 0.05 * L, 0, 'plain', '#3a3f48');
 }
 
 // A spaceport: a launch pad with a rocket on it (white body, red tip) beside its service tower.
-function addPort(blocks, view, at) {
+function addPort(blocks, topOf, at) {
   const L = GLOBE_LAYER;
-  onTile(blocks, view, at, [0, 0, 0.8, 0.8], 0.1 * L, 0, 'plain', '#9a9aa0');
-  onTile(blocks, view, at, [0, 0, 0.1, 0.1], 2.4 * L, 0.1 * L, 'plain', '#f2f2ee');
-  onTile(blocks, view, at, [0, 0, 0.06, 0.06], 0.4 * L, 2.5 * L, 'plain', '#d23a2a');
-  onTile(blocks, view, at, [0.16, 0, 0.08, 0.08], 2.2 * L, 0.1 * L, 'metal', '#6b6f78');
+  onTile(blocks, topOf, at, [0, 0, 0.8, 0.8], 0.1 * L, 0, 'plain', '#9a9aa0');
+  onTile(blocks, topOf, at, [0, 0, 0.1, 0.1], 2.4 * L, 0.1 * L, 'plain', '#f2f2ee');
+  onTile(blocks, topOf, at, [0, 0, 0.06, 0.06], 0.4 * L, 2.5 * L, 'plain', '#d23a2a');
+  onTile(blocks, topOf, at, [0.16, 0, 0.08, 0.08], 2.2 * L, 0.1 * L, 'metal', '#6b6f78');
 }
 
 // Floating islands above the planet. Scenery: their meshes carry no pick, so clicks go through to the ground.
@@ -242,14 +243,8 @@ function clouds(seed, [colour, opacity]) {
 // snow line up.
 const SNOW_LINE = 10;
 
-export function buildPlanet(view, seed, { civ = 0 } = {}) {
-  const typeName = planetType(seed);
-  const type = PLANET_TYPES[typeName];
-  const scale = PLANET_SIZES[planetSize(seed)].scale;
-  const city = planetCities(view.g, seed, civ);
-  const sites = civSites(view.g, seed, civ, city);
-  const snow = type.colours[NAMES.ice][0];
-  const blocks = blockSet();
+// The ground as columns of blocks, one per tile.
+function addColumns(blocks, view, seed, snow) {
   const m = new THREE.Matrix4();
   for (const col of planetColumns(view.g)) {
     const variant = tileVariant(col.x, col.y);
@@ -267,24 +262,34 @@ export function buildPlanet(view, seed, { civ = 0 } = {}) {
       blocks.add(name, colour, variant, globeBlock(m, col.x, col.y, r, narrow, shift), tile);
     }
   }
-  addCity(blocks, view, city, civ);
-  for (const at of sites.bases) addBase(blocks, view, [at.x, at.y]);
-  for (const at of sites.ports) addPort(blocks, view, [at.x, at.y]);
-  if (type.trees)
-    addTrees(
-      blocks,
-      view,
-      seed,
-      new Set([...city, ...sites.bases, ...sites.ports].map((t) => t.y * W + t.x)),
-      type.treeKinds,
-    );
-  const globe = blocks.build();
-  const core = new THREE.Mesh(
+}
+
+// Fills the slivers between blocks near the poles.
+const blockCore = () =>
+  new THREE.Mesh(
     new THREE.SphereGeometry(GLOBE_R + GLOBE_LAYER / 2, 48, 32),
     new THREE.MeshLambertMaterial({ color: CORE }),
-  ); // fills the slivers between blocks near the poles
+  );
+
+export function buildPlanet(view, seed, { civ = 0, planetStyle = 'smooth' } = {}) {
+  const typeName = planetType(seed);
+  const type = PLANET_TYPES[typeName];
+  const scale = PLANET_SIZES[planetSize(seed)].scale;
+  const city = planetCities(view.g, seed, civ);
+  const sites = civSites(view.g, seed, civ, city);
+  const blocks = blockSet();
+  const built = tileNumbers([...city, ...sites.bases, ...sites.ports]);
+  const smooth = planetStyle === 'smooth' ? smoothGround(view, seed, type, built) : null;
+  // How far from the globe's centre things on a tile stand.
+  const topOf = smooth ? smooth.topOf : (x, y) => globeSurface(view.g[y * W + x]);
+  if (!smooth) addColumns(blocks, view, seed, type.colours[NAMES.ice][0]);
+  addCity(blocks, topOf, city, civ);
+  for (const at of sites.bases) addBase(blocks, topOf, [at.x, at.y]);
+  for (const at of sites.ports) addPort(blocks, topOf, [at.x, at.y]);
+  if (type.trees) addTrees(blocks, view, topOf, seed, built, type.treeKinds);
+  const globe = blocks.build();
+  globe.add(smooth ? smooth.group : blockCore());
   globe.add(
-    core,
     clouds(seed, type.clouds),
     islands(seed, typeName, type),
     glow(type.air, (GLOBE_R + 3) * 2.4, 0.35),
@@ -297,8 +302,7 @@ export function buildPlanet(view, seed, { civ = 0 } = {}) {
     world,
     stand(x, y) {
       const up = v3(globeUp(x, y));
-      const cell = view.g[y * W + x];
-      return { at: up.clone().multiplyScalar(globeSurface(cell) * scale), up, water: onWater(cell) };
+      return { at: up.clone().multiplyScalar(topOf(x, y) * scale), up, water: onWater(view.g[y * W + x]) };
     },
     size: 0.45, // smaller than a block: the planet is the star here
     look: {

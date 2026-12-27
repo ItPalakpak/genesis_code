@@ -767,6 +767,13 @@
   border: 2px solid var(--ink);
   margin-bottom: 11px;
 }
+.tmode--two {
+  grid-template-columns: repeat(2, 1fr);
+  margin-bottom: 0;
+}
+.tpanel .tpanel__next {
+  margin-top: 11px;
+}
 .tmode button {
   font: 600 0.52rem var(--mono);
   letter-spacing: 0.08em;

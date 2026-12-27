@@ -7,6 +7,12 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
+- [ ] Smooth planet (approved 2026-12-27): 5 steps, one commit each; street view gets its own plan after
+  - [x] 1. Smooth land and sea (`game/globeTerrain.js`, `ui/three/smoothPlanet.js`), Planet style switch in the Theme panel
+  - [ ] 2. Anime shading: three light bands, rim light, outline (show Rex screenshots before step 3)
+  - [ ] 3. Nature: puffy trees, round clouds, smooth floating islands
+  - [ ] 4. Built things: clean toon colours, straight edges kept
+  - [ ] 5. Speed (antialiasing against street fps), notes, decision record
 - [x] Mountain roads, phase 2: highways detour round the foot (2026-12-27)
 - [x] Mountain roads, phase 3: cable cars with stations, towers and cabins (2026-12-27)
 - [ ] Idea: let the hero ride a cable car (get on at a station, off at the next)
