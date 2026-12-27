@@ -2,8 +2,8 @@
 // outline, where the block style has pixel textures. Towers get strips of windows.
 import * as THREE from 'three';
 import { NAMES } from '../../game/world.js';
-import { GLASS_LIT } from '../../game/pixelPatterns.js';
-import { windowLight } from './windows.js';
+import { GLASS_LIT, LAMP_GLASS } from '../../game/pixelPatterns.js';
+import { lampLight, windowLight } from './windows.js';
 import { OUTLINE, outlineOf, toon, vivid } from './toon.js';
 
 const LINE = 0.012; // outline width, world units
@@ -13,14 +13,27 @@ const ROOF_LIGHT = 0.3; // how much paler a roof is than its walls
 
 // Towers: window strips on the sides, a pale roof. Worked out from each box's real size, so strips are the same on
 // every tower however tall it is stretched. `storey`: world units from one strip to the next. With `lit`, strips are cut
-// into windows that light up after dark one by one, as the block ones do (windows.js).
+// into windows that light up after dark one by one, as the block ones do (windows.js). With `pane` (a window's width, world
+// units) bars part them, and boxes too small for a window get none; `tall`: a window's share of its storey.
 const LIT_WINDOWS = `
-  float along = (vFace.x > 0.5 ? vSpot.z : vSpot.x) + 0.5;
-  float count = max(1.0, floor((vFace.x > 0.5 ? vSize.z : vSize.x) / 1.6));
-  vec3 windowAt = vec3(floor(along * count), floor(level), dot(vFace, vec3(1.0, 2.0, 3.0))) + vPlace;
+  vec3 windowAt = vec3(floor(along), floor(level), dot(vFace, vec3(1.0, 2.0, 3.0))) + vPlace;
   float rank = fract(sin(dot(windowAt, vec3(12.9898, 78.233, 37.719))) * 4375.5453);
   totalEmissiveRadiance += uLit * pane * (1.0 - roof) * uDark * step(rank, uLitShare) * (0.65 + 0.35 * fract(rank * 57.0));`;
-function towerMaterial(storey = STOREY, lit = false) {
+const STRIP = `
+  float along = ((vFace.x > 0.5 ? vSpot.z : vSpot.x) + 0.5) * max(1.0, floor((vFace.x > 0.5 ? vSize.z : vSize.x) / 1.6));
+  float pane = (1.0 - smoothstep(0.2 - upSoft, 0.2 + upSoft, up)) *
+    (1.0 - smoothstep(0.36 - acrossSoft, 0.36 + acrossSoft, across));`;
+const EDGE = 0.12; // wall left at a building's corners, world units
+const BAR = 0.05; // half the wall between two windows
+const panes = (pane, tall, storey) => `
+  float span = (vFace.x > 0.5 ? vSize.z : vSize.x) - ${(2 * EDGE).toFixed(3)};
+  float count = max(1.0, floor(span / ${pane.toFixed(3)} + 0.5));
+  float along = ((vFace.x > 0.5 ? vSpot.z : vSpot.x) * (span + ${(2 * EDGE).toFixed(3)}) / span + 0.5) * count;
+  float side = abs(fract(along) - 0.5), sideSoft = fwidth(along), sideEdge = 0.5 - ${BAR.toFixed(3)} * count / span;
+  float pane = (1.0 - smoothstep(${(tall / 2).toFixed(3)} - upSoft, ${(tall / 2).toFixed(3)} + upSoft, up)) *
+    (1.0 - smoothstep(sideEdge - sideSoft, sideEdge + sideSoft, side)) *
+    step(0.0, along) * step(along, count) * step(${(storey * 0.9).toFixed(3)}, vSize.y) * step(0.3, span);`;
+function towerMaterial({ storey = STOREY, lit = false, pane = 0, tall = 0.4 } = {}) {
   const material = toon();
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uGlass = { value: new THREE.Color(GLASS) };
@@ -45,54 +58,65 @@ function towerMaterial(storey = STOREY, lit = false) {
   float level = (vSpot.y + 0.5) * storeys;
   float up = abs(fract(level) - 0.5), upSoft = fwidth(level);
   float across = abs(vFace.x > 0.5 ? vSpot.z : vSpot.x), acrossSoft = fwidth(across);
-  float pane = (1.0 - smoothstep(0.2 - upSoft, 0.2 + upSoft, up)) *
-    (1.0 - smoothstep(0.36 - acrossSoft, 0.36 + acrossSoft, across));
+  ${pane ? panes(pane, tall, storey) : STRIP}
   pane *= 1.0 - smoothstep(0.5, 1.0, upSoft); // far away the strips blur into the wall instead of flickering
   diffuseColor.rgb = mix(diffuseColor.rgb, uGlass, pane * (1.0 - roof));
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), roof * ${ROOF_LIGHT});
   ${lit ? LIT_WINDOWS : ''}`,
       );
   };
-  material.customProgramCacheKey = () => `tower ${storey} ${lit}`;
+  material.customProgramCacheKey = () => `tower ${storey} ${lit} ${pane} ${tall}`;
   return material;
 }
 
 // Collects boxes like blocks.js blockSet, and can stand in for it: textures and variants make no difference here.
-// `hasWindows(name)`: the kinds that are towers. `outlines`: off for things far away. `storey`, `lit`: see towerMaterial.
-export function toonBoxes({ hasWindows = (name) => name === NAMES.bld, outlines = true, storey, lit } = {}) {
-  const kinds = { tower: [], plain: [], glow: [] };
-  const kindOf = (name) => (hasWindows(name) ? 'tower' : lit && name === 'glow' ? 'glow' : 'plain');
+// `windows(name)`: how a kind's windows look (towerMaterial's options), or null for none. `outlines`: off for things far
+// away; `line`: their width. `lit`: neon and lamps glow. `tile`: what a click gives, or a function of the hit.
+const PLANET_TOWERS = {};
+const planetWindows = (name) => (name === NAMES.bld ? PLANET_TOWERS : null);
+export function toonBoxes({ windows = planetWindows, outlines = true, line: width = LINE, lit } = {}) {
+  const kinds = new Map(); // 'plain', 'glow', 'lamp' or a kind of windows → its boxes
+  const kindOf = (name, colour) => {
+    if (lit && name === 'glow') return 'glow';
+    if (lit && colour === LAMP_GLASS) return 'lamp';
+    return windows(name) ?? 'plain';
+  };
   const materials = {
-    tower: () => towerMaterial(storey, lit),
     plain: () => toon(),
+    lamp: () => lampLight(toon()),
     glow: () => new THREE.MeshBasicMaterial(), // neon: as bright by night
   };
   return {
     add(name, colour, _variant, matrix, tile) {
-      kinds[kindOf(name)].push({ colour, matrix: matrix.clone(), tile });
+      const kind = kindOf(name, colour);
+      if (!kinds.has(kind)) kinds.set(kind, []);
+      kinds.get(kind).push({ colour, matrix: matrix.clone(), tile });
     },
     build() {
       const group = new THREE.Group();
       const box = new THREE.BoxGeometry(1, 1, 1);
       const size = new THREE.Vector3();
-      for (const [kind, list] of Object.entries(kinds)) {
-        if (!list.length) continue;
-        const mesh = new THREE.InstancedMesh(box, materials[kind](), list.length);
+      for (const [kind, list] of kinds) {
+        const mesh = new THREE.InstancedMesh(box, materials[kind]?.() ?? towerMaterial(kind), list.length);
         list.forEach(({ colour, matrix }, i) => {
           mesh.setMatrixAt(i, matrix);
           mesh.setColorAt(i, vivid(colour));
         });
-        mesh.userData.pick = (hit) => list[hit.instanceId].tile;
+        mesh.userData.pick = (hit) => {
+          const { tile } = list[hit.instanceId];
+          return typeof tile === 'function' ? tile(hit) : tile;
+        };
         group.add(mesh);
         if (!outlines) continue;
         // the outline: a slightly bigger box, seen from the inside, so its corners meet
-        const line = new THREE.InstancedMesh(box, lineMaterial(), list.length);
+        const line = new THREE.InstancedMesh(box, boxLineMaterial(), list.length);
         list.forEach(({ matrix }, i) => {
           size.setFromMatrixScale(matrix);
-          size.set(1 + (2 * LINE) / size.x, 1 + (2 * LINE) / size.y, 1 + (2 * LINE) / size.z);
+          size.set(1 + (2 * width) / size.x, 1 + (2 * width) / size.y, 1 + (2 * width) / size.z);
           line.setMatrixAt(i, matrix.scale(size));
         });
         line.raycast = () => {};
+        line.userData.outline = true; // the underground view hides these
         group.add(line);
       }
       return group;
@@ -101,6 +125,23 @@ export function toonBoxes({ hasWindows = (name) => name === NAMES.bld, outlines 
 }
 
 const lineMaterial = () => new THREE.MeshBasicMaterial({ color: OUTLINE, side: THREE.BackSide });
+
+// For instanced boxes: a box the camera is inside loses its line, or its far sides would stand round the view as dark walls.
+function boxLineMaterial() {
+  const material = lineMaterial();
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+  mat3 turned = mat3(instanceMatrix);
+  vec3 lengths = vec3(dot(turned[0], turned[0]), dot(turned[1], turned[1]), dot(turned[2], turned[2]));
+  vec3 eye = abs((cameraPosition - instanceMatrix[3].xyz) * turned / lengths);
+  if (max(eye.x, max(eye.y, eye.z)) < 0.5) transformed = vec3(0.0);`,
+    );
+  };
+  material.customProgramCacheKey = () => 'box line';
+  return material;
+}
 
 function boxLine({ geometry }) {
   const { width, height, depth } = geometry.parameters;

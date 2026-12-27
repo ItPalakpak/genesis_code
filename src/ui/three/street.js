@@ -49,9 +49,10 @@ import { farSheet, farTrees, smoothHorizon } from './smoothFar.js';
 import { crownOf, plantGroup } from './smoothNature.js';
 import { giantGroup } from './smoothGiants.js';
 import { cropGroup, featureGroup } from './smoothPark.js';
+import { buildingGroup, farTowers } from './smoothBuildings.js';
 import { daylight } from './env.js';
 import { setWindowLight } from './windows.js';
-import { vivid } from './toon.js';
+import { toon, vivid } from './toon.js';
 import { stepDayTime, dayTime } from '../daytime.js';
 import { airColour, lightAt, litShare, sunDirection } from '../../game/dayNight.js';
 import { trafficGroup } from './traffic.js';
@@ -272,6 +273,18 @@ function addFeatures(blocks, view, look, features) {
 
 // The street's structures, cube by cube, each on its lot's level (`lift`, game/mountains.js levelLots). Clicking a
 // cube picks the map tile it stands over.
+function smoothBuildings(streets, outlines) {
+  const buildings = streets.flatMap(({ structures, lift, dx, dy, rows }) =>
+    structures.map(({ cubes, rect }) => ({
+      cubes,
+      x: dx * W - W / 2,
+      y: GROUND + (lift?.[rect.y * W + rect.x] ?? 0),
+      z: dy * H - rows / 2,
+    })),
+  );
+  return buildingGroup(buildings, { outlines });
+}
+
 function addStructures(blocks, structures, rows, lift) {
   const m = new THREE.Matrix4();
   for (const { cubes, rect } of structures) {
@@ -549,7 +562,7 @@ function addStreet(blocks, street, civ, terrain) {
       blocks.add(name, colour, variant, m, tile);
     }
   }
-  addStructures(blocks, structures, rows, lift);
+  if (!terrain) addStructures(blocks, structures, rows, lift); // else smoothBuildings draws them
   addRoadBoxes(onGround, roads.boxes, rows);
   addRoadBoxes(onGround, parkingBoxes(view.g, mapSeed), rows); // car park bay lines
   addRoadBoxes(onGround, airportBoxes(mapSeed, civ, rows), rows); // runway paint, lights, terminal, tower, hangars
@@ -583,7 +596,7 @@ function terrainMesh(terrain) {
 // Buildings thin out towards the drawn world's edge (game/farLand.js farKeep), whole buildings at a time: the lot
 // of one that no longer stands is bare ground. `dx, dy`: how many streets away this one is.
 // On smooth ground (`terrain`) only what is built is drawn here.
-function addFarStreet(blocks, { view, key: seed, dx, dy, tops, gone, lift }, terrain) {
+function addFarStreet(blocks, { view, key: seed, dx, dy, tops, gone, lift }, terrain, towers = null) {
   const bare = view.look?.groundColour;
   const m = new THREE.Matrix4();
   view.g.forEach((cell, i) => {
@@ -596,7 +609,9 @@ function addFarStreet(blocks, { view, key: seed, dx, dy, tops, gone, lift }, ter
       (lift?.[i] ?? 0) +
       (empty ? GROUND : cell.n === NAMES.bld ? GROUND + (tops.get(i) ?? 0) : streetHeight(cell, x, y, seed));
     const colour = empty ? (bare ?? cell.c) : cell.c;
-    blocks.add('plain', colour, 0, m.makeScale(1, h, 1).setPosition(p.x, h / 2, p.z), { x, y });
+    m.makeScale(1, h, 1).setPosition(p.x, h / 2, p.z);
+    if (towers && cell.n === NAMES.bld && !empty) towers.add(NAMES.bld, colour, 0, m, { x, y });
+    else blocks.add('plain', colour, 0, m, { x, y });
   });
 }
 
@@ -721,23 +736,28 @@ function smoothFigures(streets, terrain, civ) {
 }
 
 // Neighbours share the street's planet, so they share its civilization too.
-function addSurroundings(blocks, near, far, civ, terrain) {
+function addSurroundings(blocks, near, far, civ, terrain, towers) {
   for (const street of near) {
     const shifted = offsetBlocks(blocks, street.dx, street.dy);
     addStreet(shifted, street, civ, terrain);
     if (!terrain) addStandingFigures(shifted, street, civ); // else smoothFigures draws them
   }
-  for (const street of far) addFarStreet(offsetBlocks(blocks, street.dx, street.dy), street, terrain);
+  for (const street of far) {
+    const [land, tall] = [blocks, towers].map((set) => set && offsetBlocks(set, street.dx, street.dy));
+    addFarStreet(land, street, terrain, tall);
+  }
   return new Set([...near, ...far].map((n) => n.dx + ',' + n.dy));
 }
 
+const lambert = (settings) => new THREE.MeshLambertMaterial(settings);
+
 // Moving parts of the street's structures (maglev pods, hover cars): a box each, gliding along its path.
-function moversGroup(movers, rows, lift) {
+function moversGroup(movers, rows, lift, smooth) {
   const group = new THREE.Group();
   const live = movers.map((m) => {
     const mesh = new THREE.Mesh(
       new THREE.BoxGeometry(...m.size),
-      new THREE.MeshLambertMaterial({ color: m.colour, emissive: m.colour, emissiveIntensity: 0.25 }),
+      (smooth ? toon : lambert)({ color: m.colour, emissive: m.colour, emissiveIntensity: 0.25 }),
     );
     group.add(mesh);
     return { m, mesh };
@@ -857,7 +877,8 @@ export function buildStreet(
   const { tops, lift, roadAt } = here;
   const liftOf = roadHeightAt(view.seed); // cars and passers-by ride the roads' smooth ramps, across streets too
   const rise = lift?.[Math.floor(view.g.length / W / 2) * W + W / 2] ?? 0;
-  const present = addSurroundings(blocks, near, outer, civ, ground);
+  const towers = isSmooth ? farTowers() : null;
+  const present = addSurroundings(blocks, near, outer, civ, ground, towers);
   // beyond the drawn streets: the land, roads, highways and elevated lines carry on into the fog (and fill streets
   // missing past a pole); a map with no planet round it gets the plain landscape ring instead
   const roadColour = view.g.find((c) => c.n === NAMES.road)?.c;
@@ -889,6 +910,7 @@ export function buildStreet(
       here.structures.flatMap((s) => s.movers),
       rows,
       lift,
+      isSmooth,
     ),
     trafficGroup(here.roads.lights, rows, liftOf),
     crowdGroup(rows, liftOf, isSmooth),
@@ -902,6 +924,9 @@ export function buildStreet(
   if (ground)
     world.add(
       smoothStreetGround(ground, look, rows),
+      smoothBuildings([here], true),
+      smoothBuildings(near, false),
+      towers.build(),
       smoothPark([here], ground, look, true),
       smoothPark(near, ground, look, false),
       smoothFigures(near, ground, civ),

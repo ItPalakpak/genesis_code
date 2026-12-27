@@ -15,6 +15,7 @@ const ROOTS = 2; // blocks a building goes down into the ground, which may slope
 const LINE = 0.9; // blocks: seen from hundreds of blocks away
 const STOREY = 1;
 const TALL = new Set([NAMES.bld, 'glass', 'metal']); // walls with windows
+const WINDOWS = { storey: STOREY, lit: true };
 
 // The corners the cells share: { x, z (evened out along the rim), top, bottom, rgb, rim }.
 function cornersOf(cells, rgb) {
@@ -126,7 +127,11 @@ export function smoothSkyIsland(isle, dressed, look, cube) {
   }
   if (by.has('fall'))
     group.add(rounded(by.get('fall'), new THREE.CylinderGeometry(0.5, 0.8, 1, 8).translate(0, 0.5, 0), [1.4, 1])); // prettier-ignore
-  const built = toonBoxes({ hasWindows: (name) => TALL.has(name), outlines: false, storey: STOREY, lit: true }); // prettier-ignore
+  const built = toonBoxes({
+    windows: (name) => (TALL.has(name) ? WINDOWS : null),
+    outlines: false,
+    lit: true,
+  });
   const m = new THREE.Matrix4();
   for (const b of [...(by.get('building') ?? []), ...(by.get(null) ?? [])]) {
     const roots = b.part ? ROOTS : 0;
