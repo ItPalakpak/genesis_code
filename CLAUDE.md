@@ -36,7 +36,8 @@ g_code/
 │  │  ├─ globeTerrain.js   # smooth planet ground: heightAt, painter (colours), globeGrid (mesh corners), globeTile (point → tile)
 │  │  ├─ dayNight.js       # time of day → light, air colour, share of lit windows, clock text
 │  │  ├─ streetLook.js     # a street's look from its planet type + planet tile: biome, colours, sea/shore, boats
-│  │  ├─ structures.js     # building lots → rectangles → 28 structure types as cubes; park fountains/lamps/benches
+│  │  ├─ structures.js     # building lots → rectangles → 28 structure types (34 from Type II) as cubes; park fountains/lamps/benches
+│  │  ├─ engineering.js    # how tall a building may be for its width, how far parts may reach; foundations.js = strips, rafts and piles under them
 │  │  ├─ civilization.js   # Kardashev level per realm (top-down, inherited) or null = natural; labels and descriptions
 │  │  ├─ planetCiv.js      # what a planet's civilization built: bases, ports, orbiters, ring, hover cities, warships
 │  │  ├─ spaceCiv.js       # Dyson swarm/sphere, stations, traffic (system); ringworld, caged stars, fleets (galaxy); gates, lattice
@@ -112,7 +113,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider or keys `0`–`3` (0 = paused), `Esc` pauses and `Esc` again carries on at the last tempo (`game/tempo.js`; Esc first closes an open panel, dialog or the island viewer) · 3D view (drag rotate, wheel zooms to the cursor and on into the next layer (or out of this one), right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map) · `T` or the clock button skips to the next part of the day (streets only)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM). 853 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM). 907 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM; only the shapes in three/smoothNature.js, smoothGiants.js and smoothPark.js have some); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -282,6 +283,15 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   the 3×3 and nothing else grows there. Fields (`addFields` in streetGround, civ ≠ null, not in a city street, biome crops
   in `CROPS_BY_BIOME`) keep `n` = park with `crop`/`cropDir`/label; plants and park features skip them. Islands get the same
   plants, big trees, giants (big islands) and up to 3 fields. Volcanic streets now grow `deadtree`. ~4k plant cubes per street.
+- **Buildings stand up (2026-12-27, ADR [[0021-g-code-realistic-buildings]]):** every structure type builds through the rules in `game/engineering.js`: heights come
+  from `b.storeys(system, want, width, crown)` (never a bare `between`), tall blocks from `b.shaft` (corner columns, a belt every 4 storeys), and walls
+  meet the ground with `b.footing` (stone course, door toward a road). `fits` gets the lot with its pavement taken off (sides in halves, 0.5 to 5).
+  `structures.test.js` builds every type on every lot it fits and checks with `standing()` (testStructures.js): at most 7× as tall as wide, nothing
+  loose, nothing over 2.5 blocks from a support. A new type is covered by it once it is in `T` or `ADVANCED`. The limits are the game's own, on the careful side.
+  Cubes past the lot are left out (0.25 allowed above head height). `headroom` on building tiles (`clearUnderHighways`) keeps buildings under decks;
+  where nothing fits the lot stays open. Nothing hovers any more: `hoverBlock` stands on a core. Radio masts are free-standing: lots have no room for guy wires.
+  `foundationBoxes` (own street only, shown in the underground view) keeps piles off `dugTiles` (subway.js) and leaves station stairs open.
+  Small parts are drawn a little proud of walls in both styles (`proudBy`), or they flicker.
 - **Mountains (2026-11-02):** `withPeaks(g, seed)` (space.js, in buildView for planets) gives each mountain tile `h`
   6–13 by how many mountains surround it (range interiors highest, small wobble); `planetHeight` uses it, so standing,
   pins and trees agree. planet.js narrows layers above 6 by `peakShape` (own uneven pace per tile, tip 25%) and leans
