@@ -83,6 +83,11 @@
 .map3d:active {
   cursor: grabbing;
 }
+/* The last frame of the layer being left, over the next one while it is built (three/crossing.js) */
+.map3d--picture {
+  pointer-events: none;
+  will-change: transform, opacity;
+}
 /* With 3D on, the 2D map becomes an interactive minimap in the bottom-right corner, over the control bar
    (view3d.js sets data-minimap). 0.65 = 416 / 640, the map's shape. */
 .hud-page {

@@ -359,6 +359,7 @@ export function buildPlanet(view, seed, { civ = 0, artStyle = 'smooth' } = {}) {
       target: [0, 0, 0],
       distance: [11 * scale, 60 * scale],
       maxPolar: Math.PI,
+      globe: true, // round, centred on the origin: the camera flies round it, not through (crossing.js)
       edges: smooth ? 'samples' : null, // block edges stay crisp, like the pixel art
       spin: 0.5, // turns slowly until you grab it
     },
