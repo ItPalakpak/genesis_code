@@ -1,9 +1,8 @@
-// The far land: what lies beyond the drawn streets (the street, its 8 neighbours in full and the 16 beyond in low
-// detail), out past the fog, so the world never shows an edge. Coarse ground follows the planet map (sea, hills,
+// The far land: what lies beyond the drawn streets (viewRange.js), out past the fog, so the world never shows an edge. Coarse ground follows the planet map (sea, hills,
 // mountains, the ice past the poles), and the planet-wide road grid, highways and elevated lines carry on over it as
 // plain strips: they run on into the fog, or end where the planet ends them (at a coast, a highway's end, a mountain),
-// never cut off at the drawn streets' edge. No buildings stand out here: they thin out across the far ring of
-// streets (farKeep) to almost none at its outer edge. No DOM; nothing here is saved.
+// never cut off at the drawn streets' edge. No buildings stand out here: they thin out across the outermost
+// streets (farKeep) to almost none at their outer edge. No DOM; nothing here is saved.
 // Boxes are { x, y, z, w, h, d, kind, c } in the street's map tiles (x, z from its top-left corner; y = bottom, in
 // blocks from the bottom of the ground), as subway.js and highways.js boxes.
 import { W, H, NAMES, hs, noise, streetFrame, roadStart, roadIndexOf, roadWidth } from './world.js';
@@ -17,9 +16,9 @@ import { MAIN_HALF } from './interchange.js';
 import { planetType } from './planetTypes.js';
 import { airportColourAt, hasAirports } from './airports.js';
 import { portColourAt, hasPorts } from './ports.js';
+import { OUTER } from './viewRange.js';
 
 export const FAR_STREETS = { x: 7, y: 10 }; // streets out each way: 280 and 260 tiles, past the fog (140) at full zoom
-const DRAWN = 2; // the drawn rings: streets this far out are drawn in their own detail
 const CELL = { w: 4, d: H / 4 }; // ground cells: 10 × 4 per street
 const WATER_TOP = 1; // as a canal or the sea in a street (space.js CANAL)
 const STRIP = 0.04; // roads lie this thick on the ground
@@ -30,14 +29,13 @@ const ICE = ['#eef3f6', '#dde8ee', '#c9d9e3']; // the ice cap past the poles: sn
 const mod = (v, n) => ((v % n) + n) % n;
 const RISING = new Set([NAMES.mtn]); // land the horizon terrain (mountains.js) raises
 
-// Whether a building of a far street (offset dx, dy streets from this one) still stands: all of them at the drawn
-// rings' inner edge, fewer outwards, almost none at the outer edge. `rect` is its lot; fixed per building.
+// Whether a building of a far street (offset dx, dy streets from this one) still stands: all of them up to the
+// outermost streets, fewer across those, almost none at their outer edge. `rect` is its lot; fixed per building.
 export function farKeep(dx, dy, rect, key) {
   const x = dx * W + rect.x + rect.w / 2 - W / 2,
     y = dy * H + rect.y + rect.h / 2 - H / 2;
-  const out = Math.max(Math.abs(x) / ((DRAWN + 0.5) * W), Math.abs(y) / ((DRAWN + 0.5) * H)); // 1 at the outer edge
-  const inner = (DRAWN - 0.5) / (DRAWN + 0.5); // the far ring's inner edge
-  const chance = Math.min(1, Math.max(0, (1 - out) / (1 - inner))) ** 1.5;
+  const out = Math.max(Math.abs(x) / W - OUTER.x, Math.abs(y) / H - OUTER.y) + 0.5; // 0 to 1 across the last street
+  const chance = Math.min(1, Math.max(0, 1 - out)) ** 1.5;
   return (hs(`${key}:far:${rect.x},${rect.y}`) % 1000) / 1000 < chance;
 }
 

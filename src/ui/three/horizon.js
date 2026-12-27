@@ -2,7 +2,7 @@
 // the shared planet-wide timetable) and their highways and interchanges (with cars on the main lanes). Everything is
 // gathered into one set of instanced meshes, each street's pieces moved out by its offset. Each interchange is drawn
 // once, even when its land spans several streets; the near ring gets markings, noise barriers and signs, the far
-// ring only the structure. The neighbours' cars, on lanes and ramps alike, come from the live traffic's network.
+// ring and the streets past it only the structure. The neighbours' cars, on lanes and ramps alike, come from the live traffic's network.
 import * as THREE from 'three';
 import { W, H } from '../../game/world.js';
 import {
@@ -23,8 +23,9 @@ import { signMesh, vehicleFleets } from './highway.js';
 const moved = (boxes, ox, oz) => boxes.map((b) => ({ ...b, x: b.x + ox, z: b.z + oz }));
 
 // neighbours: [{ dx, dy, view, ring }]; drawn: crossing keys the current street already drew. Highway cars come from
-// the live traffic's network (ui/traffic.js), where they drive on from street to street. `style`: see rails.js boxMeshes.
-export function horizonGroup(neighbours, civ, ground, rows, drawn = new Set(), style) {
+// the live traffic's network (ui/traffic.js), where they drive on from street to street; `cars` false leaves them out. `style`: see
+// rails.js boxMeshes. `userData.crossings`: every crossing drawn so far.
+export function horizonGroup(neighbours, civ, ground, rows, drawn = new Set(), style, cars = true) {
   const group = new THREE.Group();
   const boxes = [];
   const lines = [];
@@ -71,7 +72,7 @@ export function horizonGroup(neighbours, civ, ground, rows, drawn = new Set(), s
     ),
   ];
   // the neighbours' highway cars (the current street's own are drawn by ./highway.js); each keeps its offset up to date
-  const draw = vehicleFleets(group, style);
+  const draw = cars ? vehicleFleets(group, style) : null;
   const place = new THREE.Matrix4(),
     turn = new THREE.Matrix4(),
     tilt = new THREE.Matrix4(),
@@ -79,6 +80,7 @@ export function horizonGroup(neighbours, civ, ground, rows, drawn = new Set(), s
   const update = () => {
     const live = liveTraffic(); // street time (moves the shared traffic on): stops when the tempo is 0
     for (const placeTrains of trains) placeTrains(live?.t ?? 0);
+    if (!draw) return;
     const vehicles = (live?.highways.sims ?? []).filter((s) => s.dx || s.dy).flatMap((s) => s.tr.vehicles);
     draw(vehicles, (v) => {
       const p = highwaySpot(v);
@@ -89,6 +91,7 @@ export function horizonGroup(neighbours, civ, ground, rows, drawn = new Set(), s
     });
   };
   update();
-  group.userData.tick = update;
+  if (cars || lines.length) group.userData.tick = update;
+  group.userData.crossings = done;
   return group;
 }

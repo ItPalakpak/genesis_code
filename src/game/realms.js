@@ -358,18 +358,22 @@ export function deleteRealm(world, root, path) {
 
 // Neighbouring streets nobody has visited, kept for a while: the picture and the traffic both ask for the two dozen round
 // a street, and most are still there after a walk next door. They only depend on the player's realm edits.
-const PASSING = 80;
+const PASSING = 160; // all the streets one view draws (viewRange.js), and some of the last one's
 const passing = { edits: '', views: new Map() };
-function passingView(world, root, path, key) {
+function passingViews(world) {
   const edits = JSON.stringify(world.realms);
   if (passing.edits !== edits) Object.assign(passing, { edits, views: new Map() });
-  const { views } = passing;
-  const view = views.get(key) ?? buildView(world, root, path);
+  return passing.views;
+}
+export function keepPassing(world, key, view) {
+  const views = passingViews(world);
   views.delete(key); // put back as the newest
   views.set(key, view);
   if (views.size > PASSING) views.delete(views.keys().next().value);
   return view;
 }
+const passingView = (world, root, path, key) =>
+  keepPassing(world, key, passingViews(world).get(key) ?? buildView(world, root, path));
 
 // The streets round a street, `ring` tiles out on its planet (1 = the 8 neighbours, 2 = the 16 beyond): each with
 // its offset in streets (dx, dy) and its view. A street already visited gives its own view (characters where they
@@ -379,15 +383,21 @@ export const neighbourStreets = (world, root, path, ring = 1) => [...eachNeighbo
 
 // The same, one at a time: each may take ~30 ms to make.
 export function* eachNeighbour(world, root, path, ring) {
-  const planet = path.slice(0, -1),
-    { x, y } = path[path.length - 1];
+  const offsets = [];
   for (let dy = -ring; dy <= ring; dy++)
-    for (let dx = -ring; dx <= ring; dx++) {
-      if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring || y + dy < 0 || y + dy >= H) continue;
-      const step = { x: (((x + dx) % W) + W) % W, y: y + dy };
-      const at = planet.concat(step);
-      if (isErased(world, root, at)) continue;
-      const key = realmKey(root, at);
-      yield { dx, dy, key, path: at, view: world.views[key] || passingView(world, root, at, key) };
-    }
+    for (let dx = -ring; dx <= ring; dx++)
+      if (Math.max(Math.abs(dx), Math.abs(dy)) === ring) offsets.push({ dx, dy });
+  for (const { dx, dy, key, path: at } of streetsBeside(world, root, path, offsets))
+    yield { dx, dy, key, path: at, view: world.views[key] || passingView(world, root, at, key) };
+}
+
+// Where the streets at `offsets` [{ dx, dy }] from the one at `path` are, without making them: [{ dx, dy, key, path,
+// view }], `view` being null for one that is not made yet. Offsets with no street are left out.
+export function streetsBeside(world, root, path, offsets) {
+  return offsets.flatMap(({ dx, dy }) => {
+    const at = pathBeside(world, root, path, dx, dy);
+    if (!at) return [];
+    const key = realmKey(root, at);
+    return [{ dx, dy, key, path: at, view: world.views[key] ?? passingViews(world).get(key) ?? null }];
+  });
 }

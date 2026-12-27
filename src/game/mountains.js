@@ -11,12 +11,11 @@
 import { W, H, NAMES, noise, streetFrame } from './world.js';
 import { withPeaks, PEAK_MIN, PEAK_MAX } from './space.js';
 import { getPlanetSea } from './coastalLine.js';
+import { NEAR_HALF } from './viewRange.js';
 
 export const HORIZON_REACH = 6; // planet tiles out each way counted as "round the street" (nearbyMountains)
 export const TERRAIN = { inner: 90, outer: 1100, rings: 96, segments: 320 }; // tiles from the street's middle
 export const MOUNTAIN_HEIGHT = 160; // blocks: the tallest summits could reach (480 m)
-// The drawn streets (the street and two rings round it), whose own ground hides the terrain under them.
-export const DRAWN = { x: 2.5 * W, z: 2.5 * H };
 export const LAND_Y = 1.9; // flat land just under the far land's tops (GROUND = 2)…
 export const SEA_Y = 0.9; // …sea just under its water (1)…
 export const UNDER = -1.5; // …and under the drawn streets this far below the lift (below canals, and below terraces)
@@ -192,14 +191,15 @@ export function levelLots(lift, rects) {
   return out;
 }
 
-// Whether (x, z) from the street's middle lies under the drawn streets.
-export const underDrawn = (x, z) => Math.abs(x) < DRAWN.x && Math.abs(z) < DRAWN.z;
+// Whether (x, z) from the street's middle lies under the drawn streets, whose own ground hides the terrain (`half`:
+// how far they reach, viewRange.js).
+export const underDrawn = (x, z, half = NEAR_HALF) => Math.abs(x) < half.x && Math.abs(z) < half.z;
 
 // The terrain round the street: { positions, colours (0…1 rgb), index, rise } for an indexed triangle mesh, in world
 // units centred on the street's middle (x east, z south, y up; `rise` = each point's height above the flat land),
 // or null when the street has no planet round it.
-// `groundAt`: the flat land's own colours, in the smooth style (farGround.js).
-export function horizonTerrain(seed, look, groundAt = null) {
+// `groundAt`: the flat land's own colours, in the smooth style (farGround.js). `half`: see underDrawn.
+export function horizonTerrain(seed, look, groundAt = null, half = NEAR_HALF) {
   const planet = planetOf(seed);
   if (!planet) return null;
   const { g, frame } = planet;
@@ -223,11 +223,11 @@ export function horizonTerrain(seed, look, groundAt = null) {
         gy = cy + z;
       const cell = tileAt(g, gx, gy);
       const h = groundLift(frame.base, gx, gy, frame.wrap);
-      const flat = underDrawn(x, z) ? UNDER : cell?.n === NAMES.ocean ? SEA_Y : LAND_Y;
+      const flat = underDrawn(x, z, half) ? UNDER : cell?.n === NAMES.ocean ? SEA_Y : LAND_Y;
       positions.set([x, flat + h, z], k * 3);
       rise[k] = h;
       kinds[k] = cell?.n ?? NAMES.ice; // past a pole: the ice cap
-      if (groundAt && h < 2 && !underDrawn(x, z)) flats[k] = groundAt(gx, gy)?.c;
+      if (groundAt && h < 2 && !underDrawn(x, z, half)) flats[k] = groundAt(gx, gy)?.c;
     }
   const colours = colourTerrain(frame.base, look, positions, rise, kinds, flats);
   const index = [];

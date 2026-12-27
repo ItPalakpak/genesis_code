@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { runSteps } from './steps.js';
+import { runSteps, WAIT } from './steps.js';
 
 function* count(n) {
   for (let i = 0; i < n; i++) yield i;
@@ -16,6 +16,15 @@ describe('runSteps', () => {
     expect(runSteps(steps, 0)).toEqual({ done: false, value: 0 });
     expect(runSteps(steps, 0)).toEqual({ done: false, value: 1 });
     expect(runSteps(steps, 0)).toEqual({ done: true, value: 'made' });
+  });
+
+  it('stops at a step that has to wait, however much time is left', () => {
+    const steps = (function* () {
+      yield WAIT;
+      return 'made';
+    })();
+    expect(runSteps(steps)).toEqual({ done: false, value: WAIT });
+    expect(runSteps(steps)).toEqual({ done: true, value: 'made' });
   });
 
   it('passes on what goes wrong', () => {

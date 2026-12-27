@@ -71,6 +71,7 @@ import { horizonGroup } from './horizon.js';
 import { boxMeshes } from './rails.js';
 import { farLand, farKeep } from '../../game/farLand.js';
 import { farGround } from '../../game/farGround.js';
+import { NEAR_HALF, OUTER_HALF } from '../../game/viewRange.js';
 import { horizonTerrain, terrainHeightAt, levelLots } from '../../game/mountains.js';
 import { streetLift, roadHeightAt } from '../../game/mountainRoutes.js';
 import { parkingBoxes } from '../../game/parking.js';
@@ -785,14 +786,100 @@ function underwaterDomeGroup(rows) {
   return group;
 }
 
-// ctx.around(ring) lists the neighbouring streets; ctx.civ is the planet's civilization level (scene.js).
+// What lies past the drawn streets: the land, roads, highways and elevated lines carry on into the fog (and fill streets
+// missing past a pole), then the land out to the horizon, the planet's mountains rising from it. `present`: the drawn
+// streets' offsets; `half`: how far they reach (viewRange.js). Null for a map with no planet round it.
+function* farGroup({ seed, look, civ, road, isSmooth, rows }, present, half) {
+  const groundAt = isSmooth ? farGround(seed) : null;
+  const boxes = farLand(seed, look, civ, new Set([...present, '0,0']), { road, groundAt });
+  if (!boxes.length) return null;
+  yield;
+  const group = new THREE.Group();
+  const [lands, built] = [true, false].map((is) => boxes.filter((b) => (b.kind === 'farland') === is));
+  if (isSmooth && lands.length) group.add(farSheet(lands, rows, look));
+  else boxMeshes(group, lands, rows);
+  yield;
+  boxMeshes(group, built, rows, { smooth: isSmooth });
+  yield;
+  const terrain = horizonTerrain(seed, look, groundAt, half);
+  yield;
+  if (terrain) group.add(isSmooth ? smoothHorizon(terrain) : terrainMesh(terrain));
+  return group;
+}
+
+// Outer streets drawn at a time, each batch its own meshes, so they fill in bit by bit. Blocks need a mesh per colour: fewer batches.
+const BATCH = { smooth: 8, blocks: 46 };
+const SUNK = 0.2; // blocks: the far land dips under the outer streets while they are drawn over it
+
+function discard(group) {
+  group.removeFromParent();
+  group.traverse((o) => {
+    o.geometry?.dispose();
+    [].concat(o.material ?? []).forEach((mat) => mat.dispose());
+  });
+}
+
+// Draws the outer streets into `world` once they are made (`making`, ui/outerStreets.js), in low detail and nearest first, then
+// starts the far land past them instead of past the near ones. `laid`: the streets already drawn, for the ground's seams.
+function* addOuterStreets(world, making, { laid, ringTwo, near, far, crossings, scenery, seed }) {
+  const { civ, isSmooth, look, rows } = scenery;
+  const made = yield* making;
+  const streets = [];
+  for (const street of made) {
+    streets.push(layFarStreet(street, civ, isSmooth));
+    yield;
+  }
+  const ground = isSmooth ? terrainOf(laid, [...ringTwo, ...streets], seed) : null;
+  if (far) far.position.y = -SUNK;
+  let done = crossings;
+  const size = isSmooth ? BATCH.smooth : BATCH.blocks;
+  for (let i = 0; i < streets.length; i += size) {
+    const batch = streets.slice(i, i + size);
+    const blocks = isSmooth ? joinedBoxes({ windows: windowsOf, outlines: false }) : blockSet();
+    const towers = isSmooth ? farTowers() : null;
+    for (const street of batch) {
+      const [land, tall] = [blocks, towers].map((set) => set && offsetBlocks(set, street.dx, street.dy));
+      addFarStreet(land, street, ground, tall);
+      yield;
+    }
+    const group = new THREE.Group();
+    group.add(blocks.build());
+    yield;
+    if (isSmooth) {
+      group.add(towers.build());
+      yield;
+      group.add(yield* smoothStreetGround(ground, look, rows, batch));
+      yield;
+      const trees = [];
+      for (const street of batch) {
+        trees.push(...smoothPlants(street, ground.heightAt).filter((p) => !p.giant));
+        yield;
+      }
+      group.add(farTrees(trees));
+      yield;
+    }
+    const transport = horizonGroup(batch, civ, GROUND, rows, done, { smooth: isSmooth }, false);
+    done = transport.userData.crossings;
+    group.add(transport);
+    world.add(group);
+    yield;
+  }
+  const present = new Set([...near, ...streets.map((s) => s.dx + ',' + s.dy)]);
+  const beyond = yield* farGroup(scenery, present, OUTER_HALF);
+  if (!beyond) return;
+  world.add(beyond);
+  if (far) discard(far);
+}
+
+// ctx.around(ring) lists the neighbouring streets; ctx.outer() starts making the ones past them (ui/outerStreets.js), drawn by the layer's `later` steps; ctx.civ is the planet's civilization level (scene.js).
 // ctx.artStyle: 'smooth' or 'blocks' (ui/artStyle.js).
 // It yields between its parts, so it can be built over many frames (game/steps.js); it returns the layer.
 export function* streetSteps(
   view,
   seed,
-  { around: listAround = () => [], civ = 0, artStyle = 'smooth' } = {},
+  { around: listAround = () => [], outer: makeOuter = null, civ = 0, artStyle = 'smooth' } = {},
 ) {
+  const making = makeOuter?.();
   const look = view.look || streetLook(seed);
   // the neighbouring streets, listed once: each listing builds their views
   const rings = { 1: [], 2: [] };
@@ -821,35 +908,20 @@ export function* streetSteps(
   // missing past a pole); a map with no planet round it gets the plain landscape ring instead
   const roadColour = view.g.find((c) => c.n === NAMES.road)?.c;
   yield;
-  const groundAt = isSmooth ? farGround(view.seed) : null;
-  const farBoxes = farLand(view.seed, look, civ, new Set([...present, '0,0']), {
-    road: roadColour,
-    groundAt,
-  });
-  if (!farBoxes.length) addLandscape(blocks, seed, look, present);
+  const rows = view.g.length / W;
+  const scenery = { seed: view.seed, look, civ, road: roadColour, isSmooth, rows };
+  const far = yield* farGroup(scenery, present, NEAR_HALF);
+  if (!far) addLandscape(blocks, seed, look, present);
   const style = { smooth: isSmooth, outlines: true };
   yield;
   const world = blocks.build();
   if (isSmooth) world.add(around.build());
   yield;
-  const rows = view.g.length / W;
-  const far = new THREE.Group();
-  const [farLands, farBuilt] = [true, false].map((is) =>
-    farBoxes.filter((b) => (b.kind === 'farland') === is),
-  );
-  if (isSmooth && farLands.length) far.add(farSheet(farLands, rows, look));
-  else boxMeshes(far, farLands, rows);
-  boxMeshes(far, farBuilt, rows, { smooth: isSmooth });
-  yield;
-  // the land out to the horizon, the planet's mountains rising from it
-  const terrain = horizonTerrain(view.seed, look, groundAt);
-  if (terrain) far.add(isSmooth ? smoothHorizon(terrain) : terrainMesh(terrain));
-  yield;
   const islands = skyIslandGroup(seed, look, civ, terrainHeightAt(view.seed), isSmooth);
   yield;
   const light = daylight();
+  if (far) world.add(far);
   world.add(
-    far,
     light,
     islands.group,
     moversGroup(
@@ -894,15 +966,16 @@ export function* streetSteps(
   // with neighbours drawn, the current street's main decks stop at its edges and the neighbours carry them on
   const highways = highwayGroup(view, rows, GROUND, rings[1].length ? 0 : undefined, style);
   const neighbours = [1, 2].flatMap((ring) => rings[ring].map((n) => ({ ...n, ring })));
-  world.add(
-    highways,
-    horizonGroup(neighbours, civ, GROUND, rows, highways.userData.crossings, { smooth: isSmooth }),
-  );
+  const transport = horizonGroup(neighbours, civ, GROUND, rows, highways.userData.crossings, { smooth: isSmooth }); // prettier-ignore
+  world.add(highways, transport);
   yield;
   const solids = view.look ? streetSolids(view, civ) : null;
   const daySky = '#' + new THREE.Color(look.sky).getHexString();
+  const { crossings } = transport.userData;
   return {
     world,
+    // the streets past the near ones, a little a frame once the player is here (scene.js)
+    later: making && addOuterStreets(world, making, { laid: [here, ...near], ringTwo: outer, near: present, far, crossings, scenery, seed: view.seed }), // prettier-ignore
     // day and night (game/dayNight.js): the sun, the sky light and the windows
     update() {
       solids?.warm(WARM_MS);
@@ -929,13 +1002,15 @@ export function* streetSteps(
       // air that thickens with distance, like real haze: ~14% at the drawn streets' edge, half at 300 tiles, sky
       // colour by ~800, before the terrain's edge (game/mountains.js TERRAIN.outer 1100, the camera up to 90 out)
       haze: 0.0028,
+      hazeOut: 0.0016, // thinner with the camera pulled right back, or the ground itself would fade; still sky at the edge
       far: 3600, // the wide sky islands hang up to ~2000 out, and the island viewer looks across them
       // up with the ground at the middle of the map, where the hero arrives (a mountain street's terraces)
       camera: [0, 26 + rise, 30],
       target: [0, 2 + rise, 0],
       edges: ground ? 'filter' : null, // see fineEdges.js
-      distance: [8, 90], // further out, the camera would leave the world and see its edge
+      distance: [8, 300], // far enough back to see the drawn square kilometre (viewRange.js)
       maxPolar: Math.PI * 0.47, // never look from under the ground
+      maxPolarOut: Math.PI * 0.3, // pulled right back, look from over the mountains and islands, not from inside one
       spin: 0,
     },
   };

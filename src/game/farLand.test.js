@@ -4,6 +4,7 @@ import { getPlanetSea } from './coastalLine.js';
 import { GROUND } from './space.js';
 import { streetLook } from './streetLook.js';
 import { farLand, farKeep, FAR_STREETS } from './farLand.js';
+import { OUTER } from './viewRange.js';
 
 const KEY = 'road/planet/10,12'; // half land, half sea round it
 const drawn = (rings = 2) => {
@@ -74,14 +75,14 @@ describe('farLand', () => {
 });
 
 describe('farKeep', () => {
-  // buildings in the street two east of this one, on its inner side (towards us), its middle and its outer side
+  // buildings in the outermost street to the east, on its inner side (towards us), its middle and its outer side
   const share = (x) => {
     let kept = 0;
-    for (let i = 0; i < 400; i++) kept += farKeep(2, 0, { x, y: i % 20, w: 2, h: 3 }, 'key' + i);
+    for (let i = 0; i < 400; i++) kept += farKeep(OUTER.x, 0, { x, y: i % 20, w: 2, h: 3 }, 'key' + i);
     return kept / 400;
   };
 
-  it('keeps nearly every building at the far ring inner edge, fewer outwards, almost none at its outer edge', () => {
+  it('keeps nearly every building at the inner edge of the outermost streets, fewer outwards, almost none at its outer edge', () => {
     const [inner, middle, outer] = [share(0), share(18), share(37)];
     expect(inner).toBeGreaterThan(0.8);
     expect(middle).toBeLessThan(inner);
@@ -89,8 +90,13 @@ describe('farKeep', () => {
     expect(outer).toBeLessThan(0.05);
   });
 
+  it('keeps every building of the streets before those', () => {
+    for (let x = 0; x < W; x += 4)
+      expect(farKeep(1 - OUTER.x, OUTER.y - 1, { x, y: 10, w: 2, h: 3 }, 'key' + x)).toBe(true);
+  });
+
   it('keeps or drops a building the same way every visit', () => {
     const rect = { x: 12, y: 4, w: 5, h: 3 };
-    expect(farKeep(2, 1, rect, 'a/b/1,2')).toBe(farKeep(2, 1, rect, 'a/b/1,2'));
+    expect(farKeep(OUTER.x, 1, rect, 'a/b/1,2')).toBe(farKeep(OUTER.x, 1, rect, 'a/b/1,2'));
   });
 });

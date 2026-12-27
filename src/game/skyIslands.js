@@ -9,6 +9,7 @@ import { SOIL } from './pixelPatterns.js';
 import { plantLook, WALK_THROUGH } from './space.js';
 import { CROPS, CROPS_BY_BIOME, fieldBoxes } from './fields.js';
 import { islandCount, islandDepth } from './islands.js';
+import { OUTER_HALF } from './viewRange.js';
 
 export const CELL = 12; // blocks per island cell: one city block with its road, or one field
 export const WIDER = 20; // sky islands are this many times wider than the old 15–30 block ones
@@ -51,9 +52,11 @@ export function islandShape(seed, radius, depth) {
   return { cells: list, reach, fall: r() < 0.45 ? east : null };
 }
 
+const OUTSIDE = Math.max(OUTER_HALF.x, OUTER_HALF.z) + 10; // blocks from the street's middle to the nearest island's edge, at least
+
 // Islands round a street: as many as fit on a ring round the city without crowding, each 20 times as wide as
-// before. The gap from the city to an island's edge (50–95 blocks) and between neighbours (60–120) stay what they
-// were with the small islands, and so does the height (top 48–96 up, the point well over the rooftops). Over
+// before. They hang past the drawn streets (10–55 blocks from their edge), so none hides them from a camera high up;
+// the gap between neighbours (60–120) stays what it was with the small islands, and so does the height (top 48–96 up, the point well over the rooftops). Over
 // mountains an island rises until its point clears them (`groundAt`, game/mountains.js terrainHeightAt).
 export function skyIslands(key, typeName, groundAt = null) {
   const r = rng(hs(key + ':skyislands'));
@@ -68,7 +71,7 @@ export function skyIslands(key, typeName, groundAt = null) {
     const depth = islandDepth(seed, small);
     const shape = islandShape(seed, radius, depth);
     const isle = { seed, radius, depth, shape, reach: shape.reach, gap: 60 + r() * 60 };
-    const distance = 50 + r() * 45 + isle.reach;
+    const distance = OUTSIDE + r() * 45 + isle.reach;
     const at = (a) => ({ ...isle, x: Math.cos(a) * distance, z: Math.sin(a) * distance });
     // step round from the last one until this one clears it (never more than once round)
     for (let turn = 0; list.length && !apart(at(angle), list.at(-1)) && turn < 630; turn++) angle += 0.01;

@@ -196,9 +196,9 @@ export function streetTerrain(streets, seed) {
     };
   }
 
-  // Every tile of the surface, street by street.
-  const softTiles = () =>
-    streets.flatMap(({ dx, dy, g }) =>
+  // Every tile of the surface, street by street; `some`: only these of the streets.
+  const softTiles = (some = streets) =>
+    some.flatMap(({ dx, dy, g }) =>
       g.map((_, i) => tileAt(dx * W + (i % W), dy * H + Math.floor(i / W))).filter((t) => t.land || t.water),
     );
   // Whether a land tile and all the land round it lie at one height, away from water: most do, and they need no working out.

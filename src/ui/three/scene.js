@@ -7,6 +7,7 @@ import { W } from '../../game/world.js';
 import { eachNeighbour } from '../../game/realms.js';
 import { runSteps } from '../../game/steps.js';
 import { holdTraffic } from '../traffic.js';
+import { outerStreets } from '../outerStreets.js';
 import { civLevel } from '../../game/civilization.js';
 import { streetSteps } from './street.js';
 import { buildPlanet } from './planet.js';
@@ -25,7 +26,7 @@ import { closeUp, backOff, arrival, createPicture } from './crossing.js';
 import { veilFor, createVeil } from './veil.js';
 
 // One builder per layer (L counts down: 0 = Street … 5 = Multiverse). A builder returns { world, stand(x, y) → { at, up }, size (character scale), look (sky, camera, spin),
-// update(seconds)?, air()? (the sky's colour now), focus(x, y)? (where a moving thing on the tile is now) } and gives every clickable object `userData.pick(hit) → tile`.
+// later? (steps that add more once the player is there), update(seconds)?, air()? (the sky's colour now), focus(x, y)? (where a moving thing on the tile is now) } and gives every clickable object `userData.pick(hit) → tile`.
 // The street's builder works in steps (game/steps.js); the others are quick enough to build at once.
 const BUILDERS = [streetSteps, buildPlanet, buildSystem, buildGalaxy, buildUniverse, buildMultiverse];
 const POINT_PICK = 0.35; // how near (world units) a click must be to a glowing point to count as hitting it
@@ -113,6 +114,15 @@ function applyLook(look) {
   camera.position.set(...look.camera);
   controls.target.set(...look.target);
   controls.update();
+}
+
+// As the camera pulls back to its limit the haze thins from `haze` to `hazeOut`, as from high up the air is clearer, and
+// the lowest it may look from rises from `maxPolar` to `maxPolarOut`.
+function pullBack({ haze, hazeOut, maxPolar, maxPolarOut, distance: [near, far] }) {
+  if (!hazeOut) return;
+  const out = THREE.MathUtils.clamp((controls.getDistance() - near) / (far - near), 0, 1);
+  scene.fog.density = THREE.MathUtils.lerp(haze, hazeOut, out);
+  if (!fly && sight < 0) controls.maxPolarAngle = THREE.MathUtils.lerp(maxPolar, maxPolarOut, out);
 }
 
 // The sky and the haze share one colour, so the far land melts into the sky.
@@ -240,6 +250,7 @@ function startBuild() {
   // Context for the builders: the streets round a street, and the realm's civilization level (Kardashev 0–5).
   const ctx = {
     around: (ring) => eachNeighbour(state, root, path, ring),
+    outer: () => outerStreets(state, root, path),
     civ: civLevel(root, path, state.realms), // null: a natural realm with no civilization
     artStyle: artStyle(),
   };
@@ -271,6 +282,23 @@ function rebuild() {
   show(buildOn(Infinity));
 }
 
+function listTicks() {
+  ticks = [];
+  layer.world.traverse((o) => o.userData.tick && ticks.push(o.userData.tick));
+}
+
+const LATER_SHARE = 0.35; // of the time, for what a layer adds once it is on screen: 6 ms of a frame at 60 a second
+function addLater(dt) {
+  if (!layer.later || seeThroughOn || fly || unveil) return;
+  try {
+    if (!runSteps(layer.later, Math.min(SLICE_MS, dt * 1000 * LATER_SHARE)).done) return;
+  } catch (error) {
+    console.error('The rest of this street could not be drawn:', error); // what is on screen stays
+  }
+  layer.later = null;
+  listTicks();
+}
+
 // Puts a layer just built on screen in place of the last one.
 function show(made) {
   if (layer) {
@@ -283,8 +311,7 @@ function show(made) {
   setWindowLight(0, 0); // only a street has nights; its layer sets this each frame
   layer = made;
   scene.add(layer.world);
-  ticks = [];
-  layer.world.traverse((o) => o.userData.tick && ticks.push(o.userData.tick));
+  listTicks();
   cast.clear();
   builtFor = state.view;
   builtAt = { root: state.root, path: state.path.slice() };
@@ -394,7 +421,9 @@ function frame() {
   if (fly && !unveil) stepFlight(dt); // the flight in starts as the picture fades, not behind it
   if (turn) stepTurn(dt);
   layer.update?.(dt);
+  addLater(dt);
   if (layer.air) paintAir(layer.air());
+  pullBack(layer.look);
   for (const tick of ticks) tick(dt);
   cast.sync(state.view, layer);
   controls.update();

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { NAMES, W, H } from './world.js';
+import { NAMES } from './world.js';
+import { OUTER_HALF } from './viewRange.js';
 import { islandDepth } from './islands.js';
 import { skyIslands, islandShape, dressSkyIsland, describeSkyIsland, CELL, WIDER } from './skyIslands.js';
 import { streetLook } from './streetLook.js';
@@ -19,15 +20,15 @@ describe('skyIslands', () => {
     }
   });
 
-  it('keeps the old gaps: 50–95 blocks from the city, at least 60 between neighbours, none overlapping', () => {
+  it('hangs past every drawn street, not far from the last, at least 60 from its neighbours, none overlapping', () => {
     for (const k of keys) {
       const list = skyIslands(k, 'jungle');
       expect(list.length).toBeGreaterThan(0);
       for (const isle of list) {
         const gap = Math.hypot(isle.x, isle.z) - isle.reach;
-        expect(gap).toBeGreaterThanOrEqual(50);
-        expect(gap).toBeLessThanOrEqual(95);
-        expect(gap).toBeGreaterThan(Math.hypot(W / 2, H / 2));
+        const drawn = Math.max(OUTER_HALF.x, OUTER_HALF.z);
+        expect(gap).toBeGreaterThan(drawn);
+        expect(gap).toBeLessThanOrEqual(drawn + 55);
       }
       for (const [i, a] of list.entries())
         for (const b of list.slice(i + 1))
