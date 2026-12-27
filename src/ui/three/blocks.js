@@ -5,7 +5,7 @@ import { tileCanvas } from '../pixelArt.js';
 import { lightWindows } from './windows.js';
 import { NAMES, P, hs } from '../../game/world.js';
 import { BARK } from '../../game/pixelPatterns.js';
-import { plantVoxels, plantLook, giantVoxels } from '../../game/space.js';
+import { PART_COLOURS, plantVoxels, plantLook, giantVoxels } from '../../game/space.js';
 
 const textures = new Map(); // kept across views: the same few dozen textures come back on every visit
 
@@ -64,20 +64,16 @@ export function blockSet() {
 const PARTS = {
   trunk: (look) => [BARK, look.bark],
   cactus: (look) => [BARK, look.leaf],
-  stem: () => [BARK, STEM],
-  stalk: () => ['plain', STALK],
+  stem: () => [BARK, PART_COLOURS.stem],
+  stalk: () => ['plain', PART_COLOURS.stalk],
   snow: () => [NAMES.ice, P.ice[0]],
   blossom: (look) => [NAMES.forest, look.blossom],
   flower: (look) => [NAMES.forest, look.petal],
   cap: (look) => ['plain', look.cap],
   crystal: (look) => ['glow', look.leaf],
-  seedhead: () => ['plain', SEEDHEAD],
-  reedtop: () => ['plain', REEDTOP],
+  seedhead: () => ['plain', PART_COLOURS.seedhead],
+  reedtop: () => ['plain', PART_COLOURS.reedtop],
 };
-const STEM = '#6f9a3c';
-const STALK = '#e8e0d0';
-const SEEDHEAD = '#5a3a1e';
-const REEDTOP = '#8a6a3a';
 const material = (part, look) => PARTS[part]?.(look) ?? [NAMES.forest, look.leaf];
 
 // Adds one plant's cubes to a block set. `place(x, y, z, m)` sets m to put a unit cube at that cube position

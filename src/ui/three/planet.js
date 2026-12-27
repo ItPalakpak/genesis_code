@@ -26,7 +26,7 @@ import {
 import { SOIL, tileVariant } from '../../game/pixelPatterns.js';
 import { blockSet, addPlant } from './blocks.js';
 import { smoothGround, tileNumbers } from './smoothPlanet.js';
-import { puffGroup, smoothIsland, treeGroup } from './smoothNature.js';
+import { puffGroup, smoothIsland, plantGroup } from './smoothNature.js';
 import { inToon, toonBoxes } from './smoothBuilt.js';
 import { daylight, starfield, glow } from './env.js';
 
@@ -242,7 +242,7 @@ function islands(seed, typeName, type, smooth) {
       });
     }
   }
-  if (smooth) group.add(treeGroup(trees));
+  if (smooth) group.add(plantGroup(trees));
   else addTrees(blocks, trees);
   group.add(blocks.build());
   group.traverse((o) => {
@@ -334,7 +334,7 @@ export function buildPlanet(view, seed, { civ = 0, artStyle = 'smooth' } = {}) {
   const trees = type.trees ? forest(view, topOf, smooth?.groundAt, seed, built, type.treeKinds) : [];
   if (!smooth) addTrees(blocks, trees);
   const globe = blocks.build();
-  globe.add(...(smooth ? [smooth.group, treeGroup(trees)] : [blockCore()]));
+  globe.add(...(smooth ? [smooth.group, plantGroup(trees)] : [blockCore()]));
   const orbit = civSky(seed, civ, GLOBE_R, GLOBE_R + 2 * GLOBE_LAYER); // elevators start at coast height
   globe.add(
     clouds(seed, type.clouds, !!smooth),

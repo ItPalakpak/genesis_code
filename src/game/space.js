@@ -651,6 +651,8 @@ const PETALS = {
   lavender: ['#9a6ad0', '#8458c0'],
   sunflowers: ['#f4c430'],
 };
+// Parts that look the same on every plant.
+export const PART_COLOURS = { stem: '#6f9a3c', stalk: '#e8e0d0', seedhead: '#5a3a1e', reedtop: '#8a6a3a' };
 export const LEAF_SHADES = [0.82, 0.91, 1, 1.09, 1.18];
 export const PLANT_SIZES = { tree: [0.6, 1.6], bush: [0.75, 1.1], small: [1, 1] };
 const pickOf = (list, seed, salt) => list[hs(seed + salt) % list.length];

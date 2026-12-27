@@ -42,7 +42,7 @@ import { SOIL, tileVariant, lookOf } from '../../game/pixelPatterns.js';
 import { streetTerrain } from '../../game/streetTerrain.js';
 import { blockSet, addPlant } from './blocks.js';
 import { smoothStreetGround } from './smoothStreet.js';
-import { crownOf, isSmoothTree, treeGroup } from './smoothNature.js';
+import { crownOf, isSmoothPlant, plantGroup } from './smoothNature.js';
 import { daylight } from './env.js';
 import { setWindowLight } from './windows.js';
 import { stepDayTime, dayTime } from '../daytime.js';
@@ -77,8 +77,7 @@ const DECK = { ...BRIDGE_DECK, thick: 0.2 }; // a bridge lane's concrete deck, 6
 // Trees, bushes and flowers on the park tiles, standing on top of each tile's column, each at its own size
 // (plantLook, times a big tree's `size`; a giant has its own cubes). Placed from the map's own seed, as
 // game/obstacles.js does, so characters walk round exactly these.
-// On smooth ground (`smooth`, see layStreet) plants stand on its slopes, and the kinds with a rounded shape are left
-// to smoothTrees.
+// On smooth ground (`smooth`) plants stand on its slopes, and the ones with a rounded shape are left to smoothPlants.
 function addPlants(blocks, view, seed, { plants, groundOf }, smooth) {
   for (const plant of plants) {
     if (smooth && isRounded(plant)) continue;
@@ -101,11 +100,12 @@ function addPlants(blocks, view, seed, { plants, groundOf }, smooth) {
   }
 }
 
-const isRounded = (plant) => !plant.giant && isSmoothTree(plant.kind);
+const isRounded = (plant) => !plant.giant && isSmoothPlant(plant.kind);
+const AS_IT_IS = { across: 1, lift: 0 };
 
-// A street's rounded trees, for smoothNature.js treeGroup: each as big as its block tree and standing where it does,
-// its crown clear of the people walking past.
-function smoothTrees({ view, plants, groundOf, dx, dy }, heightAt) {
+// A street's rounded plants, for smoothNature.js plantGroup: each as big as its block plant and standing where it does,
+// a tree's crown clear of the people walking past. Low plants keep inside their own tile as they are.
+function smoothPlants({ view, plants, groundOf, dx, dy }, heightAt) {
   return plants.filter(isRounded).map((plant) => {
     const seed = view.seed + ':' + plant.x + ',' + plant.y;
     const stand = plantStand(plant, seed, view.g, groundOf);
@@ -116,7 +116,8 @@ function smoothTrees({ view, plants, groundOf, dx, dy }, heightAt) {
     return {
       kind: plant.kind,
       seed,
-      fit: crownFit(stand, crownOf(plant.kind), own - foot),
+      small: stand.small,
+      fit: stand.small || plant.kind === 'bush' ? AS_IT_IS : crownFit(stand, crownOf(plant.kind), own - foot),
       matrix: new THREE.Matrix4().makeScale(s, s, s).setPosition(x - W / 2, foot, y - H / 2),
       tile: { x: plant.x, y: plant.y, ...(dx || dy ? { street: { dx, dy } } : {}) },
     };
@@ -779,10 +780,10 @@ export function buildStreet(
   if (ground)
     world.add(
       smoothStreetGround(ground, look, rows),
-      treeGroup(smoothTrees(here, ground.heightAt)),
-      // the neighbours' trees go without outlines: from here the lines would hardly show, and they cost as much again
-      treeGroup(
-        near.flatMap((street) => smoothTrees(street, ground.heightAt)),
+      plantGroup(smoothPlants(here, ground.heightAt)),
+      // the neighbours' plants go without outlines: from here the lines would hardly show, and they cost as much again
+      plantGroup(
+        near.flatMap((street) => smoothPlants(street, ground.heightAt)),
         { outlines: false },
       ),
     );
