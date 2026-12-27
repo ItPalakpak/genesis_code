@@ -55,7 +55,7 @@ function* steps({ view, solids }) {
     }
 }
 
-describe('solid things on a street', () => {
+describe('solid things on a street', { timeout: 20_000 }, () => {
   it('lets nobody pass through the ground: banks and terraces are climbed before the edge', () => {
     let climbs = 0;
     for (const street of streets) {

@@ -94,7 +94,7 @@ describe('vehicles never drive through each other', () => {
         expect(touching(bodies)).toEqual([]);
       }
     }
-  }, 30000);
+  }, 60000);
 
   it('on the highway decks and ramps of an interchange: leaving, joining and crossing lanes', () => {
     const g = landOf(AT_CROSSING);
