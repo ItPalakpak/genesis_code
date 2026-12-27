@@ -48,7 +48,7 @@ export function airTrafficGroup(seed, civ, rows, style) {
         fleets[p.kind].paint(i, LIVERIES[p.livery ?? 0]);
       }
     for (const kind of VEHICLE_KINDS) {
-      for (let i = used[kind]; i < MAX; i++) fleets[kind].place(i, null);
+      fleets[kind].show(Math.min(used[kind], MAX));
       fleets[kind].moved();
     }
   };

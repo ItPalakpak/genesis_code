@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { NAMES } from '../../game/world.js';
 import { GLASS_LIT, LAMP_GLASS } from '../../game/pixelPatterns.js';
 import { lampLight, windowLight } from './windows.js';
-import { OUTLINE, outlineOf, toon, vivid } from './toon.js';
+import { lineMaterial, outlineOf, toon, vivid } from './toon.js';
 
 const LINE = 0.012; // outline width, world units
 const STOREY = 0.17; // world units from one strip of windows to the next
@@ -142,29 +142,20 @@ export function toonBoxes({
   };
 }
 
-const lineMaterial = () => new THREE.MeshBasicMaterial({ color: OUTLINE, side: THREE.BackSide });
-
 // For instanced boxes: a box the camera is inside loses its line, or its far sides would stand round the view as dark walls.
-function boxLineMaterial() {
-  const material = lineMaterial();
-  material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>
-  mat3 turned = mat3(instanceMatrix);
+const boxLineMaterial = () =>
+  lineMaterial(
+    `mat3 turned = mat3(instanceMatrix);
   vec3 lengths = vec3(dot(turned[0], turned[0]), dot(turned[1], turned[1]), dot(turned[2], turned[2]));
   vec3 eye = abs((cameraPosition - instanceMatrix[3].xyz) * turned / lengths);
   if (max(eye.x, max(eye.y, eye.z)) < 0.5) transformed = vec3(0.0);`,
-    );
-  };
-  material.customProgramCacheKey = () => 'box line';
-  return material;
-}
+    'box',
+  );
 
 function boxLine({ geometry }) {
   const { width, height, depth } = geometry.parameters;
   const bigger = new THREE.BoxGeometry(width + 2 * LINE, height + 2 * LINE, depth + 2 * LINE);
-  return new THREE.Mesh(bigger, lineMaterial());
+  return new THREE.Mesh(bigger, lineMaterial('', 'as it is'));
 }
 
 // Turns every lit part of a finished model to flat light and outlines it. Glowing parts stay as they are.

@@ -50,7 +50,7 @@ export function shipTrafficGroup(seed, civ, rows, style) {
       fleets[v.kind].paint(i, v.hull);
     }
     for (const kind of SHIP_KINDS) {
-      for (let i = used[kind]; i < MAX; i++) fleets[kind].place(i, null);
+      fleets[kind].show(Math.min(used[kind], MAX));
       fleets[kind].moved();
     }
   };

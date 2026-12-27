@@ -26,8 +26,8 @@ const MATERIALS = {
   [LAMP]: () => lampLight(toon({ color: LAMP_GLASS })),
   [GLOW]: (glow) => new THREE.MeshBasicMaterial({ color: glow }),
 };
-const smoothSurfaces = (boxes, own, glow) =>
-  Object.entries(smoothModel(boxes, own)).map(([kind, geometry]) => ({
+const smoothSurfaces = (boxes, own, glow, far) =>
+  Object.entries(smoothModel(boxes, own, far)).map(([kind, geometry]) => ({
     geometry,
     material: MATERIALS[kind](glow),
     paints: kind === 'paint',
@@ -48,10 +48,10 @@ function silhouette(surfaces) {
 }
 
 // `boxes`: { x, y, z (middle), l, h, w, c, shape? } in the model's own frame, x forward; `own` is the colour name each
-// vehicle has its own of (see `paint`); `glow` the colour of GLOW boxes. `style`: { smooth, outlines }.
+// vehicle has its own of (see `paint`); `glow` the colour of GLOW boxes. `style`: { smooth, outlines }; without outlines they are far off, and simpler.
 export function fleet(group, boxes, room, { own = null, glow = '#ffffff', style = {} } = {}) {
   const { smooth = false, outlines = false } = style;
-  const surfaces = (smooth ? smoothSurfaces : blockSurfaces)(boxes, own, glow);
+  const surfaces = (smooth ? smoothSurfaces : blockSurfaces)(boxes, own, glow, !outlines);
   const meshes = surfaces.map(({ geometry, material }) => new THREE.InstancedMesh(geometry, material, room));
   const all = [...meshes];
   if (smooth && outlines) {
