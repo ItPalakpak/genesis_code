@@ -57,8 +57,10 @@ const tilePicked = ({ x, y, dx, dy }, rows) => ({
   ...(dx || dy ? { street: { dx, dy } } : {}),
 });
 
+const TILES_A_STEP = 400; // the ground is laid in steps of about 10 ms (game/steps.js)
+
 // `terrain`: game/streetTerrain.js; `look`: the street's (streetLook.js); `rows`: the map's height.
-export function smoothStreetGround(terrain, look, rows) {
+export function* smoothStreetGround(terrain, look, rows) {
   const palette = new Map(); // colour text → [r, g, b], linear
   const rgb = (c) => palette.get(c) ?? palette.set(c, groundTone(c).toArray()).get(c);
   const colourIn = terrain.painter({ sand: look.sand, rock: look.rock }, rgb);
@@ -67,7 +69,9 @@ export function smoothStreetGround(terrain, look, rows) {
   const touched = []; // the tile under every two triangles of `touch`
   const place = (into, x, h, y, normal, more = []) => into.corner(x - W / 2, h, y - rows / 2, normal, more);
 
+  let laid = 0;
   for (const t of terrain.softTiles()) {
+    if (++laid % TILES_A_STEP === 0) yield;
     const shore = t.water && terrain.hasShore(t);
     const detail = detailOf(t, shore);
     const spots = Array.from({ length: (detail + 1) ** 2 }, (_, k) => [

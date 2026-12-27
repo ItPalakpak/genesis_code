@@ -4,9 +4,11 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { state, keyOf } from '../../game/state.js';
 import { W } from '../../game/world.js';
-import { neighbourStreets } from '../../game/realms.js';
+import { eachNeighbour } from '../../game/realms.js';
+import { runSteps } from '../../game/steps.js';
+import { holdTraffic } from '../traffic.js';
 import { civLevel } from '../../game/civilization.js';
-import { buildStreet } from './street.js';
+import { streetSteps } from './street.js';
 import { buildPlanet } from './planet.js';
 import { buildSystem } from './system.js';
 import { buildGalaxy } from './galaxy.js';
@@ -24,7 +26,8 @@ import { veilFor, createVeil } from './veil.js';
 
 // One builder per layer (L counts down: 0 = Street … 5 = Multiverse). A builder returns { world, stand(x, y) → { at, up }, size (character scale), look (sky, camera, spin),
 // update(seconds)?, air()? (the sky's colour now), focus(x, y)? (where a moving thing on the tile is now) } and gives every clickable object `userData.pick(hit) → tile`.
-const BUILDERS = [buildStreet, buildPlanet, buildSystem, buildGalaxy, buildUniverse, buildMultiverse];
+// The street's builder works in steps (game/steps.js); the others are quick enough to build at once.
+const BUILDERS = [streetSteps, buildPlanet, buildSystem, buildGalaxy, buildUniverse, buildMultiverse];
 const POINT_PICK = 0.35; // how near (world units) a click must be to a glowing point to count as hitting it
 
 // Fallback size before the canvas is laid out. Otherwise it is drawn at the screen's real resolution: the pixel look
@@ -71,6 +74,7 @@ function setup(canvas) {
   controls.zoomToCursor = true; // the wheel zooms toward what you point at, not the map centre
   controls.addEventListener('start', () => (controls.autoRotate = false)); // a spinning planet stops when grabbed
   cast = createCharacters(scene);
+  holdTraffic(() => on3D && builtFor !== state.view && !stepping);
   picture = createPicture(canvas);
   veil = createVeil(picture.element);
   document.addEventListener(STYLE_EVENT, restyle);
@@ -226,7 +230,49 @@ function applyLimits(look) {
   controls.maxPolarAngle = look.maxPolar;
 }
 
+const SLICE_MS = 25; // of each frame, for building a layer behind the picture
+let building = null; // the layer being built: { view, steps }
+let stepping = false; // inside one of its steps
+
+function startBuild() {
+  const { view, root } = state;
+  const path = state.path.slice(); // the player may go on while a street is built
+  // Context for the builders: the streets round a street, and the realm's civilization level (Kardashev 0–5).
+  const ctx = {
+    around: (ring) => eachNeighbour(state, root, path, ring),
+    civ: civLevel(root, path, state.realms), // null: a natural realm with no civilization
+    artStyle: artStyle(),
+  };
+  const build = BUILDERS[view.L];
+  const key = keyOf(path.length);
+  building = { view, steps: view.L === 0 ? build(view, key, ctx) : atOnce(() => build(view, key, ctx)) };
+}
+
+// eslint-disable-next-line require-yield
+function* atOnce(make) {
+  return make();
+}
+
+// Builds on for about `ms`; returns the layer once it is done, else null.
+function buildOn(ms) {
+  stepping = true;
+  try {
+    const { done, value } = runSteps(building.steps, ms);
+    if (!done) return null;
+    building = null;
+    return value;
+  } finally {
+    stepping = false;
+  }
+}
+
 function rebuild() {
+  startBuild();
+  show(buildOn(Infinity));
+}
+
+// Puts a layer just built on screen in place of the last one.
+function show(made) {
   if (layer) {
     scene.remove(layer.world);
     layer.world.traverse((o) => {
@@ -234,14 +280,8 @@ function rebuild() {
       [].concat(o.material ?? []).forEach((mat) => mat.dispose()); // textures are cached and stay
     });
   }
-  // Context for the builders: the streets round a street, and the realm's civilization level (Kardashev 0–5).
-  const ctx = {
-    around: (ring) => neighbourStreets(state, state.root, state.path, ring),
-    civ: civLevel(state.root, state.path, state.realms), // null: a natural realm with no civilization
-    artStyle: artStyle(),
-  };
-  setWindowLight(0, 0); // only a street has nights; its builder sets this each frame
-  layer = BUILDERS[state.view.L](state.view, keyOf(state.path.length), ctx);
+  setWindowLight(0, 0); // only a street has nights; its layer sets this each frame
+  layer = made;
   scene.add(layer.world);
   ticks = [];
   layer.world.traverse((o) => o.userData.tick && ticks.push(o.userData.tick));
@@ -292,14 +332,18 @@ function leaveFrame(dt) {
     controls.update();
     draw();
     if (leaving.waited === 0) picture.take(leaving.way);
-  } else if (++leaving.waited > 2) arrive();
+  } else if (++leaving.waited > 2) {
+    if (building?.view !== state.view) startBuild(); // or start over: the player has gone further
+    const made = buildOn(SLICE_MS);
+    if (made) arrive(made);
+  }
 }
 
-function arrive() {
+function arrive(made) {
   const plan = crossing(builtAt, state); // asked again: the player may have gone further meanwhile
   leaving = null;
   controls.enabled = true;
-  rebuild();
+  show(made);
   unveil = 2; // the first frame also prepares the new layer's materials, which takes a while
   if (!plan) return;
   const { from, to } = arrival(layer, plan);
@@ -312,7 +356,8 @@ function arrive() {
 
 // The art style changed: draw the planet or street again, seen from the same place.
 function restyle() {
-  if (!on3D || leaving || state.view.L > 1 || builtFor !== state.view) return; // a layer being left is redrawn anyway
+  building = null; // one under way starts over in the new style
+  if (!on3D || leaving || state.view.L > 1 || builtFor !== state.view) return;
   const [position, target, spinning] = [
     camera.position.clone(),
     controls.target.clone(),

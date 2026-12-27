@@ -9,3 +9,6 @@ export const isTyping = () => {
     (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el.tagName === 'INPUT' && el.type !== 'range')),
   );
 };
+
+// Runs `fn` when the browser has a moment to spare.
+export const later = (fn) => (window.requestIdleCallback ? requestIdleCallback(fn) : setTimeout(fn, 50));

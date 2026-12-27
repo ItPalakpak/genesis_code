@@ -3,8 +3,10 @@
 import { state } from '../game/state.js';
 import { glideIn, glideOut, arrive } from '../game/actions.js';
 import { wheelPush } from '../game/zoom.js';
+import { eachNeighbour } from '../game/realms.js';
 import { act } from './input.js';
 import { report } from './story.js';
+import { later } from './dom.js';
 
 const REST_MS = 2000; // in a realm this long without scrolling = arrived
 const NOTE_MS = 4000; // a refusal is told at most this often, or a long scroll fills the log
@@ -39,10 +41,25 @@ export function bindWheel(map, scene) {
     act(arrive)();
   }
 
+  // On the way down to a street, makes the streets round it one by one in spare moments (realms.js keeps them), so
+  // there is less left to build on arrival.
+  function readyStreets(target) {
+    const path = state.path.concat(target.tile);
+    const rings = [1, 2].map((ring) => eachNeighbour(state, state.root, path, ring));
+    const next = () => {
+      if (aim !== target || !rings.length) return;
+      if (rings[0].next().done) rings.shift();
+      later(next);
+    };
+    later(next);
+  }
+
   // Held while the pointer stays put, so a planet on its orbit is not lost half way.
   function aimAt(e) {
-    if (!aim?.tile || Math.hypot(e.clientX - aim.x, e.clientY - aim.y) > HAND_PX)
+    if (!aim?.tile || Math.hypot(e.clientX - aim.x, e.clientY - aim.y) > HAND_PX) {
       aim = { tile: scene.thingAt(e), x: e.clientX, y: e.clientY };
+      if (aim.tile && state.view.L === 1) readyStreets(aim);
+    }
     return aim.tile;
   }
 

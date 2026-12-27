@@ -10,7 +10,7 @@ import { report, showPage } from './story.js';
 import { openPanel } from './hud.js';
 import { movingThings } from './moving.js';
 import { askSightAt, sightNames } from './sights.js';
-import { $, isTyping } from './dom.js';
+import { $, isTyping, later } from './dom.js';
 
 const DEBOUNCE_MS = 120;
 const HINT =
@@ -25,7 +25,6 @@ const IDLE_MS = 8; // per slice when the browser has no idle callback
 function indexInBackground() {
   if (indexing) return;
   indexing = true;
-  const later = (fn) => (window.requestIdleCallback ? requestIdleCallback(fn) : setTimeout(fn, 50));
   const slice = (deadline) => {
     waiting = indexPlaces(state, deadline ? Math.max(2, deadline.timeRemaining()) : IDLE_MS);
     if (waiting) later(slice);

@@ -370,10 +370,12 @@ function passingView(world, root, path, key) {
 // its offset in streets (dx, dy) and its view. A street already visited gives its own view (characters where they
 // were); any other is built and never stored in `views`, so looking around adds nothing to the save. The planet wraps
 // east-west; past the poles, and on erased tiles, there is no street.
-export function neighbourStreets(world, root, path, ring = 1) {
+export const neighbourStreets = (world, root, path, ring = 1) => [...eachNeighbour(world, root, path, ring)];
+
+// The same, one at a time: each may take ~30 ms to make.
+export function* eachNeighbour(world, root, path, ring) {
   const planet = path.slice(0, -1),
     { x, y } = path[path.length - 1];
-  const out = [];
   for (let dy = -ring; dy <= ring; dy++)
     for (let dx = -ring; dx <= ring; dx++) {
       if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring || y + dy < 0 || y + dy >= H) continue;
@@ -381,7 +383,6 @@ export function neighbourStreets(world, root, path, ring = 1) {
       const at = planet.concat(step);
       if (isErased(world, root, at)) continue;
       const key = realmKey(root, at);
-      out.push({ dx, dy, key, path: at, view: world.views[key] || passingView(world, root, at, key) });
+      yield { dx, dy, key, path: at, view: world.views[key] || passingView(world, root, at, key) };
     }
-  return out;
 }

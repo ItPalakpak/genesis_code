@@ -122,10 +122,15 @@ function areaTraffic(view, civ, area, before) {
   return before && nextDoor(before.path, state.path) ? carryOver(before.traffic, traffic) : traffic;
 }
 
-// { traffic, crowd, highway, sky, t } for the current street (t = seconds of street time, for the lights), or null off the street.
+// While the 3D view is still on its way to a street, that street's traffic waits: starting it makes all the streets
+// round it at once, which the 3D view does bit by bit. `fn` says whether it is under way.
+let waiting = () => false;
+export const holdTraffic = (fn) => (waiting = fn);
+
+// { traffic, crowd, highway, sky, t } for the current street (t = seconds of street time, for the lights), or null off the street and on the way to one.
 export function liveTraffic() {
   const view = state.view;
-  if (view.L !== 0) return null;
+  if (view.L !== 0 || (live?.view !== view && waiting())) return null;
   const now = performance.now();
   if (live?.view !== view) {
     const civ = civLevel(state.root, state.path, state.realms);

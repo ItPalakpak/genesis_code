@@ -866,14 +866,20 @@ function underwaterDomeGroup(rows) {
 
 // ctx.around(ring) lists the neighbouring streets; ctx.civ is the planet's civilization level (scene.js).
 // ctx.artStyle: 'smooth' or 'blocks' (ui/artStyle.js).
-export function buildStreet(
+// It yields between its parts, so it can be built over many frames (game/steps.js); it returns the layer.
+export function* streetSteps(
   view,
   seed,
   { around: listAround = () => [], civ = 0, artStyle = 'smooth' } = {},
 ) {
   const look = view.look || streetLook(seed);
   // the neighbouring streets, listed once: each listing builds their views
-  const rings = { 1: listAround(1), 2: listAround(2) };
+  const rings = { 1: [], 2: [] };
+  for (const ring of [1, 2])
+    for (const street of listAround(ring)) {
+      rings[ring].push(street);
+      yield;
+    }
   const isSmooth = artStyle === 'smooth';
   const blocks = isSmooth ? joinedBoxes({ windows: windowsOf }) : blockSet();
   const around = isSmooth ? joinedBoxes({ windows: windowsOf, outlines: false }) : blocks; // the streets round it
@@ -881,7 +887,9 @@ export function buildStreet(
   const here = layStreet({ view, key: seed }, civ, true, subway.openings);
   const near = rings[1].map((n) => layStreet(n, civ));
   const outer = rings[2].map((n) => layFarStreet(n, civ, isSmooth));
+  yield;
   const ground = isSmooth ? terrainOf([here, ...near], outer, view.seed) : null;
+  yield;
   addStreet(blocks, here, civ, ground);
   const { tops, lift, roadAt } = here;
   const liftOf = roadHeightAt(view.seed); // cars and passers-by ride the roads' smooth ramps, across streets too
@@ -891,6 +899,7 @@ export function buildStreet(
   // beyond the drawn streets: the land, roads, highways and elevated lines carry on into the fog (and fill streets
   // missing past a pole); a map with no planet round it gets the plain landscape ring instead
   const roadColour = view.g.find((c) => c.n === NAMES.road)?.c;
+  yield;
   const groundAt = isSmooth ? farGround(view.seed) : null;
   const farBoxes = farLand(view.seed, look, civ, new Set([...present, '0,0']), {
     road: roadColour,
@@ -898,8 +907,10 @@ export function buildStreet(
   });
   if (!farBoxes.length) addLandscape(blocks, seed, look, present);
   const style = { smooth: isSmooth, outlines: true };
+  yield;
   const world = blocks.build();
   if (isSmooth) world.add(around.build());
+  yield;
   const rows = view.g.length / W;
   const far = new THREE.Group();
   const [farLands, farBuilt] = [true, false].map((is) =>
@@ -908,10 +919,13 @@ export function buildStreet(
   if (isSmooth && farLands.length) far.add(farSheet(farLands, rows, look));
   else boxMeshes(far, farLands, rows);
   boxMeshes(far, farBuilt, rows, { smooth: isSmooth });
+  yield;
   // the land out to the horizon, the planet's mountains rising from it
   const terrain = horizonTerrain(view.seed, look, groundAt);
   if (terrain) far.add(isSmooth ? smoothHorizon(terrain) : terrainMesh(terrain));
+  yield;
   const islands = skyIslandGroup(seed, look, civ, terrainHeightAt(view.seed), isSmooth);
+  yield;
   const light = daylight();
   world.add(
     far,
@@ -932,17 +946,24 @@ export function buildStreet(
     skyGroup(rows, GROUND, style),
     cableCarGroup(view.seed, civ, rows, GROUND, style),
   );
-  if (ground)
-    world.add(
-      smoothStreetGround(ground, look, rows),
-      smoothBuildings([here], true),
-      smoothBuildings(near, false),
-      towers.build(),
-      smoothPark([here], ground, look, true),
-      smoothPark(near, ground, look, false),
-      smoothFigures(near, ground, civ),
-      farTrees(outer.flatMap((street) => smoothPlants(street, ground.heightAt).filter((p) => !p.giant))),
-    );
+  if (ground) {
+    yield;
+    world.add(yield* smoothStreetGround(ground, look, rows));
+    for (const part of [
+      () => smoothBuildings([here], true),
+      () => smoothBuildings(near, false),
+      () => towers.build(),
+      () => smoothPark([here], ground, look, true),
+      () => smoothPark(near, ground, look, false),
+      () => smoothFigures(near, ground, civ),
+      () =>
+        farTrees(outer.flatMap((street) => smoothPlants(street, ground.heightAt).filter((p) => !p.giant))),
+    ]) {
+      yield;
+      world.add(part());
+    }
+    yield;
+  }
   if (look.oceanMode === 'underwater') {
     world.add(underwaterDomeGroup(rows));
   }
@@ -954,6 +975,7 @@ export function buildStreet(
     highways,
     horizonGroup(neighbours, civ, GROUND, rows, highways.userData.crossings, { smooth: isSmooth }),
   );
+  yield;
   const solids = view.look ? streetSolids(view, civ) : null;
   const daySky = '#' + new THREE.Color(look.sky).getHexString();
   return {
