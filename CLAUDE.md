@@ -39,7 +39,7 @@ g_code/
 │  │  ├─ structures.js     # building lots → rectangles → 28 structure types (34 from Type II) as cubes; park fountains/lamps/benches
 │  │  ├─ wilds.js          # camps on natural streets, written into the ground's tiles (`cell.camp`)
 │  │  ├─ ruins.js          # ruins on natural streets as cubes; treeRoom.js = keeps trees out of everything built (`noTree`)
-│  │  ├─ wildlife.js       # herds on natural streets: graze, wander, run from people; animals.js = their bodies, paces and biomes
+│  │  ├─ wildlife.js       # herds on natural streets: graze, wander, run from people; animals.js = their bodies, paces and biomes; birds.js = flocks and soaring birds
 │  │  ├─ engineering.js    # how tall a building may be for its width, how far parts may reach; foundations.js = strips, rafts and piles under them
 │  │  ├─ civilization.js   # Kardashev level per realm (top-down, inherited) or null = natural; labels and descriptions
 │  │  ├─ planetCiv.js      # what a planet's civilization built: bases, ports, orbiters, ring, hover cities, warships
@@ -116,7 +116,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider or keys `0`–`3` (0 = paused), `Esc` pauses and `Esc` again carries on at the last tempo (`game/tempo.js`; Esc first closes an open panel, dialog or the island viewer) · 3D view (drag rotate, wheel zooms to the cursor and on into the next layer (or out of this one), right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map) · `T` or the clock button skips to the next part of the day (streets only)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM). 932 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM). 937 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM; only the shapes in three/smoothNature.js, smoothGiants.js and smoothPark.js have some); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -297,6 +297,9 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   clickable, not saved, own street only, so herds appear and vanish as you walk next door. An animal goes from tile to tile only where its whole length can walk and turn
   (`landFor`; tests check nose to tail), one to a tile; `state.busy` keeps characters off their tiles. Within `shy` tiles of a person it runs (`wayOut` looks 5 steps ahead) and takes its herd along.
   A body is a list of boxes from `fourLegged`; three/wildlife.js draws them plain or rounded. A new kind needs a body, its ways and a biome, and must stay under a tile long. Cost ~0.01 ms a frame.
+- **Birds (2026-12-27, `game/birds.js`):** beside the herds (`live.birds`), by biome (`SKIES`): flocks peck on open ground, take off together when a person comes within 3.2 tiles (or an animal within 0.8),
+  circle and settle elsewhere; soaring birds never land. They keep above `solids.skyAt` and go straight up or down only over tiles with nothing overhead (`isOpen`), so none meets a tree (test).
+  three/wildlife.js draws both herds and birds (`creatureMeshes`). The 2D map shows them bigger than life (canvas.js `drawWildlife`), a flying bird with its shadow. Cost < 0.01 ms a frame.
 - **Plants never meet anything built (2026-12-27, Rex's screenshot of crowns through a monorail):** `clearOfTrees` (treeRoom.js, last in buildView) marks `noTree` within a crown's reach of
   elevated lines and their trains, stations, highways, lamps, lights and subway entrances, the next street's interchange included, and along an edge with a road or lot across it. Beside
   buildings `plantStand` grows a smaller tree (`BY_A_WALL`) standing back from the wall, and `crownFit` stops its crown at `toWall`. No tree grows where a road and a building leave no room

@@ -17,6 +17,9 @@ import { VEHICLE_PARTS, PART_COLOURS, signalAt, streetSpot } from '../game/traff
 import { cableCarsNear, cabinsAt, offLine, CABIN, ROPE, STATION as CABLE_STATION } from '../game/cableCar.js';
 import { liveTraffic } from './traffic.js';
 import { spotOf } from '../game/crowd.js';
+import { ANIMALS } from '../game/animals.js';
+import { animalSpot } from '../game/wildlife.js';
+import { BIRDS } from '../game/birds.js';
 import { streetSubway, trainsAt, trackAt, TRAIN, TRAIN_LEN, STATION } from '../game/subway.js';
 import { civLevel } from '../game/civilization.js';
 import { HIGHWAY_COLOURS, LEVEL, REACH } from '../game/highways.js';
@@ -249,6 +252,45 @@ function drawCrowd(ctx, crowd, t) {
     const stride = p.walking && Math.sin(t * 9 + p.id) > 0 ? 1 : 0;
     ctx.fillRect(px + stride, py + 5, 1, 2);
     ctx.fillRect(px + 2 - stride, py + 5, 1, 2);
+  }
+}
+// Animals and birds from above, bigger than life so they can be made out on the small map: an animal is a body with a
+// darker head, a bird a pair of wings, with its shadow on the ground below while it flies.
+const ANIMAL_PX = 1.7;
+const BIRD_PX = 2;
+const SHADOW = 'rgb(20 20 30 / 0.3)';
+const FUR_EDGE = '#2b2522'; // a game colour, not the theme's: the head and outline of an animal
+function drawWildlife(ctx, { wildlife, birds }) {
+  if (!wildlife) return;
+  const turned = (x, y, face, draw) => {
+    ctx.save();
+    ctx.translate(x * T, y * T);
+    ctx.rotate(face);
+    draw();
+    ctx.restore();
+  };
+  for (const a of wildlife.animals) {
+    const { reach, half } = ANIMALS[a.kind];
+    const [long, wide] = [reach * 2 * T * ANIMAL_PX, Math.max(4, half * 2 * T * ANIMAL_PX)];
+    const { x, y } = animalSpot(a);
+    turned(x, y, a.face, () => {
+      ctx.fillStyle = FUR_EDGE;
+      ctx.fillRect(-long / 2 - 1, -wide / 2 - 1, long + 2, wide + 2);
+      ctx.fillStyle = a.coat;
+      ctx.fillRect(-long / 2, -wide / 2, long * 0.72, wide);
+    });
+  }
+  for (const b of birds.birds) {
+    const { span, coat, wing } = BIRDS[b.kind];
+    const across = Math.max(5, span * T * BIRD_PX) * (b.isUp ? 1 : 0.4);
+    const shape = (body, wings) => {
+      ctx.fillStyle = wings;
+      ctx.fillRect(-1.5, -across / 2, 3, across);
+      ctx.fillStyle = body;
+      ctx.fillRect(-across * 0.3, -1, across * 0.6, 2);
+    };
+    if (b.isUp) turned(b.x + 0.25, b.y + 0.35, b.face, () => shape(SHADOW, SHADOW));
+    turned(b.x, b.y, b.face, () => shape(coat, wing));
   }
 }
 const BULB_PX = 3;
@@ -678,6 +720,8 @@ function drawFrame(ctx) {
   if (v.L === 0) {
     drawRoads(ctx, v);
     drawTraffic(ctx);
+    const live = liveTraffic();
+    if (live) drawWildlife(ctx, live);
     drawSubway(ctx, v);
     drawElevated(ctx, v);
     drawHighways(ctx);

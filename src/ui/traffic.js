@@ -18,7 +18,8 @@ import {
 import { makeCrowd, stepCrowd, spotOf, crowdSpots } from '../game/crowd.js';
 import { lowObstacles, obstacles } from '../game/obstacles.js';
 import { solidsOf } from '../game/solids.js';
-import { makeWildlife, stepWildlife, animalTiles } from '../game/wildlife.js';
+import { makeWildlife, stepWildlife, animalTiles, animalSpot } from '../game/wildlife.js';
+import { makeBirds, stepBirds } from '../game/birds.js';
 import { streetHighways } from '../game/highways.js';
 import {
   makeHighwayTraffic,
@@ -129,7 +130,21 @@ function areaTraffic(view, civ, area, before) {
 let waiting = () => false;
 export const holdTraffic = (fn) => (waiting = fn);
 
-// { traffic, crowd, highway, sky, wildlife, t } for the current street (t = seconds of street time, for the lights), or null off the street and on the way to one.
+// The herds and birds of a natural street; null for both where there is a civilization.
+function natureOf(view, civ) {
+  if (civ !== null || !view.look) return { wildlife: null, birds: null };
+  const solids = solidsOf(view);
+  return { wildlife: makeWildlife(view, solids, obstacles(view)), birds: makeBirds(view, solids) };
+}
+function stepNature({ wildlife, birds }, dt) {
+  const people = characterSpots();
+  stepWildlife(wildlife, dt, people);
+  const tiles = new Set(animalTiles(wildlife));
+  for (const p of people) tiles.add(Math.floor(p.y) * W + Math.floor(p.x));
+  stepBirds(birds, dt, people, wildlife.animals.map(animalSpot), tiles);
+}
+
+// { traffic, crowd, highway, sky, wildlife, birds, t } for the current street (t = seconds of street time, for the lights), or null off the street and on the way to one.
 export function liveTraffic() {
   const view = state.view;
   if (view.L !== 0 || (live?.view !== view && waiting())) return null;
@@ -146,7 +161,7 @@ export function liveTraffic() {
       highways,
       highway: highways.sims[0].tr, // the current street's own (with its ramps)
       sky: makeSkyTraffic(view.g, view.seed, civ, area),
-      wildlife: civ === null && view.look ? makeWildlife(view, solidsOf(view), obstacles(view)) : null,
+      ...natureOf(view, civ),
       t: live?.t ?? 0, // the lights carry on too, so cars carried over meet the same signals
       last: now,
     };
@@ -159,7 +174,7 @@ export function liveTraffic() {
     stepTraffic(live.traffic, live.t, dt, people(live.crowd));
     stepHighways(live.highways, dt, live.traffic); // street to street; helix ramps hand vehicles to the roads below
     stepSky(live.sky, dt);
-    if (live.wildlife) stepWildlife(live.wildlife, dt, characterSpots());
+    if (live.wildlife) stepNature(live, dt);
     live.t += dt;
     ease(dt);
     state.busy = busyTiles(live.traffic, crowdSpots(live.crowd), view.g.length / W); // characters keep off these
