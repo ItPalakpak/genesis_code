@@ -49,7 +49,10 @@ describe('rounded plants on a street', () => {
         eachCorner({ kind, seed: key, matrix, fit: crownFit(stand, crown) }, (part, at) => {
           if (part === 0 && crown.canLift) {
             if (Math.hypot(at.x, at.z) > s * (FAT[kind] ?? 0.5) + 1e-6) wrong.add(kind + ' trunk');
-          } else if (at.y < clearTo(stand.dx + at.x, stand.dz + at.z) - 0.02) wrong.add(kind + ' crown');
+          } else if (at.y < clearTo(stand.dx + at.x, stand.dz + at.z) - 0.02)
+            wrong.add(
+              `${kind} crown at ${key}: ${at.y.toFixed(3)} high, ${Math.hypot(at.x, at.z).toFixed(3)} out, needs ${clearTo(stand.dx + at.x, stand.dz + at.z).toFixed(3)}`,
+            );
         });
       }
     }

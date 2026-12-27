@@ -510,6 +510,7 @@ export function tintParks(g, palette) {
 // Each plant: { x, y, kind }, plus `size` (a big tree's multiple) or `giant`, and `foot` (how many tiles round
 // its own its trunk covers) when the trunk is wider than its tile.
 const LOW_AND_WIDE = new Set(['bush', 'cactus']);
+const FILLS_TILE = new Set(['cactus', 'baobab']);
 // Small enough to step through or over: they never block a path.
 export const WALK_THROUGH = new Set([
   'flowers',
@@ -536,6 +537,20 @@ export function streetPlants(g, seed, look = plainLook(seed)) {
       [0, 1],
       [0, -1],
     ].some(([dx, dy]) => at(x + dx, y + dy)?.n === n);
+  // whether a tree on (x, y) has a building behind it, straight or slantwise, and a road or a building before it
+  const isSqueezed = (x, y) =>
+    [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ].some(([dx, dy]) => {
+      const before = at(x + dx, y + dy)?.n;
+      if (before === NAMES.bld) return at(x - dx, y - dy)?.n === NAMES.bld;
+      return (
+        before === NAMES.road && [-1, 0, 1].some((k) => at(x - dx + k * dy, y - dy + k * dx)?.n === NAMES.bld)
+      );
+    });
   const open = (cell) =>
     cell?.n === NAMES.grass && !cell.noPlant && !cell.noTree && !cell.crop && cell.headroom === undefined;
   // every tile within `reach` of (x, y) is open park, so a canopy that wide hangs over park only
@@ -591,6 +606,12 @@ export function streetPlants(g, seed, look = plainLook(seed)) {
         if (kind !== 'bush' && beside(x, y, NAMES.water) && hs(`${seed}:reed${x},${y}`) % 2) kind = 'reeds';
       }
       if (kind && LOW_AND_WIDE.has(kind) && beside(x, y, NAMES.road)) kind = soft[0] ?? null;
+      if (kind && !small.includes(kind) && isSqueezed(x, y)) [kind, size] = [soft[0] ?? null, 1];
+      if (
+        FILLS_TILE.has(kind) &&
+        [-1, 0, 1].some((d) => at(x + d, y)?.n === NAMES.bld || beside(x + d, y, NAMES.bld))
+      )
+        kind = soft[0] ?? null; // no crown to draw in from a wall
       if (!kind) continue;
       const plant = { x, y, kind };
       if (size > 1) {

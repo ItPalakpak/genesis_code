@@ -364,6 +364,15 @@ export function planetCityClusters(g, key, civ = 1) {
   return clusters;
 }
 
+// What the planet's street layout has at planet-wide tile (gx, gy), before a street is dressed for its place: 'road',
+// 'water', 'bld' or 'grass'.
+export function streetLayout({ base, wrap }, gx, gy) {
+  const city = cityBase({ base, wrap });
+  if (roadLane(gx, ROAD_EVERY_X, gy, city) >= 0 || roadLane(gy, ROAD_EVERY_Y, gx, city) >= 0) return 'road';
+  const v = noise(base + ':streets', gx, gy, STREET_NOISE, wrap);
+  return v < 0.3 ? 'water' : v > 0.58 ? 'bld' : 'grass';
+}
+
 export function gen(L, seed) {
   const g = [],
     R = (x, y, k) => hs(seed + k + x + '_' + y),
@@ -386,16 +395,7 @@ export function gen(L, seed) {
         const { base, gx0, gy0, wrap } = streetFrame(seed);
         const gx = gx0 + x,
           gy = gy0 + y;
-        const v = noise(base + ':streets', gx, gy, STREET_NOISE, wrap);
-        t =
-          roadLane(gx, ROAD_EVERY_X, gy, cityBase({ base, wrap })) >= 0 ||
-          roadLane(gy, ROAD_EVERY_Y, gx, cityBase({ base, wrap })) >= 0
-            ? 'road'
-            : v < 0.3
-              ? 'water'
-              : v > 0.58
-                ? 'bld'
-                : 'grass';
+        t = streetLayout({ base, wrap }, gx, gy);
         pv = hs(base + 'p' + gx + '_' + gy); // colour variant from the planet-wide position too
       } else if (L === 1) {
         const lat = Math.abs(y - H / 2) / (H / 2),

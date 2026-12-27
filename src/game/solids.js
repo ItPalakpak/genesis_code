@@ -84,6 +84,9 @@ export function setBack(g, x, y) {
 // corner of their tile, so there is room to walk past. Leaves that would hang in people's faces over the next tile or
 // the pavement are trimmed; `groundOf` is the height of every tile, since on a slope the next one may lie higher.
 const CLUMP = 0.6; // a small plant's width against a whole tile
+const BY_A_WALL = 0.65; // the size of a tree beside a building, against one in the open
+const WALL_BACK = 0.2; // how far a tree beside a building stands back from it
+const EAVES = 0.27; // tiles a building's roof may reach out past its own
 const HEADROOM = BODY.tall + 0.05;
 const TRUCK_ROOM = 1.35; // over a road: a truck (1.17) and a little air
 export function plantPlacer(plant, key, g, groundOf) {
@@ -96,21 +99,45 @@ export function plantPlacer(plant, key, g, groundOf) {
     return inTheWay ? null : at;
   };
 }
+const isBuilding = (g, x, y) =>
+  x >= 0 && y >= 0 && x < W && y < g.length / W && g[Math.floor(y) * W + Math.floor(x)].n === NAMES.bld;
+const nearWall = (g, x, y) =>
+  [-EAVES, EAVES].some((dx) => [-EAVES, EAVES].some((dy) => isBuilding(g, x + dx, y + dy)));
+const hasWallBeside = (g, { x, y }) =>
+  [-1, 0, 1].some((dx) => [-1, 0, 1].some((dy) => isBuilding(g, x + dx, y + dy)));
+// Tiles from (x, y) to the nearest building's eaves, as far as the widest crown (Infinity past that).
+const WIDEST = 5;
+function wallDistance(g, x, y) {
+  let nearest = Infinity;
+  for (let ty = Math.floor(y) - WIDEST; ty <= y + WIDEST; ty++)
+    for (let tx = Math.floor(x) - WIDEST; tx <= x + WIDEST; tx++) {
+      if (!isBuilding(g, tx, ty)) continue;
+      const out = [x - tx, y - ty].map((v) => Math.max(0, -EAVES - v, v - 1 - EAVES));
+      nearest = Math.min(nearest, Math.hypot(...out));
+    }
+  return nearest;
+}
+const awayFromWalls = (g, { x, y }) => {
+  const wall = (dx, dy) => (isBuilding(g, x + dx, y + dy) ? 1 : 0);
+  return [(wall(-1, 0) - wall(1, 0)) * WALL_BACK, (wall(0, -1) - wall(0, 1)) * WALL_BACK];
+};
 // Where a plant stands from the middle of its tile (dx, dz), the size of its cubes (s), and `clearTo(x, z)`: the
-// height above its ground that must stay clear there.
+// height above its ground that must stay clear there; `toWall`: how far it is to the nearest building.
 export function plantStand(plant, key, g, groundOf) {
   const small = WALK_THROUGH.has(plant.kind);
   const back = setBack(g, plant.x, plant.y);
   const width = back.some(Boolean) ? 1 - PAVEMENT : CLUMP;
-  const s = plant.giant ? GIANT_CUBE : treeCube(plant, key) * (small ? width : 1);
+  const grown = small ? width : hasWallBeside(g, plant) ? BY_A_WALL : 1;
+  const s = plant.giant ? GIANT_CUBE : treeCube(plant, key) * grown;
   const corner = [':cornerX', ':cornerZ'].map((salt) => (hs(key + salt) % 2 ? 1 : -1) * (0.5 - width / 2));
   const [dx, dz] = small
     ? back.map((d, axis) => (d ? Math.sign(d) * (0.5 - width / 2) : corner[axis]))
-    : back;
+    : back.map((d, axis) => d || awayFromWalls(g, plant)[axis]);
   const own = groundOf[plant.y * W + plant.x];
   const foot = plant.foot ?? 0;
   const clearTo = (x, z) => {
     const [tx, ty] = [Math.floor(plant.x + 0.5 + x), Math.floor(plant.y + 0.5 + z)];
+    if (!plant.giant && nearWall(g, plant.x + 0.5 + x, plant.y + 0.5 + z)) return Infinity; // a crown stops at a wall
     if (tx < 0 || ty < 0 || tx >= W || ty >= g.length / W) return -Infinity;
     if (Math.max(Math.abs(tx - plant.x), Math.abs(ty - plant.y)) <= foot) {
       const onPavement = x * back[0] < 0 && Math.abs(x) > 0.5 - PAVEMENT;
@@ -119,7 +146,8 @@ export function plantStand(plant, key, g, groundOf) {
     const room = g[ty * W + tx].n === NAMES.road ? TRUCK_ROOM : HEADROOM;
     return climbTop(groundOf, tx, ty) - own + room;
   };
-  return { small, dx, dz, s, foot, clearTo };
+  const toWall = small || plant.giant ? Infinity : wallDistance(g, plant.x + 0.5 + dx, plant.y + 0.5 + dz);
+  return { small, dx, dz, s, foot, clearTo, toWall };
 }
 // How a round-crowned tree (the smooth style) keeps clear of the people walking past, like the trimmed cubes above:
 // its crown is lifted on a longer trunk, and drawn in where that is not enough. `crown`: { reach, bottom, canLift }
@@ -127,7 +155,7 @@ export function plantStand(plant, key, g, groundOf) {
 // share of its width it keeps, and how far up the crown goes in its own units.
 const LIFT_MAX = 0.5; // blocks
 const RIM = Array.from({ length: 16 }, (_, k) => [Math.cos((k * Math.PI) / 8), Math.sin((k * Math.PI) / 8)]);
-export function crownFit({ dx, dz, s, clearTo }, { reach, bottom, canLift }, sunk = 0) {
+export function crownFit({ dx, dz, s, clearTo, toWall }, { reach, bottom, canLift }, sunk = 0) {
   const need = (across) =>
     Math.max(
       ...[0.4, 0.6, 0.8, 1].flatMap((share) =>
@@ -138,7 +166,7 @@ export function crownFit({ dx, dz, s, clearTo }, { reach, bottom, canLift }, sun
     ) + sunk;
   const low = bottom * s;
   const most = low + (canLift ? LIFT_MAX : 0);
-  let across = 1;
+  let across = Math.min(1, (0.99 * toWall) / (reach * s)); // a hair short of touching
   while (across > 0.2 && need(across) > most) across -= 0.05;
   return { across, lift: Math.max(0, Math.min(most, need(across)) - low) / s };
 }
