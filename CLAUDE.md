@@ -63,6 +63,7 @@ g_code/
 │  │  ├─ story.js          # story chronicle: beats, memory per character, arcs (rivalry/alliance/ascent/journey), tension
 │  │  ├─ narrator.js       # beats → chapters + prose (trait voices, callbacks, pacing); book.js keeps the pages
 │  │  ├─ sim.js            # fight() and tick(): NPC movement, fights, flavour lines
+│  │  ├─ steps.js          # runSteps(): long work in small pieces
 │  │  ├─ zoom.js           # crossing(from, to): does one place lie inside the other, and through which tile (for the 3D camera)
 │  │  ├─ actions.js        # player actions (zoom, move, talk…, addCustom); each returns a story line
 │  │  ├─ save.js           # save format v28 (+ story): snapshot() / restore() with full validation (v1–v27 load)
@@ -522,7 +523,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   `#c` becomes a minimap when `body[data-minimap]` is set; if Three.js fails to load it stays full-size and the hidden `v3` retry button shows. Element ids are unchanged. Checked at 1366×768 and 375px: no scroll, every control reachable.
 - Mobile: tooltip and double-click zoom need a mouse; pad and Zoom buttons work on touch. UNVERIFIED on a real phone.
 
-## Zooming between layers (2026-12-27)
+## Zooming between layers (2026-12-27, ADR 0020)
 - The game changes layer at once (`actions.js`); only the 3D view takes its time. scene.js `leave` → `leaveFrame` → `arrive`: the camera flies
   at the tile, the last frame is kept as a picture over the canvas, the next layer is built behind it, the picture fades, the camera settles.
   Only one layer is loaded at a time. Camera places and the picture: `three/crossing.js`; which way and which tile: `game/zoom.js`.
@@ -536,8 +537,12 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - No crossing (a plain cut) to a neighbouring street, another multiverse, or with the system's "reduce motion" on.
 - While leaving, the old layer stands still and takes no clicks: `state.view` is already the new one, so its characters and cars are gone.
 - A layer may give `focus(x, y)` when the thing on a tile moves (planets on orbits). `look.globe` makes the camera fly round, not through.
-- The picture grows by a CSS transform so the browser can move it during the build. That it keeps moving then is UNVERIFIED (screenshots wait for the page).
-- Measured in the browser pane: a street blocks the page 1.4-2.0 s; entering a planet stalls ~0.8 s even with a plain cut.
+- Streets are built in steps (`streetSteps` in street.js, `runSteps` in game/steps.js), ~25 ms of them a frame behind the picture (`buildOn`); a plain cut
+  runs them all at once. Put a `yield` round anything new that takes over ~50 ms. The build starts over if the player goes on or changes the art style.
+- `holdTraffic`: a street's traffic waits while the 3D view is on its way there, or the minimap would make all 24 neighbours in one go. The wheel
+  makes them in spare moments while it closes in on a planet's tile (`readyStreets`).
+- Measured in the browser pane (dev server): longest freeze entering a street 0.17-0.22 s (was 1.4-2.0), a crossing ~2 s, 3-5 s into a new street.
+  The pane caps frames near 31 fps, so check smoothness in a normal browser window. UNVERIFIED there, as is "reduce motion".
 
 ## Working rules for this folder
 - Build in the slices listed in TASKS.md; ask before adding any dependency not already in package.json (Three.js is pre-approved).

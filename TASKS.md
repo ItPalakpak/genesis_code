@@ -13,14 +13,15 @@ project: "[[g_code]]"
   - [x] 3. Nature: puffy trees, round clouds, smooth floating islands (`ui/three/smoothNature.js`)
   - [x] 4. Built things: clean toon colours, straight edges kept (`ui/three/smoothBuilt.js`)
   - [x] 5. Speed measured and fixed (edge smoothing on planets only, lighter mesh), notes, decision record
-- [ ] Continuous zoom, Multiverse to Street and back (plan approved 2026-12-27, branch `feat/g-code-zoom`): 5 steps, one session each
+- [x] Continuous zoom, Multiverse to Street and back (plan approved 2026-12-27, ADR 0020): 5 steps
+  - [ ] Rex to check in a normal browser window: smoothness, wheel feel (notches per layer), the clouds
   - [x] 1. Smooth `Z`, `X`, double-click and path links: fly at the tile, fade, arrive (`game/zoom.js`, `ui/three/crossing.js`)
   - [x] 2. Wheel crossing (`ui/wheel.js`, `wheelPush` / `thingsOn` in `game/zoom.js`): scrolling past a layer's limit (a few extra notches) enters the realm under the cursor or leaves it; one crossing at a time.
     Only real things (planets, stars, clusters…), not empty space; suns, deep ocean and erased realms refuse; off in the island viewer.
     The story records an arrival only where the player stops for ~2 s. Aren still travels along.
   - [x] 3. Seams (`ui/three/veil.js`): clouds for Planet → Street, a glow or bubble skin for the space layers; screenshots of all 5 seams both ways
-  - [ ] 4. Faster street arrival: measure, then build a street in small pieces behind the clouds. Changes `street.js`: wait until the smooth street view is done
-  - [ ] 5. Final speed check, notes, decision record
+  - [x] 4. Faster street arrival: built in steps behind the clouds (`streetSteps`, `game/steps.js`); longest freeze 1.4-2.0 s → about 0.2 s
+  - [x] 5. Final speed check, notes, decision record (ADR 0020). Frame rate not measured: the browser pane caps it, see F6
 - [x] Smooth street view (plan approved 2026-12-27, ADR 0019): 9 steps
   - [x] 1. Ground, shores, water, Art style switch, cheap edge smoothing, the 7 finished tree kinds (show Rex screenshots before step 2)
   - [x] 2. The other 10 tree kinds, bushes, flowers, grasses, reeds

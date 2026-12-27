@@ -17,6 +17,7 @@ Rex, for fun and exploration. No outside users, no deadline.
 
 ## v1 scope (must have)
 1. **Zoomable world (have):** 6 nested layers (Street, Planet, Star System, Galaxy, Universe, Multiverse), procedural and reproducible from the zoom path.
+   Since 2026-12-27 the zoom is continuous: the wheel carries you through all six, like Google Earth (ADR [[0020-g-code-continuous-zoom]]).
 2. **3D views for every layer (built 2026-10-26):** a 3D view mode (`V`) you can rotate and zoom. Street is a block city,
    Planet a spinning globe (smooth and cel-shaded since 2026-12-27, or blocks: Theme panel), Star System a sun with tilted orbits and far galaxies, Galaxy a round warped spiral with a
    halo, Universe a cosmic web, Multiverse bubble universes. Changed 2026-10-26 at Rex's request: Street is 3D too
