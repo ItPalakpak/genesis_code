@@ -27,6 +27,8 @@ import {
   route,
   busyTiles,
   vehicleBoxes,
+  curveSpot,
+  easeDrawn,
 } from './traffic.js';
 
 // streets with main roads (0 and 8 each way), side streets and junctions on land; see testStreets.js
@@ -535,6 +537,100 @@ describe('traffic jams', () => {
     },
     30000,
   );
+
+  // coastal T-junctions and corners that locked up within seconds: a bus's tail swung into the lane beside it, where
+  // the driver waited for the bus and the bus for that driver
+  it.each([
+    ['T-junction', 0, 25],
+    ['T-junction', 12, 25],
+    ['corner', 0, 13],
+    ['corner', 0, 24],
+  ])(
+    'never lock up on the highway at a coastal %s (street %i,%i)',
+    (_, x, y) => {
+      const street = streetAt(x, y);
+      const net = networkOf(street);
+      const moved = new Map();
+      for (let t = 0; t < 100; t += 0.1) {
+        stepTraffic(street.traffic, t, 0.1);
+        stepHighways(net, 0.1, street.traffic);
+        for (const sim of net.sims)
+          for (const v of sim.tr.vehicles) if (v.off || v.v > 0.01 || !moved.has(v)) moved.set(v, t);
+      }
+      const cars = net.sims.flatMap((sim) => sim.tr.vehicles);
+      expect(cars.length).toBeGreaterThan(20);
+      expect(Math.max(...cars.map((v) => 100 - moved.get(v)))).toBeLessThan(70);
+    },
+    30000,
+  );
+});
+
+describe('driving round a corner', () => {
+  it('draws a turn as one curve: no jump, no turning on the spot, clear of the round kerb', () => {
+    const key = KEYS[0];
+    const traffic = makeTraffic(gen(0, key), key, 1);
+    let turns = 0;
+    const before = new Map();
+    for (let t = 0; t < 120; t += 0.05) {
+      stepTraffic(traffic, t, 0.05);
+      easeDrawn(traffic, 0.05);
+      for (const v of traffic.vehicles) {
+        const was = before.get(v);
+        before.set(v, v.drawn);
+        if (!v.drawn || !was) continue;
+        const moved = Math.hypot(v.drawn.x - was.x, v.drawn.y - was.y);
+        const turned = Math.abs(Math.atan2(Math.sin(v.drawn.yaw - was.yaw), Math.cos(v.drawn.yaw - was.yaw)));
+        if (moved > 3) continue; // came back in somewhere else
+        expect(moved).toBeLessThan(0.5);
+        expect(turned).toBeLessThan(0.3);
+        if (turned > 0.05 && moved > 0.05) turns++;
+      }
+    }
+    expect(turns).toBeGreaterThan(50);
+  });
+
+  it('follows the arc from lane to lane, meeting both lanes in line', () => {
+    const lane = (axis, tile, dir) => ({ axis, tile, dir, length: 40 });
+    const traffic = { lanes: [lane('ew', 10, 1), lane('ns', 20, 1)], vehicles: [], origin: [0, 0] };
+    const plan = { turn: 'right', begun: true, at: 20.5, to: 1, entry: 10.5 };
+    const v = { type: 'car', len: 1.5, v: 2, lane: 0, p: 19.01, plan };
+    const start = curveSpot(traffic, v);
+    expect([start.x, start.y, start.yaw].map((n) => Math.round(n * 10) / 10)).toEqual([19, 10.5, 0]);
+    const corner = curveSpot(traffic, { ...v, p: 20.5 }); // half-way round: the same distance from both lanes
+    expect(20.5 - corner.x).toBeCloseTo(corner.y - 10.5);
+    expect(corner.yaw).toBeCloseTo(Math.PI / 4);
+    const after = { ...v, lane: 1, p: 11.99, plan: null, turned: { lane: 1, entry: 10.5, dir: [1, 0] } };
+    const end = curveSpot(traffic, after);
+    expect(end.x).toBeCloseTo(20.5, 1);
+    expect(end.yaw).toBeCloseTo(Math.PI / 2, 1);
+    // held up, it stands in its lane
+    expect(curveSpot(traffic, { ...v, v: 0 })).toEqual({ x: 19.01, y: 10.5, yaw: 0 });
+  });
+
+  it('gives way to someone who has stepped off the round corner', () => {
+    const key = KEYS[0];
+    const stop = (people) => {
+      const traffic = makeTraffic(gen(0, key), key, 1);
+      for (let t = 0; t < 60; t += 0.05) {
+        const turning = traffic.vehicles.find((v) => v.plan?.turn === 'right' && v.plan.begun && !v.off);
+        if (turning) return people(traffic, turning, t);
+        stepTraffic(traffic, t, 0.05);
+      }
+      return null;
+    };
+    const begunWith = (off) =>
+      stop((traffic, v, t) => {
+        const heading = (l) => (l.axis === 'ns' ? [0, l.dir] : [l.dir, 0]);
+        const [from, on] = [heading(traffic.lanes[v.lane]), heading(traffic.lanes[v.plan.to])];
+        const at = curveSpot(traffic, { ...v, plan: null, p: v.plan.at }); // where the two lanes cross
+        stepTraffic(traffic, t, 0.05, [
+          { x: at.x + off * (on[0] - from[0]), y: at.y + off * (on[1] - from[1]) },
+        ]);
+        return v.plan?.begun ?? true;
+      });
+    expect(begunWith(0.72)).toBe(false); // on the asphalt just inside the corner
+    expect(begunWith(1.2)).toBe(true); // up on the pavement
+  });
 });
 
 describe('busyTiles', () => {

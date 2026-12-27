@@ -37,6 +37,9 @@ const LINE = 0.04; // a 12 cm painted line
 const DASH = 0.3; // 0.9 m dashes, two to a tile
 export const KERB_W = SIDE_WIDTH * 0.25; // 25% of a 2-lane road (0.5 tiles) sidewalk on each side
 export const KERB_H = 0.05; // 15 cm kerb
+export const CORNER_R = 1; // tiles (3 m): the kerb's curve where two roads meet, from the road's edge to its middle
+const OUTER_R = 2; // …and its outer side where a road only turns: the curve a vehicle turning in the outer lane keeps clear of
+const CORNER_STEPS = 10; // straight pieces each curve is made of
 const LAMP_EVERY = 4; // tiles between street lamps (12 m)
 const LAMP_H = 2.5; // 7.5 m lamp post
 // Blocks of room a highway deck must leave over a tile (`headroom`, highways.js clearUnderHighways) for a kerb and
@@ -76,26 +79,55 @@ export function roadKind(gx, gy, city = null) {
   return null;
 }
 
+const isTrail = (g) =>
+  g.some(
+    (cell) =>
+      cell.n === NAMES.road && (cell.label === 'trail' || cell.label === 'dirt' || cell.c === '#8a7350'),
+  );
+
+// The kind of road on tile (x, y) of a street, or null; the end of a highway's ramp at a junction counts (lane -1). Past the street's edge, where its map ends, the road grid says.
+function kindOf(g, frame, city, x, y) {
+  const isInside = x >= 0 && y >= 0 && x < W && y < g.length / W;
+  const cell = isInside ? g[y * W + x] : null;
+  if (cell?.rampArm) return { dir: cell.rampArm, lane: -1, width: 4 };
+  if (cell && cell.n !== NAMES.road) return null;
+  return roadKind(frame.gx0 + x, frame.gy0 + y, city);
+}
+
+// The block corners where two roads meet, which are round: Map tile index → { x, y, dx, dy }, the point where the two
+// roads' edges meet and the way to it from the tile's middle.
+export function roadCorners(g, seed) {
+  const corners = new Map();
+  if (isTrail(g)) return corners;
+  const frame = streetFrame(seed);
+  const city = cityBase(frame);
+  const isRoad = (x, y) => Boolean(kindOf(g, frame, city, x, y));
+  g.forEach((cell, i) => {
+    if (cell.n === NAMES.road || cell.rampArm || cell.n === NAMES.water || isLow(cell, KERB_ROOM)) return;
+    const x = i % W,
+      y = (i - x) / W;
+    for (const dx of [-1, 1])
+      for (const dy of [-1, 1])
+        if (isRoad(x + dx, y) && isRoad(x, y + dy))
+          corners.set(i, { x: x + (dx + 1) / 2, y: y + (dy + 1) / 2, dx, dy });
+  });
+  return corners;
+}
+
 export function streetRoads(g, seed, { live = false } = {}) {
-  if (
-    g.some(
-      (cell) =>
-        cell.n === NAMES.road && (cell.label === 'trail' || cell.label === 'dirt' || cell.c === '#8a7350'),
-    )
-  )
-    return { boxes: [], piers: new Set(), lights: [], parts: [] }; // trails: no markings
+  if (isTrail(g)) return { boxes: [], piers: new Set(), lights: [], parts: [] }; // trails: no markings
   const frame = streetFrame(seed);
   const city = cityBase(frame);
   const h = g.length / W;
   const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= h ? null : g[y * W + x]);
-  const isRoad = (x, y) => at(x, y)?.n === NAMES.road;
   const isWater = (x, y) => at(x, y)?.n === NAMES.water;
-  const kindAt = (x, y) => (isRoad(x, y) ? roadKind(frame.gx0 + x, frame.gy0 + y, city) : null);
+  const kindAt = (x, y) => kindOf(g, frame, city, x, y);
   const boxes = [];
   const piers = new Set();
   const lights = [];
   const parts = []; // what stands or is painted where, by name, for search: { name, also, x, y }
   const part = (name, x, y, also = 'road') => parts.push({ name, also, x, y });
+  const corners = roadCorners(g, seed);
 
   g.forEach((cell, i) => {
     const x = i % W,
@@ -121,7 +153,18 @@ export function streetRoads(g, seed, { live = false } = {}) {
         box(boxes, CONCRETE, x + 0.5, -1, y + 0.5, 0.3, 1 - DECK_THICK, 0.3);
       }
       const kind = roadKind(gx, gy, city);
-      if (kind?.dir === 'junction') part('Junction', x, y, 'road crossroads');
+      if (kind?.dir === 'junction') {
+        part('Junction', x, y, 'road crossroads');
+        const turn = outerCorner(kindAt, x, y);
+        if (turn) {
+          addOuterCorner(boxes, turn);
+          // where the pavements along the two roads meet, past the corner
+          const { dx, dy } = turn;
+          if ([NAMES.water, undefined].includes(at(x + dx, y + dy)?.n)) return;
+          const [px, pz] = [turn.x + (dx * KERB_W) / 2, turn.y + (dy * KERB_W) / 2];
+          box(boxes, KERB, px, 0, pz, KERB_W, KERB_H, KERB_W);
+        }
+      }
       if (!kind || kind.dir === 'junction') return;
       const ns = kind.dir === 'ns';
       const [ax, ay] = ns ? [0, 1] : [1, 0]; // along the road
@@ -136,7 +179,12 @@ export function streetRoads(g, seed, { live = false } = {}) {
       }
       return;
     }
-    if (cell.n === NAMES.water || isLow(cell, KERB_ROOM)) return;
+    if (cell.n === NAMES.water || cell.rampArm || isLow(cell, KERB_ROOM)) return;
+    const corner = corners.get(i);
+    if (corner) {
+      addCorner(boxes, corner, at(x + corner.dx, y) ?? at(x, y + corner.dy));
+      part('Sidewalk', x, y, 'pavement kerb');
+    }
     // a sidewalk along every edge this tile shares with a road
     for (const [dx, dy] of [
       [1, 0],
@@ -148,23 +196,23 @@ export function streetRoads(g, seed, { live = false } = {}) {
       if (roadCell?.label === 'trail' || roadCell?.label === 'dirt' || roadCell?.c === '#8a7350') continue;
       const road = kindAt(x + dx, y + dy);
       if (!road) continue;
-      const trimStart = dx
-        ? Boolean(kindAt(x, y - 1) && kindAt(x + dx, y - 1))
-        : Boolean(kindAt(x - 1, y) && kindAt(x - 1, y + dy));
-      const trimEnd = dx
-        ? Boolean(kindAt(x, y + 1) && kindAt(x + dx, y + 1))
-        : Boolean(kindAt(x + 1, y) && kindAt(x + 1, y + dy));
-      addSidewalk(boxes, x, y, dx, dy, trimStart, trimEnd);
-      part('Sidewalk', x, y, 'pavement kerb');
-      const along = dx ? gy : gx;
-      const lampFits = !isLow(cell, LAMP_ROOM) && !isLow(roadCell, LAMP_ROOM);
-      if (lampFits && road.dir !== 'junction' && ((along % LAMP_EVERY) + LAMP_EVERY) % LAMP_EVERY === 0) {
-        addLamp(boxes, x, y, dx, dy);
-        part('Street lamp', x, y, 'light post');
+      const roundsOff = corner && (corner.dx === dx || corner.dy === dy);
+      if (!roundsOff) {
+        addSidewalk(boxes, x, y, dx, dy);
+        part('Sidewalk', x, y, 'pavement kerb');
       }
+      // on a round corner poles stand further along, or they would be on the road: how far, the way the road runs
+      const polesOn = roundsOff ? (dx ? -corner.dy : -corner.dx) : 0;
+      const along = dx ? gy : gx;
       const ahead = dx ? [x + dx, y + 1, x + dx, y - 1] : [x + 1, y + dy, x - 1, y + dy];
       const junction = [0, 2].find((k) => kindAt(ahead[k], ahead[k + 1])?.dir === 'junction');
-      if (road.dir !== 'junction' && junction !== undefined) {
+      const hasLight = road.dir !== 'junction' && junction !== undefined;
+      const lampFits = !isLow(cell, LAMP_ROOM) && !isLow(roadCell, LAMP_ROOM) && !(hasLight && roundsOff); // one pole there
+      if (lampFits && road.dir !== 'junction' && ((along % LAMP_EVERY) + LAMP_EVERY) % LAMP_EVERY === 0) {
+        addLamp(boxes, x, y, dx, dy, polesOn * 0.25);
+        part('Street lamp', x, y, 'light post');
+      }
+      if (hasLight) {
         const signal = {
           axis: road.dir, // the light stops the traffic on the road it stands beside
           offset: junctionOffset(
@@ -174,7 +222,7 @@ export function streetRoads(g, seed, { live = false } = {}) {
             city,
           ),
         };
-        addTrafficLight(boxes, x, y, dx, dy, live ? { ...signal, list: lights } : null);
+        addTrafficLight(boxes, x, y, dx, dy, live ? { ...signal, list: lights } : null, polesOn * 0.25);
         part('Traffic light', x, y, 'signal');
       }
     }
@@ -203,23 +251,81 @@ function addCrossing(out, x, y, ns) {
     else box(out, PAINT, x + 0.5, 0, y + s, 0.8, 0.01, 0.16);
 }
 
-// A kerbed strip (25% of a 2-lane road) along the tile edge facing the road at (dx, dy), inset at road-intersection
-// corners so curved stone curb returns join tangentially without straight corners poking through.
-const CORNER_TRIM = KERB_W - 0.02;
-function addSidewalk(out, x, y, dx, dy, trimStart = false, trimEnd = false) {
-  const s0 = trimStart ? CORNER_TRIM : 0;
-  const s1 = trimEnd ? 1 - CORNER_TRIM : 1;
-  const span = s1 - s0;
-  const mid = (s0 + s1) / 2;
-  const cx = dx ? x + (dx > 0 ? 1 - KERB_W / 2 : KERB_W / 2) : x + mid;
-  const cz = dy ? y + (dy > 0 ? 1 - KERB_W / 2 : KERB_W / 2) : y + mid;
-  box(out, KERB, cx, 0, cz, dx ? KERB_W : span, KERB_H, dy ? KERB_W : span);
+// A kerbed strip (25% of a 2-lane road) along the tile edge facing the road at (dx, dy).
+function addSidewalk(out, x, y, dx, dy) {
+  const cx = dx ? x + (dx > 0 ? 1 - KERB_W / 2 : KERB_W / 2) : x + 0.5;
+  const cz = dy ? y + (dy > 0 ? 1 - KERB_W / 2 : KERB_W / 2) : y + 0.5;
+  box(out, KERB, cx, 0, cz, dx ? KERB_W : 1, KERB_H, dy ? KERB_W : 1);
+}
+
+// A round block corner (roadCorners): the kerbed sidewalk in a quarter ring, joining the straight strips either side,
+// asphalt out to it (`road`: the road tile beside it), and a dashed line for those turning round it.
+function addCorner(out, { x, y, dx, dy }, road) {
+  const [cx, cz] = [x - dx * CORNER_R, y - dy * CORNER_R]; // the middle of the curve
+  const step = Math.PI / 2 / CORNER_STEPS;
+  const onArc = (r, k) => {
+    const a = (k + 0.5) * step;
+    const [cos, sin] = [Math.cos(a), Math.sin(a)];
+    return { x: cx + dx * r * cos, z: cz + dy * r * sin, yaw: Math.atan2(dy * cos, -dx * sin) };
+  };
+  for (let k = 0; k < CORNER_STEPS; k++) {
+    // strips of road, each as long as the curve leaves room for on its longer side; the kerb covers what is over
+    const u = k / CORNER_STEPS;
+    const len = CORNER_R - Math.sqrt(CORNER_R ** 2 - (CORNER_R - u) ** 2);
+    const width = CORNER_R / CORNER_STEPS;
+    const [px, pz] = [x - (dx * len) / 2, y - dy * (u + width / 2)];
+    box(out, [NAMES.road, road?.c ?? ASPHALT], px, 0, pz, len, 0.008, width);
+    const [mat, c] = KERB;
+    const w = 2 * CORNER_R * Math.tan(step / 2);
+    out.push({ ...onArc(CORNER_R - KERB_W / 2, k), y: 0, w, h: KERB_H, d: KERB_W, mat, c });
+    if ([3, 5, 7].includes(k))
+      out.push({ ...onArc(CORNER_R + 1, k), y: 0, w: 0.18, h: 0.01, d: LINE, mat: PAINT[0], c: PAINT[1] });
+  }
+}
+const ASPHALT = '#4a4a52';
+
+// The outer corner of a junction two roads only turn in (an L), if it is on tile (x, y): { x, y, dx, dy } as in
+// roadCorners, dx, dy pointing out; else null.
+function outerCorner(kindAt, x, y) {
+  const isBox = (tx, ty) => kindAt(tx, ty)?.dir === 'junction';
+  for (const dx of [-1, 1])
+    for (const dy of [-1, 1]) {
+      if (kindAt(x + dx, y) || kindAt(x, y + dy)) continue;
+      let [w, h] = [1, 1];
+      while (isBox(x - dx * w, y)) w++;
+      while (isBox(x, y - dy * h)) h++;
+      if (Math.min(w, h) < OUTER_R || !kindAt(x - dx * w, y) || !kindAt(x, y - dy * h)) continue;
+      return { x: x + (dx + 1) / 2, y: y + (dy + 1) / 2, dx, dy };
+    }
+  return null;
+}
+
+// Pavement over the outer corner of an L, up to a round kerb that runs on into the pavement along both roads.
+function addOuterCorner(out, { x, y, dx, dy }) {
+  const [cx, cz] = [x - dx * OUTER_R, y - dy * OUTER_R];
+  const [mat, c] = KERB;
+  const step = Math.PI / 2 / CORNER_STEPS;
+  const inner = OUTER_R + KERB_W / 2; // the fill reaches in under the kerb's middle
+  const width = 0.1;
+  for (let k = 0; k < CORNER_STEPS; k++) {
+    const a = (k + 0.5) * step;
+    const [cos, sin] = [Math.cos(a), Math.sin(a)];
+    const r = OUTER_R + KERB_W / 2;
+    const yaw = Math.atan2(dy * cos, -dx * sin);
+    const w = 2 * (OUTER_R + KERB_W) * Math.tan(step / 2);
+    out.push({ x: cx + dx * r * cos, y: 0, z: cz + dy * r * sin, w, h: KERB_H, d: KERB_W, yaw, mat, c });
+  }
+  for (let u = 0; u < OUTER_R; u += width) {
+    const len = OUTER_R - Math.sqrt(Math.max(0, inner ** 2 - (OUTER_R - u) ** 2));
+    if (len <= 0) break;
+    box(out, KERB, x - (dx * len) / 2, 0, y - dy * (u + width / 2), len, KERB_H, width);
+  }
 }
 
 // A street lamp at the kerb, its arm reaching out over the road.
-function addLamp(out, x, y, dx, dy) {
-  const px = dx ? x + (dx > 0 ? 0.9 : 0.1) : x + 0.5;
-  const pz = dy ? y + (dy > 0 ? 0.9 : 0.1) : y + 0.5;
+function addLamp(out, x, y, dx, dy, shift = 0) {
+  const px = dx ? x + (dx > 0 ? 0.9 : 0.1) : x + 0.5 + shift;
+  const pz = dy ? y + (dy > 0 ? 0.9 : 0.1) : y + 0.5 + shift;
   box(out, POLE, px, KERB_H, pz, 0.05, LAMP_H, 0.05);
   box(out, POLE, px + dx * 0.2, KERB_H + LAMP_H, pz + dy * 0.2, dx ? 0.45 : 0.05, 0.04, dy ? 0.45 : 0.05);
   box(out, LAMP, px + dx * 0.4, KERB_H + LAMP_H - 0.05, pz + dy * 0.4, 0.14, 0.05, 0.14);
@@ -227,9 +333,9 @@ function addLamp(out, x, y, dx, dy) {
 
 // A traffic light on the corner of the sidewalk by a crossing: pole, dark head, red, amber and green.
 // A live light lists its bulbs ({ x, y, z, s } each, top to bottom) in `live.list` instead of adding them as boxes.
-function addTrafficLight(out, x, y, dx, dy, live) {
-  const px = dx ? x + (dx > 0 ? 0.85 : 0.15) : x + 0.5;
-  const pz = dy ? y + (dy > 0 ? 0.85 : 0.15) : y + 0.5;
+function addTrafficLight(out, x, y, dx, dy, live, shift = 0) {
+  const px = dx ? x + (dx > 0 ? 0.93 : 0.07) : x + 0.5 + shift;
+  const pz = dy ? y + (dy > 0 ? 0.93 : 0.07) : y + 0.5 + shift;
   box(out, POLE, px, KERB_H, pz, 0.05, LIGHT_H, 0.05);
   box(out, POLE, px, KERB_H + LIGHT_H, pz, 0.1, 0.3, 0.1);
   const bulbs = SIGNALS.map((c, k) => ({

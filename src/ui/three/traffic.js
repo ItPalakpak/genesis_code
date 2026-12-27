@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { W } from '../../game/world.js';
 import { GROUND } from '../../game/space.js';
-import { VEHICLE_PARTS, PART_COLOURS, signalAt, streetSpot } from '../../game/traffic.js';
+import { VEHICLE_PARTS, PART_COLOURS, signalAt, drawnSpot } from '../../game/traffic.js';
 import { SIGNALS } from '../../game/roads.js';
 import { liveTraffic } from '../traffic.js';
 import { boxesOf, fleet } from './fleet.js';
@@ -60,9 +60,9 @@ export function trafficGroup(lights, rows, liftOf = null, style) {
     for (const { drawn, vehicles } of fleets) {
       vehicles.forEach((v, i) => {
         if (v.off) return drawn.place(i, null); // driven off the street for now
-        const { x, y } = streetSpot(traffic, v); // in a neighbouring street too
+        const { x, y, yaw } = drawnSpot(traffic, v); // in a neighbouring street too
         place.makeTranslation(x - W / 2, GROUND + (liftOf?.(x, y) ?? 0), y - rows / 2); // up a mountain's terraces
-        turn.makeRotationY(-v.face); // map heading (x east, y south) → turn about the up axis
+        turn.makeRotationY(-yaw); // map heading (x east, y south) → turn about the up axis
         drawn.place(i, m.multiplyMatrices(place, turn));
       });
       drawn.moved();

@@ -9,7 +9,7 @@ import { civLevel } from '../game/civilization.js';
 import {
   makeTraffic,
   stepTraffic,
-  vehicleSpot,
+  easeDrawn,
   regionOf,
   carryOver,
   busyTiles,
@@ -34,7 +34,6 @@ import { tempo } from './controls.js';
 import { worldTime } from './clock.js';
 
 const MAX_DT = 1; // seconds: after a hidden tab, traffic carries on instead of jumping (run in short steps)
-const TURN_RATE = 5; // radians a second a vehicle's drawn heading swings round to its new direction
 const STEP_RATE = 9; // radians a second a passer-by turns: people turn on the spot, quicker than cars
 
 let live = null;
@@ -77,7 +76,7 @@ function easeHeadings(list, spot, rate, dt) {
 
 function ease(dt) {
   const { traffic, crowd } = live;
-  easeHeadings(traffic.vehicles, (v) => vehicleSpot(traffic, v), TURN_RATE, dt);
+  easeDrawn(traffic, dt);
   easeHeadings(crowd.people, (p) => spotOf(crowd, p), STEP_RATE, dt);
 }
 

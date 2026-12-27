@@ -14,7 +14,7 @@ project: "[[g_code]]"
     - [x] 3. Houses, halls, landmarks and the Type II+ kinds
     - [x] 4. Foundations in the Underground view, clear of the subway
     - [ ] Rex to check in a normal browser window: the new skyline, both art styles, `U`
-  - [x] Part B, natural streets (ADR 0022; civ null only; branch `feat/g-code-wilds`, from `feat/g-code-architecture`): 5 steps
+  - [x] Part B, natural streets (ADR 0022; civ null only; branch `feat/g-code-wilds`, from `feat/g-code-architecture`; merged into `feat/g-code` 2026-12-28, saves are v32): 5 steps
     - [x] 5. Camps on ~1 in 3 streets (`game/wilds.js`): 2-4 tents, a campfire that glows at night, log seats, crates; beside a trail, on level ground
     - [x] 6. Ruins on ~1 in 4: broken walls, columns, an arch or a stone circle in the biome's stone, standing by the rules of engineering.js (`standing()`); people walk round (show Rex screenshots)
     - [x] Added by Rex: no plant grows into a building, monorail, highway, lamp or ruin (`game/treeRoom.js`): 485 cases on 14 real streets → 0
@@ -51,7 +51,11 @@ project: "[[g_code]]"
 - [x] Mountain roads, phase 3: cable cars with stations, towers and cabins (2026-12-27)
 - [ ] Idea: let the hero ride a cable car (get on at a station, off at the next)
 - [x] Mountain roads, phase 1: foot roads and winding climbs instead of straight ones (2026-12-27)
-- [ ] Bug: highway cars can jam for good at coastal T and corner junctions (Thuri World 12,24: 2 of 6 random line-ups, the same before the detours)
+- [x] Curves at junctions (2026-12-27, Rex): round block corners with a 3 m kerb, round outer sides of L-corners, longer curved ramp joins, level ramp landings with round corners and lights, vehicles steer round turns, wider highway corners (radius 12.5) and T-junction turns (8), median and lane lines round highway corners; save v29
+- [x] Bug: highway cars could jam for good at coastal T and corner junctions (2026-12-27): 36 of 104 runs on 8 planets locked up, now 0; and at ramp landings (7 of 130 runs, now 0 on highways)
+- [ ] Bug: in about 1 of 90 runs one or two road vehicles near a ramp landing stand for over 95 s
+- [ ] Idea: two buses side by side in a highway detour's curve (radius 8) clip each other's corners for a moment; a wider `TURN_R` would fix it but moves the detours
+- [ ] Bug: a main highway's deck can clip the edge of a building where the road under it was cut short (planet 12,8/25,14/19,9/20,10, street 0,24, x 38)
 - [x] Highways and traffic (2026-12-27, Rex's screenshot): no walls across interchange lanes, interchanges only where both highways pass, plants/buildings/lamps clear of decks and piers, asphalt bridges, no U-turns at cut-off roads, sparse sky traffic
 - [x] Bug: road traffic could gridlock for good (Veka Row 32,21, Kadra Ward 32,22): vehicles side by side turning into one lane, full junction boxes, and people and cars waiting for each other at crossings; tests run the real streets for four minutes; 736 tests (2026-12-27)
 - [x] Bug: Thuri World 30,22 jammed with highways and crowd: people placed where the pavement ends at a canal could only cross the road there and back for ever, and a car off one ramp turned across the foot of the ramp beside it; 738 tests (2026-12-27)

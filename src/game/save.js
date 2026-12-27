@@ -58,6 +58,8 @@
 // tent; they move to the nearest free tile.
 // v30 has the same fields as v29; natural streets got ruins (2026-12-27), so a v29 save's characters may stand in a wall.
 // v31 has the same fields as v30; plants near ramps and highways moved (2026-12-27), so characters may stand in a tree.
+// v32 has the same fields as v31; highway corners and T-junctions at the coast became wider and the land under them was
+// cleared anew (2026-12-28; on its own branch this was also called v29), so characters may stand where a tree now grows.
 import { TIERS, W, H, NPCS, liquidOf, UNSAFE_LIQUIDS } from './world.js';
 import { clearSpot, settle } from './obstacles.js';
 import { checkCustom, decorate, MAX_CUSTOM, STATS } from './custom.js';
@@ -73,7 +75,7 @@ import {
   checkRealmInput,
   realmKey,
 } from './realms.js';
-export const SAVE_VERSION = 31;
+export const SAVE_VERSION = 32;
 const MAX_RECORDS = 5000;
 const MAX_PAGES = 150; // same as game/book.js
 const MAX_STORY_BEATS = 200; // same as game/story.js
@@ -81,9 +83,9 @@ const MAX_TEXT = 4000;
 const MAX_DEPTH = 5;
 // Where someone a save puts in lava or acid stands instead (the nearest safe tile); anyone else stays put.
 const outOfLava = (v, c) => (UNSAFE_LIQUIDS.has(liquidOf(v.g[c.y * W + c.x])) ? clearSpot(v, c.x, c.y) : {});
-// The ground changed in v21 and v23 to v31: anyone an older save puts where a tree now grows (or in lava) moves to
+// The ground changed in v21 and v23 to v32: anyone an older save puts where a tree now grows (or in lava) moves to
 // the nearest free tile.
-const placed = (v, c, version) => (version < 31 ? clearSpot(v, c.x, c.y) : outOfLava(v, c));
+const placed = (v, c, version) => (version < 32 ? clearSpot(v, c.x, c.y) : outOfLava(v, c));
 const body = (c) => ({ x: c.x, y: c.y, t: c.t, st: { ...c.st } });
 const moves = (n) => ({ rel: n.rel, tx: n.tx, ty: n.ty });
 

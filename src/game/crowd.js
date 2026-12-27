@@ -18,7 +18,7 @@ import {
   MAIN_WIDTH,
   SIDE_WIDTH,
 } from './world.js';
-import { junctionOffset, roadKind, KERB_W } from './roads.js';
+import { junctionOffset, roadKind, roadCorners, KERB_W } from './roads.js';
 import { signalAt } from './traffic.js';
 import { CAR_PARK } from './parking.js';
 import { solidsOnMap, BODY } from './solids.js';
@@ -57,6 +57,10 @@ const SIDE_MAX = 0.12;
 const DODGE = 0.04;
 const ZONE = 0.3;
 const WAIT_BACK = 0.4;
+// Block corners are round (roads.js roadCorners), so near one people keep this much further in, both ways, easing in
+// over ROUND tiles either side of the corner point.
+const CORNER_IN = 0.12;
+const ROUND = 0.6;
 const POLE_ROOM = 0.2; // …and how far aside they step for one: just short of the walls along the pavement
 const SHOULDER = 0.1; // half a passer-by's width squeezing past a pole, arms in
 const LOOK_AHEAD = [0, 0.1, 0.2, 0.3]; // tiles ahead at which people see a pole in their way and step round it
@@ -114,6 +118,7 @@ export function makeCrowd(g, seed, civ, blocked = new Set()) {
     // vertical lines (people on them walk north-south), then horizontal ones
     xs: sidewalkLines(frame.gx0, W, ROAD_EVERY_X, cityBase(frame), { first: frame.gy0, length: rows }),
     ys: sidewalkLines(frame.gy0, rows, ROAD_EVERY_Y, cityBase(frame), { first: frame.gx0, length: W }),
+    corners: new Set([...roadCorners(g, seed).values()].map((c) => `${c.x},${c.y}`)),
     people: [],
   };
   if (civ === null || civ === undefined || isTrail(g)) return crowd;
@@ -169,9 +174,25 @@ const turnedBack = (p) => ({ ...p, dir: -p.dir, side: p.side + 2 * keepRight(p) 
 export function spotOf(crowd, p, onLine = false) {
   const across = lineOf(crowd, p).at;
   const right = onLine ? 0 : keepRight(p) + p.side + (p.jitter ?? 0);
+  const [inX, inY] = onLine ? [0, 0] : roundCorner(crowd, p);
   return p.vertical
-    ? { x: across + right, y: p.pos, dir: [0, p.dir] }
-    : { x: p.pos, y: across + right, dir: [p.dir, 0] };
+    ? { x: across + right + inX, y: p.pos + inY, dir: [0, p.dir] }
+    : { x: p.pos + inX, y: across + right + inY, dir: [p.dir, 0] };
+}
+
+// How far in from the road p walks near a round block corner, as [dx, dy].
+function roundCorner(crowd, p) {
+  if (!crowd.corners.size) return [0, 0];
+  const own = lineOf(crowd, p);
+  for (const other of p.vertical ? crowd.ys : crowd.xs) {
+    const off = Math.abs(other.at - p.pos);
+    if (off >= ROUND) continue;
+    const [v, h] = p.vertical ? [own, other] : [other, own];
+    if (!crowd.corners.has(`${v.at + v.side * IN},${h.at + h.side * IN}`)) continue;
+    const by = CORNER_IN * (1 - off / ROUND);
+    return [-v.side * by, -h.side * by];
+  }
+  return [0, 0];
 }
 
 // Whether someone else already stands closer to p than people keep (where p would start, or walk back in).
@@ -266,7 +287,7 @@ const cellAt = (crowd, x, y) => {
 // airport's or port's private ground (game/airports.js, game/ports.js).
 function walkable(crowd, { x, y }) {
   const cell = cellAt(crowd, x, y);
-  if (!cell || cell.n === NAMES.water || cell.private || isRoad(cell)) return false;
+  if (!cell || cell.n === NAMES.water || cell.private || cell.rampArm || isRoad(cell)) return false;
   return !crowd.blocked.has(Math.floor(y) * W + Math.floor(x)) && !bumps(crowd, { x, y });
 }
 // Whether someone at a spot is in a pole, a bench or a wall.
@@ -332,7 +353,8 @@ function segment(crowd, p) {
     const pos = p.pos + ((to - p.pos) * k) / samples;
     const cell = cellAt(crowd, along(pos).x, along(pos).y);
     if (!cell) return road ? null : 'out'; // nobody walks off the map across a road with no crossing
-    if (cell.n === NAMES.water || cell.private) return null; // no way through water or private premises
+    // no way through water or private premises, nor over the end of a highway's ramp
+    if (cell.n === NAMES.water || cell.private || cell.rampArm) return null;
     if (crowd.blocked.has(Math.floor(along(pos).y) * W + Math.floor(along(pos).x))) return null;
     if (isShut(crowd, p, pos)) return null;
     if (isRoad(cell)) {
