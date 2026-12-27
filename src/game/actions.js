@@ -15,6 +15,19 @@ const CENTRE = { x: 20, y: 13 };
 const TALK_TOPICS = ['old wars', 'the stars above', 'debts owed', 'a shared enemy', 'the price of power'];
 
 export function enter(x, y) {
+  settleIn(x, y);
+  return arrive();
+}
+
+// The hero's arrival in the current realm, for the story and the log.
+export function arrive() {
+  const v = state.view;
+  tell('arrive', hero, null, { layer: v.L });
+  return `${hero.name} arrives in ${v.name}, a realm on the scale of a ${LAYERS[v.L].toLowerCase()}. The ${v.fac[0].n}, the ${v.fac[1].n} and the ${v.fac[2].n} all hold claims here, and none trust the others.`;
+}
+
+// Shows the realm at the current path, with the hero on tile (x, y) or the nearest free one.
+function settleIn(x, y) {
   const v = (state.view = currentView());
   // never arrive inside a tree or a fountain, or on top of someone: the nearest tile beside it instead
   const spot = clearSpot(v, x, y, standingAt(v.npcs.filter((c) => !c.away)));
@@ -25,8 +38,6 @@ export function enter(x, y) {
   state.controlled = hero;
   state.selected = null;
   state.picked = null;
-  tell('arrive', hero, null, { layer: v.L });
-  return `${hero.name} arrives in ${v.name}, a realm on the scale of a ${LAYERS[v.L].toLowerCase()}. The ${v.fac[0].n}, the ${v.fac[1].n} and the ${v.fac[2].n} all hold claims here, and none trust the others.`;
 }
 
 // Places nothing can live in, so there is no realm inside them to enter.
@@ -37,9 +48,15 @@ export const canEnter = (cell) => !cell.erased && !UNINHABITABLE.has(cell.n);
 
 // Dives into the hovered tile, or the controlled character's tile when nothing is hovered.
 export function zoomIn() {
+  return (
+    stepInto(state.hover || { x: state.controlled.x, y: state.controlled.y }) ?? enter(CENTRE.x, CENTRE.y)
+  );
+}
+
+// Steps the path into tile `p`; returns why not when it cannot be entered, else null.
+function stepInto(p) {
   const v = state.view;
   if (v.L === 0) return 'Street is the finest layer in this prototype.';
-  const p = state.hover || { x: state.controlled.x, y: state.controlled.y };
   const cell = v.g[p.y * W + p.x];
   if (cell.erased) return 'That realm was erased; there is nothing left to enter.';
   if (!canEnter(cell)) return 'That is a sun. Nothing can live inside it, so there is nothing to enter.';
@@ -51,7 +68,22 @@ export function zoomIn() {
     }
   }
   state.path.push({ x: p.x, y: p.y, n: v.g[p.y * W + p.x].n });
-  return enter(CENTRE.x, CENTRE.y);
+  return null;
+}
+
+// Passing through by wheel: like zoomIn / zoomOut, but the story is not told (ui/wheel.js calls arrive() once the
+// player rests). They return a refusal, or null when the realm changed.
+export function glideIn(tile) {
+  const refusal = stepInto(tile);
+  if (!refusal) settleIn(CENTRE.x, CENTRE.y);
+  return refusal;
+}
+
+export function glideOut() {
+  if (!state.path.length) return 'Already at the topmost layer.';
+  const p = state.path.pop();
+  settleIn(p.x, p.y);
+  return null;
 }
 
 export function zoomOut() {

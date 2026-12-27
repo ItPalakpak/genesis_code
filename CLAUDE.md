@@ -108,7 +108,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - Opens at http://localhost:5173 (Vite default). Claude's preview uses `g-code` in the vault's `.claude/launch.json` (port 5190).
 - Opening `index.html` by double-click does **not** work (module script needs a server). The old prototype still opens that way.
 - Controls: WASD / arrows or the on-screen pad to move · `Z` or double-click a tile to zoom in · `X` to zoom out ·
-  click a character to select · buttons on the right for actions · Tempo slider or keys `0`–`3` (0 = paused), `Esc` pauses and `Esc` again carries on at the last tempo (`game/tempo.js`; Esc first closes an open panel, dialog or the island viewer) · 3D view (drag rotate, wheel zooms to the cursor, right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map) · `T` or the clock button skips to the next part of the day (streets only)
+  click a character to select · buttons on the right for actions · Tempo slider or keys `0`–`3` (0 = paused), `Esc` pauses and `Esc` again carries on at the last tempo (`game/tempo.js`; Esc first closes an open panel, dialog or the island viewer) · 3D view (drag rotate, wheel zooms to the cursor and on into the next layer (or out of this one), right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map) · `T` or the clock button skips to the next part of the day (streets only)
 
 ## Test / build
 - **Tests:** `npm test` (Vitest, Node, no DOM). 806 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
@@ -522,6 +522,11 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - The game changes layer at once (`actions.js`); only the 3D view takes its time. scene.js `leave` → `leaveFrame` → `arrive`: the camera flies
   at the tile, the last frame is kept as a picture over the canvas, the next layer is built behind it, the picture fades, the camera settles.
   Only one layer is loaded at a time. Camera places and the picture: `three/crossing.js`; which way and which tile: `game/zoom.js`.
+- Wheel (`ui/wheel.js`): scrolling in shrinks the view round the thing under the pointer (`zoomOnto`), so it stays there; the controls' own zoom
+  slid past things further off. ~3 notches past a limit cross (`wheelPush`); a layer takes ~30 notches in, ~15 out. Enters only things
+  (`thingsOn`: planets, stars, clusters, filaments; any tile of a planet or multiverse), the nearest within 12% of the view's height. `glideIn` / `glideOut`
+  tell the story nothing; `arrive()` does after 2 s of rest. `Z` / `X` tell it at once, as before.
+- `wheelLimits()` is null while crossing, flying or in the island viewer. The game's view changes a frame before the scene notices: check `builtFor`.
 - No crossing (a plain cut) to a neighbouring street, another multiverse, or with the system's "reduce motion" on.
 - While leaving, the old layer stands still and takes no clicks: `state.view` is already the new one, so its characters and cars are gone.
 - A layer may give `focus(x, y)` when the thing on a tile moves (planets on orbits). `look.globe` makes the camera fly round, not through.

@@ -17,7 +17,7 @@ import { setWindowLight } from './windows.js';
 import { undergroundShown } from '../underground.js';
 import { takeSightRequest, showSight, setSights } from '../sights.js';
 import { artStyle, STYLE_EVENT } from '../artStyle.js';
-import { crossing } from '../../game/zoom.js';
+import { crossing, isSolidMap, thingsOn } from '../../game/zoom.js';
 import { closeUp, backOff, arrival, createPicture } from './crossing.js';
 
 // One builder per layer (L counts down: 0 = Street … 5 = Multiverse). A builder returns { world, stand(x, y) → { at, up }, size (character scale), look (sky, camera, spin),
@@ -52,6 +52,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)'); // then layers chan
 const TURN_TIME = 0.6; // seconds the camera takes to swing round to face north
 let turn = null; // the camera swinging round its target: { from, to (azimuths, radians), t }
 
+const ZOOM_SPEED = 1.5; // a layer end to end in about 25 notches inwards, 15 outwards
 const FAR = 400; // the camera's far limit unless a layer asks for more
 
 function setup(canvas) {
@@ -63,6 +64,7 @@ function setup(canvas) {
   fitToScreen();
   controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
+  controls.zoomSpeed = ZOOM_SPEED;
   controls.zoomToCursor = true; // the wheel zooms toward what you point at, not the map centre
   controls.addEventListener('start', () => (controls.autoRotate = false)); // a spinning planet stops when grabbed
   cast = createCharacters(scene);
@@ -382,4 +384,48 @@ export function tileAt(event) {
     .intersectObjects(layer.world.children, true)
     .find((h) => h.object.userData.pick || h.object.userData.solid);
   return hit?.object.userData.pick ? hit.object.userData.pick(hit) : null; // a solid body (a sun…) swallows the click
+}
+
+const AT_LIMIT = 1.02; // within 2% of a limit counts as being there
+// Whether the camera is as near or as far as this layer lets the wheel go, or null while the wheel cannot cross:
+// a crossing or flight under way, or the island viewer.
+export function wheelLimits() {
+  if (!on3D || builtFor !== state.view || leaving || unveil || fly || sight >= 0) return null;
+  const distance = controls.getDistance();
+  return {
+    near: distance <= controls.minDistance * AT_LIMIT,
+    far: distance >= controls.maxDistance / AT_LIMIT,
+  };
+}
+
+const placeOf = ({ x, y }) => layer.focus?.(x, y) ?? layer.stand(x, y).at;
+
+// Zooms in on a tile by `travel` pixels of wheel: the whole view shrinks round it, so it stays under the pointer.
+// (The controls' own zoom follows the pointer's ray, and slides past things standing further off.)
+export function zoomOnto(tile, travel) {
+  const wanted = 0.95 ** ((ZOOM_SPEED * travel) / 100); // the same pace as the controls' own
+  const k = Math.max(wanted, Math.min(1, controls.minDistance / controls.getDistance()));
+  const at = placeOf(tile);
+  camera.position.sub(at).multiplyScalar(k).add(at);
+  controls.target.sub(at).multiplyScalar(k).add(at);
+  controls.autoRotate = false;
+}
+
+const REACH = 0.12; // how near the pointer a thing must be, as a share of the view's height
+// The tile the wheel would enter: the one under the pointer where the map is solid, else the thing seen nearest to
+// the pointer (small stars and moving planets are hard to hit exactly). Null when there is nothing near.
+export function thingAt(event) {
+  if (isSolidMap(state.view.L)) return tileAt(event);
+  const r = renderer.domElement.getBoundingClientRect();
+  let best = null;
+  let nearest = REACH * r.height;
+  for (const tile of thingsOn(state.view)) {
+    const p = placeOf(tile).project(camera);
+    if (Math.abs(p.z) > 1) continue; // behind the camera
+    const x = r.left + ((p.x + 1) / 2) * r.width;
+    const y = r.top + ((1 - p.y) / 2) * r.height;
+    const away = Math.hypot(x - event.clientX, y - event.clientY);
+    if (away < nearest) [best, nearest] = [tile, away];
+  }
+  return best;
 }

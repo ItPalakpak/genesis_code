@@ -9,6 +9,9 @@ import {
   zoomIn,
   canEnter,
   zoomOut,
+  glideIn,
+  glideOut,
+  arrive,
   jumpTo,
   clickTile,
   talk,
@@ -447,5 +450,41 @@ describe('describing a realm', () => {
     const { civ, civAbout } = describeRealm([{ x: 12, y: 8 }]);
     expect(civ).toMatch(/^(Type (0|I|II|III|IV|V) · [a-z-]+ civilization|No civilization · natural)$/);
     expect(civAbout.length).toBeGreaterThan(20);
+  });
+});
+
+describe('passing through by wheel', () => {
+  const beats = () => state.chronicle.beats.filter((b) => b.kind === 'arrive').length;
+
+  it('changes realm without telling the story until the player rests', () => {
+    expect(glideIn({ x: 12, y: 8 })).toBe(null);
+    expect(state.path).toHaveLength(1);
+    expect(state.view.L).toBe(4);
+    expect(beats()).toBe(0);
+    expect(arrive()).toContain(state.view.name);
+    expect(beats()).toBe(1);
+  });
+
+  it('comes out on the tile it went in by', () => {
+    glideIn({ x: 12, y: 8 });
+    expect(glideOut()).toBe(null);
+    expect(state.path).toEqual([]);
+    expect(Math.abs(hero.x - 12) + Math.abs(hero.y - 8)).toBeLessThan(4);
+    expect(glideOut()).toBe('Already at the topmost layer.');
+  });
+
+  it('refuses what cannot be entered and stays put', () => {
+    state.path = [
+      { x: 1, y: 1 },
+      { x: 2, y: 2 },
+      { x: 3, y: 3 },
+    ];
+    state.view = currentView();
+    const i = state.view.g.findIndex((c) => c.n === 'sun');
+    expect(i).toBeGreaterThanOrEqual(0);
+    const before = state.view;
+    expect(glideIn({ x: i % 40, y: Math.floor(i / 40) })).toMatch(/sun/);
+    expect(state.view).toBe(before);
+    expect(state.path).toHaveLength(3);
   });
 });
