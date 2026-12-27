@@ -128,7 +128,7 @@ export const LAYOUT = {
   trunk: 1, // then runs this far in the merging lane before it splits
   // the right turn's radius follows: it must end on the crossing highway's merging lane
   right: { straight: 0, after: 0, joinLen: 3, branchAt: Math.PI / 4 },
-  left: { outLen: 11, out: 3.5, end: 4.5, after: 0, joinLen: 4 },
+  left: { outLen: 11, out: 3.5, end: 4.2, after: 0, joinLen: 7 },
   down: { R: 4, helixR: 2.5, turns: 2.5, flat: 1, slip: 8 },
 };
 

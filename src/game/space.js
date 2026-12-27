@@ -536,7 +536,8 @@ export function streetPlants(g, seed, look = plainLook(seed)) {
       [0, 1],
       [0, -1],
     ].some(([dx, dy]) => at(x + dx, y + dy)?.n === n);
-  const open = (cell) => cell?.n === NAMES.grass && !cell.noPlant && !cell.noTree && !cell.crop;
+  const open = (cell) =>
+    cell?.n === NAMES.grass && !cell.noPlant && !cell.noTree && !cell.crop && cell.headroom === undefined;
   // every tile within `reach` of (x, y) is open park, so a canopy that wide hangs over park only
   const roomFor = (x, y, reach) => {
     for (let dy = -reach; dy <= reach; dy++)

@@ -12,8 +12,8 @@ const START = [
   { x: 19, y: 9 },
   { x: 23, y: 12 },
 ];
-const PLANET = START.slice(0, 3).concat({ x: 11, y: 6 }); // Type I
-const STREET = PLANET.concat({ x: 0, y: 5 }); // with an interchange and a subway
+const PLANET = START.slice(0, 3).concat({ x: 25, y: 0 }); // Type I
+const STREET = PLANET.concat({ x: 12, y: 13 }); // with an interchange and a subway
 const realmParts = (view, key, civ) => {
   const { add, list } = tally();
   for (const step of partSteps(view, key, civ, streetBuilt(view, civ))) step(add);
@@ -48,7 +48,7 @@ describe('everything in a realm, by kind', () => {
       'Sidewalk',
       'Junction',
       'Highway ramp',
-      'Dead tree',
+      'Palm tree',
       'Canal',
     ])
       expect(byName.has(name), name).toBe(true);

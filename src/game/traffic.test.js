@@ -469,6 +469,39 @@ describe('traffic jams', () => {
   };
 
   it.each([
+    [12, 24],
+    [30, 22],
+  ])(
+    'never turns round where a road or a highway is cut off: left, right or parked (street %i,%i)',
+    (x, y) => {
+      const street = streetAt(x, y);
+      const { traffic } = street;
+      const net = networkOf(street);
+      const last = new Map();
+      let ends = 0;
+      for (let t = 0; t < 90; t += 0.1) {
+        stepTraffic(traffic, t, 0.1);
+        stepHighways(net, 0.1, traffic);
+        for (const v of traffic.vehicles) {
+          if (v.off || v.parked) {
+            last.delete(v);
+            continue;
+          }
+          const lane = traffic.lanes[v.lane];
+          const at = streetSpot(traffic, v);
+          const was = last.get(v);
+          const near = was && Math.hypot(at.x - was.at.x, at.y - was.at.y) < 5; // else it left and another came
+          if (near && was.lane.axis === lane.axis) expect(lane.dir).toBe(was.lane.dir);
+          if (v.stuck === 100) ends++; // ten seconds at a dead end
+          last.set(v, { lane, at });
+        }
+      }
+      expect(ends).toBeLessThanOrEqual(1);
+    },
+    30000,
+  );
+
+  it.each([
     ['Veka Row', 32, 21],
     ['Kadra Ward', 32, 22],
   ])(

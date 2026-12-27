@@ -1,9 +1,11 @@
-// Flying cars over Type II and higher streets. Sky lanes run above the roads, where no building stands, high over the
+// Flying cars over Type II and higher streets, as the films have them: a Type II sky is nearly empty, a few cars far
+// apart (Blade Runner); from Type III a few tidy, layered streams cross it (Star Wars' skylanes, The Fifth Element).
+// Sky lanes run above every LANE_EVERY-th road, where no building stands, high over the
 // elevated railways and highways: north-south lanes at one height, east-west lanes higher, so crossing traffic
 // never meets; Type III and up add a second, higher tier. As on the ground, cars keep right (one lane each way over
 // each road) and keep a safe gap. Over a crossing a car may turn into the crossing lane: it climbs or drops to that
 // lane's height in place over the crossing, holding up the traffic behind it in both lanes, so it never passes
-// through another lane on the way. About one in five vehicles flies free instead: straight across the street on its
+// through another lane on the way. A few vehicles fly free instead: straight across the street on its
 // own heading, each at its own height above every lane and building, so free flyers never meet anything. They fly
 // off the street's edges and come back in where there is room. Mountains (game/mountains.js): every lane flies
 // level; where the ground rises to within CLEARANCE of a lane, that stretch is walled off, and a car with a wall
@@ -46,12 +48,14 @@ const TYPES = Object.keys(SKY_VEHICLES);
 const TOTAL = TYPES.reduce((sum, t) => sum + SKY_VEHICLES[t].weight, 0);
 const ACCEL = 2.5;
 const BRAKE = 3;
-const GAP = 1;
-const DENSITY = 1 / 12;
-const TURN = 0.12; // chance to turn at each crossing lane
+const GAP = 1; // to a car hovering over a crossing, or a wall
+const SPACING = 6; // tiles between two cars in one lane: a stream of single cars, never a queue
+const LANE_EVERY = 2; // roads: lanes run over every second one, with open sky between the streams
+const DENSITY_BY_CIV = (civ) => (civ >= 3 ? 1 / 28 : 1 / 55); // cars a lane tile
+const TURN = 0.05; // chance to turn at each crossing lane
 const CLIMB = 3; // blocks a second up or down, while hovering over the crossing
 export const FREE_SHARE = 0.2; // of the vehicles fly free of the lanes
-export const FREE_MAX = 16; // each has its own height, so their number is capped
+export const FREE_MAX = 5; // each has its own height, so their number is capped
 export const FREE_FROM = 26; // the lowest free flyer: over the tallest buildings (23.25) and the top lane
 const FREE_STEP = 1; // free flyers' heights apart: more than the tallest vehicle (0.9)
 const FREE_TURN = Math.PI / 3; // a free flyer's heading: up to 60° off straight in from its edge
@@ -70,7 +74,7 @@ function buildLanes(rows, frame, tiers, cols = W) {
   for (let tier = 0; tier < tiers; tier++) {
     for (let c = 1 - MAIN_WIDTH; c < cols; c++) {
       const road = roadAt(frame.gx0 + c, ROAD_EVERY_X);
-      if (road?.lane !== 0) continue;
+      if (road?.lane !== 0 || road.index % LANE_EVERY) continue;
       for (const dir of [1, -1])
         lanes.push({
           axis: 'ns',
@@ -83,7 +87,7 @@ function buildLanes(rows, frame, tiers, cols = W) {
     }
     for (let r = 1 - MAIN_WIDTH; r < rows; r++) {
       const road = roadAt(frame.gy0 + r, ROAD_EVERY_Y);
-      if (road?.lane !== 0) continue;
+      if (road?.lane !== 0 || road.index % LANE_EVERY) continue;
       for (const dir of [1, -1])
         lanes.push({
           axis: 'ew',
@@ -251,7 +255,8 @@ function laneClear(sky, li, from, to, self) {
     return !b || b[1] <= from || b[0] >= to;
   });
 }
-const fits = (sky, li, p, len, self) => laneClear(sky, li, p - len / 2 - GAP, p + len / 2 + GAP, self);
+const fits = (sky, li, p, len, self) =>
+  laneClear(sky, li, p - len / 2 - SPACING, p + len / 2 + SPACING, self);
 
 // Whether a car may start hovering in zone z: no other hover zone meets it and no lane car is in it or within a gap.
 const zoneClear = (sky, z, self) =>
@@ -309,10 +314,11 @@ export function makeSkyTraffic(g, seed, civ, area = null) {
   wallLanes(sky, sky.high);
   index(sky);
   const r = rng(hs(seed + ':sky'));
+  const density = DENSITY_BY_CIV(civ);
   let freeFlyers = 0;
   sky.lanes.forEach((lane, li) => {
     for (let k = 1; k < lane.length - 1; k++) {
-      if (r() >= DENSITY) continue;
+      if (r() >= density) continue;
       const type = pickType(r());
       const { size, speed, colours } = SKY_VEHICLES[type];
       const id = hs(`${seed}:sky:${li}:${k}`);
@@ -371,7 +377,7 @@ function step(sky, v, dt) {
   let limit = Infinity;
   for (const o of nearby(sky, v.lane)) {
     if (o === v || o.off || o.free) continue;
-    if (o.lane === v.lane && o.p > v.p) limit = Math.min(limit, o.p - v.p - (v.len + o.len) / 2 - GAP);
+    if (o.lane === v.lane && o.p > v.p) limit = Math.min(limit, o.p - v.p - (v.len + o.len) / 2 - SPACING);
     const b = o.hold && blockAlong(lane, o.hold.zone); // a car hovering over a crossing ahead
     if (b && b[0] > v.p) limit = Math.min(limit, b[0] - v.p - v.len / 2 - GAP);
   }

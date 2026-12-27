@@ -28,7 +28,9 @@ project: "[[g_code]]"
 - [ ] Idea: let the hero ride a cable car (get on at a station, off at the next)
 - [x] Mountain roads, phase 1: foot roads and winding climbs instead of straight ones (2026-12-27)
 - [ ] Bug: highway cars can jam for good at coastal T and corner junctions (Thuri World 12,24: 2 of 6 random line-ups, the same before the detours)
-- [ ] Bug: road traffic can gridlock (240 s headless on Thuri World, no highways: Veka Row 32,21 ~23% of vehicles, Kadra Ward 32,22 ~46% still for 90 s; the same before the mountain roads)
+- [x] Highways and traffic (2026-12-27, Rex's screenshot): no walls across interchange lanes, interchanges only where both highways pass, plants/buildings/lamps clear of decks and piers, asphalt bridges, no U-turns at cut-off roads, sparse sky traffic
+- [x] Bug: road traffic could gridlock for good (Veka Row 32,21, Kadra Ward 32,22): vehicles side by side turning into one lane, full junction boxes, and people and cars waiting for each other at crossings; tests run the real streets for four minutes; 736 tests (2026-12-27)
+- [x] Bug: Thuri World 30,22 jammed with highways and crowd: people placed where the pavement ends at a canal could only cross the road there and back for ever, and a car off one ramp turned across the foot of the ramp beside it; 738 tests (2026-12-27)
 - [ ] Gentler left flyovers (~35% today) once interchanges can be bigger
 - [ ] F6 (open, skipped 2026-10-26) Measure render fps on a busy Type I/II street in a normal browser window (the Claude browser pane throttles frames, so it can't be measured there); baseline before this work: 128 fps. If too slow: drop far-ring highway cars, then far-ring markings. Street build is ~0.26 s, 292 meshes, 140k instances
 

@@ -67,7 +67,7 @@ import {
   checkRealmInput,
   realmKey,
 } from './realms.js';
-export const SAVE_VERSION = 26;
+export const SAVE_VERSION = 27;
 const MAX_RECORDS = 5000;
 const MAX_PAGES = 150; // same as game/book.js
 const MAX_STORY_BEATS = 200; // same as game/story.js
@@ -75,9 +75,9 @@ const MAX_TEXT = 4000;
 const MAX_DEPTH = 5;
 // Where someone a save puts in lava or acid stands instead (the nearest safe tile); anyone else stays put.
 const outOfLava = (v, c) => (UNSAFE_LIQUIDS.has(liquidOf(v.g[c.y * W + c.x])) ? clearSpot(v, c.x, c.y) : {});
-// The ground changed in v21 and v23 to v26: anyone an older save puts where a tree now grows (or in lava) moves to the
+// The ground changed in v21 and v23 to v27 (v27: plants keep clear of the highways): anyone an older save puts where a tree now grows (or in lava) moves to the
 // nearest free tile.
-const placed = (v, c, version) => (version < 26 ? clearSpot(v, c.x, c.y) : outOfLava(v, c));
+const placed = (v, c, version) => (version < 27 ? clearSpot(v, c.x, c.y) : outOfLava(v, c));
 const body = (c) => ({ x: c.x, y: c.y, t: c.t, st: { ...c.st } });
 const moves = (n) => ({ rel: n.rel, tx: n.tx, ty: n.ty });
 

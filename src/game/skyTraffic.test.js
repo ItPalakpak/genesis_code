@@ -59,7 +59,7 @@ describe('makeSkyTraffic', () => {
     expect(makeSkyTraffic(g, KEYS[0], null).vehicles).toEqual([]);
     const trails = g.map((c) => (c.n === NAMES.road ? { ...c, ...TRAIL } : c));
     expect(makeSkyTraffic(trails, KEYS[0], 4).vehicles).toEqual([]);
-    expect(makeSkyTraffic(g, KEYS[0], 2).vehicles.length).toBeGreaterThan(5);
+    expect(makeSkyTraffic(g, KEYS[0], 2).vehicles.length).toBeGreaterThan(0);
   });
 
   it('adds a second, higher tier from Type III', () => {
@@ -95,6 +95,24 @@ describe('makeSkyTraffic', () => {
     }
     const offRoad = free.filter((v) => Math.abs(Math.sin(2 * v.free.yaw)) > 0.1); // not along either axis
     expect(offRoad.length).toBeGreaterThan(0);
+  });
+
+  it('keeps the sky open: a few cars far apart at Type II, tidy streams from Type III', () => {
+    const count = (civ) => {
+      const skies = KEYS.map((key) => makeSkyTraffic(gen(0, key), key, civ));
+      return skies.reduce((n, sky) => n + sky.vehicles.length, 0) / skies.length;
+    };
+    expect(count(2)).toBeLessThan(8); // on a street of 40 x 26 tiles
+    expect(count(3)).toBeLessThan(25);
+    expect(count(3)).toBeGreaterThan(count(2));
+    for (const key of KEYS) {
+      const sky = makeSkyTraffic(gen(0, key), key, 3);
+      const lanes = sky.vehicles.filter((v) => !v.free);
+      for (const v of lanes)
+        for (const o of lanes)
+          if (o !== v && o.lane === v.lane)
+            expect(Math.abs(o.p - v.p) - (o.len + v.len) / 2).toBeGreaterThanOrEqual(6);
+    }
   });
 
   it('has parts with known colours for every flying vehicle', () => {

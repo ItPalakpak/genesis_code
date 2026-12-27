@@ -2,7 +2,7 @@
 // line; a main road four, with dashed white lines between the lanes that run the same way and a double yellow line
 // down the middle. Zebra crossings on the tiles next to each junction, a plain box junction, kerbed sidewalks 1 m
 // wide and 15 cm high on the tiles beside the road, street lamps every few tiles, traffic lights at the crossings and
-// the odd manhole. Where water runs beside a road's outer lane, that lane is a concrete bridge deck instead, on
+// the odd manhole. Where water runs beside a road's outer lane, that lane is a bridge deck, asphalt on a concrete slab, on
 // concrete piers with a steel railing.
 // Lanes come from planet-wide street coordinates (world.js roadLane), so lines run on from one street into the next.
 // Output is boxes { x, y, z, w, h, d, mat, c }: centre in map-grid units (tile (x, y) spans x…x+1 and y…y+1 in z),
@@ -30,7 +30,7 @@ const LAMP = ['glass', LAMP_GLASS];
 const PAINT_YELLOW = ['plain', '#e8b030'];
 const CONCRETE = ['stone', '#a7a49c'];
 const STEEL = ['metal', '#8a9099'];
-export const BRIDGE_DECK = { name: 'stone', colour: '#a7a49c' }; // the street builder lays it in place of asphalt
+export const BRIDGE_DECK = { name: 'stone', colour: '#a7a49c' }; // the slab the street builder lays under the asphalt
 export const SIGNALS = ['#d23a2a', '#e8b030', '#3aa04a']; // red, amber, green: top to bottom
 
 const LINE = 0.04; // a 12 cm painted line
@@ -39,11 +39,16 @@ export const KERB_W = SIDE_WIDTH * 0.25; // 25% of a 2-lane road (0.5 tiles) sid
 export const KERB_H = 0.05; // 15 cm kerb
 const LAMP_EVERY = 4; // tiles between street lamps (12 m)
 const LAMP_H = 2.5; // 7.5 m lamp post
+// Blocks of room a highway deck must leave over a tile (`headroom`, highways.js clearUnderHighways) for a kerb and
+// those who walk on it, and for a street lamp: no kerb runs across the mouth of a ramp.
+export const KERB_ROOM = 1.5;
+const LAMP_ROOM = LAMP_H + 0.3;
 const LIGHT_H = 1.1; // traffic light pole, 3.3 m
 const RAIL_H = 0.35; // 1.05 m railing
 const DECK_THICK = 0.2; // the bridge deck, 60 cm (street.js lays it at the street's ground)
 const MANHOLE = 23; // about one asphalt tile in this many has a manhole
 
+const isLow = (cell, room) => cell?.headroom < room; // a highway deck hangs too low over it
 const box = (out, [mat, c], x, y, z, w, h, d) => out.push({ x, y, z, w, h, d, mat, c });
 
 // Seconds in one full signal cycle (game/traffic.js runs the phases).
@@ -108,7 +113,7 @@ export function streetRoads(g, seed, { live = false } = {}) {
         if (isWater(x + dx, y + dy)) {
           hasWaterNeighbour = true;
           piers.add(i);
-          addPierEdge(boxes, x, y, dx, dy);
+          if (!isLow(at(x + dx, y + dy), KERB_ROOM)) addPierEdge(boxes, x, y, dx, dy);
         }
       }
       if (hasWaterNeighbour) {
@@ -131,7 +136,7 @@ export function streetRoads(g, seed, { live = false } = {}) {
       }
       return;
     }
-    if (cell.n === NAMES.water) return;
+    if (cell.n === NAMES.water || isLow(cell, KERB_ROOM)) return;
     // a sidewalk along every edge this tile shares with a road
     for (const [dx, dy] of [
       [1, 0],
@@ -152,7 +157,8 @@ export function streetRoads(g, seed, { live = false } = {}) {
       addSidewalk(boxes, x, y, dx, dy, trimStart, trimEnd);
       part('Sidewalk', x, y, 'pavement kerb');
       const along = dx ? gy : gx;
-      if (road.dir !== 'junction' && ((along % LAMP_EVERY) + LAMP_EVERY) % LAMP_EVERY === 0) {
+      const lampFits = !isLow(cell, LAMP_ROOM) && !isLow(roadCell, LAMP_ROOM);
+      if (lampFits && road.dir !== 'junction' && ((along % LAMP_EVERY) + LAMP_EVERY) % LAMP_EVERY === 0) {
         addLamp(boxes, x, y, dx, dy);
         part('Street lamp', x, y, 'light post');
       }

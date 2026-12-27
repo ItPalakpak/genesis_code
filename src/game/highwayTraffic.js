@@ -12,6 +12,7 @@ import {
   mayJoin,
   laneGap,
   landFromRamp,
+  footLeadsOn,
   takeFromGround,
   streetSpot,
 } from './traffic.js';
@@ -64,16 +65,23 @@ const fits = (tr, path, s, len, self) =>
 const fitsOn = (tr, path, s, len, self) =>
   path.canon ? fits(path.canon.tr, path.canon.path, s, len, self) : fits(tr, path, s, len, self);
 
+// Whether a driver at s on `path` gets anywhere: it doesn't end in a road that leads nowhere (`cut`, markDeadEnds), or
+// there is an exit ahead that does.
+const leadsFrom = (path, s = 0) => !path.cut || path.diverges.some((d) => d.at >= s && leadsFrom(d.ramp));
+
 // A driver on a main lane picks, now and then, a ramp further along it to leave by.
 function plan(v) {
-  const ahead = v.path.diverges.filter((d) => d.at > v.s + 4);
-  v.plan = ahead.length && v.r() < LEAVE ? ahead[Math.floor(v.r() * ahead.length)] : null;
+  const ahead = v.path.diverges.filter((d) => d.at > v.s + 4 && leadsFrom(d.ramp));
+  const leaves = v.r() < LEAVE || v.path.cut; // where the highway is cut off ahead, everyone takes an exit
+  v.plan = ahead.length && leaves ? ahead[Math.floor(v.r() * ahead.length)] : null;
 }
 
 function put(v, path, s) {
   Object.assign(v, { path, s, off: false });
   v.plan = null;
-  v.branch = path.next.length ? path.next[Math.floor(v.r() * path.next.length)] : null; // where a split takes them
+  const open = path.next.filter((p) => leadsFrom(p));
+  const ways = open.length ? open : path.next;
+  v.branch = ways.length ? ways[Math.floor(v.r() * ways.length)] : null; // where a split takes them
   if (path.kind === 'main') plan(v);
 }
 
@@ -546,7 +554,9 @@ function comeBack(tr, v, step) {
   // (up-ramps only take vehicles that drive onto them from the road below, above: nobody appears at their foot)
   // lanes fed from the next street, or by a city lane's diverge (they start mid-street), don't refill
   // nor do lanes that start at an interchange, over the street: only ramps feed those
-  const open = tr.hw.lanes.filter((l) => !l.fromLink && !tr.fed?.has(l) && (!tr.linked || startsAtEdge(l)));
+  const open = tr.hw.lanes.filter(
+    (l) => !l.fromLink && leadsFrom(l) && !tr.fed?.has(l) && (!tr.linked || startsAtEdge(l)),
+  );
   if (!open.length) return;
   const lane = open[Math.floor(v.r() * open.length)];
   const s = -v.len / 2;
@@ -755,6 +765,48 @@ export function linkHighways(sims) {
   return { sims, at, ramps };
 }
 
+// A highway that is cut off ends in ramps down to the road below. Where that road leads nowhere either (the sea or a
+// mountain took it), nobody drives that way: marks every path that ends so as `cut` (drivers on a cut main lane leave
+// by an exit before its end, see plan), and takes anyone with no exit ahead off, before they are seen.
+function markDeadEnds(net, ground) {
+  const paths = net.sims.flatMap((sim) =>
+    [...sim.tr.hw.lanes, ...(sim.tr.hw.links ?? []), ...sim.tr.hw.ramps].map((path) => ({ sim, path })),
+  );
+  const acrossSeam = (sim, path) => {
+    const out = path.kind === 'main' && exitOf(path);
+    const next = out && net.at.get(sim.dx + out[0] + ',' + (sim.dy + out[1]));
+    const into = next && laneAcross(next.tr, path, out, ends(path)[1]);
+    return into ? [{ path: into.lane, s: into.s }] : [];
+  };
+  // where each path's end leads: [{ path, s }], or null for off the map or onto a road that goes on
+  const waysOn = paths.map(({ sim, path }) => {
+    path.cut = false;
+    const foot = path.ground && footOf(sim.tr, ground, path);
+    if (path.ground) return { path, on: foot && !footLeadsOn(ground, foot.foot, 'car') ? [] : null };
+    const on = [
+      ...(path.canon ? [{ path: path.canon.path, s: 0 }] : path.next.map((p) => ({ path: p, s: 0 }))),
+      ...(path.merge ? [{ path: path.merge.lane, s: path.merge.at }] : []),
+      ...(path.onto ? [{ path: path.onto.lane, s: path.onto.at }] : []),
+      ...acrossSeam(sim, path),
+    ];
+    return { path, on: on.length ? on : null };
+  });
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const { path, on } of waysOn) {
+      if (path.cut || !on || on.some((way) => leadsFrom(way.path, way.s))) continue;
+      path.cut = true;
+      changed = true;
+    }
+  }
+  for (const { tr } of net.sims)
+    for (const v of tr.vehicles) {
+      if (v.off) continue;
+      put(v, v.path, v.s); // picks its way again, now that some are cut off
+      if (v.path.cut && !v.plan) v.off = true;
+    }
+}
+
 // Moves v from one street's simulation to another's, onto `path` at s.
 function hand(from, to, v, path, s) {
   from.tr.vehicles.splice(from.tr.vehicles.indexOf(v), 1);
@@ -768,6 +820,10 @@ function hand(from, to, v, path, s) {
 // street runs: on into that street's lane or ramp when there is room, off the map at the edge.
 export function stepHighways(net, dt, ground = null) {
   const network = net.sims.map((sim) => sim.tr);
+  if (ground?.lanes?.length && net.deadFor !== ground) {
+    net.deadFor = ground;
+    markDeadEnds(net, ground);
+  }
   for (const sim of net.sims) stepHighway(sim.tr, dt, ground, network);
   if (ground?.lanes?.length) ground.extras = network.flatMap((tr) => lowBodies(tr, ground));
   for (const sim of net.sims)

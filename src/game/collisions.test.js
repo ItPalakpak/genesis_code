@@ -3,7 +3,7 @@ import { gen, W, H, NAMES, roadStart } from './world.js';
 import { streetThrough } from './testStreets.js';
 import { streetLook, dressStreet, seaField } from './streetLook.js';
 import { makeTraffic, stepTraffic, streetSpot, regionOf, rampFoot, VEHICLES } from './traffic.js';
-import { streetHighways, interchangeLand } from './highways.js';
+import { streetHighways, interchangeLand, SPEED } from './highways.js';
 import {
   makeHighwayTraffic,
   stepHighway,
@@ -18,10 +18,10 @@ import { state } from './state.js';
 // No vehicle ever drives through another: on the roads (junctions included, where crossing traffic, turns and
 // changing lights meet), on the highway decks and ramps, and where ramps meet the roads below.
 
-// The interchange street on p181 (see highways.test.js) and the streets round it.
+// The interchange street on p66 (see highways.test.js) and the streets round it.
 const crossingStreet = (base, k) =>
   `${base}/${Math.floor((roadStart(k * 16, 'x') + 2) / W)},${Math.floor((roadStart(0, 'y') + 2) / H)}`;
-const AT_CROSSING = crossingStreet('p181/planet', 2);
+const AT_CROSSING = crossingStreet('p66/planet', 2);
 const landOf = (key) => interchangeLand(gen(0, key), key, streetLook(key));
 const near = (key, rings, map = landOf) => {
   const [base, at] = [key.slice(0, key.lastIndexOf('/')), key.slice(key.lastIndexOf('/') + 1)];
@@ -234,7 +234,7 @@ describe('ramps over a street and the streets round it', () => {
         if (was === null && !v.off) {
           if (v.path.kind === 'ramp') {
             expect(v.path.fromGround).toBeTruthy(); // the only way on in sight: up from the road
-            expect(v.s).toBeLessThanOrEqual(0);
+            expect(v.s).toBeLessThanOrEqual(SPEED.ramp * 0.1); // taken up at its foot, and one step on
             up++;
           } else expect(seen(spot(v))).toBe(false);
         }

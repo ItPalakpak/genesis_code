@@ -2,8 +2,10 @@ import { describe, it, expect } from 'vitest';
 import { gen, NAMES, W, H, roadStart, streetFrame } from './world.js';
 import { planetCityClusters } from './planetTypes.js';
 import { TRAIL, streetLook, dressStreet, seaField } from './streetLook.js';
-import { streetPlants, WALK_THROUGH } from './space.js';
-import { parkFeatures } from './structures.js';
+import { streetPlants, WALK_THROUGH, giantVoxels, plantVoxels } from './space.js';
+import { parkFeatures, streetStructures } from './structures.js';
+import { grownPlants, plantPlacer } from './solids.js';
+import { ORIGINAL, buildView, neighbourStreets, realmKey } from './realms.js';
 import { makeTraffic, stepTraffic, rampFoot, landFromRamp } from './traffic.js';
 import {
   streetHighways,
@@ -17,6 +19,7 @@ import {
   HIGHWAY_FROM,
   crossingKey,
   planetInterchanges,
+  planetCoastalNetwork,
 } from './highways.js';
 import { LANE, MAIN_HALF, RAMP_W, LAYOUT } from './interchange.js';
 import {
@@ -31,12 +34,12 @@ import { VEHICLES } from './traffic.js';
 
 // Interchanges are rare: highways run over every sixteenth road (3 north-south ones round the planet, 1 east-west
 // one on its equator, row 13), and a crossing only becomes an interchange on the edge of a city. Planets found by
-// search (civ 1), each crossing inland so no coastal highway end reaches it: on p181 north-south highway 2 meets the
+// search (civ 1), each crossing inland so no coastal highway end reaches it: on p66 north-south highway 2 meets the
 // east-west one on a city's edge (an interchange); on p89 highway 2 meets it inside a city, on p0 highway 0 out in
 // the wild (neither is an interchange).
 const crossingStreet = (base, k) =>
   `${base}/${Math.floor((roadStart(k * 16, 'x') + 2) / W)},${Math.floor((roadStart(0, 'y') + 2) / H)}`;
-const BASE = 'p181/planet';
+const BASE = 'p66/planet';
 const AT_CROSSING = crossingStreet(BASE, 2);
 const IN_CITY = { key: crossingStreet('p89/planet', 2), road: 32 };
 const IN_WILD = crossingStreet('p0/planet', 0);
@@ -187,7 +190,7 @@ describe('interchangeLand', () => {
 });
 
 describe('highwayBoxes', () => {
-  it('builds solid decks, barriers and gantry signs, and never stands a pier on a road', () => {
+  it('builds solid decks, barriers and gantry signs, and stands piers on a road only on its middle line', () => {
     const g = landOf(AT_CROSSING);
     const hw = streetHighways(g, AT_CROSSING, 1);
     const { boxes, signs } = highwayBoxes(hw, g, AT_CROSSING, 2);
@@ -198,12 +201,13 @@ describe('highwayBoxes', () => {
     for (const b of boxes) {
       for (const v of [b.w, b.h, b.d]) expect(v).toBeGreaterThan(0);
       expect(b.c).toMatch(/^#[0-9a-f]{6}$/i);
-      // Pylons on the ground must NEVER stand in the middle of a ground road
+      // a pier on a ground road stands on the double yellow line of the highway's own main road, never in a lane
       if (b.kind !== 'pylon' || b.y !== 0) continue;
       const tx = Math.floor(b.x),
         ty = Math.floor(b.z);
       if (tx >= 0 && ty >= 0 && tx < W && ty < g.length / W) {
-        expect(g[ty * W + tx].n).not.toBe(NAMES.road);
+        const onMiddle = hw.roads.some((rd) => Math.abs((rd.axis === 'ns' ? b.x : b.z) - rd.centre) < 0.01);
+        if (!onMiddle) expect(g[ty * W + tx].n).not.toBe(NAMES.road);
       }
     }
   });
@@ -277,6 +281,79 @@ describe('highwayBoxes', () => {
       expect(cell?.noPlant).toBeFalsy();
     }
   });
+});
+
+describe('an interchange over several real streets', () => {
+  // the starting planet as a Type I world, whose interchange at street 0,13 reaches into the streets round it
+  const PLANET = [
+    { x: 12, y: 8 },
+    { x: 25, y: 14 },
+    { x: 19, y: 9 },
+    { x: 23, y: 12 },
+  ];
+  const path = PLANET.concat({ x: 0, y: 13 });
+  const realms = { [realmKey(ORIGINAL, PLANET)]: { civ: 1 } };
+  const world = { root: ORIGINAL, multiverses: [ORIGINAL], realms, views: {}, path };
+  const streets = [
+    { dx: 0, dy: 0, view: buildView(world, ORIGINAL, path) },
+    ...neighbourStreets(world, ORIGINAL, path, 1),
+  ].map((s) => ({ ...s, hw: streetHighways(s.view.g, s.view.seed, 1) }));
+  // drawn as the game does: main decks street by street, each interchange once
+  const drawnFrom = (order) => {
+    const skip = new Set();
+    return order.flatMap(({ dx, dy, view, hw }) => {
+      const { boxes } = highwayBoxes(hw, view.g, view.seed, 0, { past: 0, skip: new Set(skip) });
+      for (const c of [...hw.crossings, ...hw.coastalNodes]) skip.add(crossingKey(view.seed, c));
+      return boxes.map((b) => ({ ...b, x: b.x + dx * W, z: b.z + dy * H }));
+    });
+  };
+
+  it('puts no wall across a carriageway, whichever street draws the ramps', () => {
+    const c = streets[0].hw.crossings[0];
+    for (const order of [streets, [...streets].reverse()]) {
+      const walls = drawnFrom(order).filter((b) => b.kind === 'parapet');
+      expect(walls.length).toBeGreaterThan(500);
+      const inLane = walls.filter((b) => {
+        const [x, y] = [Math.abs(b.x - c.x), Math.abs(b.z - c.y)];
+        const over = (level, off, along) => Math.abs(b.y - level) < 0.2 && off < 2.1 && along < REACH;
+        return over(LEVEL.ns, x, y) || over(LEVEL.ew, y, x);
+      });
+      expect(inLane).toEqual([]);
+    }
+  });
+
+  it('keeps plants, lamps and buildings out of every deck and pier', () => {
+    const solid = drawnFrom(streets).filter((b) => ['deck', 'pylon'].includes(b.kind));
+    const inside = (b, x, y, z, half) => {
+      const [cos, sin] = [Math.cos(b.yaw ?? 0), Math.sin(b.yaw ?? 0)];
+      const [u, v] = [(x - b.x) * cos + (z - b.z) * sin, (z - b.z) * cos - (x - b.x) * sin];
+      const top = b.y + b.h + (b.kind === 'deck' ? 1.2 : 0); // and the vehicles on it
+      return Math.abs(u) < b.w / 2 + half && Math.abs(v) < b.d / 2 + half && y < top && y + 2 * half > b.y;
+    };
+    for (const { dx, dy, view } of streets.slice(0, 3)) {
+      const { g, seed, look } = view;
+      const ground = g.map(() => 0);
+      const near = solid.filter(
+        (b) => b.x > dx * W - 6 && b.x < dx * W + W + 6 && b.z > dy * H - 6 && b.z < dy * H + H + 6,
+      );
+      const { plants } = grownPlants(view, look, new Set());
+      for (const p of plants) {
+        const key = `${seed}:${p.x},${p.y}`;
+        const place = plantPlacer(p, key, g, ground);
+        for (const cube of p.giant ? giantVoxels(p.kind, key) : plantVoxels(p.kind, key)) {
+          const at = place(cube);
+          if (!at) continue;
+          const [x, z] = [dx * W + p.x + 0.5 + at.x, dy * H + p.y + 0.5 + at.z];
+          if (near.some((b) => inside(b, x, at.y, z, at.s / 2 - 0.03)))
+            expect.unreachable(`${p.kind} at ${key}`);
+        }
+      }
+      for (const { cubes } of streetStructures(g, seed, 1).structures)
+        for (const q of cubes)
+          if (near.some((b) => inside(b, dx * W + q.x, q.y, dy * H + q.z, q.s / 2 - 0.03)))
+            expect.unreachable(`a building at ${q.x},${q.z} of ${seed}`);
+    }
+  }, 20000);
 });
 
 describe('highway traffic', () => {
@@ -378,10 +455,34 @@ describe('drawing interchanges over several streets', () => {
 });
 
 describe('designated urban/city area interchanges', () => {
-  it('finds crossings on three east-west highways, not only the one on the equator', () => {
+  it('finds crossings on more than one east-west highway, not only the one on the equator', () => {
     const rows = new Set();
     for (let i = 0; i < 40; i++) for (const c of planetInterchanges(`p${i}/planet`, 1)) rows.add(c.py);
-    expect(rows.size).toBe(3); // planet rows 5, 13 and 24
+    // planet rows 5 and 13; in row 24 the pole cuts the north-south highway off inside the interchange
+    expect([...rows].sort((a, b) => a - b)).toEqual([5, 13]);
+  });
+
+  it('builds an interchange only where both highways run right through it', () => {
+    // on Thuri World both highways end at the coast short of the crossing in street 0,13, and one short of 0,5
+    const thuri = '12,8/25,14/19,9/11,6';
+    expect(planetInterchanges(thuri, 1).map((c) => [c.px, c.py])).toEqual([]);
+    for (const base of [thuri, BASE, '12,8/25,14/19,9/23,12']) {
+      const { stems } = planetCoastalNetwork(base, 1, false);
+      if (base !== thuri) expect(planetInterchanges(base, 1).length).toBeGreaterThan(0);
+      for (const c of planetInterchanges(base, 1))
+        for (const [axis, road, at] of [
+          ['ns', c.nsRoad, c.cy],
+          ['ew', c.ewRoad, c.cx],
+        ]) {
+          const through = stems.some(
+            (o) =>
+              o.axis === axis &&
+              o.roadGlobal === road &&
+              [0, W * W].some((lap) => o.stemStart <= at + lap - REACH && o.stemEnd >= at + lap + REACH),
+          );
+          expect(through || stems.some((o) => o.roadGlobal === road && o.fullRing)).toBe(true);
+        }
+    }
   });
 
   it('places exactly one interchange on the edge outside each city cluster', () => {
@@ -515,7 +616,7 @@ describe('all 4 spiral supporting pillars and coastal highway curves / T-interch
 });
 
 describe('highways across streets', () => {
-  // the interchange street on p181 and two rings of neighbours, as the live traffic builds them
+  // the interchange street on p66 and two rings of neighbours, as the live traffic builds them
   const at = AT_CROSSING.slice(AT_CROSSING.lastIndexOf('/') + 1)
     .split(',')
     .map(Number);

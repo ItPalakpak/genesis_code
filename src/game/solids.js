@@ -84,6 +84,7 @@ export function setBack(g, x, y) {
 // the pavement are trimmed; `groundOf` is the height of every tile, since on a slope the next one may lie higher.
 const CLUMP = 0.6; // a small plant's width against a whole tile
 const HEADROOM = BODY.tall + 0.05;
+const TRUCK_ROOM = 1.35; // over a road: a truck (1.17) and a little air
 export function plantPlacer(plant, key, g, groundOf) {
   const { small, dx, dz, s, clearTo } = plantStand(plant, key, g, groundOf);
   return (c) => {
@@ -114,7 +115,8 @@ export function plantStand(plant, key, g, groundOf) {
       const onPavement = x * back[0] < 0 && Math.abs(x) > 0.5 - PAVEMENT;
       return onPavement || (z * back[1] < 0 && Math.abs(z) > 0.5 - PAVEMENT) ? HEADROOM : -Infinity;
     }
-    return climbTop(groundOf, tx, ty) - own + HEADROOM;
+    const room = g[ty * W + tx].n === NAMES.road ? TRUCK_ROOM : HEADROOM;
+    return climbTop(groundOf, tx, ty) - own + room;
   };
   return { small, dx, dz, s, clearTo };
 }

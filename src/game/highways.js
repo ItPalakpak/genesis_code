@@ -29,7 +29,7 @@ import {
   roadWidth,
   gen,
 } from './world.js';
-import { roadKind } from './roads.js';
+import { roadKind, KERB_ROOM } from './roads.js';
 import {
   stackRamps,
   pen,
@@ -60,6 +60,7 @@ export const EVERY = { ns: 16, ew: 8 }; // also read by game/airports.js, which 
 const TAPER = 3; // tiles over which the deck widens from four lanes to six
 const PYLON = 0.16;
 const PYLON_EVERY = 3;
+const MEDIAN_PIER = 0.14; // tiles across: slim enough for a truck in the lane on either side
 const DRAWN_PAST = 20; // main decks are drawn this far past the street's edges, over its neighbours
 const NOISE = { from: REACH + 2, to: REACH + 18, h: 0.6 }; // noise barriers along the approaches
 const GANTRY_AT = REACH + 4; // the exit's sign gantry stands this far before the crossing
@@ -105,6 +106,35 @@ const highwaysBetween = (axis, from, to) => {
 const HALF = MAIN_WIDTH / 2; // from a highway's road start to its centre line
 
 const interchangeCache = new Map();
+
+// Whether a highway's road (its planet-wide start `road`) lies on dry land at k along it, a tile to spare all round.
+function roadIsDry(isSeaAt, ns, road, k) {
+  for (let off = 0; off < MAIN_WIDTH; off++) {
+    const [gx, gy] = ns ? [road + 1 + off, k] : [k, road + 1 + off];
+    for (const [dx, dy] of [
+      [0, 0],
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ])
+      if (isSeaAt(gx + dx, gy + dy)) return false;
+  }
+  return true;
+}
+
+// Whether planet-wide tile (gx, gy) is no ground for a highway: sea, past a pole, or a mountain (the ground rises
+// there, mountains.js). `planetG`: the planet's map, already flooded on an ocean world.
+function noGroundFor(planetG, base) {
+  const wrap = W * W;
+  const sea = seaField(planetG, wrap);
+  return (gx, gy) => {
+    if (gy < 0 || gy >= H * H) return true;
+    const wx = mod(gx, wrap);
+    const mountain = planetG[Math.floor(gy / H) * W + Math.floor(wx / W)]?.n === NAMES.mtn;
+    return mountain || Boolean(isPlanetSeaWater(sea, wx, gy, { base, wrap }));
+  };
+}
 
 // Crossings that form an interchange on the planet: exactly one per designated urban/city area,
 // placed outside the city cluster on its edge.
@@ -153,20 +183,33 @@ export function planetInterchanges(base, civ = 1) {
     return count;
   };
 
+  // both highways must run right through, with room past the interchange to come down to the ground where they end:
+  // ramps to a highway that is cut off before the crossing would join nothing
+  const isOcean = planetType(base.replace(/@[^/:]+/g, '')) === 'ocean';
+  const noGround = noGroundFor(isOcean ? tintPlanet(planetG, 'ocean') : planetG, base);
+  const runsThrough = (c) => {
+    for (let d = -THROUGH; d <= THROUGH; d++) {
+      if (!roadIsDry(noGround, true, c.nsRoad, Math.floor(c.cy) + d)) return false;
+      if (!roadIsDry(noGround, false, c.ewRoad, Math.floor(c.cx) + d)) return false;
+    }
+    return true;
+  };
+
   const result = [];
   for (const cluster of clusters) {
     // Crossings strictly outside the designated urban/city area, on its edge and on solid land:
     let candidates = [];
-    for (let dist = 1; dist <= 3; dist++) {
+    for (let dist = 1; dist <= 5; dist++) {
       candidates = crossings.filter((c) => {
         if (allCitySet.has(c.py * W + c.px)) return false; // outside urban area
         const tile = planetG[c.py * W + c.px];
         if (tile && (tile.n === NAMES.ocean || tile.n === NAMES.sand)) return false; // solid land only
-        return cluster.tiles.some((t) => {
+        const nearby = cluster.tiles.some((t) => {
           const dx = Math.min(Math.abs(t.x - c.px), W - Math.abs(t.x - c.px));
           const dy = Math.abs(t.y - c.py);
           return Math.max(dx, dy) <= dist;
         });
+        return nearby && runsThrough(c);
       });
       if (candidates.length) break;
     }
@@ -267,6 +310,7 @@ const wrapShiftX = (gx, frame) => {
 
 const localXOf = (gx, frame) => gx + wrapShiftX(gx, frame) - frame.gx0;
 
+const THROUGH = REACH + Math.ceil(rampRun(LEVEL.ew)) + 4; // tiles of dry land either side of an interchange
 const COASTAL_REACH = 15;
 // Coastal interchanges this far from a street still reach it when a curved boulevard ramp extends across a street seam.
 const NODE_REACH = 56;
@@ -309,8 +353,7 @@ export function planetCoastalNetwork(base, civ, isOcean) {
   const planetG = isOcean ? tintPlanet(rawPlanet, 'ocean') : rawPlanet;
   const wrap = W * W;
   const maxGy = H * H;
-  const sea = seaField(planetG, wrap);
-  const seaFrame = { base, wrap };
+  const noGround = noGroundFor(planetG, base);
   const seaGrid = new Uint8Array(wrap * maxGy);
 
   const isMountainAt = (gx, gy) =>
@@ -322,7 +365,7 @@ export function planetCoastalNetwork(base, civ, isOcean) {
     let v = seaGrid[idx];
     if (v === 0) {
       // mountains count as sea: the ground rises there (mountains.js), so highways end at their foot or go round it
-      v = isMountainAt(wx, gy) || isPlanetSeaWater(sea, wx, gy, seaFrame) ? 2 : 1;
+      v = noGround(wx, gy) ? 2 : 1;
       seaGrid[idx] = v;
     }
     return v === 2;
@@ -350,21 +393,7 @@ export function planetCoastalNetwork(base, civ, isOcean) {
 
   // 1. Scan all 20 NS highway lines (gy = 0 .. H*H - 1)
   for (const roadX of highwaysBetween('ns', 0, wrap - 1)) {
-    const isDryK = (gy) => {
-      for (let off = 0; off < MAIN_WIDTH; off++) {
-        const gx = roadX + 1 + off;
-        if (
-          isSeaAt(gx, gy) ||
-          isSeaAt(gx + 1, gy) ||
-          isSeaAt(gx - 1, gy) ||
-          isSeaAt(gx, gy + 1) ||
-          isSeaAt(gx, gy - 1)
-        ) {
-          return false;
-        }
-      }
-      return true;
-    };
+    const isDryK = (gy) => roadIsDry(isSeaAt, true, roadX, gy);
     let cur = 0;
     for (let gy = 0; gy <= maxGy; gy++) {
       if (gy < maxGy && isDryK(gy)) continue;
@@ -389,21 +418,7 @@ export function planetCoastalNetwork(base, civ, isOcean) {
 
   // 2. Scan all 14 EW highway lines (gx = 0 .. W*W - 1, circularly wrapped)
   for (const roadY of highwaysBetween('ew', 0, maxGy - MAIN_WIDTH)) {
-    const isDryK = (gx) => {
-      for (let off = 0; off < MAIN_WIDTH; off++) {
-        const gy = roadY + 1 + off;
-        if (
-          isSeaAt(gx, gy) ||
-          isSeaAt(gx + 1, gy) ||
-          isSeaAt(gx - 1, gy) ||
-          isSeaAt(gx, gy + 1) ||
-          isSeaAt(gx, gy - 1)
-        ) {
-          return false;
-        }
-      }
-      return true;
-    };
+    const isDryK = (gx) => roadIsDry(isSeaAt, false, roadY, gx);
     let firstSea = -1;
     for (let gx = 0; gx < wrap; gx++) {
       if (!isDryK(gx)) {
@@ -475,8 +490,8 @@ export function planetCoastalNetwork(base, civ, isOcean) {
         if (dist > 0) inlandLimit = Math.min(inlandLimit, dist - REACH - 2);
       } else if (!ns && c.ewRoad === stem.roadGlobal) {
         let cAlong = c.cx;
-        while (cAlong < stem.gStart - wrap / 2) cAlong += wrap;
-        while (cAlong > stem.gEnd + wrap / 2) cAlong -= wrap;
+        while (cAlong < stem.gStart) cAlong += wrap;
+        while (cAlong >= stem.gStart + wrap) cAlong -= wrap;
         const dist = isEnd ? coastEdge - cAlong : cAlong - coastEdge;
         if (dist > 0) inlandLimit = Math.min(inlandLimit, dist - REACH - 2);
       }
@@ -1783,6 +1798,46 @@ export function interchangeLand(g, seed, look, civ = 1) {
   });
 }
 
+// The same map with the land under and beside every deck, ramp and pier kept clear of what would reach into it, from
+// the boxes that are drawn: `headroom` on a tile is how high (blocks) the lowest deck over it, or over a tile
+// beside it, hangs. Trees need TREE_ROOM, park lamps and fountains FEATURE_ROOM; where a ramp comes down to the
+// ground, or a pier stands, nothing grows at all. Kerbs and street lamps keep clear by `headroom` too (roads.js).
+const TREE_ROOM = 6; // the tallest ordinary tree (5.3), and a little air
+const FEATURE_ROOM = 3.6;
+const CANOPY = 0.9; // tiles an ordinary tree reaches out past its own tile
+export function clearUnderHighways(g, seed, civ) {
+  const hw = streetHighways(g, seed, civ);
+  if (!hw.roads.length && !hw.coastalRoads.length && !hw.ramps.length && !hw.coastalCurves.length) return g;
+  const rows = g.length / W;
+  const room = new Float32Array(g.length).fill(Infinity); // under a deck, right over the tile
+  const near = new Float32Array(g.length).fill(Infinity); // ...or within a canopy's reach of it
+  for (const b of highwayBoxes(hw, g, seed, 0, { detail: false }).boxes) {
+    if (!['deck', 'asphalt', 'pylon', 'wall'].includes(b.kind)) continue;
+    const [cos, sin] = [Math.cos(b.yaw ?? 0), Math.sin(b.yaw ?? 0)];
+    const low = Math.max(0, b.y - (Math.abs(Math.sin(b.pitch ?? 0)) * b.w) / 2);
+    const [rx, ry] = [
+      (Math.abs(cos) * b.w + Math.abs(sin) * b.d) / 2,
+      (Math.abs(sin) * b.w + Math.abs(cos) * b.d) / 2,
+    ];
+    const lower = (list, pad) => {
+      for (let y = Math.max(0, Math.floor(b.z - ry - pad)); y < Math.min(rows, b.z + ry + pad); y++)
+        for (let x = Math.max(0, Math.floor(b.x - rx - pad)); x < Math.min(W, b.x + rx + pad); x++)
+          list[y * W + x] = Math.min(list[y * W + x], low);
+    };
+    lower(room, 0);
+    lower(near, CANOPY);
+  }
+  return g.map((cell, i) => {
+    if (near[i] === Infinity || cell.n === NAMES.bld) return cell;
+    const out = room[i] === Infinity ? { ...cell } : { ...cell, headroom: room[i] };
+    if (cell.n !== NAMES.grass) return out;
+    if (near[i] < TREE_ROOM) out.noTree = true;
+    if (near[i] < FEATURE_ROOM) out.noFeature = true;
+    if (room[i] < KERB_ROOM) Object.assign(out, { noPlant: true, crop: undefined });
+    return out;
+  });
+}
+
 // A point along a polyline path at distance s, with its heading (map angle) and slope.
 export function pathPoint(path, s) {
   const { pts, cum } = path;
@@ -1995,6 +2050,7 @@ export function streetHighways(g, seed, civ) {
     coastalRoads: [],
     coastalCurves: [],
     coastalNodes: [],
+    around: [],
   };
   if (civ === null || civ === undefined || civ < HIGHWAY_FROM || isTrail(g) || isWaterStreet(g)) return none;
   const rows = g.length / W;
@@ -2446,7 +2502,34 @@ export function streetHighways(g, seed, civ) {
       ramps.push(trunk, branch, rightTurn, down, leftTurn);
     }
   for (const lane of lanes) lane.diverges.sort((a, b) => a.at - b.at);
-  return { lanes, ramps, links, crossings, roads, coastalRoads, coastalCurves, coastalNodes };
+  const around = net ? decksAround(net, frame, rows, roads) : roads;
+  return { lanes, ramps, links, crossings, roads, coastalRoads, coastalCurves, coastalNodes, around };
+}
+
+// Every main deck within DECKS_NEAR tiles of a street, at its full length: an interchange's ramps are drawn by one
+// street but lie over several, so they must know the decks next door too (highwayBoxes).
+const DECKS_NEAR = 60;
+function decksAround(net, frame, rows, roads) {
+  const out = [];
+  const add = (axis, centreGlobal, from, to, level, coastal) => {
+    const ns = axis === 'ns';
+    const centre = ns ? localXOf(centreGlobal, frame) : centreGlobal - frame.gy0;
+    const middle = Number.isFinite(from) ? (from + to) / 2 : frame.gx0;
+    const shift = ns ? -frame.gy0 : wrapShiftX(middle, frame) - frame.gx0;
+    const [rawMin, rawMax] = [from + shift, to + shift];
+    const [across, along] = ns ? [W, rows] : [rows, W];
+    if (centre < -DECKS_NEAR || centre > across + DECKS_NEAR) return;
+    if (rawMax < -DECKS_NEAR || rawMin > along + DECKS_NEAR) return;
+    const own = coastal ? null : roads.find((rd) => rd.axis === axis && Math.abs(rd.centre - centre) < 0.01);
+    out.push({ axis, coastal, centre, rawMin, rawMax, level, road: centre - HALF, spans: own?.spans ?? [] });
+  };
+  for (const s of net.stems) {
+    if (s.grounded) continue;
+    const [from, to] = s.fullRing ? [-Infinity, Infinity] : [s.stemStart, s.stemEnd];
+    add(s.axis, s.centreGlobal, from, to, LEVEL[s.axis], false);
+  }
+  for (const pw of net.parkways) add(pw.cAxis, pw.centreGlobal, pw.gMin, pw.gMax, pw.level, true);
+  return out;
 }
 
 export const HIGHWAY_COLOURS = {
@@ -2521,6 +2604,9 @@ export function highwayBoxes(
     return tx < 0 || ty < 0 || tx >= W || ty >= rows ? null : g[ty * W + tx];
   };
 
+  // a road or a building: no pier stands there
+  const isBuilt = (x, y) => [NAMES.road, NAMES.bld].includes(cellAt(x, y)?.n);
+
   const planetG = frame.base ? gen(1, frame.base) : null;
   const coastalNet = getCoastalNetForGrid(g, frame, rows, HIGHWAY_FROM);
   const lowTouchdownPts = hw.ramps.flatMap((r) => r.pts.filter((p) => p.h < 2.4));
@@ -2589,19 +2675,19 @@ export function highwayBoxes(
     return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
   };
 
-  const ramps = hw.ramps.filter(
-    (ramp) =>
-      (!ramp.crossing || !skip.has(crossingKey(seed, ramp.crossing))) &&
-      (!ramp.coastalNode || !skip.has(crossingKey(seed, ramp.coastalNode))),
-  );
+  const drawnHere = (ramp) =>
+    (!ramp.crossing || !skip.has(crossingKey(seed, ramp.crossing))) &&
+    (!ramp.coastalNode || !skip.has(crossingKey(seed, ramp.coastalNode)));
+  const ramps = hw.ramps.filter(drawnHere);
   const coastalCurves = (hw.coastalCurves ?? []).filter(
     (sc) => !sc.coastalNode || !skip.has(crossingKey(seed, sc.coastalNode)),
   );
 
-  // Precompute ramp segment geometry and smooth vertex normals for gap-free curved decks and parapets.
+  // Precompute ramp segment geometry and smooth vertex normals for gap-free curved decks and parapets: of every ramp
+  // near the street, also those another street draws, so this one's decks still open where they leave and join.
   const rampSegsByRamp = new Map();
   const allRampSegs = [];
-  for (const ramp of ramps) {
+  for (const ramp of hw.ramps) {
     if (ramp.part === 'trunk' || ramp.inCoastalCurve) continue;
     const { pts } = ramp;
     if (pts.length < 2) continue;
@@ -2663,47 +2749,48 @@ export function highwayBoxes(
   }
 
   // Unified main decks across straight highways and perpendicular coastal parkways.
-  const mainDecks = [...hw.roads, ...(hw.coastalRoads ?? [])]
-    .map((rd) => {
-      const isCoastal = rd.road < 0;
-      const ns = rd.axis === 'ns';
-      const level = rd.level ?? LEVEL[rd.axis];
-      const top = ground + level;
-      const len = ns ? rows : W;
-      const kStart =
-        rd.rawMin !== undefined
-          ? Math.max(-past, rd.rawMin)
-          : rd.terminatesStart && rd.kMin !== undefined
-            ? rd.kMin
-            : -past;
-      const kEnd =
-        rd.rawMax !== undefined
-          ? Math.min(len + past, rd.rawMax)
-          : rd.terminatesEnd && rd.kMax !== undefined
-            ? rd.kMax
-            : len + past;
-      const crossAt = isCoastal
-        ? []
-        : hw.crossings
-            .map((c) => (ns ? c.y : c.x))
-            .filter((_, idx) => (ns ? hw.crossings[idx].nsRoad : hw.crossings[idx].ewRoad) === rd.road);
-      const distTo = (a) => Math.min(Infinity, ...crossAt.map((c) => Math.abs(a - c)));
-      const spans = rd.spans ?? [];
-      const halfAtAlong = (a) =>
-        isCoastal ? MAIN_HALF.plain : Math.max(halfAt(distTo(a)), cityHalfAt(spans, a));
-      const sideHalfAt = (a, side) => {
-        if (isCoastal) return MAIN_HALF.plain;
-        if (!detail || !crossAt.length) return halfAtAlong(a);
-        const alongSign = ns ? -side : side;
-        let h = cityHalfAt(spans, a);
-        for (const cPos of crossAt) {
-          h = Math.max(h, directionalHalfForU((a - cPos) * alongSign));
-        }
-        return h;
-      };
-      return { ...rd, isCoastal, ns, level, top, len, kStart, kEnd, distTo, halfAtAlong, sideHalfAt };
-    })
-    .filter((d) => d.kEnd - d.kStart >= 0.04);
+  const deckOf = (past) => (rd) => {
+    const isCoastal = rd.coastal;
+    const ns = rd.axis === 'ns';
+    const level = rd.level ?? LEVEL[rd.axis];
+    const top = ground + level;
+    const len = ns ? rows : W;
+    const kStart =
+      rd.rawMin !== undefined
+        ? Math.max(-past, rd.rawMin)
+        : rd.terminatesStart && rd.kMin !== undefined
+          ? rd.kMin
+          : -past;
+    const kEnd =
+      rd.rawMax !== undefined
+        ? Math.min(len + past, rd.rawMax)
+        : rd.terminatesEnd && rd.kMax !== undefined
+          ? rd.kMax
+          : len + past;
+    const crossAt = isCoastal
+      ? []
+      : hw.crossings
+          .filter((c) => Math.abs((ns ? c.nsRoad : c.ewRoad) - rd.road) < 0.01)
+          .map((c) => (ns ? c.y : c.x));
+    const distTo = (a) => Math.min(Infinity, ...crossAt.map((c) => Math.abs(a - c)));
+    const spans = rd.spans ?? [];
+    const halfAtAlong = (a) =>
+      isCoastal ? MAIN_HALF.plain : Math.max(halfAt(distTo(a)), cityHalfAt(spans, a));
+    const sideHalfAt = (a, side) => {
+      if (isCoastal) return MAIN_HALF.plain;
+      const alongSign = ns ? -side : side;
+      let h = cityHalfAt(spans, a);
+      for (const cPos of crossAt) {
+        h = Math.max(h, directionalHalfForU((a - cPos) * alongSign));
+      }
+      return h;
+    };
+    return { ...rd, isCoastal, ns, level, top, len, kStart, kEnd, distTo, halfAtAlong, sideHalfAt };
+  };
+  const roadDecks = [...hw.roads, ...(hw.coastalRoads ?? []).map((rd) => ({ ...rd, coastal: true }))];
+  const longEnough = (d) => d.kEnd - d.kStart >= 0.04;
+  const mainDecks = roadDecks.map(deckOf(past)).filter(longEnough); // drawn here
+  const allDecks = (hw.around ?? roadDecks).map(deckOf(DECKS_NEAR)).filter(longEnough); // the neighbours' too
 
   for (const deck of mainDecks) {
     const { road, centre, isCoastal, ns, level, top, kStart, kEnd, distTo, halfAtAlong, sideHalfAt } = deck;
@@ -2765,6 +2852,15 @@ export function highwayBoxes(
           const pLen = p1 - p0;
           const pHalf = sideHalfAt(pMid, side);
           const outer = centre + side * (pHalf + 0.03);
+          // a strip along the edge, `off` in from it, turned to follow the deck where it widens
+          const spread = (sideHalfAt(p1, side) - sideHalfAt(p0, side)) * side;
+          const edge = (off, y, h, wide, kind) => {
+            if (Math.abs(spread) < 1e-4)
+              return along(pMid, centre + side * (pHalf - off), y, pLen, h, wide, kind);
+            const [x, z] = ns ? [centre + side * (pHalf - off), pMid] : [pMid, centre + side * (pHalf - off)];
+            const yaw = ns ? Math.atan2(pLen, spread) : Math.atan2(spread, pLen);
+            push({ x, z, y, w: Math.hypot(pLen, spread) + 0.01, h, d: wide, kind, yaw, pitch: 0 });
+          };
           const px = ns ? outer : pMid;
           const pz = ns ? pMid : outer;
           const gap = allRampSegs.some(
@@ -2774,15 +2870,13 @@ export function highwayBoxes(
               distToSeg2D(px, pz, seg.a.x, seg.a.y, seg.b.x, seg.b.y) < RAMP_W / 2 + 0.18,
           );
           if (!gap) {
-            along(pMid, outer, top, pLen, DECK.parapet, 0.06, 'parapet');
-            if (detail) {
-              along(pMid, centre + side * (pHalf - 0.12), top, pLen, 0.005, 0.04, 'line');
-            }
+            edge(-0.03, top, DECK.parapet, 0.06, 'parapet');
+            if (detail) edge(0.12, top, 0.005, 0.04, 'line');
             const dist = distTo(pMid);
             if (detail && !isCoastal && dist >= NOISE.from && dist <= NOISE.to) {
-              along(pMid, outer, top + DECK.parapet, pLen, NOISE.h, 0.04, 'noise');
+              edge(-0.03, top + DECK.parapet, NOISE.h, 0.04, 'noise');
             }
-          } else if (detail && pIdx % 2 === 0 && pLen >= 0.16) {
+          } else if (detail && pIdx % 2 === 0 && pLen >= 0.16 && pHalf <= MAIN_HALF.plain + 0.45) {
             // Dotted white highway continuity guide dashes across ramp exit/entrance throats
             along(pMid, centre + side * (MAIN_HALF.plain - 0.06), top, pLen * 0.58, 0.005, 0.04, 'line');
           }
@@ -2813,13 +2907,20 @@ export function highwayBoxes(
           Math.abs(v - d.centre) <= (d.ns === ns ? reach : MAIN_HALF.zone + 0.5)
         );
       };
-      if (mainDecks.some(passesOver)) continue;
+      if (allDecks.some(passesOver)) continue;
 
       const hNegMid = sideHalfAt(mid, -1);
       const hPosMid = sideHalfAt(mid, 1);
       const maxSideHalf = Math.max(hNegMid, hPosMid, halfAtAlong(mid));
       const midX = ns ? centre : mid;
       const midY = ns ? mid : centre;
+      if (!isCoastal) {
+        // over its own main road: a slim hammerhead on the double yellow line, where no lane or building is in its way
+        if (isNearWater(midX, midY, 0.5)) continue;
+        along(mid, centre, 0, 0.4, top - DECK.slab, MEDIAN_PIER, 'pylon');
+        along(mid, centre, top - DECK.slab - 0.25, 0.35, 0.25, hNegMid + hPosMid, 'pylon');
+        continue;
+      }
       const roadBelow = isNearRoad(midX, midY, 1.2);
 
       if (roadBelow) {
@@ -2831,8 +2932,8 @@ export function highwayBoxes(
         if (
           isNearRoad(leftX, leftY, 0.35) ||
           isNearRoad(rightX, rightY, 0.35) ||
-          cellAt(leftX, leftY)?.n === NAMES.road ||
-          cellAt(rightX, rightY)?.n === NAMES.road ||
+          isBuilt(leftX, leftY) ||
+          isBuilt(rightX, rightY) ||
           isNearWater(leftX, leftY, 0.4) ||
           isNearWater(rightX, rightY, 0.4)
         ) {
@@ -2842,12 +2943,7 @@ export function highwayBoxes(
         along(mid, centre + colSpan, 0, PYLON, top - DECK.slab, PYLON, 'pylon');
         along(mid, centre, top - DECK.slab - 0.25, 0.35, 0.25, 2 * colSpan + PYLON, 'pylon');
       } else {
-        if (
-          isNearRoad(midX, midY, 0.75) ||
-          cellAt(midX, midY)?.n === NAMES.road ||
-          isNearWater(midX, midY, 0.5)
-        )
-          continue;
+        if (isNearRoad(midX, midY, 0.75) || isBuilt(midX, midY) || isNearWater(midX, midY, 0.5)) continue;
         along(mid, centre, 0, PYLON, top - DECK.slab, PYLON, 'pylon');
         along(mid, centre, top - DECK.slab - 0.25, 0.35, 0.25, hNegMid + hPosMid, 'pylon');
       }
@@ -3026,8 +3122,8 @@ export function highwayBoxes(
           if (
             !isNearRoad(lx, ly, 0.35) &&
             !isNearRoad(rx, ry, 0.35) &&
-            cellAt(lx, ly)?.n !== NAMES.road &&
-            cellAt(rx, ry)?.n !== NAMES.road &&
+            !isBuilt(lx, ly) &&
+            !isBuilt(rx, ry) &&
             !isNearWater(lx, ly, 0.4) &&
             !isNearWater(rx, ry, 0.4)
           ) {
@@ -3045,11 +3141,7 @@ export function highwayBoxes(
               pitch: 0,
             });
           }
-        } else if (
-          !isNearRoad(mx, my, 0.75) &&
-          cellAt(mx, my)?.n !== NAMES.road &&
-          !isNearWater(mx, my, 0.5)
-        ) {
+        } else if (!isNearRoad(mx, my, 0.75) && !isBuilt(mx, my) && !isNearWater(mx, my, 0.5)) {
           push({ x: mx, z: my, y: 0, w: PYLON, h: top - DECK.slab, d: PYLON, kind: 'pylon' });
           push({
             x: mx,
@@ -3067,8 +3159,17 @@ export function highwayBoxes(
     }
   }
 
+  // Whether (x, y) at height h is on a main deck's carriageway.
+  const onMainDeck = (x, y, h) =>
+    allDecks.some((d) => {
+      if (Math.abs(h - d.level) >= 0.26) return false;
+      const [u, v] = d.ns ? [y, x] : [x, y];
+      if (u < d.kStart + 0.08 || u > d.kEnd - 0.08) return false;
+      return Math.abs(v - d.centre) <= d.sideHalfAt(u, Math.sign(v - d.centre) || 1) + 0.05;
+    });
+
   // Push sub-stepped vertex-aligned parapet ribbons (and white ramp edge markings) along side s (+1 or -1) of a ramp.
-  const pushEdgeParapet = (seg, s, nearMain = null) => {
+  const pushEdgeParapet = (seg, s) => {
     const { a, b, nA, nB } = seg;
     const ax0 = a.x + nA[0] * s * (RAMP_W / 2),
       ay0 = a.y + nA[1] * s * (RAMP_W / 2);
@@ -3088,16 +3189,8 @@ export function highwayBoxes(
         ey = (sy0 + sy1) / 2;
       const eh = a.h + (b.h - a.h) * tMid;
 
-      // Suppress sub-piece if inside adjacent main carriageway deck
-      if (nearMain) {
-        const eAlong = nearMain.ns ? ey : ex;
-        const eAcross = nearMain.ns ? ex : ey;
-        if (eAlong >= nearMain.kStart + 0.08 && eAlong <= nearMain.kEnd - 0.08) {
-          const eSide = Math.sign(eAcross - nearMain.centre) || 1;
-          const mHalf = nearMain.sideHalfAt(eAlong, eSide);
-          if (Math.abs(eAcross - nearMain.centre) <= mHalf + 0.05) continue;
-        }
-      }
+      // Suppress sub-piece where it would stand on a main carriageway
+      if (onMainDeck(ex, ey, eh)) continue;
 
       // Suppress sub-piece where this edge lies inside a coplanar sister ramp in a Y-split, merge, or concentric curve
       const sharedWithSister = allRampSegs.some(
@@ -3141,13 +3234,13 @@ export function highwayBoxes(
     }
   };
 
-  const downRamps = ramps.filter((r) => r.part === 'down');
+  const downRamps = hw.ramps.filter((r) => r.part === 'down');
   const clearOfDownDecks = (colX, colY) =>
     !downRamps.some((dr) =>
       dr.pts.some((q) => q.h > 0.5 && Math.hypot(colX - q.x, colY - q.y) < RAMP_W / 2 + 0.16),
     );
   const clearOfMainDecks = (colX, colY) =>
-    !mainDecks.some((d) => {
+    !allDecks.some((d) => {
       const along = d.ns ? colY : colX;
       const across = d.ns ? colX : colY;
       const dSide = Math.sign(across - d.centre) || 1;
@@ -3236,7 +3329,7 @@ export function highwayBoxes(
       // Match ONLY a main deck that is at the same height, within along bounds, AND horizontally adjacent.
       let nearMain = null;
       let bestLatDist = Infinity;
-      for (const d of mainDecks) {
+      for (const d of allDecks) {
         if (Math.abs(avgH - d.level) >= 0.26) continue;
         const alongPos = d.ns ? my : mx;
         if (alongPos < d.kStart - 0.55 || alongPos > d.kEnd + 0.55) continue;
@@ -3348,8 +3441,8 @@ export function highwayBoxes(
           }
         }
 
-        pushEdgeParapet(seg, outerS, nearMain);
-        pushEdgeParapet(seg, innerS, nearMain);
+        pushEdgeParapet(seg, outerS);
+        pushEdgeParapet(seg, innerS);
       } else {
         push({
           x: mx,
@@ -3373,8 +3466,8 @@ export function highwayBoxes(
           yaw,
           pitch,
         });
-        pushEdgeParapet(seg, -1, null);
-        pushEdgeParapet(seg, 1, null);
+        pushEdgeParapet(seg, -1);
+        pushEdgeParapet(seg, 1);
       }
     }
 
@@ -3411,7 +3504,7 @@ export function highwayBoxes(
               const colX = hx + colR * Math.cos(theta);
               const colY = hy + colR * Math.sin(theta);
 
-              if (cellAt(colX, colY)?.n === NAMES.road || isNearRoad(colX, colY, 0.72)) continue;
+              if (isBuilt(colX, colY) || isNearRoad(colX, colY, 0.72)) continue;
               const overWater = isNearWater(colX, colY, 0.45);
               if (overWater && !allowCaisson) continue;
               if (!clearOfMainDecks(colX, colY) || !clearOfDownDecks(colX, colY)) continue;
@@ -3440,7 +3533,7 @@ export function highwayBoxes(
               }
 
               const topH = tiers.at(-1).h;
-              const piercesOther = ramps.some(
+              const piercesOther = hw.ramps.some(
                 (o) =>
                   o !== ramp &&
                   o.pts.some(
@@ -3500,10 +3593,10 @@ export function highwayBoxes(
         const colOff = RAMP_W / 2 + 0.42;
         const colX = p.x - nx * colOff;
         const colY = p.y - ny * colOff;
-        if (cellAt(colX, colY)?.n === NAMES.road || isNearRoad(colX, colY, 0.72)) continue;
+        if (isBuilt(colX, colY) || isNearRoad(colX, colY, 0.72)) continue;
         if (isNearWater(colX, colY, 0.45)) continue;
         if (!clearOfMainDecks(colX, colY) || !clearOfDownDecks(colX, colY)) continue;
-        const piercesDeck = ramps.some((o) =>
+        const piercesDeck = hw.ramps.some((o) =>
           o.pts.some((q) => Math.hypot(q.x - colX, q.y - colY) < RAMP_W / 2 + 0.25 && q.h < p.h - 0.3),
         );
         if (piercesDeck) continue;
@@ -3549,11 +3642,11 @@ export function highwayBoxes(
         (colX < 0.3 || colY < 0.3 || colX >= W - 0.3 || colY >= rows - 0.3)
       )
         continue;
-      if (cellAt(colX, colY)?.n === NAMES.road || isNearRoad(colX, colY, 0.75)) continue;
+      if (isBuilt(colX, colY) || isNearRoad(colX, colY, 0.75)) continue;
       if (isNearWater(colX, colY, 0.45)) continue;
       if (!clearOfMainDecks(colX, colY) || !clearOfDownDecks(colX, colY)) continue;
 
-      const piercesDeck = ramps.some((o) =>
+      const piercesDeck = hw.ramps.some((o) =>
         o.pts.some((q) => Math.hypot(q.x - colX, q.y - colY) < RAMP_W / 2 + 0.25 && q.h < p.h - 0.3),
       );
       if (piercesDeck) continue;

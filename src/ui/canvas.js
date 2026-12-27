@@ -12,7 +12,7 @@ import { hasPattern, tileVariant, lookOf, SPRITE_H, GLASS_LIT } from '../game/pi
 import { tileCanvas, spriteCanvas } from './pixelArt.js';
 import { territoryOf } from '../game/territory.js';
 import { onWater, BOAT_PARTS } from '../game/figure.js';
-import { streetRoads, SIGNALS, BRIDGE_DECK } from '../game/roads.js';
+import { streetRoads, SIGNALS } from '../game/roads.js';
 import { VEHICLE_PARTS, PART_COLOURS, signalAt, streetSpot } from '../game/traffic.js';
 import { cableCarsNear, cabinsAt, offLine, CABIN, ROPE, STATION as CABLE_STATION } from '../game/cableCar.js';
 import { liveTraffic } from './traffic.js';
@@ -198,21 +198,18 @@ function paintTerritory(view) {
   return canvas;
 }
 
-// Street roads seen from above, matching the 3D street: bridge decks, kerbs, the lane lines and zebra crossings.
+// Street roads seen from above, matching the 3D street: kerbs, bridge railings, the lane lines and zebra crossings.
 // Painted once per map into its own canvas, like territory. Lamps and lights are left out: from above they are dots.
-const BRIDGE = BRIDGE_DECK.colour;
 function paintRoads(view, key) {
   const canvas = document.createElement('canvas');
   canvas.width = W * T;
   canvas.height = H * T;
   const ctx = canvas.getContext('2d');
-  const { boxes, piers } = streetRoads(view.g, key);
+  const { boxes } = streetRoads(view.g, key);
   boxes.push(...parkingBoxes(view.g, key)); // car park bay lines
   // runway and taxiway paint (only civilized streets have airport tiles)
   boxes.push(...airportBoxes(key, view.g.some((c) => c.airport) ? 0 : null));
   boxes.push(...portBoxes(key, view.g.some((c) => c.port) ? 0 : null));
-  ctx.fillStyle = BRIDGE;
-  for (const i of piers) ctx.fillRect((i % W) * T, Math.floor(i / W) * T, T, T);
   for (const b of boxes) {
     if (b.y < 0 || b.y > 0.1 || b.h > 0.1) continue; // posts, poles, lamp heads: not seen from above
     ctx.fillStyle = b.c;

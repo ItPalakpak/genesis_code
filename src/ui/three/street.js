@@ -72,7 +72,7 @@ const WARM_MS = 4; // of each frame, until everyone's ways about the street are 
 
 const PLANT_CUBE = 1 / 3; // plant cubes are a third of a tile, so a tree fits on its tile
 const PLAZA = ['stone', '#8a8a90']; // the paving under every structure
-const DECK = { ...BRIDGE_DECK, thick: 0.2 }; // a bridge lane's concrete deck, 60 cm
+const DECK = { ...BRIDGE_DECK, thick: 0.2, asphalt: 0.05 }; // a bridge lane: 60 cm, asphalt on a concrete slab
 
 // Trees, bushes and flowers on the park tiles, standing on top of each tile's column, each at its own size
 // (plantLook, times a big tree's `size`; a giant has its own cubes). Placed from the map's own seed, as
@@ -409,12 +409,16 @@ function addIntersectionCurves(blocks, g, civ = 0) {
   }
 }
 
-// A pier tile: a deck at street level over water (its own liquid; none when the smooth water runs on underneath).
-function addPierTile(blocks, p, tile, water) {
+// A pier tile: a deck at street level over water (its own liquid; none when the smooth water runs on underneath),
+// paved like the road it carries (`colour`, `variant`).
+function addPierTile(blocks, p, tile, water, colour, variant) {
   const m = new THREE.Matrix4();
   if (water) blocks.add(NAMES.water, water, 0, m.makeTranslation(p.x, 0.5, p.z), tile);
-  m.makeScale(1, DECK.thick, 1).setPosition(p.x, GROUND - DECK.thick / 2, p.z);
+  const slab = DECK.thick - DECK.asphalt;
+  m.makeScale(1, slab, 1).setPosition(p.x, GROUND - DECK.asphalt - slab / 2, p.z);
   blocks.add(DECK.name, DECK.colour, 0, m, tile);
+  m.makeScale(1, DECK.asphalt, 1).setPosition(p.x, GROUND - DECK.asphalt / 2, p.z);
+  blocks.add(NAMES.road, colour, variant, m, tile);
 }
 
 // Works out what stands where on a street, `dx, dy` streets away, before any of it is drawn: its structures (`tops` =
@@ -477,7 +481,7 @@ function addStreet(blocks, street, civ, terrain) {
     if (open.has(idx)) continue;
     if (terrain && isNatural(terrain, col.x + dx * W, col.y + dy * H)) continue;
     if (roads.piers.has(idx)) {
-      addPierTile(onGround, p, tile, terrain ? null : look.water);
+      addPierTile(onGround, p, tile, terrain ? null : look.water, col.c, variant);
       continue;
     }
     if (roadAt && col.n === NAMES.road) {

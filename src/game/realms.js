@@ -5,7 +5,7 @@
 // ('root', '12,8', '12,8/25,14'…) so existing saves and maps stay identical; added multiverses are prefixed ('mv2:root').
 // Seeds: same as the key, except a realm re-made with "Add realm" carries '@gen', so its whole subtree is regenerated.
 import { keyP, mk, gen, placeName, P, NAMES, W, H, streetFrame } from './world.js';
-import { interchangeLand, HIGHWAY_FROM } from './highways.js';
+import { interchangeLand, clearUnderHighways, HIGHWAY_FROM } from './highways.js';
 import { airportLand } from './airports.js';
 import { portLand, isPortBasin, hasPorts } from './ports.js';
 import { trimRoadStubs } from './roads.js';
@@ -205,6 +205,8 @@ export function buildView(world, root, path) {
     const own = seed.includes('@gen');
     view.g = trimRoadStubs(g, seed, look, own ? null : (dx, dy) => groundBeside(world, root, path, dx, dy));
     view.g = blendBiomes(view.g, seed, look, (dx, dy) => lookBeside(world, root, path, dx, dy));
+    // last, when every road and lawn is where it stays: plants, lamps and crops keep clear of the highways
+    view.g = clearUnderHighways(view.g, seed, civLevel(root, path, world.realms));
   }
   if (view.L === 1) view.g = withPeaks(tintPlanet(view.g, planetType(key)), seed);
   view.baseG = view.g;

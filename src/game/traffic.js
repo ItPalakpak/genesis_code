@@ -1,7 +1,8 @@
 // Road traffic on a civilized street, after real roads: vehicles keep to the right-hand lane of each two-lane road,
 // keep a safe gap to the one ahead, brake smoothly, stop for red (and for amber when they can), never block a
-// junction, turn left or right at junctions (left turns yield to oncoming traffic), stop for people on the road and
-// turn round where a road ends at water. Each junction runs a fixed signal cycle; its offset comes from the
+// junction, turn left or right at junctions (left turns yield to oncoming traffic) and stop for people on the road.
+// Nobody drives into a road that is cut off (by water, a mountain, an interchange): they turn left or right at the
+// last junction before it (goesOn), so nobody ever makes a U-turn. Each junction runs a fixed signal cycle; its offset comes from the
 // junction's planet-wide place, so neighbouring streets agree on every light.
 // Units: map tiles (1 tile = 3 m) and seconds. Traffic is animation state: built from the street, never saved.
 // A lane's position `p` is the distance travelled along it from the edge it enters at; a vehicle's `p` is its centre.
@@ -74,7 +75,7 @@ const ACCEL = 1.5; // tiles/s²
 const BRAKE = 3; // comfortable braking, tiles/s²
 const GAP = 0.5; // 1.5 m between bumpers when stopped
 const STOP_LINE = 0.5; // where the front stops before a junction: short of where people walk across (crowd.js)
-const DENSITY = 1 / 7; // about one vehicle per 7 lane tiles (21 m)
+const DENSITY = 1 / 10; // about one vehicle per 10 lane tiles (30 m): any more and loops of short roads lock up
 const DECIDE = 4; // tiles before a junction where a driver picks straight, left or right
 const YIELD = 6; // a left turn waits for oncoming traffic closer than this
 const ENTER_RATE = 0.5; // chances a second that a vehicle off the street tries to come back in
@@ -178,7 +179,7 @@ const OFF_MAP = { n: 'void', c: '#000000' }; // where a neighbouring street is m
 
 // The street and its neighbours as one map for the traffic: { g, cols, frame, origin, street, rings }. `neighbours`
 // are [{ dx, dy, view }] (realms.js neighbourStreets) out to `rings` streets each way; a missing one is no road, so
-// traffic turns round there. The game uses two rings, so vehicles only come and go at the outer edge, in the haze.
+// traffic turns off before it. The game uses two rings, so vehicles only come and go at the outer edge, in the haze.
 export function regionOf(view, neighbours, rings = 1) {
   const cols = W * (2 * rings + 1),
     rows = H * (2 * rings + 1);
@@ -220,6 +221,7 @@ export function makeTraffic(g, seed, civ, area = null) {
     for (let k = 0; k < lane.length; k++) {
       if (!lane.open[k] || inJunction(lane, k + 0.5) || r() >= DENSITY) continue;
       const vehicle = newVehicle(pickType(r()), r, hs(`${seed}:vehicle:${li}:${k}`));
+      if (!goesOn(traffic, li, k + 0.5, vehicle.type)) continue; // a road to nowhere
       vehicle.lane = li;
       vehicle.p = k + 0.5;
       const intoBox = lane.junctions.some(
@@ -274,6 +276,13 @@ function parksOn(traffic, parks) {
     .filter((park) => park.gates.length);
 }
 
+// Whether there is road all the way along a lane from p to q, and no highway ramp that would take a driver up first.
+function isOpenRun(lane, p, q) {
+  if (lane.upAt !== undefined && lane.upAt > p && lane.upAt < q) return false;
+  for (let tile = Math.max(0, Math.floor(p)); tile <= q; tile++) if (!lane.open[tile]) return false;
+  return true;
+}
+
 // The first move on the way from lane `from` (at p) to `to` (before p `goal`): { j, turn, to, at, entry } for a turn
 // at junction j, 'here' when the goal is straight ahead on this lane, or null when it cannot be reached.
 export function route(traffic, from, p, to, goal) {
@@ -281,11 +290,14 @@ export function route(traffic, from, p, to, goal) {
   const seen = new Set();
   while (queue.length) {
     const { li, p: at, first } = queue.shift();
-    if (li === to && at <= goal) return first ?? 'here';
+    if (li === to && at <= goal && isOpenRun(traffic.lanes[li], at, goal)) return first ?? 'here';
     const key = li + ':' + Math.round(at);
     if (seen.has(key) || seen.size > 4000) continue;
     seen.add(key);
-    for (const t of traffic.turns[li]) if (t.at > at) queue.push({ li: t.to, p: t.entry, first: first ?? t });
+    for (const t of traffic.turns[li])
+      // never a second turn in the box just turned in: that would be a U-turn
+      if (t.j.start >= at && isOpenRun(traffic.lanes[li], at, t.at))
+        queue.push({ li: t.to, p: t.entry, first: first ?? t });
   }
   return null;
 }
@@ -295,10 +307,16 @@ function pickTrip(traffic, v, li, p, not = null) {
   const choices = traffic.parks.filter((park) => park !== not);
   for (let tries = 0; tries < 4 && choices.length; tries++) {
     const park = choices[Math.floor(v.r() * choices.length)];
-    const gate = park.gates[Math.floor(v.r() * park.gates.length)];
-    if (route(traffic, li, p, gate.li, gate.p)) return { park, gate };
+    const gate = pickGate(traffic, v, park);
+    if (gate && route(traffic, li, p, gate.li, gate.p)) return { park, gate };
   }
   return null;
+}
+
+// A gate of `park` on a lane that leads on from there, or null: at any other a car could only turn round.
+function pickGate(traffic, v, park) {
+  const gates = park.gates.filter((gate) => goesOn(traffic, gate.li, gate.p, v.type));
+  return gates[Math.floor(v.r() * gates.length)] ?? null;
 }
 
 const bayTaken = (traffic, bay) => traffic.vehicles.some((o) => o.parked?.bay === bay);
@@ -325,7 +343,11 @@ function leave(traffic, v, t) {
   if (v.parked.until === null) v.parked.until = t + DWELL[0] + v.r() * (DWELL[1] - DWELL[0]); // just parked far off
   if (t < v.parked.until) return;
   const { park } = v.parked;
-  const gate = park.gates[Math.floor(v.r() * park.gates.length)];
+  const gate = pickGate(traffic, v, park);
+  if (!gate) {
+    v.parked.until = Infinity; // its road is cut off both ways: it stays parked
+    return;
+  }
   if (!fits(traffic, gate.li, gate.p, v.len + 1, v)) return;
   const trip = pickTrip(traffic, v, gate.li, gate.p, park);
   if (!trip) {
@@ -392,6 +414,74 @@ function runAhead(lane, p) {
   return Infinity;
 }
 
+// Whether a driver at p on lane li can drive on without ever turning round: the road runs on off the map or up a
+// highway ramp, or a junction comes before its end where they can go straight on, left or right and the same holds
+// there. Worked out once per lane and junction, for bicycles apart (they never go up a ramp).
+function goesOn(traffic, li, p, type) {
+  const onBike = type === 'bicycle';
+  traffic.ways ??= {};
+  const dead = (traffic.ways[onBike ? 'bike' : 'motor'] ??= deadJunctions(traffic, onBike));
+  return leadsOn(traffic.lanes[li], p, onBike, dead);
+}
+
+function leadsOn(lane, p, onBike, dead) {
+  const here = lane.junctions.find((j) => p >= j.start && p < j.end);
+  const next = here ?? lane.junctions.find((j) => j.start >= p);
+  const stop = lane.upAt; // everyone stops at a ramp's foot, and drives up it
+  const atRamp = stop !== undefined && stop >= p && stop < (next?.end ?? lane.length);
+  const until = atRamp ? stop : here ? 0 : (next?.start ?? lane.length - 1);
+  for (let tile = Math.max(0, Math.floor(p)); tile <= until; tile++) if (!lane.open[tile]) return false;
+  return atRamp ? !onBike : !next || !dead.has(next);
+}
+
+// The junctions, each as the lane into it has them, from which every way on is cut off sooner or later.
+function deadJunctions(traffic, onBike) {
+  const dead = new Set();
+  const ways = traffic.lanes.flatMap((lane) =>
+    lane.junctions.map((j) => ({
+      j,
+      lane,
+      turns: ['left', 'right'].map((turn) => turnTarget(traffic, lane, j, turn, false)).filter(Boolean),
+    })),
+  );
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const { j, lane, turns } of ways) {
+      if (dead.has(j) || straightOn(lane, j, onBike, dead)) continue;
+      if (turns.some((t) => leadsPast(traffic.lanes[t.to], t.entry, onBike, dead))) continue;
+      dead.add(j);
+      changed = true;
+    }
+  }
+  return dead;
+}
+
+// Whether lane goes on past junction j; the same for a lane turned onto at `entry`, past the junction it is in.
+function straightOn(lane, j, onBike, dead) {
+  if (lane.upAt !== undefined && lane.upAt >= j.start && lane.upAt < j.end) return !onBike;
+  if (j.end >= lane.length) return Boolean(lane.open[lane.length - 1]);
+  return Boolean(lane.open[j.end]) && leadsOn(lane, j.end, onBike, dead);
+}
+function leadsPast(lane, entry, onBike, dead) {
+  const j = lane.junctions.find((box) => entry >= box.start && entry < box.end);
+  return j ? straightOn(lane, j, onBike, dead) : leadsOn(lane, entry, onBike, dead);
+}
+
+// Whether v can go straight on over junction j of its lane, and the turn there onto a lane that leads on, or null.
+const straightFor = (traffic, v, j) => {
+  goesOn(traffic, v.lane, v.p, v.type); // works out `ways`
+  const onBike = v.type === 'bicycle';
+  return straightOn(traffic.lanes[v.lane], j, onBike, traffic.ways[onBike ? 'bike' : 'motor']);
+};
+function turnFor(traffic, v, j, turn, strict = true) {
+  const target = turnTarget(traffic, traffic.lanes[v.lane], j, turn, strict);
+  if (!target) return null;
+  goesOn(traffic, target.to, target.entry, v.type);
+  const onBike = v.type === 'bicycle';
+  const dead = traffic.ways[onBike ? 'bike' : 'motor'];
+  return leadsPast(traffic.lanes[target.to], target.entry, onBike, dead) ? target : null;
+}
+
 // Whether a vehicle of length len fits at p on lane li without touching anyone (except `self`).
 const fits = (traffic, li, p, len, self) =>
   traffic.vehicles.every(
@@ -439,20 +529,51 @@ function turnLane(traffic, lane, turn) {
   return lane.tile === (turn === 'right' ? kerb : centre);
 }
 
-// The lane beside `lane` on the same road, running the other way.
-const oppositeOf = (traffic, lane) =>
-  traffic.lanes.findIndex(
-    (other) => other.axis === lane.axis && other.dir === -lane.dir && Math.abs(other.tile - lane.tile) === 1,
-  );
-
 // A left turn crosses every oncoming lane of the road (two on a main road), so it waits for traffic on any of them.
 function oncomingNear(traffic, lane, at) {
   const near = (other) =>
     other.axis === lane.axis && other.dir === -lane.dir && Math.abs(other.tile - lane.tile) <= ROAD_REACH;
+  const coming = traffic.vehicles
+    .filter((o) => onRoad(o) && near(traffic.lanes[o.lane]))
+    .map((o) => ({ o, d: travel(traffic.lanes[o.lane], coordOf(lane, at)) - o.p }))
+    .filter(({ o, d }) => d > -(1 + o.len / 2));
+  // someone standing to turn left themself is no danger, nor is anyone behind them: they can't get past
+  const waits = coming.filter(({ o }) => o.plan?.turn === 'left' && o.v < STOPPED).map(({ o }) => o);
+  return coming.some(({ o, d }) => d < YIELD && !waits.some((w) => w.lane === o.lane && w.p >= o.p));
+}
+
+// Whether o, standing at the point of its planned turn, leaves v no place to land on the lane v means to turn onto.
+function standsInWay(traffic, v, o) {
+  const body = (u, li, p) => {
+    const lane = traffic.lanes[li];
+    const [len, , width] = VEHICLES[u.type].size;
+    const [along, across] = [coordOf(lane, p), lane.tile + 0.5];
+    return lane.axis === 'ns' ? [across, along, width / 2, len / 2] : [along, across, len / 2, width / 2];
+  };
+  const [ox, oy, ohx, ohy] = body(o, o.lane, o.plan.at);
+  for (let p = v.plan.entry; p <= v.plan.entry + landReach(v); p += LAND_STEP) {
+    const [x, y, hx, hy] = body(v, v.plan.to, p);
+    if (Math.abs(x - ox) >= hx + ohx + CLEARANCE || Math.abs(y - oy) >= hy + ohy + CLEARANCE) return false;
+  }
+  return true;
+}
+
+// Whether someone coming the other way is in junction j's box to turn left, as v means to: two long left-turners face
+// to face each stand where the other must go, for good. Of two about to drive in, the one with the lower id does.
+function facingLeft(traffic, v, j) {
+  if (v.plan?.turn !== 'left') return false;
+  const lane = traffic.lanes[v.lane];
   return traffic.vehicles.some((o) => {
-    if (!onRoad(o) || !near(traffic.lanes[o.lane])) return false;
-    const d = travel(traffic.lanes[o.lane], coordOf(lane, at)) - o.p;
-    return d < YIELD && d > -(1 + o.len / 2);
+    if (!onRoad(o) || o.plan?.turn !== 'left') return false;
+    const other = traffic.lanes[o.lane];
+    if (other.axis !== lane.axis || other.dir === lane.dir) return false;
+    if (Math.abs(other.tile - lane.tile) > ROAD_REACH) return false;
+    if (!standsInWay(traffic, v, o) || !standsInWay(traffic, o, v)) return false;
+    if (inBox(traffic, o, j.box)) return true;
+    const d = o.plan.j.start - (o.p + o.len / 2);
+    return (
+      o.id < v.id && o.v > STOPPED && d >= 0 && d < DECIDE && travel(lane, coordOf(other, o.plan.at)) < j.end
+    );
   });
 }
 const ROAD_REACH = 5; // lanes of one road lie this close across; roads are far further apart
@@ -672,7 +793,13 @@ function room(traffic, v, t, people) {
       ? exitFull(traffic, v, v.plan.to, v.plan.entry)
       : exitFull(traffic, v, v.lane, (j.start + j.end) / 2);
     if (boxBlocked) v.blocked = (v.blocked ?? 0) + 1;
-    if (light === 'red' || (light === 'amber' && canStop) || boxBlocked || crossingInBox(traffic, v, j))
+    if (
+      light === 'red' ||
+      (light === 'amber' && canStop) ||
+      boxBlocked ||
+      crossingInBox(traffic, v, j) ||
+      facingLeft(traffic, v, j)
+    )
       limit = Math.min(limit, d - STOP_LINE);
   }
   return Math.max(0, limit);
@@ -687,10 +814,7 @@ function decide(traffic, v) {
     return;
   }
   v.blocked = 0; // steps the way past this junction has been full (see detour)
-  const upHere = lane.upAt !== undefined && lane.upAt >= next.j.start && lane.upAt < next.j.end;
-  const continues =
-    upHere ||
-    (next.j.end >= lane.length ? Boolean(lane.open[lane.length - 1]) : Boolean(lane.open[next.j.end]));
+  const continues = straightFor(traffic, v, next.j);
   if (v.trip) {
     const hop = route(traffic, v.lane, v.p, v.trip.gate.li, v.trip.gate.p);
     if (hop && hop !== 'here' && hop.j === next.j) {
@@ -705,7 +829,8 @@ function decide(traffic, v) {
       };
       return;
     }
-    if (hop && (continues || hop === 'here')) {
+    if (hop === 'here' && !continues) return; // its car park comes first; it decides here if that is full
+    if (hop && continues) {
       v.plan = { j: next.j, turn: 'straight' }; // its way goes on past this junction
       return;
     }
@@ -716,10 +841,10 @@ function decide(traffic, v) {
     const first = roll < 0.55 ? 'right' : 'left';
     const second = first === 'right' ? 'left' : 'right';
     const target =
-      turnTarget(traffic, lane, next.j, first) ||
-      turnTarget(traffic, lane, next.j, second) ||
-      turnTarget(traffic, lane, next.j, first, false) ||
-      turnTarget(traffic, lane, next.j, second, false);
+      turnFor(traffic, v, next.j, first) ||
+      turnFor(traffic, v, next.j, second) ||
+      turnFor(traffic, v, next.j, first, false) ||
+      turnFor(traffic, v, next.j, second, false);
     v.plan = target ? { j: next.j, mustTurn: true, wait: 0, ...target } : { j: next.j, turn: 'straight' };
     return;
   }
@@ -727,7 +852,7 @@ function decide(traffic, v) {
   const upTurn =
     v.type !== 'bicycle' &&
     ['right', 'left']
-      .map((t) => turnTarget(traffic, lane, next.j, t))
+      .map((t) => turnFor(traffic, v, next.j, t))
       .find(
         (t) =>
           t &&
@@ -739,7 +864,7 @@ function decide(traffic, v) {
     return;
   }
   const turn = roll < 0.6 ? 'straight' : roll < 0.8 ? 'right' : 'left';
-  const target = turn === 'straight' ? null : turnTarget(traffic, lane, next.j, turn);
+  const target = turn === 'straight' ? null : turnFor(traffic, v, next.j, turn);
   v.plan = target ? { j: next.j, ...target } : { j: next.j, turn: 'straight' };
 }
 const UP_SHARE = 0.5;
@@ -749,7 +874,7 @@ const DETOUR_STEPS = CYCLE / MAX_DT; // a whole signal cycle
 // is room, so a long queue spreads over the streets round it. A driver with a trip finds the way again from there (route).
 function detour(traffic, v, j) {
   const target = ['right', 'left']
-    .map((turn) => turnTarget(traffic, traffic.lanes[v.lane], j, turn))
+    .map((turn) => turnFor(traffic, v, j, turn))
     .find((t) => t && !exitFull(traffic, v, t.to, t.entry));
   if (target) v.plan = { ...v.plan, wait: 0, ...target };
 }
@@ -791,8 +916,7 @@ function advance(traffic, v, moved, people = []) {
         v.v = 0;
         plan.wait = (plan.wait ?? 0) + 1;
         const other =
-          plan.wait >= 60 &&
-          turnTarget(traffic, lane, plan.j, plan.turn === 'left' ? 'right' : 'left', false);
+          plan.wait >= 60 && turnFor(traffic, v, plan.j, plan.turn === 'left' ? 'right' : 'left', false);
         if (other && other.at >= v.p) v.plan = { j: plan.j, mustTurn: true, wait: 0, ...other };
         else if (plan.wait >= 60) plan.wait = 0;
         return;
@@ -829,33 +953,28 @@ function goOff(traffic, v) {
   v.off = true;
 }
 
-// At the end of a road: turn round into the other lane, or, with no room there, leave the street.
-function turnRound(traffic, v) {
+// At the end of a road that goes nowhere (only someone already on it when it was cut off gets here): nobody turns
+// round; they stand there a while and leave the street.
+function standAtEnd(traffic, v) {
   if (v.plan && v.plan.turn !== 'straight' && v.plan.at >= v.p - 0.05) return;
   const lane = traffic.lanes[v.lane];
-  // at a ramp's foot everyone but a bicycle waits to go up it (no bicycles on highways: they turn round there)
+  // at a ramp's foot everyone but a bicycle waits to go up it (no bicycles on highways)
   const atFoot = lane.upAt !== undefined && Math.abs(v.p - lane.upAt) < 0.5;
   if (atFoot && v.type !== 'bicycle') return;
   if (!atFoot && runAhead(lane, v.p + v.len / 2) > 0.1) return;
-  const opp = oppositeOf(traffic, lane);
-  const back = lane.length - v.p;
-  if (
-    opp >= 0 &&
-    traffic.lanes[opp].open[Math.floor(back)] &&
-    fits(traffic, opp, back, v.len, v) &&
-    bodyClear(traffic, v, opp, back)
-  )
-    Object.assign(v, { lane: opp, p: back, v: 0, plan: null, stuck: 0 });
-  else if ((v.stuck = (v.stuck ?? 0) + 1) > STUCK_STEPS) goOff(traffic, v); // waited long: taken off quietly
+  v.stuck = (v.stuck ?? 0) + 1;
+  if (v.stuck <= STUCK_STEPS) return;
+  v.stuck = 0;
+  goOff(traffic, v);
 }
-const STUCK_STEPS = 300; // steps (30 s) a vehicle waits at a road's end for room to turn round
+const STUCK_STEPS = 300; // steps (30 s) a vehicle stands at a road's end
 
 // A vehicle off the street now and then drives in again at the start of a lane that has room for it.
 function comeBack(traffic, v, step) {
   if (v.r() >= ENTER_RATE * step) return;
   const li = Math.floor(v.r() * traffic.lanes.length);
   const p = -v.len / 2; // just outside the edge, driving in
-  if (!traffic.lanes[li].open[0] || !fits(traffic, li, p, v.len + GAP, v)) return;
+  if (!goesOn(traffic, li, 0, v.type) || !fits(traffic, li, p, v.len + GAP, v)) return;
   Object.assign(v, { lane: li, p, v: v.top / 2, off: false, plan: null });
   v.trip = PARKS.has(v.type) ? pickTrip(traffic, v, li, p) : null;
 }
@@ -890,6 +1009,7 @@ export function rampFoot(traffic, link) {
 export function closeUnderRamp(traffic, foot, under, up) {
   const lane = traffic.lanes[foot.li];
   if (up) lane.upAt = foot.p;
+  traffic.ways = null; // the lanes that lead on change
   const [from, to] = up ? [foot.p, foot.p + under] : [foot.p - under, foot.p];
   if (!up)
     for (let k = Math.max(0, Math.floor(from)); k < Math.min(lane.length, Math.ceil(to)); k++)
@@ -916,6 +1036,18 @@ export function mayJoin(traffic, foot, type, from = null) {
   return roomAhead(traffic, foot.li, foot.p, ghost.len) && bodyClear(traffic, ghost, foot.li, foot.p);
 }
 
+// Whether vehicles coming down a ramp have somewhere to drive to from its foot (goesOn).
+export function footLeadsOn(traffic, foot, type) {
+  const lane = traffic.lanes[foot.li];
+  if (!foot.j) return goesOn(traffic, foot.li, foot.p, type);
+  const ghost = { type, lane: foot.li, p: foot.p };
+  if (!lane.open[Math.floor(foot.p)]) return false;
+  return (
+    straightFor(traffic, ghost, foot.j) ||
+    ['left', 'right'].some((turn) => (turnFor(traffic, ghost, foot.j, turn, false)?.at ?? -1) >= foot.p)
+  );
+}
+
 // Room for a vehicle of length len to stand at p on lane li: a gap to anyone ahead (those behind keep their own gap).
 const roomAhead = (traffic, li, p, len) =>
   traffic.vehicles.every((o) => !onRoad(o) || o.lane !== li || o.p < p || o.p - p >= (len + o.len) / 2 + GAP);
@@ -936,8 +1068,10 @@ export function laneGap(traffic, li, p, len) {
 // views' vehicle counts stay as they were. Returns the vehicle on the road, or null when there is no room yet (wait).
 export function landFromRamp(traffic, foot, type, speed = 0, from = null) {
   const ghost = { type, lane: foot.li, p: foot.p, len: VEHICLES[type].size[0], v: 0, from };
-  if (!roomAhead(traffic, foot.li, foot.p, ghost.len) || !bodyClear(traffic, ghost, foot.li, foot.p))
-    return null;
+  // one already let into the junction box stands where it lands: nobody it could newly touch there
+  const standsThere = Boolean(foot.j && from?.joining);
+  if (!roomAhead(traffic, foot.li, foot.p, ghost.len)) return null;
+  if (!standsThere && !bodyClear(traffic, ghost, foot.li, foot.p)) return null;
   let v =
     traffic.vehicles.find((o) => o.off && o.type === type) ??
     traffic.vehicles.find((o) => o.off && o.type !== 'bicycle');
@@ -964,18 +1098,17 @@ export function landFromRamp(traffic, foot, type, speed = 0, from = null) {
 }
 
 function rampPlan(traffic, v, j) {
-  const lane = traffic.lanes[v.lane];
-  const continues = j.end >= lane.length ? Boolean(lane.open[lane.length - 1]) : Boolean(lane.open[j.end]);
+  const continues = straightFor(traffic, v, j);
   const turnsOff = (strict) =>
     ['right', 'left']
-      .map((turn) => turnTarget(traffic, lane, j, turn, strict))
+      .map((turn) => turnFor(traffic, v, j, turn, strict))
       .filter((target) => target && target.at >= v.p);
   // from the lane on that side if there is a turn from it: ramps come down side by side, and a driver cutting across
   // the next one's foot would wait for the vehicle there, and that one for them
   let turns = turnsOff(true);
   if (!turns.length && !continues) turns = turnsOff(false);
   if (continues && (!turns.length || v.r() < 0.5)) return { j, turn: 'straight' };
-  if (!turns.length) return { j, turn: 'straight' }; // nowhere to turn: on to the road's end, then round
+  if (!turns.length) return { j, turn: 'straight' }; // nowhere to turn
   return { j, mustTurn: !continues, wait: 0, ...turns[Math.floor(v.r() * turns.length)] };
 }
 
@@ -1024,7 +1157,7 @@ export function stepTraffic(traffic, t, dt, streetPeople = []) {
       if (v.off) continue;
       if (v.trip && v.lane === v.trip.gate.li && Math.abs(v.p - v.trip.gate.p) <= AT_GATE)
         arrive(traffic, v, t + done);
-      else turnRound(traffic, v);
+      else standAtEnd(traffic, v);
     }
   }
 }

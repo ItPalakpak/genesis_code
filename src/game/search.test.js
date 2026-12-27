@@ -20,8 +20,8 @@ const find = (w, q) => search(w, hero, q);
 
 // A Type I planet in the starting star system, and a street on it where a highway crossing becomes an interchange,
 // with subway and elevated stations and landmark buildings (found by search over its streets).
-const PLANET = START.slice(0, 3).concat({ x: 11, y: 6 });
-const STREET = PLANET.concat({ x: 0, y: 5 });
+const PLANET = START.slice(0, 3).concat({ x: 25, y: 0 });
+const STREET = PLANET.concat({ x: 12, y: 13 });
 function cityWorld() {
   const w = { root: ORIGINAL, multiverses: [ORIGINAL], realms: {}, views: {}, path: STREET };
   for (const p of [PLANET, STREET]) w.views[realmKey(ORIGINAL, p)] = buildView(w, ORIGINAL, p);
@@ -155,7 +155,7 @@ describe('search: everything else', () => {
 
   it('finds the smallest things on a street by kind, with a count and a tile', () => {
     const w = cityWorld();
-    for (const q of ['bench', 'street lamp', 'manhole', 'zebra crossing', 'dead tree', 'highway sign'])
+    for (const q of ['bench', 'street lamp', 'manhole', 'zebra crossing', 'palm tree', 'highway sign'])
       expect(things(w, q)[0], q).toMatchObject({
         path: STREET,
         tile: expect.any(Object),
@@ -204,7 +204,7 @@ describe('search: everything else', () => {
 
   it('finds realms by planet type and civilization', () => {
     const w = cityWorld();
-    expect(find(w, 'volcanic planet').some((r) => r.type === 'Realm' && r.path.length === 4)).toBe(true);
+    expect(find(w, 'desert planet').some((r) => r.type === 'Realm' && r.path.length === 4)).toBe(true);
     expect(find(w, 'planetary civilization').length).toBeGreaterThan(0);
   });
 
