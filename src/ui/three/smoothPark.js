@@ -1,4 +1,4 @@
-// Crops and park things (lamps, benches, fountains) in the smooth style. A crop keeps to the box it has in blocks
+// Crops, park things (lamps, benches, fountains) and camps in the smooth style. A crop keeps to the box it has in blocks
 // (game/fields.js), and a park thing to its cubes (game/structures.js featureCubes), so people walk round them the
 // same way. Every shape is drawn once per plant or thing (instanced).
 import * as THREE from 'three';
@@ -68,7 +68,13 @@ export function cropGroup(crops, { outlines = true } = {}) {
   return instanced(items, CROPS, (name) => outlines && OUTLINED.has(name));
 }
 
-// Park things in tiles, from the middle of their tile.
+// A tent's shape: two slopes meeting in a ridge along z, `wide` across the ground and `high`, from z0 to z1.
+function ridge(wide, high, z0, z1) {
+  const side = new THREE.Shape([[-wide / 2, 0], [wide / 2, 0], [0, high]].map((p) => new THREE.Vector2(...p))); // prettier-ignore
+  return new THREE.ExtrudeGeometry(side, { depth: z1 - z0, bevelEnabled: false }).translate(0, 0, z0);
+}
+
+// Park things and the things of a camp in tiles, from the middle of their tile.
 const PARTS = {
   post: () => [lathe([[0.1, 0], [0.09, 0.08], [0.04, 0.16], [0.035, 1.4], [0.09, 1.48]], 6)], // prettier-ignore
   lantern: () => [lathe([[0.06, 1.49], [0.11, 1.66], [0, 1.67]], 6)], // prettier-ignore
@@ -91,24 +97,47 @@ const PARTS = {
     lathe([[0.42, 0.33], [0, 0.33]], 20), // prettier-ignore
     lathe([[0.18, 0.76], [0.05, 0.79], [0.035, 0.95], [0, 1]], 10), // prettier-ignore
   ],
+  cloth: () => [ridge(0.96, 0.73, -0.48, 0.46)],
+  doorway: () => [ridge(0.44, 0.46, 0.44, 0.48)],
+  poles: () =>
+    [-0.44, 0.44].flatMap((z) =>
+      [-1, 1].map((s) => limb([s * 0.06, 0.62, z], [-s * 0.03, 0.75, z], 0.015, 4)),
+    ),
+  stones: () => round(8, (c, s) => dot(c * 0.27, 0.05, s * 0.27, 0.09, 0.8)),
+  firewood: () => round(5, (c, s) => limb([c * 0.17, 0.02, s * 0.17], [-c * 0.03, 0.2, -s * 0.03], 0.03, 5)),
+  flame: () => [
+    lathe([[0.03, 0.08], [0.11, 0.2], [0.06, 0.42], [0, 0.62]], 7), // prettier-ignore
+    ...round(3, (c, s) => lathe([[0.02, 0.06], [0.06, 0.16], [0, 0.36]], 5).translate(c * 0.08, 0, s * 0.08)), // prettier-ignore
+  ],
+  trunk: () => [new THREE.CylinderGeometry(0.115, 0.12, 0.74, 9).rotateZ(Math.PI / 2).translate(0, 0.115, 0)],
+  chest: () => [box(0.44, 0.4, 0.44, 0, 0.2, 0)],
+  straps: () => [-0.13, 0.13].map((x) => box(0.05, 0.42, 0.46, x, 0.21, 0)),
 };
+// too thin or flat for a line round them, which would only make specks
+const THIN = new Set(['planks', 'irons', 'doorway', 'poles', 'firewood', 'straps', 'flame']);
 const IRON = '#3a3f48';
+const WOOD = '#8a5a34';
 const FEATURES = {
   lamp: () => ({ post: IRON, lantern: LAMP_GLASS, hood: IRON }),
   bench: () => ({ planks: '#a06a3c', irons: IRON }),
   fountain: (water) => ({ basin: '#cfc8b8', pool: water }),
+  tent: (_water, cloth) => ({ cloth, doorway: '#3b2d24', poles: WOOD }),
+  campfire: () => ({ stones: '#9c968a', firewood: '#5a3a22', flame: '#ff8a2a' }),
+  log: () => ({ trunk: WOOD }),
+  crate: () => ({ chest: '#a9793f', straps: '#5a3a22' }),
 };
 
-// `features`: { kind, x, y, z, tile }, the middle of their foot in world places; `water` colours a fountain.
+// `features`: { kind, turn, cloth, x, y, z, tile }, the middle of their foot in world places, turned `turn` quarters;
+// `water` colours a fountain, `cloth` a tent.
 export function featureGroup(features, { outlines = true, water }) {
-  const items = features.flatMap(({ kind, x, y, z, tile }) =>
-    Object.entries(FEATURES[kind](water)).map(([shape, c]) => ({
+  const items = features.flatMap(({ kind, turn = 0, cloth, x, y, z, tile }) =>
+    Object.entries(FEATURES[kind](water, cloth)).map(([shape, c]) => ({
       shape,
       c,
       tile,
-      matrix: new THREE.Matrix4().setPosition(x, y, z),
+      matrix: new THREE.Matrix4().makeRotationY((turn * Math.PI) / 2).setPosition(x, y, z),
     })),
   );
-  const isRound = (shape) => shape !== 'planks' && shape !== 'irons'; // on thin boards a line would only make specks
-  return instanced(items, PARTS, (shape) => outlines && isRound(shape), new Set(['lantern']));
+  const isRound = (shape) => !THIN.has(shape);
+  return instanced(items, PARTS, (shape) => outlines && isRound(shape), new Set(['lantern', 'flame']));
 }

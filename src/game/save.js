@@ -54,6 +54,8 @@
 // the nearest free tile.
 // v28 has the same fields as v27; interchange spirals became twice as wide (2026-12-27) and the land under them was
 // cleared anew, so a v27 save's characters may stand where a tree now grows; they move to the nearest free tile.
+// v29 has the same fields as v28; natural streets got camps (2026-12-27), so a v28 save's characters may stand in a
+// tent; they move to the nearest free tile.
 import { TIERS, W, H, NPCS, liquidOf, UNSAFE_LIQUIDS } from './world.js';
 import { clearSpot, settle } from './obstacles.js';
 import { checkCustom, decorate, MAX_CUSTOM, STATS } from './custom.js';
@@ -69,7 +71,7 @@ import {
   checkRealmInput,
   realmKey,
 } from './realms.js';
-export const SAVE_VERSION = 28;
+export const SAVE_VERSION = 29;
 const MAX_RECORDS = 5000;
 const MAX_PAGES = 150; // same as game/book.js
 const MAX_STORY_BEATS = 200; // same as game/story.js
@@ -77,9 +79,9 @@ const MAX_TEXT = 4000;
 const MAX_DEPTH = 5;
 // Where someone a save puts in lava or acid stands instead (the nearest safe tile); anyone else stays put.
 const outOfLava = (v, c) => (UNSAFE_LIQUIDS.has(liquidOf(v.g[c.y * W + c.x])) ? clearSpot(v, c.x, c.y) : {});
-// The ground changed in v21 and v23 to v28: anyone an older save puts where a tree now grows (or in lava) moves to
+// The ground changed in v21 and v23 to v29: anyone an older save puts where a tree now grows (or in lava) moves to
 // the nearest free tile.
-const placed = (v, c, version) => (version < 28 ? clearSpot(v, c.x, c.y) : outOfLava(v, c));
+const placed = (v, c, version) => (version < 29 ? clearSpot(v, c.x, c.y) : outOfLava(v, c));
 const body = (c) => ({ x: c.x, y: c.y, t: c.t, st: { ...c.st } });
 const moves = (n) => ({ rel: n.rel, tx: n.tx, ty: n.ty });
 

@@ -34,12 +34,20 @@ describe('crops and park things in the smooth style', () => {
       }
   });
 
-  it('keeps lamps, benches and fountains inside the cubes people walk round', () => {
-    for (const kind of ['lamp', 'bench', 'fountain']) {
-      const cubes = featureCubes({ x: 0, y: 0, kind });
+  it('keeps park things and camps inside the cubes people walk round', () => {
+    for (const [kind, turn] of ['lamp', 'bench', 'fountain', 'crate', 'campfire']
+      .map((k) => [k, 0])
+      .concat(
+        [0, 1, 2, 3].flatMap((t) => [
+          ['tent', t],
+          ['log', t],
+        ]),
+      )) {
+      // prettier-ignore
+      const cubes = featureCubes({ x: 0, y: 0, kind, turn });
       const span = (axis, way) =>
         Math[way < 0 ? 'min' : 'max'](...cubes.map((c) => c[axis] + (way * c.s) / 2));
-      const { min, max } = roomOf(featureGroup([{ kind, x: 0.5, y: 0, z: 0.5, tile: TILE }], { outlines: false, water: '#3668a8' })); // prettier-ignore
+      const { min, max } = roomOf(featureGroup([{ kind, turn, cloth: '#c8a878', x: 0.5, y: 0, z: 0.5, tile: TILE }], { outlines: false, water: '#3668a8' })); // prettier-ignore
       expect(min.x, kind).toBeGreaterThanOrEqual(span('x', -1) - 0.01);
       expect(max.x, kind).toBeLessThanOrEqual(span('x', 1) + 0.01);
       expect(min.z, kind).toBeGreaterThanOrEqual(span('z', -1) - 0.01);

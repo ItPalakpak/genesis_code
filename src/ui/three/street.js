@@ -155,10 +155,18 @@ function smoothPark(streets, ground, look, outlines) {
       for (const b of fieldTile(view.g, x, y, `${view.seed}:${x},${y}`, look.water))
         crops.push({ ...b, x: cx + b.x, y: cy + b.y, z: cz + b.z, tile: pickTile(street, x, y) });
     });
-    for (const { x, y, kind } of street.features) {
+    for (const { x, y, kind, turn, cloth } of street.features) {
       const [cx, cy, cz] = corner(x, y);
       const [backX, backZ] = setBack(view.g, x, y);
-      features.push({ kind, x: cx + 0.5 + backX, y: cy, z: cz + 0.5 + backZ, tile: pickTile(street, x, y) });
+      features.push({
+        kind,
+        turn,
+        cloth,
+        x: cx + 0.5 + backX,
+        y: cy,
+        z: cz + 0.5 + backZ,
+        tile: pickTile(street, x, y),
+      });
     }
   }
   const group = new THREE.Group();
@@ -507,10 +515,7 @@ function layStreet({ view, key: seed, dx = 0, dy = 0 }, civ, live = false, open 
   const stations = stationFootprints(view.g, mapSeed, civ);
   const roads = streetRoads(view.g, seed, { live });
   const { plants, taken } = grownPlants(view, look, new Set([...open, ...stations.keys()]));
-  const features = parkFeatures(view.g, view.seed, taken).filter(({ x, y }) => {
-    const cell = view.g[y * W + x];
-    return !cell?.noFeature && !cell?.noPlant;
-  });
+  const features = parkFeatures(view.g, view.seed, taken);
   return { view, seed, dx, dy, look, mapSeed, rows, structures, tops, lift, roadAt, groundOf, stations, roads, plants, features, open }; // prettier-ignore
 }
 

@@ -1,12 +1,12 @@
-// What stands in the way on a street besides buildings: trees, bushes and cacti (game/space.js streetPlants) and
-// fountains (structures.js parkFeatures). People walk round them; flyers go over. Flowers, grasses, ferns, reeds,
-// lamps and benches are small enough to step past. A trunk wider than its tile (a big or giant tree's `foot`)
+// What stands in the way on a street besides buildings: trees, bushes and cacti (game/space.js streetPlants), and
+// fountains, tents, campfires and crates (structures.js parkFeatures). People walk round them; flyers go over. Flowers,
+// grasses, ferns, reeds, lamps, benches and logs are small enough to step past. A trunk wider than its tile (a big or giant tree's `foot`)
 // blocks the tiles round it too. The same plants and features as the 3D street draws (both use the map's own seed).
 import { W, H, NAMES, liquidOf, UNSAFE_LIQUIDS } from './world.js';
 import { streetPlants, WALK_THROUGH } from './space.js';
 import { parkFeatures } from './structures.js';
 
-const SOLID_FEATURES = new Set(['fountain']);
+const SOLID_FEATURES = new Set(['fountain', 'tent', 'campfire', 'crate']);
 const LOW = new Set(['bush', 'cactus']); // fill their tile at people's height, right to its edges
 const cache = new WeakMap(); // per street map: { all, low } sets of blocked tile indices
 const NONE = { all: new Set(), low: new Set() };

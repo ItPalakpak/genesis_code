@@ -14,12 +14,12 @@ project: "[[g_code]]"
     - [x] 3. Houses, halls, landmarks and the Type II+ kinds
     - [x] 4. Foundations in the Underground view, clear of the subway
     - [ ] Rex to check in a normal browser window: the new skyline, both art styles, `U`
-  - [ ] Part B, natural streets (civ null only; new session, branch `feat/g-code-wilds` from the branch Part A is on or merged into): 5 steps
-    - [ ] 5. Camps on ~1 in 3 streets (`game/wilds.js`): 2-4 tents, a campfire that glows at night, log seats, crates; beside a trail, on level ground
+  - [ ] Part B, natural streets (civ null only; branch `feat/g-code-wilds`, from `feat/g-code-architecture`): 5 steps
+    - [x] 5. Camps on ~1 in 3 streets (`game/wilds.js`): 2-4 tents, a campfire that glows at night, log seats, crates; beside a trail, on level ground
     - [ ] 6. Ruins on ~1 in 4: broken walls, columns, an arch or a stone circle in the biome's stone, standing by the rules of engineering.js (`standing()`); people walk round (show Rex screenshots)
     - [ ] 7. Ground animals (`game/wildlife.js`, like crowd.js): 1-3 small herds by biome; graze, wander, run from people; scenery, not saved, own street only
     - [ ] 8. Birds, and animals on the minimap (show Rex screenshots)
-    - [ ] 9. Search entries, speed check, notes, decision record. Save v28 → v29: old saves load, nobody left inside a wall
+    - [ ] 9. Search entries, speed check, notes, decision record. Step 5 made save v29; ruins change the ground again, so v30: old saves load, nobody left inside a wall
 - [x] Smooth planet (2026-12-27, ADR 0018): 5 steps
   - [x] 1. Smooth land and sea (`game/globeTerrain.js`, `ui/three/smoothPlanet.js`), Planet style switch in the Theme panel
   - [x] 2. Anime shading: three light bands, rim light, outline (show Rex screenshots before step 3)

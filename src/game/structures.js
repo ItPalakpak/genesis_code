@@ -950,7 +950,8 @@ export function streetStructures(g, key, civ = 0) {
   return { structures, tops };
 }
 
-// Park features on park tiles that have no plant: fountains, lamp posts and benches. { x, y, kind } per tile.
+// Park features on park tiles that have no plant: fountains, lamp posts and benches, and on wild streets the things of a
+// camp (wilds.js), which are turned by `turn` quarters. { x, y, kind, turn, cloth? } per tile.
 const FEATURES = [
   ['fountain', 0.05],
   ['lamp', 0.12],
@@ -959,16 +960,18 @@ const FEATURES = [
 export function parkFeatures(g, key, planted) {
   const out = [];
   g.forEach((cell, i) => {
+    const [x, y] = [i % W, Math.floor(i / W)];
+    if (cell.camp) return out.push({ x, y, ...cell.camp });
     if (cell.n !== NAMES.grass || planted.has(i) || cell.noFeature || cell.noPlant || cell.crop) return;
     const roll = (hs(key + ':feature:' + i) % 1000) / 1000;
     const hit = FEATURES.find(([, upTo]) => roll < upTo);
-    if (hit) out.push({ x: i % W, y: Math.floor(i / W), kind: hit[0] });
+    if (hit) out.push({ x, y, kind: hit[0], turn: 0 });
   });
   return out;
 }
 
 // The cubes of one park feature on tile (x, y), like a structure's; `water` colours a fountain.
-export function featureCubes({ x, y, kind }, water = P.water[0]) {
+export function featureCubes({ x, y, kind, turn = 0, cloth }, water = P.water[0]) {
   const b = builder(rng(hs(kind + x + ',' + y)));
   const cx = x + 0.5,
     cz = y + 0.5;
@@ -987,12 +990,31 @@ export function featureCubes({ x, y, kind }, water = P.water[0]) {
   } else if (kind === 'lamp') {
     b.column(cx, cz, 0, 1.5, 'dark', 0.25);
     b.add(cx, 1.5, cz, 0.25, 'lamp');
+  } else if (kind === 'tent') {
+    for (let k = 0; k < 3; k++)
+      for (let dx = k * 0.125 - 0.375; dx < 0.5 - k * 0.125; dx += 0.25)
+        for (const dz of [-0.375, -0.125, 0.125, 0.375]) {
+          const isDoor = dz === 0.375 && k < 2 && Math.abs(dx) < 0.2;
+          b.add(cx + dx, k * 0.25, cz + dz, 0.25, isDoor ? 'dark' : 'plaster');
+        }
+  } else if (kind === 'campfire') {
+    for (const dx of [-0.25, 0, 0.25])
+      for (const dz of [-0.25, 0, 0.25]) b.add(cx + dx, 0, cz + dz, 0.25, dx || dz ? 'stone' : 'wood');
+    b.column(cx, cz, 0.25, 0.75, 'lamp', 0.25);
+  } else if (kind === 'log') {
+    b.box(cx - 0.375, cx + 0.375, 0, 0.25, cz - 0.125, cz + 0.125, 'wood', 0.25);
+  } else if (kind === 'crate') {
+    b.box(cx - 0.25, cx + 0.25, 0, 0.5, cz - 0.25, cz + 0.25, 'wood', 0.25);
   } else {
     b.box(x + 0.25, x + 0.75, 0.25, 0.5, y + 0.375, y + 0.625, 'wood', 0.25, false);
     b.box(x + 0.25, x + 0.75, 0.5, 0.75, y + 0.625, y + 0.875, 'wood', 0.25, false); // backrest
     b.add(x + 0.375, 0, cz, 0.25, 'dark');
     b.add(x + 0.625, 0, cz, 0.25, 'dark');
   }
-  for (const c of b.cubes) if (c.mat === NAMES.water) c.c = water;
+  for (const c of b.cubes) {
+    if (c.mat === NAMES.water) c.c = water;
+    if (cloth && c.mat === 'plaster') c.c = cloth;
+    for (let k = 0; k < turn; k++) [c.x, c.z] = [cx + c.z - cz, cz - c.x + cx]; // south to east, a quarter at a time
+  }
   return b.cubes;
 }

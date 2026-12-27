@@ -47,7 +47,15 @@ const plantName = (kind) => {
   const name = PLANT_NAMES[kind] ?? capital(kind);
   return WALK_THROUGH.has(kind) || NOT_TREES.has(kind) ? name : name + ' tree';
 };
-const FEATURE_NAMES = { fountain: 'Fountain', lamp: 'Park lamp', bench: 'Bench' };
+const FEATURE_NAMES = {
+  fountain: 'Fountain',
+  lamp: 'Park lamp',
+  bench: 'Bench',
+  tent: 'Tent',
+  campfire: 'Campfire',
+  log: 'Log seat',
+  crate: 'Crate',
+};
 
 // Collects things by name: add(name, tile or null, how many, words it can also be found by).
 export function tally() {
@@ -108,10 +116,8 @@ function addPark(add, view, built) {
         1,
         'plant',
       );
-    for (const f of parkFeatures(g, seed, taken)) {
-      const cell = g[f.y * W + f.x];
-      if (!cell.noFeature && !cell.noPlant) add(FEATURE_NAMES[f.kind], f, 1, 'park');
-    }
+    for (const f of parkFeatures(g, seed, taken))
+      add(FEATURE_NAMES[f.kind], f, 1, g[f.y * W + f.x].camp ? 'camp' : 'park');
     for (const b of streetBoats(g, seed, look)) add('Rowing boat', b, 1, 'rowboat sea');
   }
 }
