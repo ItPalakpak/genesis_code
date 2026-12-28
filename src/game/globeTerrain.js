@@ -38,7 +38,7 @@ const curve = (a, b, c, d, t) =>
 
 // Smooth noise (-1 to 1) over the whole map, joined round the back. world.js noise() hashes a string per corner, far
 // too slow for the tens of thousands of spots here, so the random corners, `step` tiles apart, are drawn once.
-function wander(seed, step) {
+export function wander(seed, step) {
   const across = W / step,
     down = Math.ceil((H + 1) / step) + 2;
   const r = rng(hs(seed));

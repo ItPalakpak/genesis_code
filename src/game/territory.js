@@ -31,12 +31,23 @@ function placeSeats(view, r, count, w = W, h = H) {
   return seats;
 }
 
+// Each faction's seat and reach (in tiles) on a map, and scoreAt(f, x, y): how far a point is from its seat, 1 being the
+// end of its reach. The lowest score of 1 or less holds the point. Also between the tiles' middles, for smooth borders.
+export function claims(view) {
+  const seed = view.seed + 'tr';
+  const r = rng(hs(seed));
+  const seats = placeSeats(view, r, view.fac.length);
+  const reach = seats.map(() => MIN_REACH + r() * REACH_SPREAD);
+  const scoreAt = (f, x, y) => {
+    const wobble = (noise(seed + f, x, y, 4) - 0.5) * BORDER_WOBBLE;
+    return (Math.hypot(seats[f].x - x, seats[f].y - y) + wobble) / reach[f];
+  };
+  return { seats, reach, scoreAt };
+}
+
 // owner[y * W + x] is a faction index or -1 (unclaimed); share[i] is the fraction of the map faction i holds.
 export function territory(view) {
-  const seed = view.seed + 'tr',
-    r = rng(hs(seed)),
-    seats = placeSeats(view, r, view.fac.length),
-    reach = seats.map(() => MIN_REACH + r() * REACH_SPREAD),
+  const { seats, scoreAt } = claims(view),
     owner = new Int8Array(W * H).fill(-1),
     held = seats.map(() => 0);
   for (let y = 0; y < H; y++)
@@ -45,9 +56,8 @@ export function territory(view) {
       if (!claimable(view.g[i])) continue;
       let best = -1,
         bestScore = 1;
-      seats.forEach((s, f) => {
-        const wobble = (noise(seed + f, x, y, 4) - 0.5) * BORDER_WOBBLE;
-        const score = (Math.hypot(s.x - x, s.y - y) + wobble) / reach[f];
+      seats.forEach((_, f) => {
+        const score = scoreAt(f, x, y);
         if (score <= bestScore) {
           best = f;
           bestScore = score;
