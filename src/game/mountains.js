@@ -11,10 +11,10 @@
 import { W, H, NAMES, noise, streetFrame, plainBase, cellRow, topRow } from './world.js';
 import { withPeaks, PEAK_MIN, PEAK_MAX } from './space.js';
 import { getPlanetSea } from './coastalLine.js';
-import { NEAR_HALF } from './viewRange.js';
+import { OUTER_HALF } from './viewRange.js';
 
-export const HORIZON_REACH = 6; // planet tiles out each way counted as "round the street" (nearbyMountains)
-export const TERRAIN = { inner: 90, outer: 1100, rings: 96, segments: 320 }; // tiles from the street's middle
+export const HORIZON_REACH = 12; // cells of land out each way counted as "round the street" (nearbyMountains)
+export const TERRAIN = { inner: 90, outer: 1600, rings: 96, segments: 320 }; // tiles from the street's middle
 export const MOUNTAIN_HEIGHT = 160; // blocks: the tallest summits could reach (480 m)
 export const LAND_Y = 1.9; // flat land just under the far land's tops (GROUND = 2)…
 export const SEA_Y = 0.9; // …sea just under its water (1)…
@@ -197,13 +197,13 @@ export function levelLots(lift, rects) {
 
 // Whether (x, z) from the street's middle lies under the drawn streets, whose own ground hides the terrain (`half`:
 // how far they reach, viewRange.js).
-export const underDrawn = (x, z, half = NEAR_HALF) => Math.abs(x) < half.x && Math.abs(z) < half.z;
+export const underDrawn = (x, z, half = OUTER_HALF) => Math.abs(x) < half.x && Math.abs(z) < half.z;
 
 // The terrain round the street: { positions, colours (0…1 rgb), index, rise } for an indexed triangle mesh, in world
 // units centred on the street's middle (x east, z south, y up; `rise` = each point's height above the flat land),
 // or null when the street has no planet round it.
 // `groundAt`: the flat land's own colours, in the smooth style (farGround.js). `half`: see underDrawn.
-export function horizonTerrain(seed, look, groundAt = null, half = NEAR_HALF) {
+export function horizonTerrain(seed, look, groundAt = null, half = OUTER_HALF) {
   const planet = planetOf(seed);
   if (!planet) return null;
   const { g, frame } = planet;

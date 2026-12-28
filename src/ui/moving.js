@@ -32,14 +32,16 @@ export function movingThings() {
   const put = (name, at, also) => {
     if (at.x >= 0 && at.y >= 0 && at.x < W && at.y < H) add(name, at, 1, also);
   };
+  if (live.view !== state.view) return []; // just walked onto another cell: its traffic is on the way
+  const { crowd, wildlife, birds } = live.folk.get(state.view.seed) ?? {};
   for (const v of live.traffic.vehicles)
     if (!v.off) put(capital(v.type), streetSpot(live.traffic, v), 'vehicle traffic');
   for (const v of live.highway.vehicles) if (!v.off) put(capital(v.type), highwaySpot(v), 'vehicle traffic');
   for (const v of live.sky?.vehicles ?? [])
     if (!v.off) put(SKY_NAMES[v.type] ?? capital(v.type), skyStreetSpot(live.sky, v), 'vehicle sky traffic');
-  for (const p of crowdSpots(live.crowd)) put('Passer-by', p, 'people crowd pedestrian');
-  for (const a of live.wildlife?.animals ?? []) put(capital(a.kind), animalSpot(a), 'animal wildlife herd');
-  for (const b of live.birds?.birds ?? []) put(capital(b.kind), b, 'bird wildlife flock');
+  for (const p of crowd ? crowdSpots(crowd) : []) put('Passer-by', p, 'people crowd pedestrian');
+  for (const a of wildlife?.animals ?? []) put(capital(a.kind), animalSpot(a), 'animal wildlife herd');
+  for (const b of birds?.birds ?? []) put(capital(b.kind), b, 'bird wildlife flock');
 
   const civ = civLevel(state.root, state.path, state.realms);
   const frame = streetFrame(state.view.seed);

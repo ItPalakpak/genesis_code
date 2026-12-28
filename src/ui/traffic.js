@@ -31,19 +31,22 @@ import {
 } from '../game/highwayTraffic.js';
 import { makeSkyTraffic, stepSky } from '../game/skyTraffic.js';
 import { stepPosition } from '../game/motion.js';
+import { runSteps } from '../game/steps.js';
 import { tempo } from './controls.js';
 import { worldTime } from './clock.js';
 
 const MAX_DT = 1; // seconds: after a hidden tab, traffic carries on instead of jumping (run in short steps)
-const MIN_STEP = 8; // ms: a dozen drawings ask in the same frame, and a busy street's step takes 5 ms, so one step serves them all
 const STEP_RATE = 9; // radians a second a passer-by turns: people turn on the spot, quicker than cars
 
 let live = null;
 
-// The story characters round here, on their feet, in the tiles of the cell in sight (tile centres, part-way along
-// their steps).
-function spotsOf(isCounted) {
-  const [ox, oy] = originOf(state.view);
+// The frame's own time, the same whenever it is asked for in one frame. A dozen drawings ask for the traffic in each, and a busy
+// street's step takes 5 ms, so one step serves them all.
+const frameTime = () => document.timeline.currentTime ?? performance.now();
+
+// The story characters round here, on their feet, in the tiles of `view` (tile centres, part-way along their steps).
+function spotsOf(view, isCounted) {
+  const [ox, oy] = originOf(view);
   return characters()
     .filter((c) => isCounted(c) && (!state.view.street || c.hero || c.awake))
     .map((c) => {
@@ -52,10 +55,16 @@ function spotsOf(isCounted) {
     });
 }
 // People as the drivers see them, passers-by too; flyers don't block roads.
-const people = (crowd) => spotsOf((c) => c.act?.kind !== 'fly').concat(crowdSpots(crowd));
-// …and as passers-by and animals see them: only those in the cell in sight, where they are themselves.
-const characterSpots = () =>
-  spotsOf((c) => !(c.act?.kind === 'fly' && c.act.phase === 'cruise')).filter(
+const people = () =>
+  spotsOf(live.view, (c) => c.act?.kind !== 'fly').concat(
+    [...live.folk.values()].flatMap(({ view, crowd }) => {
+      const [dx, dy] = shiftTo(view);
+      return moved(crowdSpots(crowd), [-dx, -dy]);
+    }),
+  );
+// …and as passers-by and animals see them: only those on their own cell.
+const characterSpots = (view) =>
+  spotsOf(view, (c) => !(c.act?.kind === 'fly' && c.act.phase === 'cruise')).filter(
     ({ x, y }) => x >= 0 && y >= 0 && x < W && y < H,
   );
 
@@ -75,12 +84,6 @@ function easeHeadings(list, spot, rate, dt) {
   }
 }
 
-function ease(dt) {
-  const { traffic, crowd } = live;
-  easeDrawn(traffic, dt);
-  easeHeadings(crowd.people, (p) => spotOf(crowd, p), STEP_RATE, dt);
-}
-
 // Whether `path` is a cell of land next to (or the same as) `before`'s, on the same planet: the globe wraps east-west.
 function nextDoor(before, path) {
   if (!before || before.length !== path.length) return false;
@@ -95,32 +98,19 @@ function shiftOf(before, path) {
   return [((b.col - a.col + round * 1.5) % round) - round / 2, b.row - a.row];
 }
 
-// The street and two rings of neighbours: road, highway and flying traffic all come and go only at its edge, in the
-// haze. Returns the neighbours too, for the highways.
-function areaOf(view) {
-  const near = [1, 2].flatMap((ring) => neighbourStreets(state, state.root, state.path, ring));
-  return { area: regionOf(view, near, 2), near };
-}
-
 // The highways of the street (with its ramps) and of every neighbour in the area (main lanes), as one network, so
-// cars drive on from street to street; the cars of the area just left carry on where they are.
-function highwayNetwork(view, civ, near, before) {
+// cars drive on from street to street. In steps (game/steps.js).
+function* highwayNetwork(view, civ, near) {
   const sims = [{ dx: 0, dy: 0, tr: makeHighwayTraffic(streetHighways(view.g, view.seed, civ), view.seed) }];
-  for (const n of near) {
+  for (const [k, n] of near.entries()) {
+    if (k % 6 === 5) yield;
     const hw = streetHighways(n.view.g, n.view.seed, civ);
     if (!hw.lanes.length) continue;
     // a copy of its lanes and ramps: the ramps' traffic runs over the whole area (linkHighways picks who runs each)
     sims.push({ dx: n.dx, dy: n.dy, tr: makeHighwayTraffic(mainLanesOf(hw), n.view.seed) });
   }
-  const net = linkHighways(sims);
-  return before && nextDoor(before.path, state.path)
-    ? carryHighways(before.highways, net, shiftOf(before.path, state.path))
-    : net;
-}
-
-function areaTraffic(view, civ, area, before) {
-  const traffic = makeTraffic(view.g, view.seed, civ, area);
-  return before && nextDoor(before.path, state.path) ? carryOver(before.traffic, traffic) : traffic;
+  yield;
+  return linkHighways(sims);
 }
 
 // While the 3D view is still on its way to a street, that street's traffic waits: starting it makes all the streets
@@ -128,56 +118,143 @@ function areaTraffic(view, civ, area, before) {
 let waiting = () => false;
 export const holdTraffic = (fn) => (waiting = fn);
 
-// The herds and birds of a natural street; null for both where there is a civilization.
-function natureOf(view, civ) {
-  if (civ !== null || !view.look) return { wildlife: null, birds: null };
+// Who is out on one cell of the street besides its people: the passers-by, or on a natural planet its herds and birds, in
+// the cell's own tiles.
+function folkOf(view) {
+  const folk = {
+    view,
+    crowd: makeCrowd(view.g, view.seed, view.civ, lowObstacles(view)),
+    wildlife: null,
+    birds: null,
+  };
+  if (view.civ !== null || !view.look) return folk;
   const solids = solidsOf(view);
-  return { wildlife: makeWildlife(view, solids, obstacles(view)), birds: makeBirds(view, solids) };
+  return Object.assign(folk, {
+    wildlife: makeWildlife(view, solids, obstacles(view)),
+    birds: makeBirds(view, solids),
+  });
 }
-function stepNature({ wildlife, birds }, dt) {
-  const people = characterSpots();
+// They are out wherever the player is or soon may be: on the cells within AHEAD tiles of them, until they are BEHIND away.
+const AHEAD = 14;
+const BEHIND = 34;
+function keepFolk() {
+  const { street, origin } = state.view;
+  const c = state.controlled;
+  const away = ([ox, oy]) => Math.max(ox - c.x, c.x - (ox + W - 1), oy - c.y, c.y - (oy + H - 1), 0); // tiles to the cell, 0 on it
+  for (const [id, { view }] of live.folk)
+    if (view.street !== street || away(view.origin ?? [0, 0]) > BEHIND) live.folk.delete(id);
+  const own = keyOfCell(state.view);
+  if (!live.folk.has(own)) return void live.folk.set(own, folkOf(state.view));
+  if (!street) return;
+  const [i, j] = [origin[0] / W, origin[1] / H];
+  for (let dj = -1; dj <= 1; dj++)
+    for (let di = -1; di <= 1; di++) {
+      const [ox, oy] = [(i + di) * W, (j + dj) * H];
+      if (away([ox, oy]) > AHEAD || !street.ground.isReady(ox, oy)) continue;
+      const view = street.cellAt(i + di, j + dj);
+      if (live.folk.has(keyOfCell(view))) continue;
+      live.folk.set(keyOfCell(view), folkOf(view));
+      return; // one a frame: each takes some ms
+    }
+}
+const keyOfCell = ({ seed }) => seed;
+
+// From the tiles of the cell the traffic goes by to those of `view`.
+const shiftTo = (view) => {
+  const [a, b] = [originOf(live.view), originOf(view)];
+  return [a[0] - b[0], a[1] - b[1]];
+};
+const moved = (list, [dx, dy]) => (dx || dy ? list.map((o) => ({ ...o, x: o.x + dx, y: o.y + dy })) : list);
+
+function stepFolk({ view, crowd, wildlife, birds }, dt, boxes) {
+  const people = characterSpots(view);
+  stepCrowd(crowd, live.t, dt, people, moved(boxes, shiftTo(view))); // people keep apart, and off cars
+  easeHeadings(crowd.people, (p) => spotOf(crowd, p), STEP_RATE, dt);
+  if (!wildlife) return;
   stepWildlife(wildlife, dt, people);
   const tiles = new Set(animalTiles(wildlife));
   for (const p of people) tiles.add(Math.floor(p.y) * W + Math.floor(p.x));
   stepBirds(birds, dt, people, wildlife.animals.map(animalSpot), tiles);
 }
 
-// { traffic, crowd, highway, sky, wildlife, birds, t } for the current street (t = seconds of street time, for the lights), or null off the street and on the way to one.
+// The live traffic of a cell and the two rings round it, a part at a time (game/steps.js), carrying on what `before` had.
+function* areaSteps(view, path, before) {
+  const civ = civLevel(state.root, path, state.realms);
+  const near = [1, 2].flatMap((ring) => neighbourStreets(state, state.root, path, ring));
+  yield;
+  const area = regionOf(view, near, 2);
+  yield;
+  const fresh = makeTraffic(view.g, view.seed, civ, area);
+  yield;
+  const highways = yield* highwayNetwork(view, civ, near);
+  yield;
+  const sky = makeSkyTraffic(view.g, view.seed, civ, area);
+  yield;
+  // last, in one go: the cars of now go over into it
+  const isNext = before && nextDoor(before.path, path);
+  const net = isNext ? carryHighways(before.highways, highways, shiftOf(before.path, path)) : highways;
+  const made = {
+    view,
+    path,
+    origin: originOf(view), // where its tiles begin on the street
+    traffic: isNext ? carryOver(before.traffic, fresh) : fresh,
+    highways: net,
+    highway: net.sims[0].tr, // the cell's own (with its ramps)
+    sky,
+    folk: isNext ? before.folk : new Map(),
+    t: before?.t ?? 0, // the lights carry on too, so cars carried over meet the same signals
+    last: before?.last ?? frameTime(),
+  };
+  easeDrawn(made.traffic, 0);
+  return made;
+}
+let coming = null; // the traffic of the cell the player has just walked onto: { view, steps }
+
+// { view, origin, traffic, highways, highway, sky, folk (Map of { view, crowd, wildlife, birds } by cell), t } for the street on
+// screen (t = seconds of street time, for the lights), or null off the street and on the way to one. The traffic goes by the tiles of
+// `view`, for a moment still the cell the player came from: the next one's is made meanwhile.
 export function liveTraffic() {
-  const view = state.view;
+  const { view } = state;
   if (view.L !== 0 || (live?.view !== view && waiting())) return null;
-  const now = performance.now();
   if (live?.view !== view) {
-    const civ = civLevel(state.root, state.path, state.realms);
-    const { area, near } = areaOf(view);
-    const highways = highwayNetwork(view, civ, near, live);
-    live = {
-      view,
-      path: state.path.map((step) => ({ ...step })),
-      traffic: areaTraffic(view, civ, area, live),
-      crowd: makeCrowd(view.g, view.seed, civ, lowObstacles(view)),
-      highways,
-      highway: highways.sims[0].tr, // the current street's own (with its ramps)
-      sky: makeSkyTraffic(view.g, view.seed, civ, area),
-      ...natureOf(view, civ),
-      t: live?.t ?? 0, // the lights carry on too, so cars carried over meet the same signals
-      last: now,
-    };
-    ease(0);
+    const path = () => state.path.map((step) => ({ ...step }));
+    const isOnward =
+      live && view.street && live.view.street === view.street && nextDoor(live.path, state.path);
+    if (!isOnward) {
+      coming = null;
+      live = runSteps(areaSteps(view, path(), live)).value;
+    } else if (coming?.view !== view) coming = { view, steps: areaSteps(view, path(), live) };
+  } else coming = null;
+  const now = frameTime();
+  if (now <= live.last) return live;
+  if (coming) {
+    const { done, value } = runSteps(coming.steps, 0); // a part a frame
+    if (done) [live, coming] = [value, null];
   }
-  if (now - live.last < MIN_STEP) return live;
   const dt = Math.min(MAX_DT, (now - live.last) / 1000);
   live.last = now;
+  keepFolk();
   if (dt > 0 && tempo() > 0) {
-    stepCrowd(live.crowd, live.t, dt, characterSpots(), vehicleBoxes(live.traffic)); // people keep apart, and off cars
-    stepTraffic(live.traffic, live.t, dt, people(live.crowd));
+    const boxes = vehicleBoxes(live.traffic);
+    for (const folk of live.folk.values()) stepFolk(folk, dt, boxes);
+    stepTraffic(live.traffic, live.t, dt, people());
     stepHighways(live.highways, dt, live.traffic); // street to street; helix ramps hand vehicles to the roads below
     stepSky(live.sky, dt);
-    if (live.wildlife) stepNature(live, dt);
     live.t += dt;
-    ease(dt);
-    state.busy = busyTiles(live.traffic, crowdSpots(live.crowd), view.g.length / W); // characters keep off these
-    if (live.wildlife) for (const i of animalTiles(live.wildlife)) state.busy.add(i);
+    easeDrawn(live.traffic, dt);
+    markBusy();
   }
   return live;
+}
+
+// The tiles of the cell in sight under a vehicle, a passer-by or an animal: characters keep off these.
+function markBusy() {
+  const own = live.folk.get(keyOfCell(state.view));
+  if (!own) return;
+  const spots = crowdSpots(own.crowd);
+  state.busy =
+    live.view === state.view
+      ? busyTiles(live.traffic, spots, H)
+      : new Set(spots.map(({ x, y }) => Math.floor(y) * W + Math.floor(x)));
+  if (own.wildlife) for (const i of animalTiles(own.wildlife)) state.busy.add(i);
 }

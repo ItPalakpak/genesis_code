@@ -1,8 +1,6 @@
-// The transport of the streets round the current one, out to the horizon: their elevated railways (with trains on
-// the shared planet-wide timetable) and their highways and interchanges (with cars on the main lanes). Everything is
-// gathered into one set of instanced meshes, each street's pieces moved out by its offset. Each interchange is drawn
-// once, even when its land spans several streets; the near ring gets markings, noise barriers and signs, the far
-// ring and the streets past it only the structure. The neighbours' cars, on lanes and ramps alike, come from the live traffic's network.
+// The fixed transport of some cells of a street: their elevated railways (with trains on the shared planet-wide timetable),
+// cable cars, and highways with their interchanges, gathered into one set of meshes, each cell's pieces moved out by its
+// offset. An interchange spans several cells: the one its middle is on draws it. The vehicles: traffic.js; the cabins: cableCar.js.
 import * as THREE from 'three';
 import { W, H } from '../../game/world.js';
 import {
@@ -14,84 +12,53 @@ import {
 } from '../../game/elevated.js';
 import { cableCarBoxes } from '../../game/cableCar.js';
 import { streetHighways, highwayBoxes, crossingKey } from '../../game/highways.js';
-import { highwaySpot } from '../../game/highwayTraffic.js';
+import { drawsCrossing } from '../../game/viewRange.js';
 import { liveTraffic } from '../traffic.js';
 import { boxMeshes, railTrains } from './rails.js';
 import { MONORAIL, HANGING } from './elevated.js';
-import { signMesh, vehicleFleets } from './highway.js';
+import { signMesh } from './highway.js';
 
 const moved = (boxes, ox, oz) => boxes.map((b) => ({ ...b, x: b.x + ox, z: b.z + oz }));
 
-// neighbours: [{ dx, dy, view, ring }]; drawn: crossing keys the current street already drew. Highway cars come from
-// the live traffic's network (ui/traffic.js), where they drive on from street to street; `cars` false leaves them out. `style`: see
-// rails.js boxMeshes. `userData.crossings`: every crossing drawn so far.
-export function horizonGroup(neighbours, civ, ground, rows, drawn = new Set(), style, cars = true) {
+// `cells`: [{ dx, dy, view, at }], `at` = the cell's offset from the middle of the street when that is not dx, dy;
+// `detail`: with markings, noise barriers and signs, and stations that take clicks (off for cells far away). `style`: see rails.js boxMeshes.
+// In steps (game/steps.js).
+export function* transportGroup(cells, civ, ground, rows, { style, detail }) {
   const group = new THREE.Group();
   const boxes = [];
   const lines = [];
-  const done = new Set(drawn);
-  for (const n of [...neighbours].sort((a, b) => a.ring - b.ring)) {
-    const ox = n.dx * W,
-      oz = n.dy * H;
-    const { g, seed } = n.view;
+  for (const cell of cells) {
+    const [ox, oz] = [cell.dx * W, cell.dy * H];
+    const { g, seed } = cell.view;
     const rail = elevatedLines(g, seed, civ);
-    const movedWithoutTile = (list) => list.map((b) => ({ ...b, tile: undefined, x: b.x + ox, z: b.z + oz }));
+    const stations = stationBuildingBoxes(rail, ground);
     boxes.push(...moved(elevatedBoxes(rail, ground), ox, oz));
-    boxes.push(...movedWithoutTile(stationBuildingBoxes(rail, ground)));
-    boxes.push(...moved(cableCarBoxes(seed, civ, ground, rows), ox, oz)); // its cabins: ./cableCar.js
+    boxes.push(...moved(detail ? stations : stations.map((b) => ({ ...b, tile: undefined })), ox, oz));
+    boxes.push(...moved(cableCarBoxes(seed, civ, ground, rows), ox, oz));
     lines.push(...rail.map((l) => ({ ...l, offset: [ox, oz] })));
 
     const hw = streetHighways(g, seed, civ);
-    const near = n.ring === 1;
-    const { boxes: hwBoxes, signs } = highwayBoxes(hw, g, seed, ground, {
-      past: 0,
-      detail: near,
-      skip: done,
-    });
-    boxes.push(...moved(hwBoxes, ox, oz));
+    const others = [...hw.crossings, ...(hw.coastalNodes ?? [])].filter(
+      (c) => !drawsCrossing(cell.at ?? cell, c),
+    );
+    const skip = new Set(others.map((c) => crossingKey(seed, c)));
+    const { boxes: decks, signs } = highwayBoxes(hw, g, seed, ground, { past: 0, detail, skip });
+    boxes.push(...moved(decks, ox, oz));
     for (const sign of signs) group.add(signMesh({ ...sign, x: sign.x + ox, z: sign.z + oz }, rows));
-    for (const c of [...hw.crossings, ...(hw.coastalNodes ?? [])]) done.add(crossingKey(seed, c));
+    yield;
   }
   if (boxes.length) boxMeshes(group, boxes, rows, style);
+  if (!lines.length) return group;
+  yield;
 
   const base = (line) => ground + LEVELS[line.kind].floor;
-  const trains = [
-    railTrains(
-      group,
-      lines.filter((l) => l.kind === 'monorail'),
-      { spec: ELEVATED_TRAIN, parts: MONORAIL, base },
-      rows,
-      style,
-    ),
-    railTrains(
-      group,
-      lines.filter((l) => l.kind === 'hanging'),
-      { spec: ELEVATED_TRAIN, parts: HANGING, base },
-      rows,
-      style,
-    ),
-  ];
-  // the neighbours' highway cars (the current street's own are drawn by ./highway.js); each keeps its offset up to date
-  const draw = cars ? vehicleFleets(group, style) : null;
-  const place = new THREE.Matrix4(),
-    turn = new THREE.Matrix4(),
-    tilt = new THREE.Matrix4(),
-    at = new THREE.Matrix4();
-  const update = () => {
-    const live = liveTraffic(); // street time (moves the shared traffic on): stops when the tempo is 0
-    for (const placeTrains of trains) placeTrains(live?.t ?? 0);
-    if (!draw) return;
-    const vehicles = (live?.highways.sims ?? []).filter((s) => s.dx || s.dy).flatMap((s) => s.tr.vehicles);
-    draw(vehicles, (v) => {
-      const p = highwaySpot(v);
-      place.makeTranslation(p.x + v.offset[0] - W / 2, ground + p.h, p.y + v.offset[1] - rows / 2);
-      turn.makeRotationY(-p.yaw);
-      tilt.makeRotationZ(p.pitch);
-      return at.multiplyMatrices(place, turn).multiply(tilt);
-    });
+  const trainsOn = (kind, parts) =>
+    railTrains(group, lines.filter((l) => l.kind === kind), { spec: ELEVATED_TRAIN, parts, base }, rows, style); // prettier-ignore
+  const trains = [trainsOn('monorail', MONORAIL), trainsOn('hanging', HANGING)];
+  group.userData.tick = () => {
+    const t = liveTraffic()?.t ?? 0; // street time: stops when the tempo is 0
+    for (const placeTrains of trains) placeTrains(t);
   };
-  update();
-  if (cars || lines.length) group.userData.tick = update;
-  group.userData.crossings = done;
+  group.userData.tick();
   return group;
 }

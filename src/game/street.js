@@ -9,7 +9,7 @@ import { streetGround } from './ground.js';
 
 export const STREET = { w: W * SPAN, h: H * SPAN };
 export const PEOPLE = 40;
-const AROUND = [-1, 0, 1].flatMap((dj) => [-1, 0, 1].map((di) => [di, dj])).sort((a, b) => Math.hypot(...a) - Math.hypot(...b)); // prettier-ignore
+const AROUND = [-1, 0, 1].flatMap((dj) => [-1, 0, 1].map((di) => [di, dj]));
 
 // The corner of cell (i, j), and the cell that street tile (x, y) is in.
 export const cornerOf = ({ i = MIDDLE, j = MIDDLE }) => [i * W, j * H];
@@ -92,10 +92,13 @@ export function gather(street) {
   for (let j = 0; j < SPAN; j++) for (let i = 0; i < SPAN; i++) if (street.isMade(i, j)) street.cellAt(i, j);
 }
 
-// The ground round the cell in sight, made ready a little at a time (about `ms` a call): people walk on there.
-export function readyAround(street, ms) {
+// The ground round the cell in sight, made ready a little at a time (about `ms` a call): people walk on there. The cell
+// nearest to `player` first: they may be about to.
+export function readyAround(street, ms, player) {
   const { i, j } = street.sight;
-  for (const [di, dj] of AROUND) {
+  const away = ([di, dj]) =>
+    Math.hypot((i + di + 0.5) * W - player.x - 0.5, (j + dj + 0.5) * H - player.y - 0.5);
+  for (const [di, dj] of [...AROUND].sort((a, b) => away(a) - away(b))) {
     const [ci, cj] = [i + di, j + dj];
     if (ci < 0 || cj < 0 || ci >= SPAN || cj >= SPAN) continue;
     if (street.ground.isReady(ci * W, cj * H)) continue;

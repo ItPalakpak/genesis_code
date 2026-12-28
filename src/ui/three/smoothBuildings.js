@@ -5,7 +5,7 @@ import { NAMES } from '../../game/world.js';
 import { mergeCubes } from '../../game/mergeCubes.js';
 import { STREET_LINE } from './smoothNature.js';
 import { toonBoxes } from './smoothBuilt.js';
-import { joinedBoxes, tileUnder } from './joinedBoxes.js';
+import { tileUnder } from './joinedBoxes.js';
 
 // Walls have a strip of windows on each storey (a block is one); glass towers are nearly all window.
 const WINDOWS = {
@@ -19,9 +19,6 @@ export const proudBy = (size) => 2 * (PROUD[size] ?? 0); // what it adds to a pa
 export const windowsOf = (name) => WINDOWS[name] ?? null;
 const streetBoxes = (outlines) =>
   toonBoxes({ windows: windowsOf, outlines, line: STREET_LINE / 2, lit: true });
-
-// The buildings of streets further off, a plain tower on each tile: takes boxes like blocks.js blockSet.
-export const farTowers = () => joinedBoxes({ outlines: false, windows: windowsOf });
 
 // `buildings`: { cubes, x, y, z } each, x, y, z being where their street's corner and ground are.
 export function buildingGroup(buildings, { outlines = true } = {}) {

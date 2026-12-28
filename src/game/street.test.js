@@ -40,7 +40,7 @@ const go = (path) => {
   return state.view.street;
 };
 const readyAll = (street) => {
-  for (let n = 0; n < 400; n++) readyAround(street, 50);
+  for (let n = 0; n < 400; n++) readyAround(street, 50, hero);
 };
 // Puts the hero on the road or trail nearest to where they are: those lead somewhere.
 const onOpenGround = ({ ground }) => {
@@ -64,6 +64,24 @@ const wayNear = (ground, x, y) => {
 };
 beforeEach(() => vi.spyOn(Math, 'random').mockImplementation(rng(7)));
 afterEach(() => vi.restoreAllMocks());
+
+describe('getting the ground ready', () => {
+  it('starts with the cell the player is nearest to', () => {
+    const street = go(WILD);
+    const { ground, sight } = street;
+    const [ox, oy] = [sight.i * W, sight.j * H];
+    const firstReady = (player) => {
+      const next = [[1, 0], [-1, 0], [0, 1], [0, -1]]; // prettier-ignore
+      for (let n = 0; n < 200; n++) {
+        readyAround(street, 50, player);
+        const done = next.find(([di, dj]) => ground.isReady(ox + di * W, oy + dj * H));
+        if (done) return done;
+      }
+      return null;
+    };
+    expect(firstReady({ x: ox + W - 1, y: oy + H / 2 })).toEqual([1, 0]);
+  });
+});
 
 describe('the people of a street', () => {
   it('are forty, each once: ten in the middle, the rest all over it, the same on every visit', () => {
@@ -97,7 +115,7 @@ describe('the people of a street', () => {
       let crossings = 0;
       const was = new Map();
       for (let t = 0; t < 700; t++) {
-        readyAround(street, 20);
+        readyAround(street, 20, hero);
         tick(1);
         const taken = new Set();
         for (const c of street.npcs) {

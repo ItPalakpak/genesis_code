@@ -1,5 +1,5 @@
 // Passers-by in 3D: the same figure as the characters (people.js), one InstancedMesh per figure part for
-// the whole crowd, posed each frame from the shared live crowd (ui/traffic.js). Legs and arms swing while walking.
+// the crowd of a cell, posed each frame from the live one (ui/traffic.js). Legs and arms swing while walking.
 // Nothing here can be clicked: no userData.pick, so clicks pass through to the street below.
 import * as THREE from 'three';
 import { W, NAMES } from '../../game/world.js';
@@ -11,10 +11,9 @@ import { lookOf } from '../../game/pixelPatterns.js';
 import { liveTraffic } from '../traffic.js';
 import { peopleMeshes } from './people.js';
 
-export function crowdGroup(rows, liftOf = null, smooth = false) {
-  const live = liveTraffic();
-  if (!live || !live.crowd.people.length) return new THREE.Group();
-  const looks = live.crowd.people.map((p) => ({
+// The passers-by of one cell (`crowd`), in its own tiles. `liftOf(x, y)`: how high its roads ride there, or null.
+export function crowdGroup(crowd, rows, liftOf, smooth) {
+  const looks = crowd.people.map((p) => ({
     colours: figureColours(lookOf(String(p.id), p.shirt)),
     hair: hairstyleOf(String(p.id)),
   }));
@@ -26,7 +25,7 @@ export function crowdGroup(rows, liftOf = null, smooth = false) {
   const scale = new THREE.Matrix4().makeScale(STREET_FIGURE_SIZE, STREET_FIGURE_SIZE, STREET_FIGURE_SIZE);
 
   const update = () => {
-    const { crowd, t } = liveTraffic() ?? live;
+    const t = liveTraffic()?.t ?? 0;
     crowd.people.forEach((p, i) => {
       if (p.off) return meshes.place(i, null);
       const { x, y } = spotOf(crowd, p);

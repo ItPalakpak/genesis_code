@@ -1,24 +1,59 @@
-// How much of its planet a street's 3D view draws round it: the one place that says so. No DOM.
-// Near rings are drawn when you arrive, and their traffic runs; the outer streets fill in afterwards, in low detail.
-import { W, H } from './world.js';
+// How much land the 3D view of a street draws: the one place that says so. No DOM. Cells are counted from the middle
+// cell of the street (world.js SPAN), dx east and dy south.
+import { W, H, MIDDLE } from './world.js';
 
-export const NEAR_RINGS = 2;
-export const OUTER = { x: 4, y: 6 }; // streets out each way: 9 × 13 streets, 1080 × 1014 m, about 1.1 km²
+export const MARGIN = { x: 2, y: 3 }; // cells drawn past the street's own edges
+export const OUTER = { x: MIDDLE + MARGIN.x, y: MIDDLE + MARGIN.y };
+export const NEAR_RINGS = 2; // cells round the player that are drawn before they arrive
+export const FULL_RINGS = 1; // …and round the camera that are drawn in full detail
+export const BATCH = 3; // the others are drawn in simple shapes, BATCH × BATCH cells together
 
-const middleOut = (a, b) => Math.hypot(a.dx * W, a.dy * H) - Math.hypot(b.dx * W, b.dy * H);
-const area = (across, down) =>
-  Array.from({ length: (2 * across + 1) * (2 * down + 1) }, (_, i) => ({
-    dx: (i % (2 * across + 1)) - across,
-    dy: Math.floor(i / (2 * across + 1)) - down,
+const isDrawn = ({ dx, dy }) => Math.abs(dx) <= OUTER.x && Math.abs(dy) <= OUTER.y;
+const ringOf = (a, b) => Math.max(Math.abs(a.dx - b.dx), Math.abs(a.dy - b.dy));
+
+const nearest = (from) => {
+  const far = ({ dx, dy }) => Math.hypot((dx - from.dx) * W, (dy - from.dy) * H);
+  return (a, b) => far(a) - far(b);
+};
+const square = (x, y) =>
+  Array.from({ length: (2 * x + 1) * (2 * y + 1) }, (_, n) => ({
+    dx: (n % (2 * x + 1)) - x,
+    dy: Math.floor(n / (2 * x + 1)) - y,
   }));
 
-// The offsets (in streets) of the outer streets, nearest first.
-export const outerOffsets = () =>
-  area(OUTER.x, OUTER.y)
-    .filter(({ dx, dy }) => Math.max(Math.abs(dx), Math.abs(dy)) > NEAR_RINGS)
-    .sort(middleOut);
+// Every cell drawn, those nearest to `from` first.
+export const drawnCells = (from = { dx: 0, dy: 0 }) => square(OUTER.x, OUTER.y).sort(nearest(from));
 
-// Half the width and depth, in tiles, of the ground the drawn streets cover: on arrival, and once the outer ones are in.
-const halfOf = (x, y) => ({ x: (x + 0.5) * W, z: (y + 0.5) * H });
-export const NEAR_HALF = halfOf(NEAR_RINGS, NEAR_RINGS);
-export const OUTER_HALF = halfOf(OUTER.x, OUTER.y);
+// The cells within `rings` of `from`, nearest first.
+export const cellsRound = (from, rings) =>
+  square(rings, rings)
+    .map(({ dx, dy }) => ({ dx: from.dx + dx, dy: from.dy + dy }))
+    .filter(isDrawn)
+    .sort(nearest(from));
+
+// Which cells to draw in full, the camera being over `from`: those round it, and of the ones in full already (`now`) those a
+// ring further out too, so going to and fro over an edge changes nothing.
+export const fullCells = (from, now = []) => {
+  const cells = cellsRound(from, FULL_RINGS);
+  const kept = now.filter((cell) => ringOf(cell, from) === FULL_RINGS + 1);
+  return [...cells, ...kept].filter(isDrawn);
+};
+
+// The drawn cell a spot (x, y) of the middle cell's tiles is on, or the nearest one.
+const within = (v, most) => Math.max(-most, Math.min(most, v));
+export const drawnCellAt = (x, y) => ({
+  dx: within(Math.floor(x / W), OUTER.x),
+  dy: within(Math.floor(y / H), OUTER.y),
+});
+// Whether the cell at { dx, dy } is the one that draws an interchange with its middle at (x, y) of that cell's tiles: several
+// cells know of it, as it is wider than one.
+export function drawsCrossing({ dx, dy }, { x, y }) {
+  const owner = drawnCellAt(dx * W + x, dy * H + y);
+  return owner.dx === dx && owner.dy === dy;
+}
+
+export const batchOf = ({ dx, dy }) =>
+  Math.floor((dx + OUTER.x) / BATCH) + ',' + Math.floor((dy + OUTER.y) / BATCH);
+
+// Half the width and depth, in tiles, of all the land drawn.
+export const OUTER_HALF = { x: (OUTER.x + 0.5) * W, z: (OUTER.y + 0.5) * H };

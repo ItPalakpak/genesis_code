@@ -4,7 +4,6 @@
 // layer up a person is too small to see at true scale, so each character shows as a map pin instead.
 // Tier ring at the feet, accent ring when selected, a marker over the one you control, name labels.
 import * as THREE from 'three';
-import { originOf } from '../../game/ground.js';
 import { TIERS, BASE } from '../../game/world.js';
 import { state, characters, colourOf } from '../../game/state.js';
 import { clamp } from '../../game/sim.js';
@@ -418,8 +417,8 @@ export function createCharacters(scene) {
     label.position.copy(e.at).addScaledVector(e.up, 1.75 * size);
   }
 
-  // `c` as the layer sees them: on a street its places are the tiles of the cell in sight, theirs those of the street.
-  function inSight(c, [ox, oy]) {
+  // `c` as the layer sees them: a street's scene has its own origin, `[ox, oy]` in the street tiles people stand on.
+  function inScene(c, [ox, oy]) {
     if (!ox && !oy) return c;
     const moved = ({ x, y, ...rest }) => ({ ...rest, x: x - ox, y: y - oy });
     const spot = (p) => p && [p[0] - ox, p[1] - oy];
@@ -440,6 +439,7 @@ export function createCharacters(scene) {
       ownLight.visible = !lit;
       litLayer = layer;
     }
+    const ground = layer.people ?? layer; // where they stand
     const t = performance.now() / 1000;
     const now = worldTime();
     const alive = new Set(characters().filter((c) => !view.street || c.hero || c.awake)); // the rest are far off
@@ -449,8 +449,8 @@ export function createCharacters(scene) {
     for (const c of alive) {
       const e = entryFor(c);
       const size = layer.size;
-      const here = inSight(c, originOf(view));
-      const how = place(here, e, layer, size, now);
+      const here = inScene(c, ground.origin ?? [0, 0]);
+      const how = place(here, e, ground, size, now);
       showAs(e, usesPin(view.L));
       pose(here, e, how, now, t + c.x * 0.37); // offset so walkers don't step in time
 
@@ -490,5 +490,8 @@ export function createCharacters(scene) {
           : e.figure.meshes,
     );
 
-  return { sync, clear, bodies };
+  // Where a character is drawn, or null.
+  const placeOf = (c) => entries.get(c)?.at ?? null;
+
+  return { sync, clear, bodies, placeOf };
 }
