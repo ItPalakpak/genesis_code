@@ -1,4 +1,4 @@
-import { TIERS, tierLabel, LAYERS, BASE, W, H, NAMES } from './world.js';
+import { TIERS, tierLabel, LAYERS, BASE, W, H, NAMES, MIDDLE } from './world.js';
 import { obstacles, clearSpot, standingAt } from './obstacles.js';
 import { stepRise, CLIFF } from './paths.js';
 import { checkCustom, decorate, MAX_CUSTOM } from './custom.js';
@@ -100,12 +100,12 @@ export function jumpTo(depth) {
   return enter(p.x, p.y);
 }
 
-// The street `dx`, `dy` planet tiles away from the current one (the planet wraps east-west), or null when there is
+// The street `dx`, `dy` cells of land away from the one you are on (the planet wraps east-west; often the same street), or null when there is
 // none: not on a street, past a pole, or erased.
 export function streetAt(dx, dy) {
   if (state.view.L !== 0) return null;
-  const { x, y } = state.path[state.path.length - 1];
-  const step = { x: (((x + dx) % W) + W) % W, y: y + dy };
+  const { x, y, i = MIDDLE, j = MIDDLE } = state.path.at(-1);
+  const step = realms.homeStep({ x, y, i: i + dx, j: j + dy });
   if (step.y < 0 || step.y >= H) return null;
   const path = state.path.slice(0, -1).concat(step);
   if (realms.isErased(state, state.root, path)) return null;
@@ -120,10 +120,23 @@ export function goToStreet(dx, dy, x, y) {
   return enter(x, y);
 }
 
+// The hero steps off the edge of the land in view, onto the next cell of it: most often the same street (world.js SPAN).
+// Returns whether they did. No story of an arrival: they only walked on.
+function walkOn(x, y) {
+  const [dx, dy] = [Math.floor(x / W), Math.floor(y / H)];
+  if (state.view.L !== 0 || (!dx && !dy)) return false;
+  const street = streetAt(dx, dy);
+  if (!street) return false;
+  state.path = street.path;
+  settleIn(x - dx * W, y - dy * H);
+  return true;
+}
+
 export const PRIVATE_NOTE = 'Authorized personnel only: the airside and the docks are closed to the public.';
 export function move(dx, dy) {
   const c = state.controlled;
   if (c.act?.kind === 'fly' && ['takeoff', 'land'].includes(c.act.phase)) return; // on the way up or down
+  if (c === hero && walkOn(c.x + dx, c.y + dy)) return;
   const x = clamp(c.x + dx, 0, W - 1),
     y = clamp(c.y + dy, 0, H - 1);
   // trees, bushes and fountains are solid (rooftops are not: the hero may stand on a building), and so are an
@@ -231,7 +244,7 @@ export const addCustomRefusal = () =>
 export function addCustom(input) {
   const c = checkCustom(input);
   const { controlled, view } = state;
-  const id = `${realms.realmKey(state.root, state.path)}#c${customCount()}`;
+  const id = `${realms.placeKey(state.root, state.path)}#c${customCount()}`;
   decorate(Object.assign(c, { id, x: controlled.x, y: controlled.y, rel: 0, tx: null, ty: null }), view.name);
   view.npcs.push(c);
   state.selected = c;
@@ -350,7 +363,7 @@ function standAt({ x, y }) {
 export function goTo(root, path, select = null, tile = null) {
   if (!state.multiverses.includes(root)) return 'That multiverse no longer exists.';
   if (realms.isErased(state, root, path)) return 'That realm was erased; there is nothing left to open.';
-  if (realms.realmKey(root, path) === realms.realmKey(state.root, state.path)) {
+  if (realms.placeKey(root, path) === realms.placeKey(state.root, state.path)) {
     // already here: nobody has to arrive again, and a possession carries on
     if (tile) return standAt(tile);
     if (!select) return `You are already in ${state.view.name}.`;

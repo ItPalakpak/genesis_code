@@ -1,13 +1,13 @@
 // The ground of real streets, built as the game builds them (buildView), on planets picked for what they have.
 import { describe, it, expect } from 'vitest';
-import { W, H, NAMES, liquidOf, cityStreetAt } from './world.js';
+import { W, H, NAMES, liquidOf, cityStreetAt, MIDDLE, SPAN } from './world.js';
 import { buildView, addRealm, seedKey, ORIGINAL } from './realms.js';
 import { streetLift } from './mountainRoutes.js';
 import { planetType, planetCityClusters } from './planetTypes.js';
 
 const pathOf = (key) =>
   key.split('/').map((s) => ({ x: Number(s.split(',')[0]), y: Number(s.split(',')[1]) }));
-const fresh = () => ({ realms: {}, views: {} });
+const fresh = () => ({ small: true, realms: {}, views: {} });
 const street = (key, world = fresh()) => buildView(world, ORIGINAL, pathOf(key));
 const isSea = (view, cell) => cell.n === NAMES.water && cell.label === view.look.seaLabel;
 
@@ -101,25 +101,32 @@ describe('arriving people', () => {
 describe('a realm added on a planet tile', () => {
   const planet = pathOf(SHORES);
   const added = (kind) => {
-    const world = fresh();
+    const world = { realms: {}, views: {} };
     const { g } = buildView(world, ORIGINAL, planet);
     const i = g.findIndex((c, k) => c.n === NAMES.forest && k > 5 * W);
     const tile = { x: i % W, y: Math.floor(i / W) };
     addRealm(world, ORIGINAL, planet, tile, { name: 'New land', kind });
-    return buildView(world, ORIGINAL, planet.concat(tile));
+    return (di = 0, dj = 0) =>
+      buildView(world, ORIGINAL, planet.concat({ ...tile, i: MIDDLE + di, j: MIDDLE + dj }));
   };
 
   it('is the kind of land it was made as', () => {
-    const sea = added('ocean');
+    const sea = added('ocean')();
     expect(sea.look.sea).toBe(true);
     expect(sea.g.some((c) => c.label === sea.look.seaLabel)).toBe(true);
-    expect(added('ice').look.biome).toBe('snowy');
-    expect(added('mtn').look.biome).toBe('alpine');
+    expect(added('ice')().look.biome).toBe('snowy');
+    expect(added('mtn')().look.biome).toBe('alpine');
   });
 
-  it('has a shore when made as a coast', () => {
-    const coast = added('sand');
-    expect(coast.g.some((c) => c.label === coast.look.seaLabel)).toBe(true);
-    expect(coast.g.some((c) => c.n !== NAMES.water)).toBe(true);
+  it('has a shore where it meets the land round it', () => {
+    const at = added('ocean');
+    expect(added('sand')().look.biome).toBe('beach');
+    // out from the middle of an added sea to the land round it: open water, then a shore, then land
+    const wet = Array.from({ length: SPAN }, (_, k) => at(0, k)).map(
+      (v) => v.g.filter((c) => c.label === v.look.seaLabel).length / v.g.length,
+    );
+    expect(wet[0]).toBeGreaterThan(0.7);
+    expect(Math.min(...wet)).toBeLessThan(0.2);
+    expect(wet.some((share) => share > 0.05 && share < 0.95)).toBe(true);
   });
 });

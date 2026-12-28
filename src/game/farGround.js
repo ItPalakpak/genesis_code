@@ -1,7 +1,7 @@
 // What the land past the drawn streets wears in the smooth style: each spot as the street there would have it (its
 // planet tile's biome, the planet-wide coastline), so far land carries on from the streets without a line. The block
 // style has a colour per planet tile instead (farLand.js). No DOM, no Three.js.
-import { W, H, NAMES, streetFrame } from './world.js';
+import { W, NAMES, streetFrame, plainBase, cellRow, rowCount, topRow, landCell } from './world.js';
 import { GROUND } from './space.js';
 import { getPlanetSea } from './coastalLine.js';
 import { planetType } from './planetTypes.js';
@@ -16,14 +16,15 @@ export function farGround(seed) {
   const frame = streetFrame(seed);
   if (!frame.wrap) return null;
   const { planetG } = getPlanetSea(frame.base, frame.wrap);
-  const sea = seaField(planetG);
-  const planetKey = frame.base.replace(/@[^/:]+/g, ''); // looks go by the realm, not by a changed seed
+  const sea = seaField(planetG, frame.wrap, topRow(frame.base));
+  const planetKey = plainBase(frame.base).replace(/@[^/:]+/g, ''); // looks go by the realm, not by a changed seed
   const typeName = planetType(planetKey);
   const looks = new Map(); // planet tile → { look, land }
   const lookAt = (px, py) => {
     const i = py * W + px;
     if (!looks.has(i)) {
-      const look = streetLook(`${planetKey}/${px},${py}`, typeName, planetG[i].n);
+      const { col, row } = landCell(frame.base, i);
+      const look = streetLook(`${planetKey}/${col},${row}`, typeName, planetG[i].n);
       looks.set(i, {
         look,
         land: fade(look.park[0], look.park.at(-1), 0.5),
@@ -33,8 +34,8 @@ export function farGround(seed) {
     return looks.get(i);
   };
   return (gx, gy) => {
-    const py = Math.floor(gy / H);
-    if (py < 0 || py >= H) return null;
+    const py = cellRow(frame.base, gy);
+    if (py < 0 || py >= rowCount(frame.base)) return null;
     const x = ((gx % frame.wrap) + frame.wrap) % frame.wrap;
     const { look, land, rises } = lookAt(Math.floor(x / W), py);
     const reach = sea(x, gy);

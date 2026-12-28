@@ -1,7 +1,7 @@
 // What is left of the buildings of people long gone, on the streets of natural planets: walls, columns, an arch, a circle
 // of standing stones. A ruin keeps to the same rules as a building (engineering.js): what could not stand has fallen and
 // lies about as rubble. Like a building it is a list of cubes, so structures.js hands it on with the buildings.
-import { W, hs, rng } from './world.js';
+import { W, hs, rng, landName } from './world.js';
 import { SLENDER } from './engineering.js';
 
 const S = 0.5; // blocks: the size of a stone, so a wall one stone thick may be SLENDER.masonry stones high
@@ -116,7 +116,7 @@ export function ruinCubes({ kind, turned, stone }, x, y, seed) {
     const [dx, dz] = turned ? [pz, px] : [px, pz];
     cubes.push({ x: x + dx, y: py, z: y + dz, s, mat: 'stone', c: stone });
   };
-  RUINS[kind].build(put, rng(hs(`${seed}:ruin:${x},${y}`)), RUINS[kind].size);
+  RUINS[kind].build(put, rng(hs(`${landName(seed)}:ruin:${x},${y}`)), RUINS[kind].size);
   return cubes;
 }
 

@@ -18,6 +18,8 @@ import {
   ROAD_EVERY_X,
   ROAD_EVERY_Y,
   UNSAFE_LIQUIDS,
+  plainBase,
+  landName,
 } from './world.js';
 import { biomeLook, plainLook, tintParks } from './space.js';
 import { PLANET_TYPES } from './planetTypes.js';
@@ -67,14 +69,15 @@ export function streetLook(key, typeName = 'earthlike', tileN = null, oceanMode 
 
 // How much the sea reaches planet-wide street tile (gx, gy): 1 well inside ocean tiles, 0 far inland, blended
 // between neighbouring planet tiles, so a coastline runs on unbroken from one street into the next.
-export function seaField(planetG, wrap = W * W) {
+// `firstRow`: the row of cells the map starts at (world.js topRow).
+export function seaField(planetG, wrap = W * W, firstRow = 0) {
   const h = planetG.length / W;
   const ocean = (px, py) =>
     py < 0 || py >= h ? 0 : planetG[py * W + (((px % W) + W) % W)].n === NAMES.ocean ? 1 : 0;
   const smooth = (t) => t * t * (3 - 2 * t);
   return (gx, gy) => {
     const u = ((((gx % wrap) + wrap) % wrap) + 0.5) / W - 0.5,
-      v = (gy + 0.5) / H - 0.5;
+      v = (gy + 0.5) / H - 0.5 - firstRow;
     const i = Math.floor(u),
       j = Math.floor(v),
       a = smooth(u - i),
@@ -92,14 +95,14 @@ const ISLET = 0.72; // islet noise above this keeps the land, even far out at se
 // Domain-warped multi-octave coastline offset at planet-wide (gx, gy). Every scale divides W * W = 1600 so
 // coastlines wrap seamlessly across the date line and match edge-to-edge between neighbouring streets.
 function coastWave(gx, gy, frame) {
-  const warpX = (noise(frame.base + ':warpX', gx, gy, 16, frame.wrap) - 0.5) * 9;
-  const warpY = (noise(frame.base + ':warpY', gx, gy, 16, frame.wrap) - 0.5) * 9;
+  const warpX = (noise(plainBase(frame.base) + ':warpX', gx, gy, 16, frame.wrap) - 0.5) * 9;
+  const warpY = (noise(plainBase(frame.base) + ':warpY', gx, gy, 16, frame.wrap) - 0.5) * 9;
   const wx = gx + warpX,
     wy = gy + warpY;
-  const macro = noise(frame.base + ':coast0', wx, wy, 20, frame.wrap) - 0.5;
-  const med = noise(frame.base + ':coast1', wx, wy, 8, frame.wrap) - 0.5;
-  const fine = noise(frame.base + ':coast2', gx, gy, 4, frame.wrap) - 0.5;
-  const detail = noise(frame.base + ':coast3', gx, gy, 2, frame.wrap) - 0.5;
+  const macro = noise(plainBase(frame.base) + ':coast0', wx, wy, 20, frame.wrap) - 0.5;
+  const med = noise(plainBase(frame.base) + ':coast1', wx, wy, 8, frame.wrap) - 0.5;
+  const fine = noise(plainBase(frame.base) + ':coast2', gx, gy, 4, frame.wrap) - 0.5;
+  const detail = noise(plainBase(frame.base) + ':coast3', gx, gy, 2, frame.wrap) - 0.5;
   return macro * 0.34 + med * 0.24 + fine * 0.14 + detail * 0.07;
 }
 
@@ -114,14 +117,14 @@ export function seaLevel(reach, gx, gy, frame) {
 export function isPlanetSeaWater(sea, gx, gy, frame) {
   const reach = sea(gx, gy);
   if (reach <= 0) return false;
-  if (reach > 0.62 && noise(frame.base + ':islets', gx, gy, 5, frame.wrap) > ISLET) return false;
+  if (reach > 0.62 && noise(plainBase(frame.base) + ':islets', gx, gy, 5, frame.wrap) > ISLET) return false;
   return seaLevel(reach, gx, gy, frame) > WATER_AT;
 }
 
 // The tile kind at planet-wide (gx, gy) once the sea has come in.
 function seaKind(cell, reach, gx, gy, frame) {
   if (reach <= 0) return cell.n;
-  if (reach > 0.62 && noise(frame.base + ':islets', gx, gy, 5, frame.wrap) > ISLET) return cell.n;
+  if (reach > 0.62 && noise(plainBase(frame.base) + ':islets', gx, gy, 5, frame.wrap) > ISLET) return cell.n;
   const w = seaLevel(reach, gx, gy, frame);
   if (w > WATER_AT) return NAMES.water;
   if (w > BEACH_AT) return NAMES.sand;
@@ -138,7 +141,7 @@ export function openSeaStreet(seed, look) {
     label,
   }));
   // A rare solitary rocky reef/beacon islet far at sea
-  if (hs(seed + ':reef') % 4 === 0) {
+  if (hs(landName(seed) + ':reef') % 4 === 0) {
     const cx = 18,
       cy = 12;
     for (let dy = -1; dy <= 1; dy++) {
@@ -159,9 +162,9 @@ const ROCK_ISLETS = 6;
 function addRockIslets(g, seed, look) {
   const rows = g.length / W;
   for (let k = 0; k < ROCK_ISLETS; k++) {
-    const r = 2 + (hs(`${seed}:islet${k}`) % 2);
-    const cx = r + (hs(`${seed}:isletX${k}`) % (W - 2 * r)),
-      cy = r + (hs(`${seed}:isletY${k}`) % (rows - 2 * r));
+    const r = 2 + (hs(`${landName(seed)}:islet${k}`) % 2);
+    const cx = r + (hs(`${landName(seed)}:isletX${k}`) % (W - 2 * r)),
+      cy = r + (hs(`${landName(seed)}:isletY${k}`) % (rows - 2 * r));
     for (let dy = -r; dy <= r; dy++)
       for (let dx = -r; dx <= r; dx++)
         if (Math.abs(dx) + Math.abs(dy) <= r)
@@ -500,7 +503,9 @@ export function blendBiomes(g, seed, look, lookBeside) {
     }
   if (!beside.size) return g;
   const wander = (axis, gx, gy) =>
-    (noise(frame.base + axis, gx, gy, 10, frame.wrap) + noise(frame.base + axis, gx, gy, 4, frame.wrap) - 1) *
+    (noise(plainBase(frame.base) + axis, gx, gy, 10, frame.wrap) +
+      noise(plainBase(frame.base) + axis, gx, gy, 4, frame.wrap) -
+      1) *
     BORDER;
   return g.map((cell, i) => {
     if (cell.tex || (cell.n !== NAMES.grass && cell.n !== NAMES.sand)) return cell;
@@ -545,8 +550,12 @@ export function streetBoats(g, key, look) {
   const boats = [];
   if (look.liquid && look.liquid !== 'water') return boats;
   g.forEach((cell, i) => {
-    if (cell.label === look.seaLabel && hs(key + ':boat:' + i) % 45 === 0)
-      boats.push({ x: i % W, y: Math.floor(i / W), turn: (hs(key + ':heading:' + i) % 4) * (Math.PI / 2) });
+    if (cell.label === look.seaLabel && hs(landName(key) + ':boat:' + i) % 45 === 0)
+      boats.push({
+        x: i % W,
+        y: Math.floor(i / W),
+        turn: (hs(landName(key) + ':heading:' + i) % 4) * (Math.PI / 2),
+      });
   });
   return boats;
 }

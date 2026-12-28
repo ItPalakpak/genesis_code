@@ -60,7 +60,7 @@
 // v31 has the same fields as v30; plants near ramps and highways moved (2026-12-27), so characters may stand in a tree.
 // v32 has the same fields as v31; highway corners and T-junctions at the coast became wider and the land under them was
 // cleared anew (2026-12-28; on its own branch this was also called v29), so characters may stand where a tree now grows.
-import { TIERS, W, H, NPCS, liquidOf, UNSAFE_LIQUIDS } from './world.js';
+import { TIERS, W, H, SPAN, NPCS, liquidOf, UNSAFE_LIQUIDS } from './world.js';
 import { clearSpot, settle } from './obstacles.js';
 import { checkCustom, decorate, MAX_CUSTOM, STATS } from './custom.js';
 import {
@@ -73,9 +73,11 @@ import {
   buildView,
   isErased,
   checkRealmInput,
-  realmKey,
+  placeKey,
 } from './realms.js';
-export const SAVE_VERSION = 32;
+// v33: a street became 11 × 11 cells of land (2026-12-28). A path's last step and a view's key may name a cell; older saves
+// stand on the middle one, where the street's people are. All land is new, so characters may stand in a tree or a wall.
+export const SAVE_VERSION = 33;
 const MAX_RECORDS = 5000;
 const MAX_PAGES = 150; // same as game/book.js
 const MAX_STORY_BEATS = 200; // same as game/story.js
@@ -85,7 +87,7 @@ const MAX_DEPTH = 5;
 const outOfLava = (v, c) => (UNSAFE_LIQUIDS.has(liquidOf(v.g[c.y * W + c.x])) ? clearSpot(v, c.x, c.y) : {});
 // The ground changed in v21 and v23 to v32: anyone an older save puts where a tree now grows (or in lava) moves to
 // the nearest free tile.
-const placed = (v, c, version) => (version < 32 ? clearSpot(v, c.x, c.y) : outOfLava(v, c));
+const placed = (v, c, version) => (version < 33 ? clearSpot(v, c.x, c.y) : outOfLava(v, c));
 const body = (c) => ({ x: c.x, y: c.y, t: c.t, st: { ...c.st } });
 const moves = (n) => ({ rel: n.rel, tx: n.tx, ty: n.ty });
 
@@ -104,7 +106,7 @@ export function snapshot(world, hero) {
   }
   return {
     version: SAVE_VERSION,
-    path: path.map((p) => ({ x: p.x, y: p.y })),
+    path: path.map(({ x, y, i, j }) => (i === undefined ? { x, y } : { x, y, i, j })),
     hero: body(hero),
     views: vs,
     custom,
@@ -143,21 +145,29 @@ const target = (n, what) =>
     : { tx: int(n.tx, 0, W - 1, what + '.tx'), ty: int(n.ty, 0, H - 1, what + '.ty') };
 const readMoves = (n, what) => ({ rel: int(n.rel, -3, 3, what + '.rel'), ...target(n, what) });
 
+// Which cell of a street (realms.js placeKey), only ever on a path's last step.
+const readStep = (s, isStreet, what) => ({
+  ...cell(s, what),
+  ...(isStreet && s.i !== undefined
+    ? { i: int(s.i, 0, SPAN - 1, what + '.i'), j: int(s.j, 0, SPAN - 1, what + '.j') }
+    : {}),
+});
+
 function readPath(p, world) {
   if (!Array.isArray(p) || p.length > MAX_DEPTH) fail('path must be a list of up to ' + MAX_DEPTH + ' steps');
-  const path = p.map((s, i) => cell(s, 'path[' + i + ']'));
+  const path = p.map((s, i) => readStep(s, i === MAX_DEPTH - 1, 'path[' + i + ']'));
   if (isErased(world, world.root, path)) fail('path goes through an erased realm');
   return withTileNames(world, world.root, path); // tile names are recomputed, not read from the file
 }
 
-const KEY = /^(?:(mv\d{1,4}):)?(root|\d+,\d+(?:\/\d+,\d+){0,4})$/;
+const KEY = /^(?:(mv\d{1,4}):)?(root|\d+,\d+(?:\/\d+,\d+){0,4}|\d+,\d+(?:\/\d+,\d+){4}~\d+,\d+)$/;
 
 // A view or realm key: optional 'mvN:' multiverse prefix + zoom path. Returns { root, path }.
 function readKey(key, multiverses) {
   if (!KEY.test(key)) fail('key "' + key.slice(0, 40) + '" is not a zoom path');
   const parsed = parseKey(key);
   if (!multiverses.includes(parsed.root)) fail('key "' + key.slice(0, 40) + '" names an unknown multiverse');
-  parsed.path.forEach((step, i) => cell(step, 'key step ' + i));
+  parsed.path.forEach((step, i) => readStep(step, i === MAX_DEPTH - 1, 'key step ' + i));
   return parsed;
 }
 
@@ -309,7 +319,7 @@ export function restore(data) {
         ...list.map((c, i) => readCustom(c, 'custom character ' + i + ' in ' + key, v.name, `${key}#c${i}`)),
       );
     }
-  const here = views[realmKey(root, path)];
+  const here = views[placeKey(root, path)];
   if (here) Object.assign(hero, placed(here, hero, data.version));
   const story = data.version >= 4 && data.story !== null ? readStory(data.story) : null; // older saves: new story
   return { path, hero, views, root, multiverses, realms, story };

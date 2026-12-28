@@ -340,7 +340,7 @@ describe('an interchange over several real streets', () => {
   ];
   const path = PLANET.concat({ x: 0, y: 13 });
   const realms = { [realmKey(ORIGINAL, PLANET)]: { civ: 1 } };
-  const world = { root: ORIGINAL, multiverses: [ORIGINAL], realms, views: {}, path };
+  const world = { root: ORIGINAL, small: true, multiverses: [ORIGINAL], realms, views: {}, path };
   const streets = [
     { dx: 0, dy: 0, view: buildView(world, ORIGINAL, path) },
     ...neighbourStreets(world, ORIGINAL, path, 1),

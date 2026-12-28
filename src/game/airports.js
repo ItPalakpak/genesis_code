@@ -23,13 +23,19 @@ import {
   MAIN_WIDTH,
   planetCityClusters,
   streetFrame,
+  cellRow,
+  groundEnd,
+  groundTop,
+  isWindow,
+  mapTileAt,
+  plainBase,
+  rowCount,
 } from './world.js';
 import { EVERY } from './highways.js';
 import { getPlanetSea } from './coastalLine.js';
 import { PLANET_SIZES, planetSize } from './planetTypes.js';
 
 export const PLANET_W = W * W; // street tiles round the planet (it wraps east-west)
-export const PLANET_H = H * H; // street tiles from pole to pole
 export const RUNWAY = { length: 300, width: 15 }; // 900 m × 45 m: a regional airliner's runway
 export const AIRPORT = { w: 360, h: 120 }; // the fence: the runway with its ends, taxiway, apron, terminal
 // Tiles kept from a highway's deck: an east-west one (the fence lies between two north-south highways, so the
@@ -50,12 +56,13 @@ const BUILDABLE = new Set([NAMES.sand, NAMES.forest, NAMES.hills]);
 const mod = (v, n) => ((v % n) + n) % n;
 
 // Planet-wide rows and columns where the highways run (their first lane), as game/highways.js lays them out.
-function highwayLines() {
+function highwayLines(base) {
   const rows = [],
     cols = [];
-  for (let k = -2; k * EVERY.ew < 64; k++) {
+  const [top, end] = [groundTop(base), groundEnd(base)];
+  for (let k = -2; roadStart(k * EVERY.ew, 'y') < end + HIGHWAY_CLEAR.rows; k++) {
     const s = roadStart(k * EVERY.ew, 'y');
-    if (s > -HIGHWAY_CLEAR.rows && s < PLANET_H + HIGHWAY_CLEAR.rows) rows.push(s);
+    if (s > top - HIGHWAY_CLEAR.rows) rows.push(s);
   }
   for (let k = -1; roadStart(k * EVERY.ns, 'x') < PLANET_W + HIGHWAY_CLEAR.cols; k++)
     cols.push(roadStart(k * EVERY.ns, 'x'));
@@ -97,10 +104,10 @@ function approachOf(gx, gy, dir) {
   };
 }
 
-// The planet tiles (streets) a rectangle of street tiles touches, the globe wrapping east-west.
-function planetTilesUnder(gx, gy, w, h) {
+// The land cells a rectangle of street tiles touches (by their place on the planet's map), the globe wrapping east-west.
+function planetTilesUnder(base, gx, gy, w, h) {
   const tiles = [];
-  for (let py = Math.floor(gy / H); py <= Math.floor((gy + h - 1) / H); py++)
+  for (let py = cellRow(base, gy); py <= cellRow(base, gy + h - 1); py++)
     for (let px = Math.floor(gx / W); px <= Math.floor((gx + w - 1) / W); px++)
       tiles.push({ px: mod(px, W), py });
   return tiles;
@@ -123,8 +130,8 @@ function entranceOf(gx, gy, base, planetG) {
     const start = roadStartAt(k, 'x', south - 1, base),
       width = roadWidthAt(k, 'x', south - 1, base);
     if (start < west || start + width > east) continue;
-    const land = planetTilesUnder(start, south, width, row - south + 1).every(
-      ({ px, py }) => py < H && BUILDABLE.has(planetG[py * W + px].n),
+    const land = planetTilesUnder(base, start, south, width, row - south + 1).every(
+      ({ px, py }) => py < rowCount(base) && BUILDABLE.has(planetG[py * W + px].n),
     );
     if (!land) continue;
     const off = Math.abs(start + width / 2 - middle);
@@ -136,6 +143,20 @@ function entranceOf(gx, gy, base, planetG) {
   return { index: roadAt(column, 'x', south - 1, base).index, gx: column, width: best.width, row };
 }
 
+// In a window (world.js) every street of the planet decides for itself, so the streets round it agree: about 1 in 3 may have
+// an airport (or a port), the best site in it. Returns whether a site at (gx, gy) is in a street that has none to come.
+const SERVED = 3;
+export function oneToATile(base, what) {
+  const done = new Set();
+  return (gx, gy) => {
+    const { x, y } = mapTileAt(base, gx, gy);
+    const id = `${plainBase(base)}:${what}:${x},${y}`;
+    if (hs(id) % SERVED || done.has(id)) return true;
+    done.add(id);
+    return false;
+  };
+}
+
 const cache = new Map();
 // A planet's airports: [{ id, gx, gy, w, h, approach, runway: { gx, gy, length, width } }] in planet-wide street
 // tiles, nearest its cities first; `approach.dir` is the way planes land and take off (+1 east, -1 west). Medium and small planets get one at most, large and giant ones two.
@@ -144,30 +165,33 @@ export function planetAirports(base) {
   const { planetG } = getPlanetSea(base, PLANET_W);
   const cities = planetCityClusters(planetG, base, 1).flatMap((c) => c.tiles);
   const city = new Set(cities.map((t) => t.y * W + t.x));
-  const lines = highwayLines();
+  const lines = highwayLines(base);
+  const rows = rowCount(base);
+  const top = groundTop(base);
   const want = PLANET_SIZES[planetSize(base)].cities >= 5 ? 2 : 1;
   const sites = [];
-  for (let gy = 0; gy + AIRPORT.h <= PLANET_H; gy += STEP.y)
+  for (let gy = top; gy + AIRPORT.h <= groundEnd(base); gy += STEP.y)
     for (let gx = 0; gx < PLANET_W; gx += STEP.x) {
       const clear = clearOfHighways(gx, gy, lines);
       if (!clear) continue;
       const under = planetTilesUnder(
+        base,
         gx - LAND_MARGIN,
         gy - LAND_MARGIN,
         AIRPORT.w + 2 * LAND_MARGIN,
         AIRPORT.h + 2 * LAND_MARGIN,
       );
-      const kinds = under.map(({ px, py }) => (py < 0 || py >= H ? null : planetG[py * W + px].n));
+      const kinds = under.map(({ px, py }) => (py < 0 || py >= rows ? null : planetG[py * W + px].n));
       const blocked = under.some(({ px, py }, i) => {
         const n = kinds[i];
         return n === null || city.has(py * W + px) || (n !== NAMES.ocean && !BUILDABLE.has(n));
       });
       if (blocked) continue;
-      const fence = planetTilesUnder(gx, gy, AIRPORT.w, AIRPORT.h);
+      const fence = planetTilesUnder(base, gx, gy, AIRPORT.w, AIRPORT.h);
       const sea = fence.filter(({ px, py }) => planetG[py * W + px].n === NAMES.ocean).length;
       if (sea > fence.length * SEA_SHARE) continue;
       const mx = (gx + AIRPORT.w / 2) / W,
-        my = (gy + AIRPORT.h / 2) / H;
+        my = (gy - top + AIRPORT.h / 2) / H;
       const away = Math.min(
         ...cities.map((t) =>
           Math.hypot(Math.min(Math.abs(t.x + 0.5 - mx), W - Math.abs(t.x + 0.5 - mx)), t.y + 0.5 - my),
@@ -178,21 +202,25 @@ export function planetAirports(base) {
       const dirs = [1, -1].filter((d) => (d > 0 ? clear.west : clear.east) >= APPROACH.highway);
       const dir = dirs.find((d) => {
         const c = approachOf(gx, gy, d);
-        return planetTilesUnder(c.gx0, c.gy0, c.gx1 - c.gx0, c.gy1 - c.gy0).every(
-          ({ px, py }) => py >= 0 && py < H && !city.has(py * W + px) && planetG[py * W + px].n !== NAMES.mtn,
+        return planetTilesUnder(base, c.gx0, c.gy0, c.gx1 - c.gx0, c.gy1 - c.gy0).every(
+          ({ px, py }) =>
+            py >= 0 && py < rows && !city.has(py * W + px) && planetG[py * W + px].n !== NAMES.mtn,
         );
       });
       // planes fly low for 400 tiles beyond either runway end: no mountain rises there
       const reach = FLIGHT.visible;
-      const lowFlight = planetTilesUnder(gx - reach, gy, AIRPORT.w + 2 * reach, AIRPORT.h);
-      if (lowFlight.some(({ px, py }) => py < 0 || py >= H || planetG[py * W + px].n === NAMES.mtn)) continue;
+      const lowFlight = planetTilesUnder(base, gx - reach, gy, AIRPORT.w + 2 * reach, AIRPORT.h);
+      if (lowFlight.some(({ px, py }) => py < 0 || py >= rows || planetG[py * W + px].n === NAMES.mtn))
+        continue;
       const entrance = dir && entranceOf(gx, gy, base, planetG);
       if (entrance) sites.push({ gx, gy, away, dir, entrance });
     }
   sites.sort((a, b) => a.away - b.away || a.gy - b.gy || a.gx - b.gx);
   const chosen = [];
+  const isServed = oneToATile(base, 'airport');
   for (const s of sites) {
-    if (chosen.length >= want) break;
+    if (isWindow(base) ? isServed(s.gx + AIRPORT.w / 2, s.gy + AIRPORT.h / 2) : chosen.length >= want)
+      continue;
     const overlaps = chosen.some(
       (o) =>
         Math.abs(o.gy - s.gy) < AIRPORT.h * 2 &&
@@ -318,7 +346,7 @@ export function airportLand(g, seed, civ) {
     if (entry)
       return cell.n === NAMES.road && gy >= entry.gy + entry.h
         ? cell
-        : { n: NAMES.road, c: P.road[hs(`${frame.base}p${gx}_${gy}`) % P.road.length] };
+        : { n: NAMES.road, c: P.road[hs(`${plainBase(frame.base)}p${gx}_${gy}`) % P.road.length] };
     const a = near.find((q) => gy >= q.gy && gy < q.gy + q.h && mod(gx - q.gx, PLANET_W) < q.w);
     if (!a) {
       // under the approach no building stands: its lot is open grass, nothing tall grows there

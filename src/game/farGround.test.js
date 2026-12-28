@@ -5,7 +5,7 @@ import { ORIGINAL, buildView, realmKey } from './realms.js';
 import { getPlanetSea } from './coastalLine.js';
 import { farGround } from './farGround.js';
 
-const world = { root: ORIGINAL, multiverses: [ORIGINAL], realms: {}, views: {} };
+const world = { root: ORIGINAL, small: true, multiverses: [ORIGINAL], realms: {}, views: {} };
 const planet = [[12, 8], [25, 14], [19, 9], [14, 20]].map(([x, y]) => ({ x, y })); // prettier-ignore
 const base = realmKey(ORIGINAL, planet);
 const { planetG } = getPlanetSea(base, W * W);

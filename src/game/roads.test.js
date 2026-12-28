@@ -148,7 +148,7 @@ describe('where a highway ramp comes down', () => {
     [11, 6],
     [10, 24],
   ].map(([x, y]) => ({ x, y }));
-  const world = { root: ORIGINAL, multiverses: [ORIGINAL], realms: {}, views: {}, path };
+  const world = { root: ORIGINAL, small: true, multiverses: [ORIGINAL], realms: {}, views: {}, path };
   const { g, seed } = buildView(world, ORIGINAL, path);
   const { gx0, gy0, base } = streetFrame(seed);
 
@@ -282,7 +282,7 @@ describe('trimRoadStubs', () => {
       { x: 19, y: 9 },
       { x: 11, y: 6 },
     ];
-    const world = { root: ORIGINAL, multiverses: [ORIGINAL], realms: {}, views: {}, path: SYS };
+    const world = { root: ORIGINAL, small: true, multiverses: [ORIGINAL], realms: {}, views: {}, path: SYS };
     for (const at of [
       { x: 0, y: 21 },
       { x: 0, y: 5 },

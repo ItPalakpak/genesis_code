@@ -3,7 +3,7 @@
 // comes back only after most others have been used. A structure is a list of cubes: centre (x, z) in map-grid
 // units (tile (x, y) spans x…x+1, y…y+1), bottom level y above the street's ground, size s (1 = a block; 0.5 and
 // 0.25 for detail), and the material and colour it is drawn in. Pure data from the street's seed: street.js draws it.
-import { hs, rng, NAMES, P, W, SIDE_WIDTH } from './world.js';
+import { hs, rng, NAMES, P, W, SIDE_WIDTH, landName } from './world.js';
 import { BARK, LAMP_GLASS } from './pixelPatterns.js';
 import { ELEVATED_FROM, stationFootprints } from './elevated.js';
 import { storeysFor } from './engineering.js';
@@ -895,7 +895,7 @@ export const fitsLot = (kind, lot) => TYPES[kind].fits(lot.w, lot.h);
 // for anything (`headroom`, highways.js clearUnderHighways) stays an open yard. Ruins on wild streets are on the list too;
 // people walk between them, not on top, so they have no `tops`.
 export function streetStructures(g, key, civ = 0) {
-  const r = rng(hs(key + ':structures'));
+  const r = rng(hs(landName(key) + ':structures'));
   const kinds = structureTypesFor(civ);
   const stations = civ !== null && civ >= ELEVATED_FROM ? stationFootprints(g, key, civ) : null;
   const rows = g.length / W;
@@ -965,7 +965,7 @@ export function parkFeatures(g, key, planted) {
     const [x, y] = [i % W, Math.floor(i / W)];
     if (cell.camp) return out.push({ x, y, ...cell.camp });
     if (cell.n !== NAMES.grass || planted.has(i) || cell.noFeature || cell.noPlant || cell.crop) return;
-    const roll = (hs(key + ':feature:' + i) % 1000) / 1000;
+    const roll = (hs(landName(key) + ':feature:' + i) % 1000) / 1000;
     const hit = FEATURES.find(([, upTo]) => roll < upTo);
     if (hit) out.push({ x, y, kind: hit[0], turn: 0 });
   });

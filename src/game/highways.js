@@ -30,6 +30,12 @@ import {
   roadStart,
   roadWidth,
   gen,
+  cellRow,
+  rowCount,
+  topRow,
+  groundTop,
+  groundEnd,
+  plainBase,
 } from './world.js';
 import { roadKind, KERB_ROOM } from './roads.js';
 import {
@@ -132,11 +138,11 @@ function roadIsDry(isSeaAt, ns, road, k) {
 // there, mountains.js). `planetG`: the planet's map, already flooded on an ocean world.
 function noGroundFor(planetG, base) {
   const wrap = W * W;
-  const sea = seaField(planetG, wrap);
+  const sea = seaField(planetG, wrap, topRow(base));
   return (gx, gy) => {
-    if (gy < 0 || gy >= H * H) return true;
+    if (gy < groundTop(base) || gy >= groundEnd(base)) return true;
     const wx = mod(gx, wrap);
-    const mountain = planetG[Math.floor(gy / H) * W + Math.floor(wx / W)]?.n === NAMES.mtn;
+    const mountain = planetG[cellRow(base, gy) * W + Math.floor(wx / W)]?.n === NAMES.mtn;
     return mountain || Boolean(isPlanetSeaWater(sea, wx, gy, { base, wrap }));
   };
 }
@@ -160,13 +166,13 @@ export function planetInterchanges(base, civ = 1) {
   // All highway crossings on the planet grid
   const crossings = [];
   const maxGx = W * W;
-  const maxGy = H * H;
+  const [minGy, maxGy] = [groundTop(base), groundEnd(base)];
   for (const roadX of highwaysBetween('ns', 0, maxGx - 1)) {
     const cx = roadX + HALF;
-    for (const roadY of highwaysBetween('ew', 0, maxGy - MAIN_WIDTH)) {
+    for (const roadY of highwaysBetween('ew', minGy, maxGy - MAIN_WIDTH)) {
       const cy = roadY + HALF;
       const px = Math.floor(cx / W);
-      const py = Math.floor(cy / H);
+      const py = cellRow(base, cy);
       crossings.push({ cx, cy, px, py, nsRoad: roadX, ewRoad: roadY });
     }
   }
@@ -177,7 +183,7 @@ export function planetInterchanges(base, civ = 1) {
       for (let dx = -1; dx <= 1; dx++) {
         const nx = (((px + dx) % W) + W) % W;
         const ny = py + dy;
-        if (ny < 0 || ny >= H) {
+        if (ny < 0 || ny >= rowCount(base)) {
           count += 2;
           continue;
         }
@@ -224,7 +230,7 @@ export function planetInterchanges(base, civ = 1) {
     // Pick exactly one interchange for this city cluster on its edge:
     // Prioritize inland crossings with fewest ocean neighbours, then closest to city center
     const centerGx = cluster.centre.x * W + W / 2;
-    const centerGy = cluster.centre.y * H + H / 2;
+    const centerGy = groundTop(base) + cluster.centre.y * H + H / 2;
     candidates.sort((a, b) => {
       const penA = countOceanNeighbours(a.px, a.py);
       const penB = countOceanNeighbours(b.px, b.py);
@@ -362,16 +368,16 @@ export function planetCoastalNetwork(base, civ, isOcean) {
   const rawPlanet = gen(1, base);
   const planetG = isOcean ? tintPlanet(rawPlanet, 'ocean') : rawPlanet;
   const wrap = W * W;
-  const maxGy = H * H;
+  const [minGy, maxGy] = [groundTop(base), groundEnd(base)];
   const noGround = noGroundFor(planetG, base);
-  const seaGrid = new Uint8Array(wrap * maxGy);
+  const seaGrid = new Uint8Array(wrap * (maxGy - minGy));
 
   const isMountainAt = (gx, gy) =>
-    planetG[Math.floor(gy / H) * W + Math.floor(mod(gx, wrap) / W)]?.n === NAMES.mtn;
+    planetG[cellRow(base, gy) * W + Math.floor(mod(gx, wrap) / W)]?.n === NAMES.mtn;
   const isSeaAt = (gx, gy) => {
-    if (gy < 0 || gy >= maxGy) return true;
+    if (gy < minGy || gy >= maxGy) return true;
     const wx = mod(gx, wrap);
-    const idx = gy * wrap + wx;
+    const idx = (gy - minGy) * wrap + wx;
     let v = seaGrid[idx];
     if (v === 0) {
       // mountains count as sea: the ground rises there (mountains.js), so highways end at their foot or go round it
@@ -404,8 +410,8 @@ export function planetCoastalNetwork(base, civ, isOcean) {
   // 1. Scan all 20 NS highway lines (gy = 0 .. H*H - 1)
   for (const roadX of highwaysBetween('ns', 0, wrap - 1)) {
     const isDryK = (gy) => roadIsDry(isSeaAt, true, roadX, gy);
-    let cur = 0;
-    for (let gy = 0; gy <= maxGy; gy++) {
+    let cur = minGy;
+    for (let gy = minGy; gy <= maxGy; gy++) {
       if (gy < maxGy && isDryK(gy)) continue;
       if (gy - cur >= 16) {
         stems.push({
@@ -415,7 +421,7 @@ export function planetCoastalNetwork(base, civ, isOcean) {
           centreGlobal: roadX + HALF,
           gStart: cur,
           gEnd: gy,
-          terminatesStart: cur > 0,
+          terminatesStart: cur > minGy,
           terminatesEnd: gy < maxGy,
           fullRing: false,
           startTerm: null,
@@ -427,7 +433,7 @@ export function planetCoastalNetwork(base, civ, isOcean) {
   }
 
   // 2. Scan all 14 EW highway lines (gx = 0 .. W*W - 1, circularly wrapped)
-  for (const roadY of highwaysBetween('ew', 0, maxGy - MAIN_WIDTH)) {
+  for (const roadY of highwaysBetween('ew', minGy, maxGy - MAIN_WIDTH)) {
     const isDryK = (gx) => roadIsDry(isSeaAt, false, roadY, gx);
     let firstSea = -1;
     for (let gx = 0; gx < wrap; gx++) {
@@ -749,7 +755,7 @@ export function planetCoastalNetwork(base, civ, isOcean) {
     };
     // `crossing`: the way a straight piece runs, or null on a curve
     const check = (gx, gy, crossing) => {
-      if (gy < DETOUR_CLEAR || gy > maxGy - DETOUR_CLEAR) return false;
+      if (gy < minGy + DETOUR_CLEAR || gy > maxGy - DETOUR_CLEAR) return false;
       // the middle and both sides: the points along a piece lie at most a tile apart, so together they see it all
       for (const dy of [-DETOUR_CLEAR, 0, DETOUR_CLEAR])
         for (const dx of [-DETOUR_CLEAR, 0, DETOUR_CLEAR])
@@ -2687,14 +2693,14 @@ export function highwayBoxes(
     if (coastalNet && coastalNet.isSeaAt(gx, gy)) return true;
     if (planetG) {
       const px = ((Math.floor(gx / W) % W) + W) % W,
-        py = Math.floor(gy / H);
-      if (py < 0 || py >= H || planetG[py * W + px]?.n === NAMES.ocean) return true;
+        py = cellRow(frame.base, gy);
+      if (py < 0 || py >= rowCount(frame.base) || planetG[py * W + px]?.n === NAMES.ocean) return true;
     }
     const cx = tx + 0.5,
       cy = ty + 0.5;
     // Neighbouring streets culvert/grade non-sea park ponds under low ramp touchdowns in interchangeLand
     if (lowTouchdownPts.some((p) => Math.hypot(cx - p.x, cy - p.y) < 2.4)) return false;
-    return frame.base ? noise(frame.base + ':streets', gx, gy, 5, frame.wrap) < 0.3 : false;
+    return frame.base ? noise(plainBase(frame.base) + ':streets', gx, gy, 5, frame.wrap) < 0.3 : false;
   };
 
   const isNearRoad = (x, y, rad = 0.8) => {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { keyP, mk, W, NAMES } from './world.js';
+import { keyP, mk, W, NAMES, SPAN, MIDDLE } from './world.js';
 import { withPeaks } from './space.js';
 import {
   ORIGINAL,
@@ -17,6 +17,8 @@ import {
   isErased,
   checkRealmInput,
   neighbourStreets,
+  homeStep,
+  placeKey,
 } from './realms.js';
 
 const START = [
@@ -196,16 +198,18 @@ describe('character ids', () => {
 });
 
 describe('streets are dressed for their planet and tile', () => {
-  const parks = (view) => view.g.filter((c) => c.n === NAMES.grass).map((c) => c.c);
+  const parks = (view) =>
+    view.g.filter((c) => c.n === NAMES.grass && !c.camp && c.label !== 'camp').map((c) => c.c);
 
   it("tints a street's parks from its own look, or near an edge from the street next door", () => {
-    const at = (x, y) => buildView(freshWorld(), ORIGINAL, START.concat({ x: (x + 40) % 40, y })).look.park;
+    const at = (x, i, j) =>
+      buildView(freshWorld(), ORIGINAL, START.concat({ x, y: 5, i: MIDDLE + i, j: MIDDLE + j })).look.park;
     for (let x = 0; x < 40; x += 13) {
       const view = buildView(freshWorld(), ORIGINAL, START.concat({ x, y: 5 }));
       expect(view.look).toBeDefined();
       const middle = view.g[13 * 40 + 20];
       if (middle.n === NAMES.grass) expect(view.look.park).toContain(middle.c);
-      const round = [-1, 0, 1].flatMap((dx) => [-1, 0, 1].flatMap((dy) => at(x + dx, 5 + dy)));
+      const round = [-1, 0, 1].flatMap((dx) => [-1, 0, 1].flatMap((dy) => at(x, dx, dy)));
       expect(parks(view).every((c) => round.includes(c))).toBe(true);
     }
   }, 20000); // builds dozens of streets
@@ -236,7 +240,7 @@ describe('neighbourStreets', () => {
       expect(new Set(list.map((n) => n.dx + ',' + n.dy)).size).toBe(count);
       for (const n of list) {
         expect(Math.max(Math.abs(n.dx), Math.abs(n.dy))).toBe(ring);
-        expect(n.path[n.path.length - 1]).toEqual({ x: 10 + n.dx, y: 5 + n.dy });
+        expect(homeStep(n.path.at(-1))).toEqual({ x: 10, y: 5, i: MIDDLE + n.dx, j: MIDDLE + n.dy });
         expect(n.view.L).toBe(0);
       }
     }
@@ -249,27 +253,30 @@ describe('neighbourStreets', () => {
     const first = east(w);
     expect(east(w)).toBe(first);
     expect(w.views).toEqual({}); // still nothing added to the save
-    editRealm(w, ORIGINAL, START.concat({ x: 11, y: 5 }), { name: 'Changed Row', desc: '' });
+    editRealm(w, ORIGINAL, street, { name: 'Changed Row', desc: '' });
     expect(east(w).name).toBe('Changed Row');
     expect(east(freshWorld()).name).toBe(first.name);
   });
 
   it('wraps east-west round the planet and stops at the poles', () => {
     const w = freshWorld();
-    const east = neighbourStreets(w, ORIGINAL, START.concat({ x: 39, y: 0 }), 1);
+    const corner = START.concat({ x: 39, y: 0, i: SPAN - 1, j: 0 });
+    const east = neighbourStreets(w, ORIGINAL, corner, 1);
     expect(east).toHaveLength(5); // no row above the north pole
-    expect(east.find((n) => n.dx === 1 && n.dy === 0).path[4]).toEqual({ x: 0, y: 0 });
+    const next = east.find((n) => n.dx === 1 && n.dy === 0).path[4];
+    expect(homeStep(next)).toEqual({ x: 0, y: 0, i: 0, j: 0 });
   });
 
   it('reuses a visited street, builds the rest without storing them, and skips erased tiles', () => {
     const w = freshWorld();
-    const visited = START.concat({ x: 11, y: 5 });
+    const here = START.concat({ x: 10, y: 5, i: 0, j: MIDDLE }); // the street's west edge
+    const visited = START.concat({ x: 10, y: 5, i: 1, j: MIDDLE });
     const own = buildView(w, ORIGINAL, visited);
-    w.views[realmKey(ORIGINAL, visited)] = own;
+    w.views[placeKey(ORIGINAL, visited)] = own;
     deleteRealm(w, ORIGINAL, START.concat({ x: 9, y: 5 }));
-    const list = neighbourStreets(w, ORIGINAL, street, 1);
+    const list = neighbourStreets(w, ORIGINAL, here, 1);
     expect(list.find((n) => n.dx === 1 && n.dy === 0).view).toBe(own);
-    expect(list.some((n) => n.dx === -1 && n.dy === 0)).toBe(false);
-    expect(Object.keys(w.views)).toEqual([realmKey(ORIGINAL, visited)]);
+    expect(list.some((n) => n.dx === -1)).toBe(false);
+    expect(Object.keys(w.views)).toEqual([placeKey(ORIGINAL, visited)]);
   });
 });

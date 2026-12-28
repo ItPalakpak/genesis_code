@@ -8,7 +8,7 @@
 // planet tile under each point: sea, beach, fields and woods on the flats; forest up the slopes, bare rock above a
 // ragged tree line and on steep faces, snow over a ragged snow line (none in deserts; volcanic worlds bare rock).
 // The 3D view lights it (sun and shadow sides) and fogs it with the street's long haze. No DOM; nothing is saved.
-import { W, H, NAMES, noise, streetFrame } from './world.js';
+import { W, H, NAMES, noise, streetFrame, plainBase, cellRow, topRow } from './world.js';
 import { withPeaks, PEAK_MIN, PEAK_MAX } from './space.js';
 import { getPlanetSea } from './coastalLine.js';
 import { NEAR_HALF } from './viewRange.js';
@@ -41,7 +41,7 @@ const lands = new Map();
 function landOf(base, wrap) {
   if (!lands.has(base)) {
     const g = withPeaks(getPlanetSea(base, wrap).planetG, base);
-    lands.set(base, { g, ...mountainField(g) });
+    lands.set(base, { g, ...mountainField(g, topRow(base)) });
   }
   return lands.get(base);
 }
@@ -51,7 +51,7 @@ function planetOf(seed) {
   const frame = streetFrame(seed);
   if (!frame.wrap) return null;
   const { g, field } = landOf(frame.base, frame.wrap);
-  return { g, field, frame, px: Math.floor(frame.gx0 / W), py: Math.floor(frame.gy0 / H) };
+  return { g, field, frame, px: Math.floor(frame.gx0 / W), py: cellRow(frame.base, frame.gy0) };
 }
 
 // How far in from its foot planet-wide street tile (gx, gy) lies on a mountain, in tiles (its middle); -1 off them.
@@ -87,7 +87,7 @@ export function nearbyMountains(seed) {
   for (let dy = -HORIZON_REACH; dy <= HORIZON_REACH; dy++)
     for (let dx = -HORIZON_REACH; dx <= HORIZON_REACH; dx++) {
       const y = planet.py + dy;
-      if ((!dx && !dy) || y < 0 || y >= H) continue;
+      if ((!dx && !dy) || y < 0 || y >= planet.g.length / W) continue;
       const cell = planet.g[y * W + ((((planet.px + dx) % W) + W) % W)];
       if (cell.n === NAMES.mtn) out.push({ dx, dy, h: cell.h ?? PEAK_MIN });
     }
@@ -95,9 +95,9 @@ export function nearbyMountains(seed) {
 }
 
 // The planet tile under planet-wide street tile (gx, gy), or null past a pole.
-const tileAt = (g, gx, gy) => {
-  const py = Math.floor(gy / H);
-  return py < 0 || py >= H ? null : g[py * W + (((Math.floor(gx / W) % W) + W) % W)];
+const tileAt = (g, gx, gy, top) => {
+  const py = Math.floor(gy / H) - top;
+  return py < 0 || py >= g.length / W ? null : g[py * W + (((Math.floor(gx / W) % W) + W) % W)];
 };
 
 // How mountainous the planet is at planet-wide street tile (gx, gy), 0…1: a mountain tile by its height, blended
@@ -107,8 +107,12 @@ const tileAt = (g, gx, gy) => {
 export const FOOT = 2; // tiles round a mountain's foot left level, for the road that goes round it (mountainRoutes.js)
 const EDGE = 12;
 const rises = (cell) => cell?.n === NAMES.mtn; // hills stay level ground: roads and railways cross them
-function mountainField(g) {
-  const cellAt = (px, py) => (py < 0 || py >= H ? null : g[py * W + (((px % W) + W) % W)]);
+// `top`: the row of cells the map starts at (world.js topRow).
+function mountainField(g, top) {
+  const cellAt = (px, row) => {
+    const py = row - top;
+    return py < 0 || py >= g.length / W ? null : g[py * W + (((px % W) + W) % W)];
+  };
   const at = (px, py) => {
     const cell = cellAt(px, py);
     if (cell?.n === NAMES.mtn)
@@ -170,7 +174,7 @@ export function ridges(base, gx, gy, wrap) {
     [16, 0.17],
     [8, 0.08],
   ]) {
-    const n = noise(base + ':ridge' + scale, gx, gy, scale, wrap);
+    const n = noise(plainBase(base) + ':ridge' + scale, gx, gy, scale, wrap);
     sum += (1 - Math.abs(2 * n - 1)) ** 2 * w;
     weight += w;
   }
@@ -221,7 +225,7 @@ export function horizonTerrain(seed, look, groundAt = null, half = NEAR_HALF) {
         z = Math.sin(a) * r;
       const gx = cx + x,
         gy = cy + z;
-      const cell = tileAt(g, gx, gy);
+      const cell = tileAt(g, gx, gy, topRow(frame.base));
       const h = groundLift(frame.base, gx, gy, frame.wrap);
       const flat = underDrawn(x, z, half) ? UNDER : cell?.n === NAMES.ocean ? SEA_Y : LAND_Y;
       positions.set([x, flat + h, z], k * 3);
@@ -269,7 +273,8 @@ function colourTerrain(base, look, positions, rise, kinds, flats) {
         Math.abs(y(out) - y(k)) / apart(out, k),
         Math.abs(y(side) - y(k)) / apart(side, k),
       );
-      const wobble = (noise(base + ':lines', positions[k * 3], positions[k * 3 + 2], 40) - 0.5) * 2 * RAGGED;
+      const wobble =
+        (noise(plainBase(base) + ':lines', positions[k * 3], positions[k * 3 + 2], 40) - 0.5) * 2 * RAGGED;
       const h = rise[k];
       let c;
       if (h < 2) c = flats[k] ?? flatColour[kinds[k]] ?? look.groundColour;

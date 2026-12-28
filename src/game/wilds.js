@@ -1,6 +1,6 @@
 // What people leave on the wild streets of a natural planet: camps, and the ruins of whoever was there before. Both are
 // part of the ground (its tiles say what stands on them), so the 3D view, the map, walking and search see the same.
-import { W, NAMES, hs, rng } from './world.js';
+import { W, NAMES, hs, rng, landName } from './world.js';
 import { mixColour } from './dayNight.js';
 import { streetLift } from './mountainRoutes.js';
 import { TRAIL } from './streetLook.js';
@@ -54,8 +54,8 @@ function campSite(g, lift, r) {
 // The ground of a natural street with its camp, if it has one: a fire with 2 to 4 tents round it, logs to sit on and a
 // crate or two. The tiles are trodden, and `camp` ({ kind, turn, cloth? }) says what stands on them.
 export function addCamp(g, seed) {
-  if (hs(seed + ':camp') % CAMP_ONE_IN) return g;
-  const r = rng(hs(seed + ':camp site'));
+  if (hs(landName(seed) + ':camp') % CAMP_ONE_IN) return g;
+  const r = rng(hs(landName(seed) + ':camp site'));
   const fire = campSite(g, streetLift(seed, g.length / W), r);
   if (fire === null) return g;
   const things = new Map([[fire, { kind: 'campfire', turn: 0 }]]);
@@ -104,8 +104,8 @@ const STONES = {
 // The ground of a natural street with its ruin, if it has one, somewhere on open level ground clear of trails and the
 // camp. The tile at its corner carries `ruin` (ruins.js); grass and flowers grow between the stones, trees do not.
 export function addRuin(g, seed, look) {
-  if (hs(seed + ':ruin') % RUIN_ONE_IN) return g;
-  const r = rng(hs(seed + ':ruin site'));
+  if (hs(landName(seed) + ':ruin') % RUIN_ONE_IN) return g;
+  const r = rng(hs(landName(seed) + ':ruin site'));
   const kind = RUIN_KINDS[Math.floor(r() * RUIN_KINDS.length)];
   const turned = r() < 0.5;
   const [w, h] = ruinSize(kind, turned);

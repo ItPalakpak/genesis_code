@@ -2,7 +2,7 @@
 // Their tiles are road tiles (asphalt, walkable) labelled CAR_PARK; they are never on the planet-wide road grid, so
 // lanes, junctions and stub trimming (roads.js) leave them alone. Traffic (game/traffic.js) parks cars in the bays
 // and sends them out on trips from one car park to another. No DOM; nothing here is saved.
-import { hs, W, NAMES, streetFrame, cityBase } from './world.js';
+import { hs, W, NAMES, streetFrame, cityBase, landName } from './world.js';
 import { roadKind } from './roads.js';
 import { lotRects } from './structures.js';
 
@@ -35,7 +35,7 @@ export function addCarParks(g, seed, civ) {
   for (const rect of lotRects(g)) {
     const tiles = rect.w * rect.h;
     if (tiles < MIN_TILES || tiles > MAX_TILES) continue;
-    if ((hs(`${seed}:carpark:${rect.x},${rect.y}`) % 1000) / 1000 >= SHARE) continue;
+    if ((hs(`${landName(seed)}:carpark:${rect.x},${rect.y}`) % 1000) / 1000 >= SHARE) continue;
     let facesRoad = false;
     for (let y = rect.y; y < rect.y + rect.h && !facesRoad; y++)
       for (let x = rect.x; x < rect.x + rect.w && !facesRoad; x++)

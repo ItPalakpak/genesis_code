@@ -7,7 +7,7 @@
 // words of the query spread over the name, those facts and the realm it is in ("bench veto prime").
 // Erased realms are left out.
 import { W, H, LAYERS, tierLabel } from './world.js';
-import { realmKey, parseKey, realmName, isErased, TOP } from './realms.js';
+import { realmKey, placeKey, parseKey, realmName, isErased, TOP } from './realms.js';
 import { civLevel, civLabel } from './civilization.js';
 import { powerSystem } from './factions.js';
 import { territoryOf } from './territory.js';
@@ -15,10 +15,6 @@ import { partSteps, streetBuilt, tally } from './searchParts.js';
 import { roman } from './narrator.js';
 import { civSites } from './planetCiv.js';
 import { planetCities, planetType } from './planetTypes.js';
-import { planetAirports, hasAirports } from './airports.js';
-import { planetPorts, hasPorts, fromPort } from './ports.js';
-
-const mod = (v, n) => ((v % n) + n) % n;
 
 export const MAX_RESULTS = 30;
 const MIN_QUERY = 2;
@@ -118,26 +114,9 @@ function streetPlaces(view, civ, built) {
 function planetPlaces(view, key, civ) {
   if (civ === null || civ === undefined) return [];
   const { bases, ports } = civSites(view.g, key, civ, planetCities(view.g, key, civ));
-  // the planet tile under each airport's terminal and each port's quay middle
-  const tileOf = (gx, gy) => ({ x: mod(Math.floor(gx / W), W), y: Math.floor(gy / H) });
-  const airports = hasAirports(civ)
-    ? planetAirports(key).map((a) => ({
-        name: 'Airport',
-        kind: 'airport',
-        ...tileOf(a.gx + a.w / 2, a.gy + a.h - 20),
-      }))
-    : [];
-  const seaPorts = hasPorts(civ)
-    ? planetPorts(key).map((p) => {
-        const at = fromPort(p, p.length / 2, -2);
-        return { name: 'Sea port', kind: 'port', ...tileOf(at.gx, at.gy) };
-      })
-    : [];
   return [
     ...bases.map((t) => ({ name: 'Base', kind: 'base', ...t })),
     ...ports.map((t) => ({ name: 'Spaceport', kind: 'spaceport', ...t })),
-    ...airports,
-    ...seaPorts,
   ];
 }
 
@@ -233,7 +212,7 @@ export function indexPlaces(world, budgetMs, now = () => performance.now()) {
 // The lists below call `found(item, root, path, place)` for each thing that can be searched; `place` is the name of the
 // realm it is in.
 function eachItem(world, found) {
-  const here = realmKey(world.root, world.path);
+  const here = placeKey(world.root, world.path);
   for (const { key, view, root, path } of liveViews(world)) {
     const items =
       cachedItems(world, view, root, path) ?? (key === here ? indexView(world, view, key, root, path) : []);
@@ -384,12 +363,12 @@ export function search(world, hero, text, live = []) {
   const q = text.trim().toLowerCase().replace(/\s+/g, ' ');
   if (q.length < MIN_QUERY) return [];
   const query = { forms: forms(q), words: q.split(' ').map(forms) };
-  const here = realmKey(world.root, world.path);
+  const here = placeKey(world.root, world.path);
   const hits = [];
   const found = (item, root, path, place) => {
     const r = rank(item, place, query);
     if (r >= 0)
-      hits.push({ item, root, path, r, away: root !== null && realmKey(root, path) === here ? 0 : 1 });
+      hits.push({ item, root, path, r, away: root !== null && placeKey(root, path) === here ? 0 : 1 });
   };
   eachRealm(world, found);
   eachItem(world, found);

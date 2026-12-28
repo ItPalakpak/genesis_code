@@ -122,7 +122,7 @@ describe('highways at a mountain', () => {
 
 describe('a street with a highway detour', () => {
   const net = planetCoastalNetwork(THURI_KEY, 1, false);
-  const world = { root: ORIGINAL, multiverses: [ORIGINAL], realms: {}, views: {}, path: THURI };
+  const world = { root: ORIGINAL, small: true, multiverses: [ORIGINAL], realms: {}, views: {}, path: THURI };
   const curve = net.detours[0].pieces.find((p) => p.kind === 'curve');
   const mid = curve.samples[Math.floor(curve.samples.length / 2)];
   const path = THURI.concat({ x: Math.floor(mod(mid.gx, WRAP) / W), y: Math.floor(mid.gy / H) });

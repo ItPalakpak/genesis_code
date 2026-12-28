@@ -1,5 +1,5 @@
 // Shared game state. Every module imports `state` and reads or writes its fields, so all of them see one world.
-import { ORIGINAL, realmKey, realmName, buildView } from './realms.js';
+import { ORIGINAL, placeKey, realmKey, realmName, buildView, TOP } from './realms.js';
 import { newChronicle, record } from './story.js';
 import { newBook } from './book.js';
 import { W } from './world.js';
@@ -33,7 +33,7 @@ export const state = {
   root: ORIGINAL, // the multiverse on screen
   multiverses: [ORIGINAL], // ids, in the order they were made
   realms: {}, // player edits on top of the generated world (game/realms.js)
-  views: {}, // every visited view, keyed by realmKey(root, path)
+  views: {}, // every visited view, keyed by placeKey(root, path)
   view: null, // the view on screen
   controlled: hero,
   selected: null,
@@ -45,7 +45,7 @@ export const state = {
   book: newBook(), // the story as told: chapters and paragraphs (game/book.js)
 };
 
-export const keyOf = (depth) => realmKey(state.root, state.path.slice(0, depth));
+export const keyOf = (depth) => (depth === TOP ? placeKey : realmKey)(state.root, state.path.slice(0, depth));
 export const placeNameAt = (depth) => realmName(state, state.root, state.path.slice(0, depth));
 export const tileRealmName = (tile) => realmName(state, state.root, state.path.concat(tile));
 

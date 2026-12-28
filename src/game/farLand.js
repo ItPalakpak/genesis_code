@@ -5,7 +5,23 @@
 // streets (farKeep) to almost none at their outer edge. No DOM; nothing here is saved.
 // Boxes are { x, y, z, w, h, d, kind, c } in the street's map tiles (x, z from its top-left corner; y = bottom, in
 // blocks from the bottom of the ground), as subway.js and highways.js boxes.
-import { W, H, NAMES, hs, noise, streetFrame, roadStart, roadIndexOf, roadWidth } from './world.js';
+import {
+  W,
+  H,
+  NAMES,
+  hs,
+  noise,
+  streetFrame,
+  roadStart,
+  roadIndexOf,
+  roadWidth,
+  plainBase,
+  cellRow,
+  rowCount,
+  groundTop,
+  groundEnd,
+  landName,
+} from './world.js';
 import { GROUND } from './space.js';
 import { getPlanetSea } from './coastalLine.js';
 import { ELEVATED_AT, ELEVATED_EVERY } from './subway.js';
@@ -36,7 +52,7 @@ export function farKeep(dx, dy, rect, key) {
     y = dy * H + rect.y + rect.h / 2 - H / 2;
   const out = Math.max(Math.abs(x) / W - OUTER.x, Math.abs(y) / H - OUTER.y) + 0.5; // 0 to 1 across the last street
   const chance = Math.min(1, Math.max(0, 1 - out)) ** 1.5;
-  return (hs(`${key}:far:${rect.x},${rect.y}`) % 1000) / 1000 < chance;
+  return (hs(`${landName(key)}:far:${rect.x},${rect.y}`) % 1000) / 1000 < chance;
 }
 
 // The ground of one far cell from the planet tile under it: { h (top, blocks), c, flat, water }.
@@ -50,8 +66,8 @@ function ground(kind, colour, look) {
 
 // Past the poles: an ice cap in drifts and ridges, rising away from the planet's edge.
 function polarIce(gx, gy, base) {
-  const beyond = gy < 0 ? -gy : gy - H * H; // rows past the pole
-  const v = noise(base + ':ice', gx, gy, 6);
+  const beyond = gy < groundTop(base) ? groundTop(base) - gy : gy - groundEnd(base); // rows past the pole
+  const v = noise(plainBase(base) + ':ice', gx, gy, 6);
   const h = GROUND + 1 + Math.floor(v * 3 + Math.min(4, beyond / 40));
   return { h, c: ICE[Math.min(2, Math.floor(v * 3))], flat: false, water: false };
 }
@@ -64,7 +80,7 @@ export function farLand(seed, look, civ, present, { road = '#45474c', groundAt =
   const { planetG } = getPlanetSea(frame.base, frame.wrap);
   const boxes = [];
   const sx0 = frame.gx0 / W,
-    sy0 = frame.gy0 / H;
+    sy0 = cellRow(frame.base, frame.gy0);
   const streets = [];
   for (let dy = -FAR_STREETS.y; dy <= FAR_STREETS.y; dy++)
     for (let dx = -FAR_STREETS.x; dx <= FAR_STREETS.x; dx++) {
@@ -76,7 +92,7 @@ export function farLand(seed, look, civ, present, { road = '#45474c', groundAt =
   for (const { dx, dy } of streets) {
     const py = sy0 + dy,
       px = mod(sx0 + dx, W);
-    const tile = py >= 0 && py < H ? planetG[py * W + px] : null;
+    const tile = py >= 0 && py < rowCount(frame.base) ? planetG[py * W + px] : null;
     for (let cy = 0; cy < 4; cy++)
       for (let cx = 0; cx < 10; cx++) {
         const x = dx * W + cx * CELL.w,
@@ -142,7 +158,7 @@ export function farLand(seed, look, civ, present, { road = '#45474c', groundAt =
   for (const { dx, dy } of streets) {
     const gxs = frame.gx0 + dx * W,
       gys = frame.gy0 + dy * H;
-    if (gys < 0 || gys >= H * H) continue; // past the poles: no roads
+    if (gys < groundTop(frame.base) || gys >= groundEnd(frame.base)) continue; // past the poles: no roads
     for (const r of roadsIn(gxs, 'x')) {
       const x = r.start - frame.gx0;
       along(dx, dy, 'ns', x, r.width, flatLand, (a, b) => [
@@ -238,7 +254,7 @@ function farHighways(frame, civ, streets) {
   for (const { dx, dy } of streets) {
     const gxs = frame.gx0 + dx * W,
       gys = frame.gy0 + dy * H;
-    if (gys < 0 || gys >= H * H) continue;
+    if (gys < groundTop(frame.base) || gys >= groundEnd(frame.base)) continue;
     for (const s of runs) {
       if (s.axis === 'ns') {
         const local = mod(s.centreGlobal - gxs, frame.wrap); // across this street, whichever copy round the globe

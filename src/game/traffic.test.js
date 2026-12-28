@@ -364,7 +364,7 @@ describe('car parks and trips', () => {
   ];
   const areaOf = (at) => {
     const path = SYS.concat(at);
-    const world = { root: ORIGINAL, multiverses: [ORIGINAL], realms: {}, views: {}, path };
+    const world = { root: ORIGINAL, small: true, multiverses: [ORIGINAL], realms: {}, views: {}, path };
     const view = buildView(world, ORIGINAL, path);
     return makeTraffic(view.g, view.seed, 1, regionOf(view, neighbourStreets(world, ORIGINAL, path, 1)));
   };
@@ -448,7 +448,7 @@ describe('traffic jams', () => {
 
   const streetAt = (x, y) => {
     const path = SYS.concat({ x, y });
-    const world = { root: ORIGINAL, multiverses: [ORIGINAL], realms: {}, views: {}, path };
+    const world = { root: ORIGINAL, small: true, multiverses: [ORIGINAL], realms: {}, views: {}, path };
     const view = buildView(world, ORIGINAL, path);
     const near = [1, 2].flatMap((ring) => neighbourStreets(world, ORIGINAL, path, ring));
     return { view, near, traffic: makeTraffic(view.g, view.seed, 1, regionOf(view, near, 2)) };

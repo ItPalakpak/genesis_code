@@ -16,12 +16,12 @@ import {
   hasAirports,
   RUNWAY,
   PLANET_W,
-  PLANET_H,
 } from './airports.js';
 import { planetPorts, portAt } from './ports.js';
 
 const KEYS = Array.from({ length: 40 }, (_, i) => 'p' + i);
 const START = '12,8/25,14/19,9/23,12'; // the planet the game starts on
+const PLANET_H = H * H; // of a small planet, one cell to a tile
 const mod = (v, n) => ((v % n) + n) % n;
 const frameRow = (key) => streetFrame(key).gy0;
 const planetTiles = (r) => {

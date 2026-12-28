@@ -279,8 +279,8 @@ function citySet(base) {
 }
 // Whether planet-wide street tile (gx, gy) of planet `base` is in a city street.
 export function cityStreetAt(base, gx, gy) {
-  const py = Math.floor(gy / H);
-  if (!base || py < 0 || py >= H) return false;
+  const py = cellRow(base, gy);
+  if (!base || py < 0 || py >= rowCount(base)) return false;
   return citySet(base).has(py * W + modOf(Math.floor(gx / W), W));
 }
 // Whether road `index` (axis) is a city road on its stretch between crossing roads m and m + 1 (the other axis).
@@ -328,7 +328,8 @@ export const PLANET_SIZES = {
   giant: { scale: 1.75, cities: 9 },
 };
 const SIZE_NAMES = Object.keys(PLANET_SIZES);
-export const planetSize = (key) => SIZE_NAMES[hs(key + ':size') % SIZE_NAMES.length];
+export const planetSize = (key) => SIZE_NAMES[hs(plainBase(key) + ':size') % SIZE_NAMES.length];
+const CITY_GROUND = new Set([NAMES.sand, NAMES.forest, NAMES.hills]);
 const CITY_SPREAD = 0.55; // chance each neighbour of a city tile is built up too
 // How many cities a civilization builds, against the planet's size: a pre-planetary world has a few towns, a
 // planetary one has the full count, and more advanced ones grow further. Even a small planet has some.
@@ -337,10 +338,10 @@ const CITY_FACTOR = [0.4, 1, 1.6, 2, 2.2, 2.4];
 // Designated urban/city areas on a planet: each cluster has an id, a centre tile, and its member tiles.
 export function planetCityClusters(g, key, civ = 1) {
   if (civ === null) return []; // a natural world builds nothing
-  const cityGround = new Set([NAMES.sand, NAMES.forest, NAMES.hills]);
+  if (isWindow(key)) return windowCities(g, key, civ);
   const r = rng(hs(key + ':cities'));
   const land = [];
-  g.forEach((cell, i) => cityGround.has(cell.n) && land.push(i));
+  g.forEach((cell, i) => CITY_GROUND.has(cell.n) && land.push(i));
   const clusters = [];
   const count = Math.max(civ, Math.round(PLANET_SIZES[planetSize(key)].cities * CITY_FACTOR[civ]));
   for (let c = 0; c < count && land.length; c++) {
@@ -353,7 +354,7 @@ export function planetCityClusters(g, key, civ = 1) {
         const x = (cx + dx + W) % W, // the globe wraps east-west
           y = cy + dy;
         if (y < 0 || y >= H || r() >= CITY_SPREAD) continue;
-        if (cityGround.has(g[y * W + x].n)) clusterTiles.push(y * W + x);
+        if (CITY_GROUND.has(g[y * W + x].n)) clusterTiles.push(y * W + x);
       }
     clusters.push({
       id: c,
@@ -369,11 +370,170 @@ export function planetCityClusters(g, key, civ = 1) {
 export function streetLayout({ base, wrap }, gx, gy) {
   const city = cityBase({ base, wrap });
   if (roadLane(gx, ROAD_EVERY_X, gy, city) >= 0 || roadLane(gy, ROAD_EVERY_Y, gx, city) >= 0) return 'road';
-  const v = noise(base + ':streets', gx, gy, STREET_NOISE, wrap);
+  const v = noise(plainBase(base) + ':streets', gx, gy, STREET_NOISE, wrap);
   return v < 0.3 ? 'water' : v > 0.58 ? 'bld' : 'grass';
 }
 
+// A planet tile is one street of SPAN × SPAN land cells, each W × H tiles (440 × 286 tiles, 1,320 × 858 m), so a planet has
+// SPAN times as many land cells each way as map tiles. Everything laid out planet-wide (roads, coasts, highways,
+// mountains, airports) is worked out from land cells, for one street at a time: over a window of W columns and WINDOW_ROWS
+// rows of cells with the street in the middle. Such a window's `base` is the planet's seed key + '~x,y', the street's tile, and
+// '!x,y=kind' for each tile near it that the player made anew (windowBase).
+// Rows and columns of tiles count planet-wide, columns modulo W * W (roads and noise repeat after that many), so streets
+// next to each other agree at their edges. A base without the mark is a small planet of its own, one cell to a map tile.
+export const SPAN = 11;
+export const MIDDLE = (SPAN - 1) / 2; // the cell in the middle of a street, along either side
+export const LAND_ROWS = H * SPAN;
+const WINDOW_ROWS = SPAN + 24;
+const windows = new Map();
+// `made`: [{ x, y, kind }], the planet's tiles that the player gave another kind of land.
+export const windowBase = (planet, { x, y }, made = []) =>
+  `${planet}~${x},${y}${made.map((t) => `!${t.x},${t.y}=${t.kind}`).join('')}`;
+const madeTiles = (marks) =>
+  new Map([...marks.matchAll(/!(\d+),(\d+)=(\w+)/g)].map(([, x, y, kind]) => [y * W + Number(x), kind]));
+function windowOf(base) {
+  if (!windows.has(base)) {
+    const m = /^(.*)~(\d+),(\d+)((?:!\d+,\d+=\w+)*)$/.exec(base ?? '');
+    const [x, y] = m ? [Number(m[2]), Number(m[3])] : [0, 0];
+    const top = Math.min(Math.max(y * SPAN - (WINDOW_ROWS - SPAN) / 2, 0), LAND_ROWS - WINDOW_ROWS);
+    windows.set(
+      base,
+      m
+        ? { plain: m[1], x, y, top, rows: WINDOW_ROWS, made: madeTiles(m[4]) }
+        : { plain: base, top: 0, rows: H },
+    );
+  }
+  return windows.get(base);
+}
+export const isWindow = (base) => windowOf(base).x !== undefined;
+// The planet's own key, the same for all its windows: what seeds anything that streets must agree on.
+export const plainBase = (base) => windowOf(base).plain;
+// The window's first row of cells, how many it has, and its first and last + 1 row of tiles.
+export const topRow = (base) => windowOf(base).top;
+export const rowCount = (base) => windowOf(base).rows;
+export const groundTop = (base) => windowOf(base).top * H;
+export const groundEnd = (base) => (windowOf(base).top + windowOf(base).rows) * H;
+// The window's row of cells that planet-wide tile row gy is in (outside 0 … rowCount − 1: past its edge).
+export const cellRow = (base, gy) => Math.floor(gy / H) - windowOf(base).top;
+// The planet-wide land cell { col, row } of cell i of a window's map.
+export function landCell(base, i) {
+  const { x, top } = windowOf(base);
+  const [c, row] = [i % W, top + Math.floor(i / W)];
+  if (x === undefined) return { col: c, row };
+  const middle = x * SPAN + MIDDLE;
+  return { col: modOf(middle + modOf(c - middle + W / 2, W) - W / 2, W * SPAN), row };
+}
+
+// The tile of the planet's own map (a street) that planet-wide tile (gx, gy) of a window lies in.
+export function mapTileAt(base, gx, gy) {
+  const { col, row } = landCell(base, cellRow(base, gy) * W + modOf(Math.floor(gx / W), W));
+  return { x: Math.floor(col / SPAN), y: Math.floor(row / SPAN) };
+}
+
+// A name for a street cell's land, the same from every window: what seeds all that stands on it, so it looks alike from
+// the next street. `seed`: the cell's ('…~x,y/c,r').
+const landNames = new Map();
+export function landName(seed) {
+  if (!landNames.has(seed)) {
+    const { base, gx0, gy0 } = streetFrame(seed);
+    if (!isWindow(base)) return seed;
+    const { col, row } = landCell(base, cellRow(base, gy0) * W + gx0 / W);
+    landNames.set(seed, `${plainBase(base)}/${col},${row}`);
+  }
+  return landNames.get(seed);
+}
+
+const plainMaps = new Map(); // a planet's map before its type tints and floods it
+function plainMap(key) {
+  if (!plainMaps.has(key)) plainMaps.set(key, gen(1, key));
+  return plainMaps.get(key);
+}
+const KEY_OF = Object.fromEntries(Object.entries(NAMES).map(([key, name]) => [name, key]));
+const DRIFT = 4; // cells the border between two map tiles wanders
+// Valleys in the mountains, tops among the hills, woods and clearings: [the other kind, its share].
+const MIXED = {
+  mtn: [['hills', 0.36], ['forest', 0.44]],
+  hills: [['forest', 0.4]],
+  forest: [['hills', 0.36]],
+}; // prettier-ignore
+// The kind of land (key of NAMES) at planet-wide cell (col, row): its map tile's, with borders that wander and some of
+// another kind mixed in. The middle of a street is always the kind its map tile shows.
+// Returns { kind, made }: `made` when the player made that tile, so no flood takes it (planetTypes.js tintPlanet).
+function landKind(key, made, col, row) {
+  const at = (c, r) => {
+    const y = Math.min(H - 1, Math.max(0, Math.floor(r / SPAN)));
+    const tile = y * W + modOf(Math.floor(c / SPAN), W);
+    return made.has(tile) ? { kind: made.get(tile), made: true } : { kind: KEY_OF[plainMap(key)[tile].n] };
+  };
+  if (Math.max(Math.abs((col % SPAN) - MIDDLE), Math.abs((row % SPAN) - MIDDLE)) <= 1) return at(col, row);
+  const off = (axis) => (noise(key + ':drift' + axis, col, row, 5, W * SPAN) - 0.5) * 2 * DRIFT;
+  const land = at(col + off('x'), row + off('y'));
+  const v = noise(key + ':mixed', col, row, 4, W * SPAN);
+  return { ...land, kind: MIXED[land.kind]?.find(([, share]) => v < share)?.[0] ?? land.kind };
+}
+const windowMaps = new Map();
+function windowMap(base) {
+  if (!windowMaps.has(base)) {
+    const { plain: key, made: tiles } = windowOf(base);
+    const cells = Array.from({ length: W * rowCount(base) }, (_, i) => {
+      const { col, row } = landCell(base, i);
+      const { kind, made } = landKind(key, tiles, col, row);
+      const c = P[kind][hs(`${key}:land${col}_${row}`) % P[kind].length];
+      return { c, n: NAMES[kind], ...(made && { made }) };
+    });
+    windowMaps.set(base, cells);
+  }
+  return windowMaps.get(base);
+}
+
+const TOWNS = 0.3; // chance that a map tile without a city has a town, times CITY_FACTOR
+// The cities of a window: every map tile the planet shows as a city, whole, and small towns between them.
+function windowCities(g, base, civ) {
+  const key = plainBase(base);
+  const type = planetTypeOfSeed(key);
+  const shown = plainMap(key).map((cell) => ({ n: floodedKind(type, cell.n) }));
+  const cities = new Set(
+    planetCityClusters(shown, key, civ).flatMap((c) => c.tiles.map((t) => t.y * W + t.x)),
+  );
+  const chance = (what) => (hs(`${key}:${what}`) % 1000) / 1000;
+  const byTile = new Map(); // the buildable cells of each map tile
+  g.forEach((cell, i) => {
+    if (!CITY_GROUND.has(cell.n)) return;
+    const { col, row } = landCell(base, i);
+    const tile = Math.floor(row / SPAN) * W + Math.floor(col / SPAN);
+    if (!byTile.has(tile)) byTile.set(tile, []);
+    byTile.get(tile).push({ x: i % W, y: Math.floor(i / W), i: col % SPAN, j: row % SPAN });
+  });
+  const clusters = [];
+  for (const [tile, cells] of byTile) {
+    let tiles = cells;
+    if (!cities.has(tile)) {
+      if (chance('town' + tile) >= TOWNS * CITY_FACTOR[civ]) continue;
+      const [ti, tj] = ['i', 'j'].map((axis) => 2 + (hs(`${key}:town${axis}${tile}`) % (SPAN - 4)));
+      tiles = cells.filter(
+        ({ i, j }) =>
+          (i === ti && j === tj) ||
+          (Math.max(Math.abs(i - ti), Math.abs(j - tj)) === 1 &&
+            chance(`town${tile}:${i},${j}`) < CITY_SPREAD),
+      );
+    }
+    if (!tiles.length) continue;
+    const mean = (axis) => tiles.reduce((sum, t) => sum + t[axis], 0) / tiles.length;
+    const [mi, mj] = [mean('i'), mean('j')];
+    const centre = tiles.reduce((a, b) =>
+      Math.hypot(b.i - mi, b.j - mj) < Math.hypot(a.i - mi, a.j - mj) ? b : a,
+    );
+    clusters.push({
+      id: clusters.length,
+      centre: { x: centre.x, y: centre.y },
+      tiles: tiles.map(({ x, y }) => ({ x, y })),
+    });
+  }
+  return clusters;
+}
+
 export function gen(L, seed) {
+  if (L === 1 && isWindow(seed)) return windowMap(seed);
   const g = [],
     R = (x, y, k) => hs(seed + k + x + '_' + y),
     pl = {},
@@ -396,7 +556,7 @@ export function gen(L, seed) {
         const gx = gx0 + x,
           gy = gy0 + y;
         t = streetLayout({ base, wrap }, gx, gy);
-        pv = hs(base + 'p' + gx + '_' + gy); // colour variant from the planet-wide position too
+        pv = hs(plainBase(base) + 'p' + gx + '_' + gy); // colour variant from the planet-wide position too
       } else if (L === 1) {
         const lat = Math.abs(y - H / 2) / (H / 2),
           v = noise(seed, x, y, 8) * 0.7 + noise(seed + 'b', x, y, 3) * 0.3;
@@ -505,7 +665,8 @@ export const cap = (s) => s[0].toUpperCase() + s.slice(1);
 export const NPCS = 6;
 export const STREET_NPCS = 10;
 export const npcCount = (L) => (L === 0 ? STREET_NPCS : NPCS);
-export function mk(L, key) {
+// `map: false`: without the tiles, for a caller that has its own.
+export function mk(L, key, { map = true } = {}) {
   const r = rng(hs(key + 'n')),
     used = [];
   // Factions now come from factions.js. These are the draws the old 6×6 faction names took; keeping them keeps
@@ -544,5 +705,5 @@ export function mk(L, key) {
     });
   }
   joinFactions(npcs, fac, L, key);
-  return { L, seed: key, g: gen(L, key), npcs, fac, name: placeName(L, key) };
+  return { L, seed: key, g: map ? gen(L, key) : null, npcs, fac, name: placeName(L, key) };
 }

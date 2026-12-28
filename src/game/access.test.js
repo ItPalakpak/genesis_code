@@ -22,6 +22,7 @@ const TERMINAL = PLANET.concat({ x: 20, y: 10 });
 const BASIN = PLANET.concat({ x: 34, y: 10 });
 const world = () => ({
   root: ORIGINAL,
+  small: true,
   multiverses: [ORIGINAL],
   realms: { [realmKey(ORIGINAL, PLANET)]: { civ: 1 } },
   views: {},
@@ -68,7 +69,13 @@ describe('private premises at airports and ports', () => {
 
 describe('the hero at the fence', () => {
   beforeEach(() => {
-    Object.assign(state, { root: ORIGINAL, multiverses: [ORIGINAL], realms: world().realms, views: {} });
+    Object.assign(state, {
+      small: true,
+      root: ORIGINAL,
+      multiverses: [ORIGINAL],
+      realms: world().realms,
+      views: {},
+    });
     state.path = TERMINAL;
     state.view = currentView();
     state.controlled = hero;
@@ -93,7 +100,13 @@ describe('the hero at the fence', () => {
 
 describe('saves made before the airports', () => {
   it('move a character saved on what is now private ground to a free tile', () => {
-    Object.assign(state, { root: ORIGINAL, multiverses: [ORIGINAL], realms: world().realms, views: {} });
+    Object.assign(state, {
+      small: true,
+      root: ORIGINAL,
+      multiverses: [ORIGINAL],
+      realms: world().realms,
+      views: {},
+    });
     state.path = TERMINAL;
     state.view = currentView();
     const v = state.view;

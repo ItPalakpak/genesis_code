@@ -4,7 +4,16 @@ import { keyP, mk } from './world.js';
 import { decorate } from './custom.js';
 import { clearSpot } from './obstacles.js';
 import { newChronicle, record, advance } from './story.js';
-import { ORIGINAL, addMultiverse, addRealm, editRealm, deleteRealm, realmKey, buildView } from './realms.js';
+import {
+  ORIGINAL,
+  addMultiverse,
+  addRealm,
+  editRealm,
+  deleteRealm,
+  realmKey,
+  placeKey,
+  buildView,
+} from './realms.js';
 
 const worldOf = (s) => ({
   path: s.path,
@@ -482,4 +491,43 @@ describe('save v4: the story', () => {
       expect(() => restore(d)).toThrow(/^Save rejected: /);
     });
   }
+});
+
+describe('saves on the wide land of a street', () => {
+  const STREET = [[12, 8], [25, 14], [19, 9], [23, 12], [20, 10]].map(([x, y]) => ({ x, y })); // prettier-ignore
+  const hero = { x: 4, y: 5, t: 10, st: { pow: 60, spd: 55, dur: 50, int: 70, cha: 65 } };
+  const saved = (last) => {
+    const path = STREET.slice(0, 4).concat({ ...STREET[4], ...last });
+    const world = { root: ORIGINAL, multiverses: [ORIGINAL], realms: {}, views: {}, path };
+    world.views[placeKey(ORIGINAL, path)] = buildView(world, ORIGINAL, path);
+    return JSON.parse(JSON.stringify(snapshot(world, hero)));
+  };
+
+  it('come back on the same cell, with its people', () => {
+    const data = saved({ i: 2, j: 9 });
+    const back = restore(data);
+    expect(back.path.at(-1)).toMatchObject({ x: 20, y: 10, i: 2, j: 9 });
+    const key = `${realmKey(ORIGINAL, STREET)}~2,9`;
+    expect(Object.keys(back.views)).toEqual([key]);
+    expect(back.views[key].npcs.map((c) => c.t)).toEqual(data.views[key].map((c) => c.t));
+  });
+
+  it('made before it stand in the middle of the street, off trees and walls', () => {
+    const data = { ...saved({}), version: 32 };
+    const back = restore(data);
+    expect(back.path.at(-1)).toMatchObject({ x: 20, y: 10 });
+    expect(back.path.at(-1).i).toBeUndefined();
+    const view = back.views[realmKey(ORIGINAL, STREET)];
+    for (const c of view.npcs.filter((n) => !n.away))
+      expect(clearSpot(view, c.x, c.y)).toEqual({ x: c.x, y: c.y });
+  });
+
+  it('are refused when a cell is not one of the street', () => {
+    const data = saved({ i: 2, j: 9 });
+    data.path[4].i = 11;
+    expect(() => restore(data)).toThrow(/^Save rejected: /);
+    const other = saved({});
+    other.views['12,8/25,14~1,1'] = []; // only streets have cells
+    expect(() => restore(other)).toThrow(/^Save rejected: /);
+  });
 });

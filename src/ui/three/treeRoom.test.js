@@ -60,7 +60,7 @@ function clipping(planet, x, y, civ) {
   const realms = { [realmKey(ORIGINAL, planet)]: { civ: civ ?? 'natural' } };
   const viewAt = (dx, dy) =>
     buildView(
-      { root: ORIGINAL, multiverses: [ORIGINAL], realms, views: {}, path: [] },
+      { root: ORIGINAL, small: true, multiverses: [ORIGINAL], realms, views: {}, path: [] },
       ORIGINAL,
       planet.concat({ x: x + dx, y: y + dy }),
     );

@@ -21,7 +21,7 @@ const realmParts = (view, key, civ) => {
 };
 const at = (path, civ) => {
   const realms = civ === undefined ? {} : { [realmKey(ORIGINAL, path)]: { civ } };
-  const world = { root: ORIGINAL, multiverses: [ORIGINAL], realms, views: {}, path };
+  const world = { root: ORIGINAL, small: true, multiverses: [ORIGINAL], realms, views: {}, path };
   const view = buildView(world, ORIGINAL, path);
   const level = civLevel(ORIGINAL, path, realms);
   return { view, level, parts: realmParts(view, realmKey(ORIGINAL, path), level) };

@@ -1,5 +1,18 @@
 // 3D layout of a view: where each grid tile sits in the 3D scene and how tall it stands. No DOM, no Three.js.
-import { W, H, NAMES, P, hs, rng, noise, spiralDensity, multiverseSeeds } from './world.js';
+import {
+  W,
+  H,
+  NAMES,
+  P,
+  hs,
+  rng,
+  noise,
+  spiralDensity,
+  multiverseSeeds,
+  plainBase,
+  landCell,
+  landName,
+} from './world.js';
 import { shade } from './pixelPatterns.js';
 
 // Street column heights in blocks. Ground is 2 high so canals (1) sit visibly lower.
@@ -55,6 +68,10 @@ export const planetHeight = (cell) =>
 export const PEAK_MIN = PLANET_HEIGHTS[NAMES.mtn];
 export const PEAK_MAX = 13;
 const PEAK_WOBBLE = 3; // 0–2 layers more
+const landNumber = (seed, i) => {
+  const { col, row } = landCell(seed, i);
+  return row * W + col; // on a map of one cell to a tile, its own number
+};
 export function withPeaks(g, seed) {
   const rows = g.length / W;
   const isMtn = (x, y) => y >= 0 && y < rows && g[y * W + ((x + W) % W)].n === NAMES.mtn;
@@ -70,7 +87,9 @@ export function withPeaks(g, seed) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) === 1) near++;
         else far++;
       }
-    const rise = Math.round(near * 0.45 + far * 0.12) + (hs(`${seed}:peak${i}`) % PEAK_WOBBLE);
+    const rise =
+      Math.round(near * 0.45 + far * 0.12) +
+      (hs(`${plainBase(seed)}:peak${landNumber(seed, i)}`) % PEAK_WOBBLE);
     return { ...cell, h: Math.min(PEAK_MAX, PEAK_MIN + rise) };
   });
 }
@@ -526,7 +545,7 @@ export const GIANT_CUBE = 0.5; // a giant tree's cubes, in tiles: small enough t
 const BIG_SHARE = 0.12; // of trees with room round them, grown 2–4 times the usual size
 const WIDE = new Set(['palm', 'acacia']); // reach two cubes out from the trunk, the rest one
 export function streetPlants(g, seed, look = plainLook(seed)) {
-  const r = rng(hs(seed + ':plants'));
+  const r = rng(hs(landName(seed) + ':plants'));
   const plants = [];
   const rows = g.length / W;
   const at = (x, y) => (x >= 0 && x < W && y >= 0 && y < rows ? g[y * W + x] : null);
@@ -603,7 +622,8 @@ export function streetPlants(g, seed, look = plainLook(seed)) {
         }
       } else if (roll < 0.5 && small.length) {
         kind = small[Math.floor(pick * small.length)];
-        if (kind !== 'bush' && beside(x, y, NAMES.water) && hs(`${seed}:reed${x},${y}`) % 2) kind = 'reeds';
+        if (kind !== 'bush' && beside(x, y, NAMES.water) && hs(`${landName(seed)}:reed${x},${y}`) % 2)
+          kind = 'reeds';
       }
       if (kind && LOW_AND_WIDE.has(kind) && beside(x, y, NAMES.road)) kind = soft[0] ?? null;
       if (kind && !small.includes(kind) && isSqueezed(x, y)) [kind, size] = [soft[0] ?? null, 1];

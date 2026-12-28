@@ -2,6 +2,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { NAMES, W, H, rng } from './world.js';
 import { state, hero, currentView } from './state.js';
 import { tick } from './sim.js';
+import { solidsOf } from './solids.js';
+import { tileCost } from './paths.js';
 import { newChronicle } from './story.js';
 import {
   nextActivity,
@@ -127,7 +129,11 @@ describe('a living street', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.99); // nobody picks a fight
     const c = state.view.npcs[0];
     Object.assign(c, { ps: 'mana', rel: 0, hurt: 0, step: null, x: 5, y: 5 });
-    c.act = flyTo(state.frame, 15, 5);
+    const { openSky } = solidsOf(state.view);
+    const to = state.view.g.findIndex(
+      (_, i) => i % W > 14 && i % W < 24 && openSky(i) && tileCost(state.view, i) === 1,
+    );
+    c.act = flyTo(state.frame, to % W, Math.floor(to / W));
     const phases = [];
     for (let k = 0; k < 60 && c.act.kind === 'fly'; k++) {
       tick(1);

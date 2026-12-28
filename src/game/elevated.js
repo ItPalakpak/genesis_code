@@ -18,6 +18,7 @@ import {
   MAIN_WIDTH,
   roadIndexOf,
   roadWidth,
+  plainBase,
 } from './world.js';
 import { roadKind } from './roads.js';
 import { LINE_COLOURS, SUBWAY_PERIOD, ELEVATED_EVERY, ELEVATED_AT } from './subway.js';
@@ -216,9 +217,9 @@ export function elevatedLines(g, seed, civ) {
       planetStations,
       startCrossover,
       endCrossover,
-      colour: LINE_COLOURS[hs(`${frame.base}:sky:${axis}:${index}`) % LINE_COLOURS.length],
+      colour: LINE_COLOURS[hs(`${plainBase(frame.base)}:sky:${axis}:${index}`) % LINE_COLOURS.length],
       name: `${kind === 'monorail' ? 'Monorail' : 'Skytrain'} ${mod(index, 100)}`,
-      phase: hs(`${frame.base}:skytable:${axis}:${index}`) % SUBWAY_PERIOD,
+      phase: hs(`${plainBase(frame.base)}:skytable:${axis}:${index}`) % SUBWAY_PERIOD,
       spacing: SPACING[axis],
       stationAt: STATION_AT[axis],
       trainLen: ELEVATED_TRAIN_LEN,

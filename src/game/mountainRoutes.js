@@ -2,7 +2,7 @@
 // border, where the roads and trails that meet the mountain join it and go round, and a climb winds from there to
 // each main summit, never steeper than ROAD_GRADE, cut into the slope or banked up on it by at most BAND blocks.
 // All of it is worked out once per planet, in planet-wide street tiles, so every street agrees at its edges.
-import { W, H, NAMES, streetFrame } from './world.js';
+import { W, H, NAMES, streetFrame, cellRow, groundTop, isWindow, landCell, SPAN } from './world.js';
 import { groundLift, insideMountain, planetGround, FOOT } from './mountains.js';
 
 export const URBAN_MAX = 50; // blocks: towns climb no higher; above it is wild mountainside (Rex's choice)
@@ -13,6 +13,7 @@ const LEVELS = Math.round((2 * BAND) / STEP) + 1;
 const REACH = 50; // tiles round a summit its climb may wander
 const APART = 60; // tiles between two summits that each get a climb
 const TILES_PER_CLIMB = 4; // planet tiles of mountain for each climb
+const WIDE_PER_CLIMB = 18; // land cells of mountain for each, on the wide land of a street window
 const LEAST = 0.5; // of the summit's height: a climb that gets no higher is not worth building
 const DIRS = [
   [1, 0],
@@ -39,7 +40,7 @@ function rangesOf(g) {
       range.push({ px, py });
       for (const [dx, dy] of DIRS) {
         const j = (py + dy) * W + mod(px + dx, W);
-        if (py + dy < 0 || py + dy >= H || seen.has(j) || g[j].n !== NAMES.mtn) continue;
+        if (py + dy < 0 || py + dy >= g.length / W || seen.has(j) || g[j].n !== NAMES.mtn) continue;
         seen.add(j);
         todo.push(j);
       }
@@ -49,13 +50,40 @@ function rangesOf(g) {
   return ranges;
 }
 
+// On the wide land of a street window (world.js) a range runs on for kilometres. Its climbs are planned a quarter of a
+// street at a time, each within its own piece, so nobody waits for the whole range and streets agree on them.
+function piecesOf(base, range) {
+  if (!isWindow(base)) return [range];
+  const pieces = new Map();
+  const part = (v) => Math.floor((v * 2) / SPAN);
+  for (const tile of range) {
+    const { col, row } = landCell(base, tile.py * W + tile.px);
+    const key = part(col) + ',' + part(row);
+    if (!pieces.has(key)) pieces.set(key, []);
+    pieces.get(key).push(tile);
+  }
+  return [...pieces.values()];
+}
+// Whether a cell is at the edge of its mountains, or next to one that is: no climb or cable car gets further in.
+function isNearFoot(base, { px, py }) {
+  const g = planetGround(base);
+  for (let dy = -2; dy <= 2; dy++)
+    for (let dx = -2; dx <= 2; dx++) {
+      const cell = g[(py + dy) * W + mod(px + dx, W)];
+      if (cell && cell.n !== NAMES.mtn) return true;
+    }
+  return false;
+}
+
 // The summits of a range that get a climb: its highest points, well apart.
 function summitsOf(base, range) {
   const points = [];
-  for (const { px, py } of range)
+  const perClimb = isWindow(base) ? WIDE_PER_CLIMB : TILES_PER_CLIMB;
+  const cells = isWindow(base) ? range.filter((cell) => isNearFoot(base, cell)) : range;
+  for (const { px, py } of cells)
     for (let y = 1; y < H; y += 3)
       for (let x = 1; x < W; x += 3) {
-        const [gx, gy] = [px * W + x, py * H + y];
+        const [gx, gy] = [px * W + x, groundTop(base) + py * H + y];
         points.push({ gx, gy, h: groundLift(base, gx + 0.5, gy + 0.5) });
       }
   points.sort((a, b) => b.h - a.h);
@@ -65,7 +93,7 @@ function summitsOf(base, range) {
   };
   const out = [];
   for (const p of points) {
-    if (out.length >= Math.ceil(range.length / TILES_PER_CLIMB)) break;
+    if (out.length >= Math.ceil(range.length / perClimb)) break;
     if (out.every((q) => far(p, q))) out.push(p);
   }
   return out;
@@ -177,7 +205,7 @@ function layClimbs(base, range) {
   const tiles = new Map();
   const mine = new Set(range.map(({ px, py }) => py * W + px));
   const within = (gx, gy) =>
-    mine.has(Math.floor(gy / H) * W + Math.floor(mod(gx, W * W) / W)) && !tiles.has(keyOf(gx, gy));
+    mine.has(cellRow(base, gy) * W + Math.floor(mod(gx, W * W) / W)) && !tiles.has(keyOf(gx, gy));
   const climbs = [];
   const bare = [];
   for (const summit of summitsOf(base, range)) {
@@ -197,12 +225,14 @@ const planets = new Map();
 function planetRanges(base) {
   if (!planets.has(base)) {
     const byTile = new Map(); // planet tile -> its range
-    const ranges = rangesOf(planetGround(base)).map((tiles) => {
-      let laid;
-      const range = { planetTiles: tiles, laid: () => (laid ??= layClimbs(base, tiles)) };
-      for (const { px, py } of tiles) byTile.set(py * W + px, range);
-      return range;
-    });
+    const ranges = rangesOf(planetGround(base))
+      .flatMap((tiles) => piecesOf(base, tiles))
+      .map((tiles) => {
+        let laid;
+        const range = { planetTiles: tiles, laid: () => (laid ??= layClimbs(base, tiles)) };
+        for (const { px, py } of tiles) byTile.set(py * W + px, range);
+        return range;
+      });
     planets.set(base, { ranges, byTile });
   }
   return planets.get(base);
@@ -213,7 +243,7 @@ export const planetClimbs = (base) => planetRanges(base).ranges.flatMap((r) => r
 
 // The range planet-wide street tile (gx, gy) is on, or undefined: { planetTiles: [{ px, py }], laid() } (layClimbs).
 export const rangeAt = (base, gx, gy) =>
-  planetRanges(base).byTile.get(Math.floor(gy / H) * W + Math.floor(mod(gx, W * W) / W));
+  planetRanges(base).byTile.get(cellRow(base, gy) * W + Math.floor(mod(gx, W * W) / W));
 
 // The climb's tile at planet-wide street tile (gx, gy), or undefined.
 export function climbAt(base, gx, gy) {
@@ -234,7 +264,7 @@ export function onFootRoad(base, gx, gy) {
 }
 const hasMountain = (frame) =>
   Boolean(frame.wrap) &&
-  planetGround(frame.base)[Math.floor(frame.gy0 / H) * W + Math.floor(frame.gx0 / W)]?.n === NAMES.mtn;
+  planetGround(frame.base)[cellRow(frame.base, frame.gy0) * W + Math.floor(frame.gx0 / W)]?.n === NAMES.mtn;
 
 // How high a climb's surface is at (u, v), 0…1 across its tile.
 function surface({ from, to, into, out }, u, v) {

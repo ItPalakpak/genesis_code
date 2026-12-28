@@ -1,6 +1,6 @@
 // Which type each planet is, and which of its tiles the type drowns. Kept apart from planetTypes.js (colours, air,
 // labels) because the road layout in world.js needs the flooded map too: cities are built on dry land only.
-import { hs, NAMES } from './world.js';
+import { hs, NAMES, plainBase } from './world.js';
 
 // How common each type is; earthlike planets are the most common.
 const WEIGHTS = {
@@ -15,7 +15,7 @@ const WEIGHTS = {
 };
 const BAG = Object.entries(WEIGHTS).flatMap(([name, weight]) => Array(weight).fill(name));
 
-export const planetType = (key) => BAG[hs(key + ':atmosphere') % BAG.length];
+export const planetType = (key) => BAG[hs(plainBase(key) + ':atmosphere') % BAG.length];
 // The type of the planet with seed key `base`: its realm key is the seed key without the '@gen' marks.
 export const planetTypeOfSeed = (base) => planetType(base.replace(/@[^/:]+/g, ''));
 

@@ -20,6 +20,8 @@ import {
   ROAD_EVERY_X,
   ROAD_EVERY_Y,
   SIDE_WIDTH,
+  plainBase,
+  landName,
 } from './world.js';
 import { LAMP_GLASS } from './pixelPatterns.js';
 
@@ -65,7 +67,7 @@ export function junctionOffset(base, gx, gy, city = null) {
     down = roadAt(gy, ROAD_EVERY_Y, gx, city);
   const x = across ? roadStart(across.index, ROAD_EVERY_X) : gx,
     y = down ? roadStart(down.index, ROAD_EVERY_Y) : gy;
-  return hs(`${base}:signal:${x},${y}`) % SIGNAL_CYCLE;
+  return hs(`${plainBase(base)}:signal:${x},${y}`) % SIGNAL_CYCLE;
 }
 
 // A road tile's direction, lane and road width: 'ns' (a road running north-south) or 'ew', lane 0 (west/north) to
@@ -173,7 +175,7 @@ export function streetRoads(g, seed, { live = false } = {}) {
         addCrossing(boxes, x, y, ns);
         part('Zebra crossing', x, y, 'crosswalk pedestrian');
       } else if (kind.lane < kind.width - 1) addLaneLine(boxes, x, y, ns, kind);
-      if (!nearJunction && hs(seed + ':manhole:' + i) % MANHOLE === 0) {
+      if (!nearJunction && hs(landName(seed) + ':manhole:' + i) % MANHOLE === 0) {
         box(boxes, POLE, x + 0.5, 0, y + 0.5, 0.3, 0.01, 0.3);
         part('Manhole', x, y, 'road cover');
       }

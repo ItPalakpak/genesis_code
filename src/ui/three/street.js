@@ -819,6 +819,9 @@ function* farGroup({ seed, look, civ, road, isSmooth, rows }, present, half) {
 const BATCH = { smooth: 8, blocks: 46 };
 const SUNK = 0.2; // blocks: the far land dips under the outer streets while they are drawn over it
 
+// A listed street under the seed of its land, which is what everything drawn on it goes by.
+const bySeed = (street) => ({ ...street, key: street.view.seed });
+
 function discard(group) {
   group.removeFromParent();
   group.traverse((o) => {
@@ -834,7 +837,7 @@ function* addOuterStreets(world, making, { laid, ringTwo, near, far, crossings, 
   const made = yield* making;
   const streets = [];
   for (const street of made) {
-    streets.push(layFarStreet(street, civ));
+    streets.push(layFarStreet(bySeed(street), civ));
     yield;
   }
   const ground = isSmooth ? terrainOf(laid, [...ringTwo, ...streets], seed) : null;
@@ -893,7 +896,7 @@ export function* streetSteps(
   const rings = { 1: [], 2: [] };
   for (const ring of [1, 2])
     for (const street of listAround(ring)) {
-      rings[ring].push(street);
+      rings[ring].push(bySeed(street));
       yield;
     }
   const isSmooth = artStyle === 'smooth';

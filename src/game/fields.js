@@ -3,7 +3,7 @@
 // paddies, vegetable rows, pumpkins, vineyards, orchards, sunflowers, lavender, sugarcane. Field tiles stay park
 // tiles for walking (`n` unchanged) with a crop, a row direction and a label ('wheat field'); no trees, bushes or
 // park features grow on them. fieldBoxes() gives the 3D crop on one tile. Sky islands use the same crops.
-import { W, NAMES, hs, rng, streetFrame, cityStreetAt } from './world.js';
+import { W, NAMES, hs, rng, streetFrame, cityStreetAt, landName } from './world.js';
 import { BARK } from './pixelPatterns.js';
 
 const SOIL_BROWN = '#7a5a38';
@@ -46,7 +46,7 @@ export function addFields(g, seed, look) {
   if (!crops.length || look.sea || look.oceanMode) return g;
   const frame = streetFrame(seed);
   if (cityStreetAt(frame.base, frame.gx0 + W / 2, frame.gy0 + g.length / W / 2)) return g;
-  const r = rng(hs(seed + ':fields'));
+  const r = rng(hs(landName(seed) + ':fields'));
   const rows = g.length / W;
   const want = Math.floor(r() * 6);
   const out = g.slice();

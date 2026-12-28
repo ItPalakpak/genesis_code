@@ -2,9 +2,9 @@
 // time (paused when the tempo is 0). Both draw loops call liveTraffic() every frame; it only moves time on once.
 // Road traffic runs over the street and its 8 neighbours (game/traffic.js regionOf), so cars drive on into the
 // streets round it; walking into a neighbour carries the cars both areas share over (carryOver).
-import { W } from '../game/world.js';
+import { W, SPAN } from '../game/world.js';
 import { state, characters } from '../game/state.js';
-import { neighbourStreets } from '../game/realms.js';
+import { cellOf, neighbourStreets } from '../game/realms.js';
 import { civLevel } from '../game/civilization.js';
 import {
   makeTraffic,
@@ -81,20 +81,18 @@ function ease(dt) {
   easeHeadings(crowd.people, (p) => spotOf(crowd, p), STEP_RATE, dt);
 }
 
-// Whether `path` is a street next to (or the same as) `before`'s, on the same planet: the globe wraps east-west.
+// Whether `path` is a cell of land next to (or the same as) `before`'s, on the same planet: the globe wraps east-west.
 function nextDoor(before, path) {
   if (!before || before.length !== path.length) return false;
   if (path.slice(0, -1).some((s, i) => s.x !== before[i].x || s.y !== before[i].y)) return false;
-  const [a, b] = [before.at(-1), path.at(-1)];
-  const dx = Math.abs(a.x - b.x);
-  return Math.min(dx, W - dx) <= 1 && Math.abs(a.y - b.y) <= 1;
+  return shiftOf(before, path).every((d) => Math.abs(d) <= 1);
 }
 
-// How many streets the street at `path` lies east and south of the one at `before` (the globe wraps east-west).
+// How many cells of land the one at `path` lies east and south of the one at `before` (the globe wraps east-west).
 function shiftOf(before, path) {
-  const [a, b] = [before.at(-1), path.at(-1)];
-  const dx = ((((b.x - a.x) % W) + W + 1) % W) - 1;
-  return [dx, b.y - a.y];
+  const [a, b] = [before, path].map((p) => cellOf(p.at(-1)));
+  const round = W * SPAN;
+  return [((b.col - a.col + round * 1.5) % round) - round / 2, b.row - a.row];
 }
 
 // The street and two rings of neighbours: road, highway and flying traffic all come and go only at its edge, in the
@@ -155,7 +153,7 @@ export function liveTraffic() {
     const highways = highwayNetwork(view, civ, near, live);
     live = {
       view,
-      path: state.path.map(({ x, y }) => ({ x, y })),
+      path: state.path.map((step) => ({ ...step })),
       traffic: areaTraffic(view, civ, area, live),
       crowd: makeCrowd(view.g, view.seed, civ, lowObstacles(view)),
       highways,

@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { TIERS, BASE } from './world.js';
+import { TIERS, BASE, W, MIDDLE, SPAN } from './world.js';
 import { state, hero, currentView } from './state.js';
 import { MAX_CUSTOM } from './custom.js';
 import { ORIGINAL, isErased } from './realms.js';
 import { newChronicle } from './story.js';
 import { NATURAL } from './civilization.js';
 import {
+  move,
   zoomIn,
   canEnter,
   zoomOut,
@@ -414,31 +415,60 @@ describe('going to a neighbouring street', () => {
     state.view = currentView();
   };
 
-  it('walks into the street next door and lands on the tile that was double-clicked', () => {
+  it('walks to other land of the same street, and lands on the tile that was double-clicked', () => {
     onStreet(10, 5);
-    const name = streetAt(1, -1).name;
-    const line = goToStreet(1, -1, 3, 7);
-    expect(state.path[4]).toMatchObject({ x: 11, y: 4 });
-    expect(state.path.slice(0, 4)).toEqual(START);
+    const name = state.view.name;
+    goToStreet(1, -1, 3, 7);
+    expect(state.path[4]).toMatchObject({ x: 10, y: 5, i: MIDDLE + 1, j: MIDDLE - 1 });
     expect(state.view.name).toBe(name);
     expect([hero.x, hero.y]).toEqual([3, 7]);
+    goToStreet(-1, 1, 3, 7); // and back to the middle, where the street's people are
+    expect(state.path[4]).toEqual({ x: 10, y: 5 });
+  });
+
+  it('walks into the street next door past the last of its land', () => {
+    onStreet(10, 5);
+    const name = streetAt(MIDDLE + 1, -MIDDLE - 1).name;
+    expect(name).not.toBe(state.view.name);
+    const line = goToStreet(MIDDLE + 1, -MIDDLE - 1, 3, 7);
+    expect(state.path[4]).toMatchObject({ x: 11, y: 4, i: 0, j: SPAN - 1 });
+    expect(Math.hypot(hero.x - 3, hero.y - 7)).toBeLessThan(3); // there, or beside the tree that stands there
+    expect(state.path.slice(0, 4)).toEqual(START);
+    expect(state.view.name).toBe(name);
     expect(line).toContain(name);
+  });
+
+  it('lets the hero walk off the edge of the land in view onto the next, and no one else', () => {
+    onStreet(10, 5);
+    state.controlled = hero;
+    Object.assign(hero, { x: W - 1, y: 8, step: null, act: null });
+    move(1, 0);
+    expect(state.path[4]).toMatchObject({ x: 10, y: 5, i: MIDDLE + 1, j: MIDDLE });
+    expect(hero.x).toBeLessThan(6); // on its west side, beside whatever stands in the way
+    const [other] = state.view.npcs;
+    state.controlled = other;
+    Object.assign(other, { x: 0, y: 8, step: null, act: null });
+    const { path } = state;
+    move(-1, 0);
+    expect(state.path).toBe(path);
+    state.controlled = hero;
   });
 
   it('wraps round the planet east-west', () => {
     onStreet(39, 5);
-    goToStreet(1, 0, 0, 0);
+    goToStreet(MIDDLE + 1, 0, 0, 0);
     expect(state.path[4]).toMatchObject({ x: 0, y: 5 });
   });
 
   it('refuses past the poles, onto erased streets and away from the street layer', () => {
     onStreet(10, 0);
-    expect(streetAt(0, -1)).toBeNull();
-    expect(goToStreet(0, -1, 0, 0)).toBe('There is no street over there to go to.');
+    const [up, east] = [-MIDDLE - 1, MIDDLE + 1];
+    expect(streetAt(0, up)).toBeNull();
+    expect(goToStreet(0, up, 0, 0)).toBe('There is no street over there to go to.');
     expect(state.path[4]).toMatchObject({ x: 10, y: 0 });
     deleteRealmAt(START.concat({ x: 11, y: 0 }));
     onStreet(10, 0);
-    expect(streetAt(1, 0)).toBeNull();
+    expect(streetAt(east, 0)).toBeNull();
     state.path = START;
     state.view = currentView();
     expect(streetAt(1, 0)).toBeNull();

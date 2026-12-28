@@ -78,7 +78,7 @@ describe('climbs up a mountain', () => {
 });
 
 describe('trails on a natural mountain', () => {
-  const world = { root: ORIGINAL, multiverses: [ORIGINAL], realms: {}, views: {}, path: START };
+  const world = { root: ORIGINAL, small: true, multiverses: [ORIGINAL], realms: {}, views: {}, path: START };
   const mountains = planetGround(VETO).flatMap((c, i) => (c.n === NAMES.mtn ? [i] : []));
   const views = mountains
     .filter((_, k) => k % 4 === 0)

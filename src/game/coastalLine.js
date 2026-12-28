@@ -1,7 +1,21 @@
 // Shared by the rail lines along roads (game/elevated.js monorail and suspended line, game/subway.js): where a
 // line runs in a street when its road meets the coast, planet-wide station centres, and the crossover a train
 // takes to turn back at a terminal. No DOM; nothing here is saved.
-import { gen, W, H, NAMES, ROAD_EVERY_X, ROAD_EVERY_Y, roadStart, roadWidth, cityBase } from './world.js';
+import {
+  gen,
+  W,
+  NAMES,
+  ROAD_EVERY_X,
+  ROAD_EVERY_Y,
+  roadStart,
+  roadWidth,
+  cityBase,
+  cellRow,
+  rowCount,
+  topRow,
+  groundTop,
+  groundEnd,
+} from './world.js';
 import { roadKind } from './roads.js';
 import { seaField, isPlanetSeaWater } from './streetLook.js';
 import { planetType, tintPlanet } from './planetTypes.js';
@@ -25,7 +39,7 @@ export function getPlanetSea(base, wrap) {
   if (planetSeaCache.has(base)) return planetSeaCache.get(base);
   const realmBase = base.replace(/@[^/:]+/g, '');
   const planetG = tintPlanet(gen(1, base), planetType(realmBase));
-  const sea = seaField(planetG, wrap);
+  const sea = seaField(planetG, wrap, topRow(base));
   const entry = { planetG, sea };
   planetSeaCache.set(base, entry);
   return entry;
@@ -85,11 +99,11 @@ export function streetSea(g, frame) {
   const pSea = getPlanetSea(frame.base, frame.wrap);
   const planetG = pSea?.planetG ?? null;
   const px = Math.floor(frame.gx0 / W);
-  const py = Math.floor(frame.gy0 / H);
+  const py = cellRow(frame.base, frame.gy0);
   const isOceanStreet = (ox, oy) => {
     if (!planetG) return false;
     const ny = py + oy;
-    if (ny < 0 || ny >= H) return true;
+    if (ny < 0 || ny >= rowCount(frame.base)) return true;
     const nx = (((px + ox) % W) + W) % W;
     const tile = planetG[ny * W + nx];
     return Boolean(tile && tile.n === NAMES.ocean);
@@ -124,8 +138,10 @@ export function planLineSpan(ctx) {
   const risingAt = (tx, ty) => {
     if (!planetG || !frame.wrap) return false;
     const [gx, gy] = [frame.gx0 + tx, frame.gy0 + ty];
-    const py = Math.floor(gy / H);
-    return py >= 0 && py < H && RISING.has(planetG[py * W + mod(Math.floor(gx / W), W)]?.n);
+    const py = cellRow(frame.base, gy);
+    return (
+      py >= 0 && py < rowCount(frame.base) && RISING.has(planetG[py * W + mod(Math.floor(gx / W), W)]?.n)
+    );
   };
   const isViaductTile = (k) => {
     for (let off = 0; off < width; off++) {
@@ -177,11 +193,11 @@ export function planLineSpan(ctx) {
 
   if (pSea && frame.wrap > 0 && !rawOceanTest) {
     const { sea } = pSea;
-    const maxNs = H * H;
+    const [minNs, maxNs] = [groundTop(frame.base), groundEnd(frame.base)];
     const isSeaPoint = (gx, gy) => {
-      if (gy < 0 || gy >= maxNs) return true;
+      if (gy < minNs || gy >= maxNs) return true;
       const tpx = mod(Math.floor(gx / W), W);
-      const tpy = Math.floor(gy / H);
+      const tpy = cellRow(frame.base, gy);
       // a line ends at a mountain's foot as at a coast: the ground rises there (mountains.js); and at an airport's fence
       if (RISING.has(planetG[tpy * W + tpx]?.n)) return true;
       if (airports && airportAt(frame.base, gx, gy)) return true;
@@ -196,7 +212,7 @@ export function planLineSpan(ctx) {
       !isSeaPoint(gx, gy - 1);
 
     const isPlanetViaductDry = (gAlong) => {
-      if (ns && (gAlong < 0 || gAlong >= maxNs)) return false;
+      if (ns && (gAlong < minNs || gAlong >= maxNs)) return false;
       for (let off = 0; off < width; off++) {
         const gx = ns ? start + off : gAlong;
         const gy = ns ? gAlong : start + off;
@@ -233,7 +249,7 @@ export function planLineSpan(ctx) {
     // where this street's own road has gone, so no train ever runs past the end of its beams.
     if (noLocalRoad && !isPlanetViaductDry(seedG)) return null;
     if (isPlanetViaductDry(seedG)) {
-      const minLim = ns ? 0 : seedG - frame.wrap;
+      const minLim = ns ? minNs : seedG - frame.wrap;
       const maxLim = ns ? maxNs : seedG + frame.wrap;
       gStart = seedG;
       gEnd = seedG + 1;
@@ -247,7 +263,7 @@ export function planLineSpan(ctx) {
       toK = length;
       stations = stationCentres(first, length, spacing, stationAt, half).map((centre) => ({ centre }));
     } else {
-      const hitCoastStart = ns ? gStart > 0 || isSeaPoint(start, 0) : true;
+      const hitCoastStart = ns ? gStart > minNs || isSeaPoint(start, minNs) : true;
       const hitCoastEnd = ns ? gEnd < maxNs || isSeaPoint(start, maxNs - 1) : true;
 
       // Trim dead-end coastal road stubs back to the outermost connected cross-road junction, then step inland of it.

@@ -4,7 +4,7 @@
 // inside the water's tile, so the land keeps its whole width to walk on. Everything built (roads, lots, paving) is not part
 // of it: the ground meets it with a straight wall.
 // Units: tiles across from the street's corner (tile (x, y) spans x…x+1, neighbours run past 0 and W), blocks up.
-import { W, H, NAMES, hs, streetFrame } from './world.js';
+import { W, H, NAMES, hs, streetFrame, plainBase } from './world.js';
 import { kindMixer } from './globeTerrain.js';
 
 const SOFT = new Set([NAMES.grass, NAMES.sand, NAMES.water]);
@@ -85,8 +85,10 @@ export function streetTerrain(streets, seed) {
   // The tiles round a tile, itself included; kept, as every corner of the surface asks.
   const near9 = (t) => (t.round ??= NEAR.map(([dx, dy]) => tileAt(t.x + dx, t.y + dy)).filter(Boolean));
 
-  const shoreline = wander(frame.base + ':shore', 0.9, frame);
-  const [borderX, borderY] = ['X', 'Y'].map((axis) => wander(frame.base + ':border' + axis, 1.3, frame));
+  const shoreline = wander(plainBase(frame.base) + ':shore', 0.9, frame);
+  const [borderX, borderY] = ['X', 'Y'].map((axis) =>
+    wander(plainBase(frame.base) + ':border' + axis, 1.3, frame),
+  );
 
   // The land's height at a spot in tile t (its edges included): the land tiles whose middles are round the spot, each
   // by how near it is. Built tiles have no say, so the ground runs level up to them.

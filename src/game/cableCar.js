@@ -4,7 +4,7 @@
 // way, which follows the mountain a cabin's height and more above it. Cabins go round and round, stopping at every
 // station. Planned once per range in planet-wide street tiles, so every street shows its part of the same line.
 // Heights are blocks above flat land. No DOM; nothing here is saved.
-import { W, H, NAMES, streetFrame } from './world.js';
+import { W, H, NAMES, streetFrame, groundTop, groundEnd } from './world.js';
 import { insideMountain, FOOT } from './mountains.js';
 import { rangeAt, climbAt, landAt } from './mountainRoutes.js';
 
@@ -269,7 +269,7 @@ export function cableCarsNear(frame, reach = 0) {
   for (let dy = -reach; dy <= reach; dy++)
     for (let dx = -reach; dx <= reach; dx++) {
       const [gx, gy] = [frame.gx0 + dx * W, frame.gy0 + dy * H];
-      const range = gy >= 0 && gy < H * H && rangeAt(frame.base, gx, gy);
+      const range = gy >= groundTop(frame.base) && gy < groundEnd(frame.base) && rangeAt(frame.base, gx, gy);
       if (!range) continue;
       for (const line of linesOf(frame.base, range)) found.set(line.id, line);
     }

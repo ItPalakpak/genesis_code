@@ -224,6 +224,7 @@ describe('trains and their beams', () => {
     ];
     const world = {
       root: ORIGINAL,
+      small: true,
       multiverses: [ORIGINAL],
       realms: { [realmKey(ORIGINAL, planet)]: { civ: 1 } },
       views: {},

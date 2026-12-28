@@ -191,12 +191,14 @@ describe('ramps over a street and the streets round it', () => {
   it('takes every driver from the road up to the deck and back without vanishing or appearing', () => {
     const world = {
       root: ORIGINAL,
+      small: true,
       multiverses: [ORIGINAL],
       realms: { [realmKey(ORIGINAL, PLANET)]: { civ: 1 } },
       views: {},
     };
     Object.assign(state, {
       root: ORIGINAL,
+      small: true,
       multiverses: [ORIGINAL],
       realms: world.realms,
       views: {},

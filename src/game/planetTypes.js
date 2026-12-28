@@ -152,7 +152,7 @@ const KIND_OF_NAME = Object.fromEntries(Object.entries(NAMES).map(([k, n]) => [n
 export function tintPlanet(g, typeName) {
   const type = PLANET_TYPES[typeName];
   return g.map((cell) => {
-    const n = floodedKind(typeName, cell.n);
+    const n = cell.made ? cell.n : floodedKind(typeName, cell.n);
     const palette = type.colours[n];
     if (!palette) return cell;
     const original = P[KIND_OF_NAME[cell.n]];

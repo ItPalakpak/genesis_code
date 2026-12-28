@@ -4,7 +4,21 @@
 // Keys: a realm is identified by its multiverse and zoom path. The original multiverse keeps the old bare keys
 // ('root', '12,8', '12,8/25,14'…) so existing saves and maps stay identical; added multiverses are prefixed ('mv2:root').
 // Seeds: same as the key, except a realm re-made with "Add realm" carries '@gen', so its whole subtree is regenerated.
-import { keyP, mk, gen, placeName, P, NAMES, W, H, streetFrame } from './world.js';
+import {
+  keyP,
+  mk,
+  gen,
+  placeName,
+  P,
+  NAMES,
+  W,
+  H,
+  SPAN,
+  MIDDLE,
+  LAND_ROWS,
+  cellRow,
+  windowBase,
+} from './world.js';
 import { interchangeLand, clearUnderHighways, HIGHWAY_FROM } from './highways.js';
 import { airportLand } from './airports.js';
 import { portLand, isPortBasin, hasPorts } from './ports.js';
@@ -18,7 +32,7 @@ import { cableLand } from './cableCar.js';
 import { getPlanetSea } from './coastalLine.js';
 import { addCamp, addRuin } from './wilds.js';
 import { clearOfTrees } from './treeRoom.js';
-import { streetLook, dressStreet, seaField, wildStreet, tagLiquid, blendBiomes } from './streetLook.js';
+import { streetLook, dressStreet, wildStreet, tagLiquid, blendBiomes } from './streetLook.js';
 import { civLevel, isCivSetting } from './civilization.js';
 import { factionsFor, linkParents } from './factions.js';
 import { planetType, tintPlanet, oceanTileMode } from './planetTypes.js';
@@ -46,6 +60,32 @@ const prefix = (root) => (root === ORIGINAL ? '' : root + ':');
 
 export const realmKey = (root, path) => prefix(root) + keyP(path);
 
+// A street is SPAN × SPAN cells of land (world.js). A path's last step may say which one it is about: { x, y, i, j }, i and
+// j counting from the street's west and north edge (its middle cell when left out). Outside 0 … SPAN − 1 they reach
+// into the streets round it: that land as the street at (x, y) sees it.
+export const cellOf = ({ x, y, i = MIDDLE, j = MIDDLE }) => ({
+  col: mod(x * SPAN + i, W * SPAN),
+  row: y * SPAN + j,
+});
+const mod = (v, n) => ((v % n) + n) % n;
+// The step to the cell itself, in the street that it is part of. `world.small` (tests that replay an exact street): the
+// planet is one of a single cell to a map tile (world.js), so a street is one cell and its step stays as it is.
+export function homeStep(step, small = false) {
+  if (small) return step;
+  const { col, row } = cellOf(step);
+  const [i, j] = [col % SPAN, mod(row, SPAN)];
+  const home = { x: Math.floor(col / SPAN), y: Math.floor(row / SPAN) };
+  return i === MIDDLE && j === MIDDLE ? home : { ...home, i, j };
+}
+const homePath = (path, small) =>
+  path.length < TOP ? path : path.slice(0, -1).concat(homeStep(path.at(-1), small));
+// What a view is known by: its realm's key, and on a street which cell when it is not the middle one.
+export function placeKey(root, path) {
+  const home = homePath(path);
+  const { i, j } = home.at(-1) ?? {};
+  return realmKey(root, home) + (i === undefined ? '' : `~${i},${j}`);
+}
+
 export function parseKey(key) {
   const i = key.indexOf(':');
   const root = i < 0 ? ORIGINAL : key.slice(0, i);
@@ -54,8 +94,8 @@ export function parseKey(key) {
     rest === 'root'
       ? []
       : rest.split('/').map((step) => {
-          const [x, y] = step.split(',').map(Number);
-          return { x, y };
+          const [x, y, i, j] = step.split(/[,~]/).map(Number);
+          return i === undefined ? { x, y } : { x, y, i, j };
         });
   return { root, path };
 }
@@ -73,6 +113,7 @@ const layerOf = (path) => TOP - path.length;
 // The path with each step's (cosmetic) tile name from the generated parent map, as zoomIn records it.
 export function withTileNames(world, root, path) {
   return path.map((s, i) => ({
+    ...(s.i === undefined ? {} : { i: s.i, j: s.j }),
     x: s.x,
     y: s.y,
     n: gen(TOP - i, seedKey(world.realms, root, path.slice(0, i)))[s.y * W + s.x].n,
@@ -119,40 +160,54 @@ function decorate(world, view, root, path) {
 }
 
 // A street's planet type, the kind of planet tile it sits on (after the type's flooding, or as the player made it)
-// and the planet's map.
+// and the sea round it.
 function streetSetting(world, root, path) {
-  const planet = path.slice(0, -1),
-    tile = path[path.length - 1];
+  const planet = path.slice(0, -1);
   const typeName = planetType(realmKey(root, planet));
-  const g = getPlanetSea(seedKey(world.realms, root, planet), W * W).planetG; // cached: every street asks
-  const kind = world.realms[realmKey(root, path)]?.kind;
-  return { typeName, tileN: kind ? NAMES[kind] : g[tile.y * W + tile.x].n, planetG: g };
+  const { base, col, row } = landOf(world, root, path);
+  const { planetG, sea } = getPlanetSea(base, W * W); // cached: every street asks
+  const tileN = planetG[cellRow(base, row * H) * W + (col % W)].n;
+  return { typeName, tileN, sea, base, col, row };
 }
+
+// The window of land (world.js) of the street at `path`, and the planet-wide cell the path is about.
+function landOf(world, root, path) {
+  const planet = seedKey(world.realms, root, path.slice(0, -1));
+  const step = path.at(-1);
+  if (world.small) return { base: planet, col: step.x, row: step.y };
+  return { base: windowBase(planet, step, madeNear(world, root, path)), ...cellOf(step) };
+}
+// The tiles near a street that the player gave a kind of land of their own: as far as its window of land reaches.
+const NEAR = { x: 2, y: 2 };
+function madeNear(world, root, path) {
+  if (!Object.values(world.realms).some((rec) => rec.kind)) return [];
+  const { x, y } = path.at(-1);
+  const made = [];
+  for (let dy = -NEAR.y; dy <= NEAR.y; dy++)
+    for (let dx = -NEAR.x; dx <= NEAR.x; dx++) {
+      const tile = { x: mod(x + dx, W), y: y + dy };
+      const kind = world.realms[realmKey(root, path.slice(0, -1).concat(tile))]?.kind;
+      if (kind) made.push({ ...tile, kind });
+    }
+  return made;
+}
+const landSeed = ({ base, col, row }) => `${base}/${col % W},${row}`;
 
 // A street's ground: the generated map dressed for its planet (coast, parks, canals), grown wild on a natural planet
 // or cleared round interchanges; before road stubs are trimmed. Cached: a street's neighbours ask for it too.
 const groundCache = new Map();
 function streetGround(world, root, path) {
-  const seed = seedKey(world.realms, root, path);
-  const key = realmKey(root, path);
-  const civ = civLevel(root, path, world.realms);
-  // a civilization or a kind of land set by the player changes the ground
-  const id = [key, seed, civ, world.realms[key]?.kind].join('|');
+  const seed = landSeed(landOf(world, root, path));
+  const home = homePath(path, world.small);
+  const civ = civLevel(root, home, world.realms);
+  const id = [seed, civ].join('|'); // a civilization set by the player changes the ground
   if (groundCache.has(id)) return groundCache.get(id);
-  const { typeName, tileN, planetG } = streetSetting(world, root, path);
-  const tile = path[path.length - 1];
+  const { typeName, tileN, sea: coast, base, col, row } = streetSetting(world, root, path);
   // a port's basin is open water: no floating or underwater city there
-  const basin = tileN === NAMES.ocean && hasPorts(civ) && isPortBasin(streetFrame(seed).base, tile.x, tile.y);
-  const oceanMode =
-    tileN !== NAMES.ocean
-      ? null
-      : basin
-        ? 'open'
-        : oceanTileMode(planetG, tile.x, tile.y, realmKey(root, path.slice(0, -1)), civ);
-  const look = streetLook(key, typeName, tileN, oceanMode);
-  // ships need a port's basin clear to its edge, and a street with a layout of its own ('@gen') is no part of the
-  // planet's coast: neither follows the planet-wide coastline
-  const sea = basin || !streetFrame(seed).wrap ? null : seaField(planetG);
+  const basin = tileN === NAMES.ocean && hasPorts(civ) && isPortBasin(base, col % W, row);
+  const oceanMode = tileN !== NAMES.ocean ? null : basin ? 'open' : seaMode(world, root, home, civ);
+  const look = streetLook(lookKey(root, path, col, row), typeName, tileN, oceanMode);
+  const sea = basin ? null : coast; // ships need a port's basin clear to its edge
   let g = tagLiquid(dressStreet(gen(0, seed), seed, look, sea), look);
   if (civ === null) g = wildStreet(g, look);
   else if (civ >= HIGHWAY_FROM) g = interchangeLand(g, seed, look, civ); // no buildings under the ramps
@@ -169,6 +224,17 @@ function streetGround(world, root, path) {
   return ground;
 }
 
+// Every cell of an ocean tile goes by what the planet's map has there (floating or underwater cities, open sea).
+function seaMode(world, root, home, civ) {
+  const planet = home.slice(0, -1);
+  const { x, y } = home.at(-1);
+  const key = realmKey(root, planet);
+  const map = tintPlanet(gen(1, seedKey(world.realms, root, planet)), planetType(key));
+  const mode = oceanTileMode(map, x, y, key, civ);
+  return mode === 'land' ? 'open' : mode;
+}
+const lookKey = (root, path, col, row) => `${realmKey(root, path.slice(0, -1))}/${col},${row}`;
+
 // The ground of the street dx, dy streets from the one at `path` (the planet wraps east-west), or null past a pole
 // or where it was erased.
 function groundBeside(world, root, path, dx, dy) {
@@ -176,10 +242,12 @@ function groundBeside(world, root, path, dx, dy) {
   return at && streetGround(world, root, at).g;
 }
 function pathBeside(world, root, path, dx, dy) {
-  const { x, y } = path[path.length - 1];
-  if (y + dy < 0 || y + dy >= H) return null;
-  const at = path.slice(0, -1).concat({ x: (((x + dx) % W) + W) % W, y: y + dy });
-  return isErased(world, root, at) ? null : at;
+  const { x, y, i = MIDDLE, j = MIDDLE } = path.at(-1);
+  const step = world.small ? { x: mod(x + dx, W), y: y + dy } : { x, y, i: i + dx, j: j + dy };
+  const row = world.small ? step.y : cellOf(step).row;
+  if (row < 0 || row >= (world.small ? H : LAND_ROWS)) return null;
+  const at = path.slice(0, -1).concat(step);
+  return isErased(world, root, homePath(at, world.small)) ? null : at;
 }
 
 // The look of the street dx, dy streets from the one at `path`, or null where there is none (as groundBeside), without
@@ -187,27 +255,37 @@ function pathBeside(world, root, path, dx, dy) {
 function lookBeside(world, root, path, dx, dy) {
   const at = pathBeside(world, root, path, dx, dy);
   if (!at) return null;
-  const { typeName, tileN } = streetSetting(world, root, at);
-  return streetLook(realmKey(root, at), typeName, tileN);
+  const { typeName, tileN, col, row } = streetSetting(world, root, at);
+  return streetLook(lookKey(root, at, col, row), typeName, tileN);
 }
 
-export function buildView(world, root, path) {
-  const seed = seedKey(world.realms, root, path);
-  const view = mk(layerOf(path), seed);
-  const key = realmKey(root, path);
+// A realm's view. On a street: of one of its cells, with the street's name and factions; the people of the middle cell
+// are those the street has always had.
+export function buildView(world, root, where) {
+  const path = homePath(where, world.small);
+  const realmSeed = seedKey(world.realms, root, path);
+  const isStreet = layerOf(path) === 0;
+  const view = mk(layerOf(path), realmSeed, { map: !isStreet });
+  const seed = isStreet ? landSeed(landOf(world, root, where)) : realmSeed;
+  if (path.at(-1)?.i !== undefined) view.npcs = mk(0, seed, { map: false }).npcs;
+  view.seed = seed;
+  const key = world.small ? realmKey(root, path) : placeKey(root, path);
   if (path.length) {
     const upperL = view.L + 1;
-    linkParents(view.fac, factionsFor(upperL, seedKey(world.realms, root, path.slice(0, -1))), upperL, seed);
+    linkParents(
+      view.fac,
+      factionsFor(upperL, seedKey(world.realms, root, path.slice(0, -1))),
+      upperL,
+      realmSeed,
+    );
   }
   // Same key as the 3D view, so the 2D and 3D maps agree.
   if (view.L === 0) {
-    const { g, look } = streetGround(world, root, path);
+    const { g, look } = streetGround(world, root, where);
     view.look = look;
-    // no road stops short in a block, even where the cut is in the street next door; a street with its own layout
-    // ('@gen', re-added by the player) has no neighbours to line up with
-    const own = seed.includes('@gen');
-    view.g = trimRoadStubs(g, seed, look, own ? null : (dx, dy) => groundBeside(world, root, path, dx, dy));
-    view.g = blendBiomes(view.g, seed, look, (dx, dy) => lookBeside(world, root, path, dx, dy));
+    // no road stops short in a block, even where the cut is in the street next door
+    view.g = trimRoadStubs(g, seed, look, (dx, dy) => groundBeside(world, root, where, dx, dy));
+    view.g = blendBiomes(view.g, seed, look, (dx, dy) => lookBeside(world, root, where, dx, dy));
     // last, when every road and lawn is where it stays: plants, lamps and crops keep clear of the highways
     const civ = civLevel(root, path, world.realms);
     view.g = clearUnderHighways(view.g, seed, civ);
@@ -254,8 +332,9 @@ function dropSubtree(world, root, path) {
 // Removes the cached views of a realm and everything inside it; their records stay.
 function dropViews(world, root, path) {
   const inside = insideOf(root, path);
-  delete world.views[realmKey(root, path)];
-  for (const k of Object.keys(world.views)) if (inside(k)) delete world.views[k];
+  const key = realmKey(root, path);
+  const isIt = (k) => k.replace(/~.*$/, '') === key; // any cell of a street
+  for (const k of Object.keys(world.views)) if (isIt(k) || inside(k)) delete world.views[k];
 }
 
 // eslint-disable-next-line no-control-regex -- rejecting control characters is the point
@@ -397,7 +476,11 @@ export function streetsBeside(world, root, path, offsets) {
   return offsets.flatMap(({ dx, dy }) => {
     const at = pathBeside(world, root, path, dx, dy);
     if (!at) return [];
-    const key = realmKey(root, at);
+    // land of the next street goes by this one's window: the visited view of that street may differ
+    const { x, y } = at.at(-1);
+    const home = homeStep(at.at(-1), world.small);
+    const isOwn = home.x === x && home.y === y;
+    const key = world.small ? realmKey(root, at) : placeKey(root, at) + (isOwn ? '' : `<${x},${y}`);
     return [{ dx, dy, key, path: at, view: world.views[key] ?? passingViews(world).get(key) ?? null }];
   });
 }

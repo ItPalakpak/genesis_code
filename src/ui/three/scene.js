@@ -255,7 +255,7 @@ function startBuild() {
     artStyle: artStyle(),
   };
   const build = BUILDERS[view.L];
-  const key = keyOf(path.length);
+  const key = view.L === 0 ? view.seed : keyOf(path.length); // a street's land has a seed of its own
   building = { view, steps: view.L === 0 ? build(view, key, ctx) : atOnce(() => build(view, key, ctx)) };
 }
 

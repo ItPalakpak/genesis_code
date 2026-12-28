@@ -18,6 +18,7 @@ import {
   MAIN_WIDTH,
   roadIndexOf,
   roadWidth,
+  plainBase,
 } from './world.js';
 
 export const TUNNEL = { interior: 1.4, slab: 0.1 }; // 4.2 m high inside, 30 cm floor and roof
@@ -189,9 +190,9 @@ export function streetSubway(g, seed, civ) {
       first, // planet-wide along-coordinate of the street's edge (row 0 or column 0)
       length,
       floor: FLOORS[axis],
-      colour: LINE_COLOURS[hs(`${frame.base}:line:${axis}:${index}`) % LINE_COLOURS.length],
+      colour: LINE_COLOURS[hs(`${plainBase(frame.base)}:line:${axis}:${index}`) % LINE_COLOURS.length],
       name: `${axis === 'ns' ? 'North–South' : 'East–West'} Line ${mod(index, 100)}`,
-      phase: hs(`${frame.base}:timetable:${axis}:${index}`) % PERIOD,
+      phase: hs(`${plainBase(frame.base)}:timetable:${axis}:${index}`) % PERIOD,
       spacing: SPACING[axis], // timetable: stations this far apart, the first at `stationAt`
       stationAt: STATION_AT[axis],
       trainLen: TRAIN_LEN,

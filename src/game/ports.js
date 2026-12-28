@@ -4,11 +4,25 @@
 // The land side is the port's yard (cranes, containers, tanks, terminals), the sea side its basin, with open sea
 // straight out for four streets so ships can come and go. The layout depends on the planet alone, so every street agrees; a natural planet, or one
 // whose seas are lava, acid or ice, has none. Nothing here is saved.
-import { W, H, NAMES, hs, roadStart, MAIN_WIDTH, planetCityClusters, streetFrame } from './world.js';
+import {
+  W,
+  H,
+  NAMES,
+  hs,
+  roadStart,
+  MAIN_WIDTH,
+  planetCityClusters,
+  streetFrame,
+  rowCount,
+  topRow,
+  groundTop,
+  groundEnd,
+  isWindow,
+} from './world.js';
 import { EVERY } from './highways.js';
 import { getPlanetSea } from './coastalLine.js';
 import { PLANET_SIZES, planetSize } from './planetTypes.js';
-import { PLANET_W, PLANET_H, planetAirports, sliceToStreet } from './airports.js';
+import { PLANET_W, planetAirports, oneToATile, sliceToStreet } from './airports.js';
 
 // Streets along the quay: a full port's three berths take 4 side by side when it runs east-west (480 m), 6 when it
 // runs north-south (468 m); a short port's two berths take 2 (240 m) or 4 (312 m), where no full one fits.
@@ -44,7 +58,7 @@ function portShape(px, py, facing, streets) {
 
 // Whether a port rectangle keeps clear of every highway deck.
 function clearOfHighways(p) {
-  for (let k = -2; k * EVERY.ew < 64; k++) {
+  for (let k = -2; roadStart(k * EVERY.ew, 'y') <= p.gy + p.h + HIGHWAY_CLEAR; k++) {
     const s = roadStart(k * EVERY.ew, 'y');
     if (s + MAIN_WIDTH + HIGHWAY_CLEAR > p.gy && s - HIGHWAY_CLEAR < p.gy + p.h) return false;
   }
@@ -65,7 +79,7 @@ const cache = new Map();
 export function planetPorts(base) {
   if (cache.has(base)) return cache.get(base);
   const { planetG } = getPlanetSea(base, PLANET_W);
-  const at = (px, py) => (py < 0 || py >= H ? null : planetG[py * W + mod(px, W)]);
+  const at = (px, py) => (py < 0 || py >= rowCount(base) ? null : planetG[py * W + mod(px, W)]);
   const isLand = (px, py) => COAST_LAND.has(at(px, py)?.n);
   const isWater = (px, py) => at(px, py)?.n === NAMES.ocean && !at(px, py).liquid;
   const cities = planetCityClusters(planetG, base, 1).flatMap((c) => c.tiles);
@@ -76,7 +90,7 @@ export function planetPorts(base) {
   const airports = planetAirports(base);
   const sites = [];
   for (const size of ['full', 'short'])
-    for (let py = 1; py < H - 1; py++)
+    for (let py = 1; py < rowCount(base) - 1; py++)
       for (let px = 0; px < W; px++)
         for (const facing of Object.keys(SEAWARD)) {
           const [dx, dy] = SEAWARD[facing];
@@ -98,8 +112,9 @@ export function planetPorts(base) {
             for (let k = 1; k <= out && ok; k++) ok = isWater(px + sx * i + dx * k, py + sy * i + dy * k);
           }
           if (!ok || !city) continue;
-          const shape = portShape(px, py, facing, streets);
-          if (shape.gy < 0 || shape.gy + shape.h > PLANET_H || !clearOfHighways(shape)) continue;
+          const shape = portShape(px, py + topRow(base), facing, streets);
+          if (shape.gy < groundTop(base) || shape.gy + shape.h > groundEnd(base) || !clearOfHighways(shape))
+            continue;
           if (airports.some((a) => overlaps(a, shape))) continue;
           sites.push({ ...shape, size, city });
         }
@@ -108,15 +123,16 @@ export function planetPorts(base) {
   sites.sort((a, b) => rank(a) - rank(b) || b.city - a.city || a.gy - b.gy || a.gx - b.gx);
   const want = PLANET_SIZES[planetSize(base)].cities >= 5 ? 2 : 1;
   const chosen = [];
+  const isServed = oneToATile(base, 'port');
   for (const s of sites) {
-    if (chosen.length >= want) break;
+    if (!isWindow(base) && chosen.length >= want) break;
     const apart = chosen.every(
       (o) =>
         !overlaps(o, s) &&
         (Math.abs(o.gy - s.gy) > H * 4 ||
           Math.min(mod(o.gx - s.gx, PLANET_W), mod(s.gx - o.gx, PLANET_W)) > W * 6),
     );
-    if (apart) chosen.push(s);
+    if (apart && !(isWindow(base) && isServed(s.gx + s.w / 2, s.gy + s.h / 2))) chosen.push(s);
   }
   const ports = chosen.map(({ along, facing, gx, gy, w, h, quay, length, size }, id) => {
     return { id, along, facing, gx, gy, w, h, quay, length, size };
@@ -281,7 +297,7 @@ export function portColourAt(base, gx, gy) {
   return LAND_CELLS[portPart(p, Math.floor(a), Math.floor(d))]?.c ?? null;
 }
 
-// Whether the street at planet tile (px, py) lies in a port's waters (its sea is open water, never a floating or
+// Whether the land cell at column px, planet-wide row py lies in a port's waters (its sea is open water, never a floating or
 // underwater city).
 export function isPortBasin(base, px, py) {
   return planetPorts(base).some((p) => {

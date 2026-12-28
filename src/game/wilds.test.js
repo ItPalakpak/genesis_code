@@ -15,7 +15,7 @@ const VETO = [
 ]; // the starting planet: natural
 const viewAt = (x, y, civ) => {
   const realms = civ === undefined ? {} : { [realmKey(ORIGINAL, VETO)]: { civ } };
-  const world = { root: ORIGINAL, multiverses: [ORIGINAL], realms, views: {}, path: VETO };
+  const world = { root: ORIGINAL, small: true, multiverses: [ORIGINAL], realms, views: {}, path: VETO };
   return buildView(world, ORIGINAL, VETO.concat({ x, y }));
 };
 const views = Array.from({ length: 48 }, (_, k) => viewAt((k * 7) % 40, 4 + ((k * 5) % 18)));
