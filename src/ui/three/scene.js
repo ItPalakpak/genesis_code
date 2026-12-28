@@ -2,7 +2,7 @@
 // It rebuilds the layer's objects whenever the current view changes; the game state itself stays the 2D grid.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { state, keyOf } from '../../game/state.js';
+import { state, keyOf, tileOf } from '../../game/state.js';
 import { W } from '../../game/world.js';
 import { eachNeighbour } from '../../game/realms.js';
 import { runSteps } from '../../game/steps.js';
@@ -466,7 +466,7 @@ export function tileAt(event) {
   const who = raycaster.intersectObjects(cast.bodies(), false)[0];
   if (who) {
     const c = who.object.userData.character;
-    return { x: c.x, y: c.y };
+    return tileOf(c);
   }
   const hit = raycaster
     .intersectObjects(layer.world.children, true)

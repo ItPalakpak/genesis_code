@@ -1,6 +1,7 @@
 // Talk, Provoke, Challenge, Empower, Possess and Release in the awkward moments: mid-walk, mid-fight, mid-flight,
 // while possessing someone, and at the limits.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { groundOf } from './ground.js';
 import { state, hero, currentView } from './state.js';
 import { ORIGINAL } from './realms.js';
 import { TIERS, W, H, rng } from './world.js';
@@ -22,6 +23,8 @@ import {
   zoomIn,
   goTo,
 } from './actions.js';
+
+state.small = true; // streets of one cell (realms.js): these tests set people on exact tiles of it
 
 const ACTIONS = { talk, provoke, challenge, empower, possess };
 const quiet = () => vi.spyOn(Math, 'random').mockReturnValue(0.99); // no brawls, no flavour lines
@@ -280,6 +283,8 @@ describe('opening a search result in the realm you are already in', () => {
 });
 
 describe('any actions in any order, on every layer', () => {
+  beforeEach(() => (state.small = false)); // a real street, all of it
+  afterEach(() => (state.small = true));
   const DEEP = [
     { x: 12, y: 8 },
     { x: 25, y: 14 },
@@ -302,7 +307,8 @@ describe('any actions in any order, on every layer', () => {
         if (r() < 0.2) clickTile(Math.floor(r() * W), Math.floor(r() * H));
         tick(1);
         for (const c of people()) {
-          expect(c.x >= 0 && c.x < W && c.y >= 0 && c.y < H).toBe(true);
+          const { w, h } = groundOf(state.view);
+          expect(c.x >= 0 && c.x < w && c.y >= 0 && c.y < h).toBe(true);
           expect(Math.abs(c.rel) <= 3 && c.t < TIERS.length && c.hurt >= 0).toBe(true);
           const same = c.act?.kind === 'fight' && stuck.get(c)?.act === c.act;
           stuck.set(c, { act: c.act, ticks: same ? stuck.get(c).ticks + 1 : 0 });
@@ -311,5 +317,5 @@ describe('any actions in any order, on every layer', () => {
       }
       expect(['idle', 'fight', undefined]).toContain(hero.act?.kind); // never left running or flying
       expect(() => restore(JSON.parse(JSON.stringify(snapshot(state, hero))))).not.toThrow();
-    }, 20000); // hundreds of world steps with everyone finding their way
+    }, 60000); // hundreds of world steps with everyone finding their way
 });

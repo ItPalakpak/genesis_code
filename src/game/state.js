@@ -1,8 +1,10 @@
 // Shared game state. Every module imports `state` and reads or writes its fields, so all of them see one world.
-import { ORIGINAL, placeKey, realmKey, realmName, buildView, TOP } from './realms.js';
+import { ORIGINAL, realmKey, realmName, buildView, homeStep, TOP } from './realms.js';
+import { makeStreet, lookInto, cellAtTile } from './street.js';
+import { originOf } from './ground.js';
 import { newChronicle, record } from './story.js';
 import { newBook } from './book.js';
-import { W } from './world.js';
+import { W, H } from './world.js';
 import { powerSystem } from './factions.js';
 
 export const hero = {
@@ -33,8 +35,8 @@ export const state = {
   root: ORIGINAL, // the multiverse on screen
   multiverses: [ORIGINAL], // ids, in the order they were made
   realms: {}, // player edits on top of the generated world (game/realms.js)
-  views: {}, // every visited view, keyed by placeKey(root, path)
-  view: null, // the view on screen
+  views: {}, // every visited view, keyed by realmKey(root, path); of a street the whole one (street.js)
+  view: null, // the view on screen; on a street the cell in sight
   controlled: hero,
   selected: null,
   hover: null, // hovered tile {x, y}, or null
@@ -45,17 +47,52 @@ export const state = {
   book: newBook(), // the story as told: chapters and paragraphs (game/book.js)
 };
 
-export const keyOf = (depth) => (depth === TOP ? placeKey : realmKey)(state.root, state.path.slice(0, depth));
+export const keyOf = (depth) => realmKey(state.root, state.path.slice(0, depth));
 export const placeNameAt = (depth) => realmName(state, state.root, state.path.slice(0, depth));
 export const tileRealmName = (tile) => realmName(state, state.root, state.path.concat(tile));
 
 export function currentView() {
   const key = keyOf(state.path.length);
-  return state.views[key] || (state.views[key] = buildView(state, state.root, state.path));
+  if (state.path.length < TOP || state.small)
+    return (state.views[key] ??= buildView(state, state.root, state.path));
+  const street = (state.views[key] ??= makeStreet(state, state.root, state.path));
+  for (const other of Object.values(state.views)) if (other !== street && other.sight) leave(other);
+  return lookInto(street, state.path.at(-1));
+}
+function leave(street) {
+  street.sight = null;
+  street.forget();
+}
+
+// Turns the view to the cell of the street that `c` is in, when it is another one than the cell in sight.
+export function lookAt(c) {
+  const { street } = state.view;
+  if (!street) return;
+  const { i, j } = cellAtTile(c.x, c.y);
+  if (i === street.sight.i && j === street.sight.j) return;
+  const { x, y, n } = state.path.at(-1);
+  state.path = state.path.slice(0, -1).concat({ n, ...homeStep({ x, y, i, j }) });
+  state.view = lookInto(street, { i, j });
+  state.hover = state.picked = null; // tiles of the cell that was in sight
+  state.busy = new Set();
 }
 
 export const characters = () => [...state.view.npcs.filter((c) => !c.away), hero]; // `away`: obstacles.js settle
-export const characterAt = (x, y) => characters().find((c) => c.x === x && c.y === y);
+// Who stands on tile (x, y) of the view in sight.
+export function characterAt(x, y) {
+  const [ox, oy] = originOf(state.view);
+  return characters().find((c) => c.x === x + ox && c.y === y + oy);
+}
+// The tile of the view in sight that `c` stands on.
+export function tileOf(c) {
+  const [ox, oy] = originOf(state.view);
+  return { x: c.x - ox, y: c.y - oy };
+}
+// Whether a vehicle or a passer-by is on tile (x, y) of the ground: they only move about the cell in sight.
+export function isBusy(x, y) {
+  const [lx, ly] = [x - originOf(state.view)[0], y - originOf(state.view)[1]];
+  return state.view.L === 0 && lx >= 0 && lx < W && ly >= 0 && ly < H && state.busy.has(ly * W + lx);
+}
 // Whether `c` may step onto tile (x, y): nobody else stands there or is stepping into it (a step sets x, y to where
 // it goes), and no vehicle or passer-by is on it. Flyers cruising overhead pass over everyone and nobody minds them;
 // one taking off or landing is near the ground and keeps its tile.
@@ -63,7 +100,7 @@ const cruising = (c) => c.act?.kind === 'fly' && c.act.phase === 'cruise';
 export function tileTaken(c, x, y) {
   if (cruising(c)) return false;
   if (characters().some((o) => o !== c && o.x === x && o.y === y && !cruising(o))) return true;
-  return state.view.L === 0 && state.busy.has(y * W + x);
+  return isBusy(x, y);
 }
 export const colourOf = (c) => c.col || state.view.fac[c.f].c;
 export const factionName = (c) => (c.hero ? 'Wanderer' : c.f < 0 ? 'Independent' : state.view.fac[c.f].n);

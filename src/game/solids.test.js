@@ -2,12 +2,14 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { W, NAMES } from './world.js';
 import { state, hero } from './state.js';
 import { buildView, realmKey } from './realms.js';
-import { solidsOf, streetSolids, standingPlaces, BODY } from './solids.js';
+import { solidsOf, streetSolids, BODY } from './solids.js';
 import { findPath, tileCost } from './paths.js';
 import { startStep, stepPosition, stepHeight } from './motion.js';
 import { move } from './actions.js';
 import { makeCrowd, stepCrowd, spotOf } from './crowd.js';
 import { lowObstacles } from './obstacles.js';
+
+state.small = true; // streets of one cell (realms.js): these tests set people on exact tiles of it
 
 // Nobody passes through anything solid, on real streets of the starting planet made Type I: a grid of tiles
 // across it covers woods, farms, towns, coasts and mountains.
@@ -152,15 +154,6 @@ describe('solid things on a street', { timeout: 20_000 }, () => {
     expect(through / climbs).toBeLessThan(0.01); // only off a roof walled in on every side
   });
 
-  it("puts a neighbouring street's people in the same places as the full list does", () => {
-    for (const { view, solids } of streets) {
-      const people = view.npcs.filter((c) => !c.away);
-      expect(standingPlaces(view, CIV, people)).toEqual(people.map((c) => solids.place(c.y * W + c.x)));
-      const moved = people.map((c, i) => (i ? c : { ...c, x: (c.x + 5) % W })); // asked again after someone walked
-      expect(standingPlaces(view, CIV, moved)).toEqual(moved.map((c) => solids.place(c.y * W + c.x)));
-    }
-  });
-
   it('turns walkers and the player back at a bridge railing', () => {
     const { path, view, solids } = streets[1];
     const n = view.g.length;
@@ -239,9 +232,8 @@ describe('solid things on a street', { timeout: 20_000 }, () => {
       });
   });
 
-  it('has nothing in the way on other layers, bare maps and streets not on screen', () => {
+  it('has nothing in the way on other layers and bare maps', () => {
     expect(solidsOf({ L: 1, g: [], look: {} })).toBeNull();
     expect(solidsOf({ L: 0, g: [] })).toBeNull();
-    expect(solidsOf({ L: 0, g: [], look: {} })).toBeNull();
   });
 });

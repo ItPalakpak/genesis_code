@@ -18,6 +18,8 @@ import {
   remember,
 } from './behaviour.js';
 
+state.small = true; // streets of one cell (realms.js): these tests set people on exact tiles of it
+
 const water = { n: NAMES.water },
   land = { n: NAMES.grass },
   beach = { n: NAMES.sand }; // open land with no trees, for hand-made streets

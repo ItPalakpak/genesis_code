@@ -18,7 +18,7 @@ import {
   checkRealmInput,
   neighbourStreets,
   homeStep,
-  placeKey,
+  cellView,
 } from './realms.js';
 
 const START = [
@@ -267,16 +267,18 @@ describe('neighbourStreets', () => {
     expect(homeStep(next)).toEqual({ x: 0, y: 0, i: 0, j: 0 });
   });
 
-  it('reuses a visited street, builds the rest without storing them, and skips erased tiles', () => {
+  it('remembers land it made without storing it, and skips erased tiles', () => {
     const w = freshWorld();
     const here = START.concat({ x: 10, y: 5, i: 0, j: MIDDLE }); // the street's west edge
     const visited = START.concat({ x: 10, y: 5, i: 1, j: MIDDLE });
-    const own = buildView(w, ORIGINAL, visited);
-    w.views[placeKey(ORIGINAL, visited)] = own;
+    const own = cellView(w, ORIGINAL, visited);
     deleteRealm(w, ORIGINAL, START.concat({ x: 9, y: 5 }));
     const list = neighbourStreets(w, ORIGINAL, here, 1);
-    expect(list.find((n) => n.dx === 1 && n.dy === 0).view).toBe(own);
+    expect(neighbourStreets(w, ORIGINAL, here, 1).find((n) => n.dx === 1 && n.dy === 0).view).toBe(
+      list.find((n) => n.dx === 1 && n.dy === 0).view,
+    );
+    expect(list.find((n) => n.dx === 1 && n.dy === 0).view.g).toEqual(own.g);
     expect(list.some((n) => n.dx === -1)).toBe(false);
-    expect(Object.keys(w.views)).toEqual([placeKey(ORIGINAL, visited)]);
+    expect(w.views).toEqual({});
   });
 });

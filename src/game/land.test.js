@@ -75,12 +75,11 @@ describe('the land of a street', () => {
     expect(homeStep({ x: 3, y: 4, i: MIDDLE, j: MIDDLE })).toEqual({ x: 3, y: 4 });
   });
 
-  it('keeps the street name everywhere, its people in the middle, and a key for every cell', () => {
+  it('keeps the street name and factions everywhere, and has a key for every cell', () => {
     const middle = viewAt(TOWNS, 12, 13);
     const corner = viewAt(TOWNS, 12, 13, 0, 0);
     expect(corner.name).toBe(middle.name);
     expect(corner.fac.map((f) => f.n)).toEqual(middle.fac.map((f) => f.n));
-    expect(corner.npcs[0].name).not.toBe(middle.npcs[0].name);
     const key = placeKey(ORIGINAL, TOWNS.concat({ x: 12, y: 13, i: 0, j: 3 }));
     expect(key).toBe('12,8/25,14/19,9/25,0/12,13~0,3');
     expect(parseKey(key).path.at(-1)).toEqual({ x: 12, y: 13, i: 0, j: 3 });

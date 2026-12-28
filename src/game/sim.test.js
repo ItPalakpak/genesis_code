@@ -5,6 +5,8 @@ import { fight, tick, HURT_TICKS } from './sim.js';
 import { PACE } from './motion.js';
 import { newChronicle } from './story.js';
 
+state.small = true; // streets of one cell (realms.js): these tests set people on exact tiles of it
+
 beforeEach(() => {
   state.path = [];
   state.views = {};

@@ -267,7 +267,7 @@ export function buildView(world, root, where) {
   const isStreet = layerOf(path) === 0;
   const view = mk(layerOf(path), realmSeed, { map: !isStreet });
   const seed = isStreet ? landSeed(landOf(world, root, where)) : realmSeed;
-  if (path.at(-1)?.i !== undefined) view.npcs = mk(0, seed, { map: false }).npcs;
+  if (path.at(-1)?.i !== undefined) view.npcs = []; // a street's people: street.js
   view.seed = seed;
   const key = world.small ? realmKey(root, path) : placeKey(root, path);
   if (path.length) {
@@ -287,7 +287,7 @@ export function buildView(world, root, where) {
     view.g = trimRoadStubs(g, seed, look, (dx, dy) => groundBeside(world, root, where, dx, dy));
     view.g = blendBiomes(view.g, seed, look, (dx, dy) => lookBeside(world, root, where, dx, dy));
     // last, when every road and lawn is where it stays: plants, lamps and crops keep clear of the highways
-    const civ = civLevel(root, path, world.realms);
+    const civ = (view.civ = civLevel(root, path, world.realms));
     view.g = clearUnderHighways(view.g, seed, civ);
     view.g = clearOfTrees(view.g, seed, civ);
   }
@@ -421,6 +421,7 @@ export function editRealm(world, root, path, input) {
   if (view) {
     view.name = clean.name;
     for (const npc of view.npcs) npc.home = clean.name;
+    view.cells?.forEach((cell) => (cell.name = clean.name)); // a street's (street.js)
   }
   return false;
 }
@@ -437,7 +438,7 @@ export function deleteRealm(world, root, path) {
 
 // Neighbouring streets nobody has visited, kept for a while: the picture and the traffic both ask for the two dozen round
 // a street, and most are still there after a walk next door. They only depend on the player's realm edits.
-const PASSING = 160; // all the streets one view draws (viewRange.js), and some of the last one's
+const PASSING = 280; // all the land one view draws (viewRange.js), the rest of the street, and some of the last one's
 const passing = { edits: '', views: new Map() };
 function passingViews(world) {
   const edits = JSON.stringify(world.realms);
@@ -467,8 +468,14 @@ export function* eachNeighbour(world, root, path, ring) {
     for (let dx = -ring; dx <= ring; dx++)
       if (Math.max(Math.abs(dx), Math.abs(dy)) === ring) offsets.push({ dx, dy });
   for (const { dx, dy, key, path: at } of streetsBeside(world, root, path, offsets))
-    yield { dx, dy, key, path: at, view: world.views[key] || passingView(world, root, at, key) };
+    yield { dx, dy, key, path: at, view: visited(world, key) ?? passingView(world, root, at, key) };
 }
+
+// On a small planet a visited street's own view; else a street (street.js) is no view of its own.
+const visited = (world, key) => (world.small ? world.views[key] : undefined);
+// One cell of land, made or still remembered.
+export const cellView = (world, root, path) => passingView(world, root, path, placeKey(root, path));
+export const isCellMade = (world, root, path) => passingViews(world).has(placeKey(root, path));
 
 // Where the streets at `offsets` [{ dx, dy }] from the one at `path` are, without making them: [{ dx, dy, key, path,
 // view }], `view` being null for one that is not made yet. Offsets with no street are left out.
@@ -481,6 +488,6 @@ export function streetsBeside(world, root, path, offsets) {
     const home = homeStep(at.at(-1), world.small);
     const isOwn = home.x === x && home.y === y;
     const key = world.small ? realmKey(root, at) : placeKey(root, at) + (isOwn ? '' : `<${x},${y}`);
-    return [{ dx, dy, key, path: at, view: world.views[key] ?? passingViews(world).get(key) ?? null }];
+    return [{ dx, dy, key, path: at, view: visited(world, key) ?? passingViews(world).get(key) ?? null }];
   });
 }

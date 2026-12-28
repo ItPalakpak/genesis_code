@@ -2,7 +2,8 @@
 // time (paused when the tempo is 0). Both draw loops call liveTraffic() every frame; it only moves time on once.
 // Road traffic runs over the street and its 8 neighbours (game/traffic.js regionOf), so cars drive on into the
 // streets round it; walking into a neighbour carries the cars both areas share over (carryOver).
-import { W, SPAN } from '../game/world.js';
+import { W, H, SPAN } from '../game/world.js';
+import { originOf } from '../game/ground.js';
 import { state, characters } from '../game/state.js';
 import { cellOf, neighbourStreets } from '../game/realms.js';
 import { civLevel } from '../game/civilization.js';
@@ -39,25 +40,24 @@ const STEP_RATE = 9; // radians a second a passer-by turns: people turn on the s
 
 let live = null;
 
-// People on the map as the drivers see them: tile centres, part-way along their steps; flyers don't block roads.
-// Passers-by count too.
-const people = (crowd) =>
-  characters()
-    .filter((c) => c.act?.kind !== 'fly')
+// The story characters round here, on their feet, in the tiles of the cell in sight (tile centres, part-way along
+// their steps).
+function spotsOf(isCounted) {
+  const [ox, oy] = originOf(state.view);
+  return characters()
+    .filter((c) => isCounted(c) && (!state.view.street || c.hero || c.awake))
     .map((c) => {
       const at = stepPosition(c, worldTime());
-      return { x: at.x + 0.5, y: at.y + 0.5 };
-    })
-    .concat(crowdSpots(crowd));
-
-// Where the story characters are now, as passers-by see them (tile centres, part-way along their steps).
-const characterSpots = () =>
-  characters()
-    .filter((c) => !(c.act?.kind === 'fly' && c.act.phase === 'cruise'))
-    .map((c) => {
-      const at = stepPosition(c, worldTime());
-      return { x: at.x + 0.5, y: at.y + 0.5 };
+      return { x: at.x + 0.5 - ox, y: at.y + 0.5 - oy };
     });
+}
+// People as the drivers see them, passers-by too; flyers don't block roads.
+const people = (crowd) => spotsOf((c) => c.act?.kind !== 'fly').concat(crowdSpots(crowd));
+// …and as passers-by and animals see them: only those in the cell in sight, where they are themselves.
+const characterSpots = () =>
+  spotsOf((c) => !(c.act?.kind === 'fly' && c.act.phase === 'cruise')).filter(
+    ({ x, y }) => x >= 0 && y >= 0 && x < W && y < H,
+  );
 
 // Ease each drawn heading (`face`, a map angle) toward the way its owner moves, so turns swing round instead of
 // snapping. Someone off the street comes back facing their new way, not swinging round from where they left.

@@ -7,6 +7,7 @@ import { portBoxes, hasPorts } from '../game/ports.js';
 import { TIERS, BASE, W, H, T, NAMES, streetFrame } from '../game/world.js';
 import { state, characters, colourOf } from '../game/state.js';
 import { clamp } from '../game/sim.js';
+import { groundOf, originOf } from '../game/ground.js';
 import { THEME_EVENT } from './theme.js';
 import { hasPattern, tileVariant, lookOf, SPRITE_H, GLASS_LIT } from '../game/pixelPatterns.js';
 import { tileCanvas, spriteCanvas } from './pixelArt.js';
@@ -86,7 +87,7 @@ const WATERLINE = 6; // px below the head where a swimmer's sprite disappears in
 
 // What the character is doing, as 2D cues: up in the air, in the water (swimming or in a boat), a jab in a fight.
 function cuesFor(c, at, now) {
-  const wet = onWater(state.view.g[c.y * W + c.x]);
+  const wet = onWater(groundOf(state.view).cell(c.x, c.y));
   const flying = c.act?.kind === 'fly';
   const lift = Math.round(flightHeight(c, now) * FLY_PX);
   const swimming =
@@ -750,7 +751,15 @@ function drawFrame(ctx) {
     ctx.lineWidth = 1;
     ctx.strokeRect(state.hover.x * T + 0.5, state.hover.y * T + 0.5, T - 1, T - 1);
   }
-  for (const c of characters()) drawCharacter(ctx, c, v.L);
+  // people stand on street tiles, of which the map shows one cell
+  const [ox, oy] = originOf(v);
+  ctx.save();
+  ctx.translate(-ox * T, -oy * T);
+  for (const c of characters()) {
+    const isNear = c.x >= ox - 1 && c.y >= oy - 1 && c.x <= ox + W && c.y <= oy + H;
+    if (isNear && (!v.street || c.hero || c.awake)) drawCharacter(ctx, c, v.L);
+  }
+  ctx.restore();
 }
 
 export function startDrawing(canvas) {

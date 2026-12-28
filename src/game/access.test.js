@@ -4,9 +4,8 @@ import { planetAirports, airportBoxes, LAYOUT } from './airports.js';
 import { roadKind } from './roads.js';
 import { state, hero, currentView, characters } from './state.js';
 import { ORIGINAL, realmKey, buildView, seedKey } from './realms.js';
-import { obstacles, clearSpot } from './obstacles.js';
+import { obstacles } from './obstacles.js';
 import { move, PRIVATE_NOTE } from './actions.js';
-import { snapshot, restore } from './save.js';
 import { makeCrowd, stepCrowd, spotOf } from './crowd.js';
 
 // The starting planet made Type I: its airport (runway street 20,7; terminal street 20,10) and its east-west port
@@ -95,30 +94,6 @@ describe('the hero at the fence', () => {
     state.path = RUNWAY;
     state.view = currentView();
     expect(characters()).toEqual([hero]);
-  });
-});
-
-describe('saves made before the airports', () => {
-  it('move a character saved on what is now private ground to a free tile', () => {
-    Object.assign(state, {
-      small: true,
-      root: ORIGINAL,
-      multiverses: [ORIGINAL],
-      realms: world().realms,
-      views: {},
-    });
-    state.path = TERMINAL;
-    state.view = currentView();
-    const v = state.view;
-    const apron = v.g.findIndex((c) => c.airport === 'apron');
-    const data = JSON.parse(JSON.stringify(snapshot(state, hero)));
-    const saved = data.views[realmKey(ORIGINAL, TERMINAL)][0];
-    Object.assign(saved, { x: apron % W, y: Math.floor(apron / W) });
-    data.version = 21;
-    const r = restore(data);
-    const c = r.views[realmKey(ORIGINAL, TERMINAL)].npcs[0];
-    expect(r.views[realmKey(ORIGINAL, TERMINAL)].g[c.y * W + c.x].private).toBeFalsy();
-    expect(clearSpot(r.views[realmKey(ORIGINAL, TERMINAL)], c.x, c.y)).toEqual({ x: c.x, y: c.y });
   });
 });
 

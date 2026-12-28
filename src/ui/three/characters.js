@@ -4,7 +4,8 @@
 // layer up a person is too small to see at true scale, so each character shows as a map pin instead.
 // Tier ring at the feet, accent ring when selected, a marker over the one you control, name labels.
 import * as THREE from 'three';
-import { TIERS, BASE, W } from '../../game/world.js';
+import { originOf } from '../../game/ground.js';
+import { TIERS, BASE } from '../../game/world.js';
 import { state, characters, colourOf } from '../../game/state.js';
 import { clamp } from '../../game/sim.js';
 import { lookOf } from '../../game/pixelPatterns.js';
@@ -281,7 +282,7 @@ export function createCharacters(scene) {
     root.position.copy(e.at);
     root.scale.setScalar(size);
     // the boat stays out on the water while its rower steps in or out of it
-    const moored = boarding ? layer.solids?.place(c.y * W + c.x) : leaving ? c.step.path?.[0] : null;
+    const moored = boarding ? c.spot : leaving ? c.step.path?.[0] : null;
     e.figure.boat.position.set(0, waterline, 0);
     if (moored) {
       const spot = tileToWorld(moored[0] - 0.5, moored[1] - 0.5);
@@ -303,7 +304,7 @@ export function createCharacters(scene) {
   function onStreet(c, e, { solids, walkAt }, at, fromY, toY, now) {
     e.kerb += (solids.kerbAt(at.x + 0.5, at.y + 0.5) - e.kerb) * KERB_EASE;
     const ground = feetOn(walkAt, c, at, fromY, toY) + e.kerb;
-    const [skyFrom, skyTo] = [solids.skyAt(at.fromY * W + at.fromX), solids.skyAt(c.y * W + c.x)];
+    const [skyFrom, skyTo] = [solids.skyAt(at.fromX, at.fromY), solids.skyAt(c.x, c.y)];
     const sky = skyFrom + (skyTo - skyFrom) * at.k + FLY_HEIGHT;
     const { x, z } = tileToWorld(at.x, at.y);
     return new THREE.Vector3(x, ground + (sky - ground) * flightHeight(c, now), z);
@@ -417,6 +418,20 @@ export function createCharacters(scene) {
     label.position.copy(e.at).addScaledVector(e.up, 1.75 * size);
   }
 
+  // `c` as the layer sees them: on a street its places are the tiles of the cell in sight, theirs those of the street.
+  function inSight(c, [ox, oy]) {
+    if (!ox && !oy) return c;
+    const moved = ({ x, y, ...rest }) => ({ ...rest, x: x - ox, y: y - oy });
+    const spot = (p) => p && [p[0] - ox, p[1] - oy];
+    const { step, act } = c;
+    return {
+      ...moved(c),
+      spot: spot(c.spot),
+      step: step && { ...moved(step), path: step.path?.map(spot) },
+      act: act?.foe ? { ...act, foe: moved(act.foe) } : act,
+    };
+  }
+
   // Called every frame: adds, moves and removes figures to match the current view's characters.
   function sync(view, layer) {
     if (layer !== litLayer) {
@@ -427,16 +442,17 @@ export function createCharacters(scene) {
     }
     const t = performance.now() / 1000;
     const now = worldTime();
-    const alive = new Set(characters());
+    const alive = new Set(characters().filter((c) => !view.street || c.hero || c.awake)); // the rest are far off
     for (const c of [...entries.keys()]) if (!alive.has(c)) drop(c);
 
     selectedRing.visible = marker.visible = false;
     for (const c of alive) {
       const e = entryFor(c);
       const size = layer.size;
-      const how = place(c, e, layer, size, now);
+      const here = inSight(c, originOf(view));
+      const how = place(here, e, layer, size, now);
       showAs(e, usesPin(view.L));
-      pose(c, e, how, now, t + c.x * 0.37); // offset so walkers don't step in time
+      pose(here, e, how, now, t + c.x * 0.37); // offset so walkers don't step in time
 
       const colour = colourOf(c);
       paint(e, lookOf(c.name, colour, c.hurt));

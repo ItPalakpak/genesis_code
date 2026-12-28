@@ -1,10 +1,22 @@
 import { TIERS, tierLabel, LAYERS, BASE, W, H, NAMES, MIDDLE } from './world.js';
-import { obstacles, clearSpot, standingAt } from './obstacles.js';
-import { stepRise, CLIFF } from './paths.js';
+import { clearSpot, standingAt } from './obstacles.js';
+import { CLIFF } from './paths.js';
+import { cellAtTile } from './street.js';
 import { checkCustom, decorate, MAX_CUSTOM } from './custom.js';
-import { state, hero, currentView, characterAt, factionName, fullName, tell, tileTaken } from './state.js';
+import {
+  state,
+  hero,
+  currentView,
+  characterAt,
+  factionName,
+  fullName,
+  tell,
+  tileTaken,
+  tileOf,
+  lookAt,
+} from './state.js';
+import { groundOf, originOf } from './ground.js';
 import { fight, pick, clamp, stepTo, takePlaces, takeOver, sendTo } from './sim.js';
-import { solidsOf } from './solids.js';
 import { stepMotion } from './behaviour.js';
 import * as realms from './realms.js';
 import { PACE } from './motion.js';
@@ -30,7 +42,16 @@ export function arrive() {
 function settleIn(x, y) {
   const v = (state.view = currentView());
   // never arrive inside a tree or a fountain, or on top of someone: the nearest tile beside it instead
-  const spot = clearSpot(v, x, y, standingAt(v.npcs.filter((c) => !c.away)));
+  const [ox, oy] = originOf(v);
+  const spot = clearSpot(
+    v,
+    x + ox,
+    y + oy,
+    standingAt(
+      v.npcs.filter((c) => !c.away),
+      v,
+    ),
+  );
   hero.x = spot.x;
   hero.y = spot.y;
   hero.step = hero.act = null; // arriving in a new realm is a jump, not a walk; a fight stays behind
@@ -120,15 +141,16 @@ export function goToStreet(dx, dy, x, y) {
   return enter(x, y);
 }
 
-// The hero steps off the edge of the land in view, onto the next cell of it: most often the same street (world.js SPAN).
-// Returns whether they did. No story of an arrival: they only walked on.
+// The hero steps off the edge of a street into the next one. Returns whether they did.
 function walkOn(x, y) {
-  const [dx, dy] = [Math.floor(x / W), Math.floor(y / H)];
-  if (state.view.L !== 0 || (!dx && !dy)) return false;
-  const street = streetAt(dx, dy);
-  if (!street) return false;
-  state.path = street.path;
-  settleIn(x - dx * W, y - dy * H);
+  const { street, w, h } = state.view.street
+    ? { street: state.view.street, ...state.view.street }
+    : state.view;
+  if (!street || (x >= 0 && y >= 0 && x < w && y < h)) return false;
+  const next = streetAt(Math.floor(x / W) - street.sight.i, Math.floor(y / H) - street.sight.j);
+  if (!next) return false;
+  state.path = next.path;
+  settleIn(((x % W) + W) % W, ((y % H) + H) % H); // no story of an arrival: they only walked on
   return true;
 }
 
@@ -136,22 +158,24 @@ export const PRIVATE_NOTE = 'Authorized personnel only: the airside and the dock
 export function move(dx, dy) {
   const c = state.controlled;
   if (c.act?.kind === 'fly' && ['takeoff', 'land'].includes(c.act.phase)) return; // on the way up or down
+  const ground = groundOf(state.view);
+  const x = clamp(c.x + dx, 0, ground.w - 1),
+    y = clamp(c.y + dy, 0, ground.h - 1);
   if (c === hero && walkOn(c.x + dx, c.y + dy)) return;
-  const x = clamp(c.x + dx, 0, W - 1),
-    y = clamp(c.y + dy, 0, H - 1);
+  if (state.view.street) ground.need(Math.floor(x / W), Math.floor(y / H)); // the land ahead, if it is not ready yet
   // trees, bushes and fountains are solid (rooftops are not: the hero may stand on a building), and so are an
   // airport's airside and a port's premises: walking up to them, you are turned back
-  if (state.view.L === 0 && c.act?.kind !== 'fly' && obstacles(state.view).has(y * W + x))
-    return state.view.g[y * W + x].private ? PRIVATE_NOTE : undefined;
-  if (c.act?.kind !== 'fly' && Math.abs(stepRise(state.view, c.y * W + c.x, y * W + x)) >= CLIFF) return; // a cliff
+  if (state.view.L === 0 && c.act?.kind !== 'fly' && ground.isBlocked(x, y))
+    return ground.cell(x, y).private ? PRIVATE_NOTE : undefined;
+  if (c.act?.kind !== 'fly' && Math.abs(ground.rise(c.x, c.y, x, y)) >= CLIFF) return; // a cliff
   if (tileTaken(c, x, y)) return; // someone, or a car, is already there
   if (x === c.x && y === c.y) return;
-  const { g, L } = state.view;
-  const [from, to] = [c.y * W + c.x, y * W + x];
+  const { L } = state.view;
   const flies = c.act?.kind === 'fly';
-  const solids = flies ? null : solidsOf(state.view);
-  if (solids && !solids.route(from, to)) return; // a railing, a fence or a wall is between
-  stepTo(c, x, y, PACE.player, L === 0 ? stepMotion(c, g[from], g[to], flies ? 'fly' : 'walk') : 'walk');
+  if (!flies && ground.way(c.x, c.y, x, y) === null) return; // a railing, a fence or a wall is between
+  const motion = stepMotion(c, ground.cell(c.x, c.y), ground.cell(x, y), flies ? 'fly' : 'walk');
+  stepTo(c, x, y, PACE.player, L === 0 ? motion : 'walk');
+  lookAt(c);
 }
 
 // Clicking a tile selects the character on it; clicking empty ground sends a trusting selected NPC there.
@@ -164,7 +188,8 @@ export function clickTile(x, y) {
   }
   if (selected && selected !== controlled && !selected.hero) {
     if (selected.rel >= 2) {
-      sendTo(selected, x, y);
+      const [ox, oy] = originOf(state.view);
+      sendTo(selected, x + ox, y + oy);
       tell('order', controlled, selected, { obeyed: true, x, y });
       return `${selected.name} nods and strides off, trusting ${controlled.name}’s word.`;
     }
@@ -225,6 +250,7 @@ export const possess = onOther((sel) => {
   takeOver(state.controlled); // whoever is let go starts afresh
   state.controlled = sel;
   takeOver(sel);
+  lookAt(sel);
   return `The story’s gaze turns to ${sel.name}. For now, their will is the one that moves the world.`;
 });
 
@@ -232,6 +258,7 @@ export function release() {
   if (state.controlled === hero) return `You are not possessing anyone: you already control ${hero.name}.`;
   tell('release', state.controlled, hero);
   state.controlled = hero;
+  lookAt(hero);
   return `The gaze returns to ${hero.name}.`;
 }
 
@@ -244,8 +271,11 @@ export const addCustomRefusal = () =>
 export function addCustom(input) {
   const c = checkCustom(input);
   const { controlled, view } = state;
-  const id = `${realms.placeKey(state.root, state.path)}#c${customCount()}`;
-  decorate(Object.assign(c, { id, x: controlled.x, y: controlled.y, rel: 0, tx: null, ty: null }), view.name);
+  const id = `${realms.realmKey(state.root, state.path)}#c${customCount()}`;
+  decorate(
+    Object.assign(c, { id, x: controlled.x, y: controlled.y, rel: 0, tx: null, ty: null, awake: true }),
+    view.name,
+  );
   view.npcs.push(c);
   state.selected = c;
   tell('newcomer', c, controlled);
@@ -327,7 +357,7 @@ export function deleteRealmAt(path) {
 }
 
 // Realm panel target on the current map: the picked tile, or the tile of the character you control.
-export const targetTile = () => state.picked || { x: state.controlled.x, y: state.controlled.y };
+export const targetTile = () => state.picked || tileOf(state.controlled);
 
 export function describeRealm(path) {
   const rec = state.realms[realms.realmKey(state.root, path)];
@@ -347,7 +377,8 @@ export function describeRealm(path) {
 function standAt({ x, y }) {
   const c = state.controlled;
   const others = state.view.npcs.concat(hero).filter((o) => o !== c && !o.away);
-  Object.assign(c, clearSpot(state.view, x, y, standingAt(others)), {
+  const [ox, oy] = originOf(state.view);
+  Object.assign(c, clearSpot(state.view, x + ox, y + oy, standingAt(others, state.view)), {
     step: null,
     act: null,
     tx: null,
@@ -363,16 +394,30 @@ function standAt({ x, y }) {
 export function goTo(root, path, select = null, tile = null) {
   if (!state.multiverses.includes(root)) return 'That multiverse no longer exists.';
   if (realms.isErased(state, root, path)) return 'That realm was erased; there is nothing left to open.';
-  if (realms.placeKey(root, path) === realms.placeKey(state.root, state.path)) {
+  if (realms.realmKey(root, path) === realms.realmKey(state.root, state.path)) {
     // already here: nobody has to arrive again, and a possession carries on
-    if (tile) return standAt(tile);
+    if (tile) {
+      if (state.view.street) {
+        state.path = realms.withTileNames(state, root, path); // on a street the tile is one of the cell the path is about
+        state.view = currentView();
+      }
+      return standAt(tile);
+    }
     if (!select) return `You are already in ${state.view.name}.`;
     if (select.hero || state.view.npcs.includes(select)) state.selected = select;
     return null;
   }
   state.root = root;
+  let near = tile;
+  const isStreet = path.length === realms.TOP && !state.small;
+  if (isStreet && !tile && select && !select.hero) {
+    const { i, j } = cellAtTile(select.x, select.y); // beside them, wherever on the street they are
+    const { x, y } = path.at(-1);
+    path = path.slice(0, -1).concat({ x, y, i, j });
+    near = { x: select.x - i * W, y: select.y - j * H };
+  }
   state.path = realms.withTileNames(state, root, path);
-  const line = enter(tile?.x ?? CENTRE.x, tile?.y ?? CENTRE.y);
+  const line = enter(near?.x ?? CENTRE.x, near?.y ?? CENTRE.y);
   if (tile) state.picked = { x: tile.x, y: tile.y }; // marked on the map
   if (select && (select.hero || state.view.npcs.includes(select))) state.selected = select;
   return line;

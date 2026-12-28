@@ -1,5 +1,6 @@
 // Autosave, load on start, Export/Import and New world. localStorage can throw (blocked storage, private
 // windows), so every call is guarded and the game keeps running with saving switched off.
+import { clearSpot } from '../game/obstacles.js';
 import { snapshot, restore } from '../game/save.js';
 import { state, hero, currentView } from '../game/state.js';
 import { render } from '../ui/panels.js';
@@ -40,6 +41,7 @@ function load(data) {
   state.realms = r.realms;
   Object.assign(hero, r.hero, { step: null, act: null, hurt: 0 }); // nothing carries over from the world before
   state.view = currentView();
+  Object.assign(hero, clearSpot(state.view, hero.x, hero.y)); // off a tree that grew there since
   state.controlled = hero;
   state.selected = null;
   state.chronicle = r.story?.chronicle || newChronicle();

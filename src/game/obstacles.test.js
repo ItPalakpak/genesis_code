@@ -11,6 +11,8 @@ import { move, enter } from './actions.js';
 import { tick } from './sim.js';
 import { newChronicle } from './story.js';
 
+state.small = true; // streets of one cell (realms.js): these tests set people on exact tiles of it
+
 // a dressed street (it has trees) from the starting planet
 const STREET = () => {
   state.path = [

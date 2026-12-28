@@ -7,10 +7,11 @@
 // words of the query spread over the name, those facts and the realm it is in ("bench veto prime").
 // Erased realms are left out.
 import { W, H, LAYERS, tierLabel } from './world.js';
-import { realmKey, placeKey, parseKey, realmName, isErased, TOP } from './realms.js';
+import { realmKey, parseKey, realmName, isErased, TOP } from './realms.js';
 import { civLevel, civLabel } from './civilization.js';
 import { powerSystem } from './factions.js';
-import { territoryOf } from './territory.js';
+import { territoryOf, seatsOf } from './territory.js';
+import { cellAtTile, gather } from './street.js';
 import { partSteps, streetBuilt, tally } from './searchParts.js';
 import { roman } from './narrator.js';
 import { civSites } from './planetCiv.js';
@@ -121,8 +122,7 @@ function planetPlaces(view, key, civ) {
 }
 
 // A realm's factions, each at its seat on the map.
-function factionItems(view) {
-  const { seats } = territoryOf(view);
+function factionItems(view, seats = territoryOf(view).seats) {
   return view.fac.map((f, i) => ({
     type: 'Faction',
     name: f.n,
@@ -148,7 +148,8 @@ function lister(view, key, civ) {
     () => {
       const listed = new Set(items.map((p) => p.name.toLowerCase())); // one by one, so not again by kind
       const things = list().filter((p) => !listed.has(p.name.toLowerCase()));
-      items = [...items, ...factionItems(view), ...things.map(thing)];
+      const factions = view.street ? [] : factionItems(view); // a street's: eachItem
+      items = [...items, ...factions, ...things.map(thing)];
     },
   ];
   return () => {
@@ -187,12 +188,23 @@ const liveViews = (world) =>
   Object.entries(world.views)
     .map(([key, view]) => ({ key, view, ...parseKey(key) }))
     .filter(({ root, path }) => world.multiverses.includes(root) && !isErased(world, root, path));
+// The maps in those views: a street's are its cells, those of it that were made (street.js).
+const liveMaps = (world) =>
+  liveViews(world).flatMap(({ key, view, root, path }) => {
+    if (view.sight) gather(view);
+    return view.cells
+      ? [...view.cells].map(([id, cell]) => {
+          const [i, j] = id.split(',').map(Number);
+          return { key, view: cell, root, path: path.slice(0, -1).concat({ ...path.at(-1), i, j }) };
+        })
+      : [{ key, view, root, path }];
+  });
 
 // Indexes what is in the views not yet indexed until `budgetMs` is spent; returns how many are still waiting.
 let job = null; // the view being indexed, part-way through
 export function indexPlaces(world, budgetMs, now = () => performance.now()) {
   const end = now() + budgetMs;
-  const waiting = liveViews(world).filter(({ view, root, path }) => !cachedItems(world, view, root, path));
+  const waiting = liveMaps(world).filter(({ view, root, path }) => !cachedItems(world, view, root, path));
   let done = 0;
   for (const { key, view, root, path } of waiting) {
     const civ = civLevel(root, path, world.realms);
@@ -212,12 +224,20 @@ export function indexPlaces(world, budgetMs, now = () => performance.now()) {
 // The lists below call `found(item, root, path, place)` for each thing that can be searched; `place` is the name of the
 // realm it is in.
 function eachItem(world, found) {
-  const here = placeKey(world.root, world.path);
-  for (const { key, view, root, path } of liveViews(world)) {
+  const here = realmKey(world.root, world.path);
+  for (const { key, view, root, path } of liveMaps(world)) {
+    const isHere = key === here && (!view.street || view === world.view);
     const items =
-      cachedItems(world, view, root, path) ?? (key === here ? indexView(world, view, key, root, path) : []);
+      cachedItems(world, view, root, path) ?? (isHere ? indexView(world, view, key, root, path) : []);
     for (const item of items) found(item, root, path, view.name);
   }
+  for (const { view, root, path } of liveViews(world))
+    if (view.cells)
+      for (const item of factionItems(view, seatsOf(view))) {
+        const { i, j } = cellAtTile(item.tile.x, item.tile.y);
+        const tile = { x: item.tile.x - i * W, y: item.tile.y - j * H };
+        found({ ...item, tile }, root, path.slice(0, -1).concat({ ...path.at(-1), i, j }), view.name);
+      }
 }
 
 function eachRealm(world, found) {
@@ -363,12 +383,12 @@ export function search(world, hero, text, live = []) {
   const q = text.trim().toLowerCase().replace(/\s+/g, ' ');
   if (q.length < MIN_QUERY) return [];
   const query = { forms: forms(q), words: q.split(' ').map(forms) };
-  const here = placeKey(world.root, world.path);
+  const here = realmKey(world.root, world.path);
   const hits = [];
   const found = (item, root, path, place) => {
     const r = rank(item, place, query);
     if (r >= 0)
-      hits.push({ item, root, path, r, away: root !== null && placeKey(root, path) === here ? 0 : 1 });
+      hits.push({ item, root, path, r, away: root !== null && realmKey(root, path) === here ? 0 : 1 });
   };
   eachRealm(world, found);
   eachItem(world, found);

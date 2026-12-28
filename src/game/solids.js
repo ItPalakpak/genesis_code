@@ -27,8 +27,6 @@ import { levelLots } from './mountains.js';
 import { roadHeightAt, streetLift } from './mountainRoutes.js';
 import { cableCarBoxes } from './cableCar.js';
 import { BARK } from './pixelPatterns.js';
-import { civLevel } from './civilization.js';
-import { state } from './state.js';
 
 export const BODY = { half: 0.13, tall: 0.58 }; // a street figure seen from above, and its height
 const STEP_UP = 0.13; // anything this low (kerbs, paint) is walked over, not round
@@ -44,7 +42,6 @@ const SPOTS = OFFSETS.flatMap((dx) => OFFSETS.map((dy) => [dx, dy])).sort(
   (a, b) => Math.hypot(...a) - Math.hypot(...b),
 );
 const cache = new WeakMap(); // street map → its solids
-const standing = new WeakMap(); // street → the last answer of standingPlaces: neighbours are asked for on every walk
 
 // The plants that really grow on a street, and the tiles they take: not on `closed` tiles (dug out for a subway
 // station, under a station building) nor where the ground is kept clear.
@@ -181,33 +178,17 @@ function climbTop(groundOf, x, y) {
     .reduce((top, h) => (h - own < CLIFF ? Math.max(top, h) : top), own);
 }
 
-// The solids of the street on screen; null on other layers and bare maps (nothing is in the way there).
+// The solids of a street's view; null on other layers and bare maps (nothing is in the way there).
 export const solidsOf = (view) => {
   if (view.L !== 0 || !view.look) return null;
-  if (cache.has(view.g)) return cache.get(view.g);
-  if (view !== state.view) return null; // its civilization, and so what is built there, is not known here
-  return streetSolids(view, civLevel(state.root, state.path, state.realms));
+  return streetSolids(view, view.civ);
 };
-export const solidsOnMap = (g) => (state.view?.g === g ? solidsOf(state.view) : null);
+// …of a map, when someone has asked for them: the one on screen always has them.
+export const solidsOnMap = (g) => cache.get(g) ?? null;
 
 export function streetSolids(view, civ) {
   if (!cache.has(view.g)) cache.set(view.g, makeSolids(view, civ));
   return cache.get(view.g);
-}
-
-// Where to draw each of these people standing on a street that is not the one on screen, as [x, z]: like `place`, from
-// just the solids round them. `built`: the street's structures (game/structures.js), already worked out to draw them.
-export function standingPlaces(view, civ, people, built) {
-  const asked = `${civ}|${people.map((c) => c.x + ',' + c.y).join()}`;
-  const known = standing.get(view);
-  if (known?.asked === asked && known.g === view.g) return known.places;
-  const near = new Set(
-    people.flatMap(({ x, y }) => [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => (y + dy) * W + x + dx))),
-  );
-  const { place } = makeSolids(view, civ, near, built);
-  const places = people.map((c) => place(c.y * W + c.x));
-  standing.set(view, { asked, g: view.g, places });
-  return places;
 }
 
 // The height of the ground on every tile of a street (a building's: its lot). `lift` and `ramp`: how far a mountain
@@ -221,12 +202,11 @@ export function groundHeights({ g, seed }, lift, ramp) {
   });
 }
 
-// `only`: the tiles to look at, when not the whole street.
-function makeSolids(view, civ, only = null, built = null) {
+function makeSolids(view, civ) {
   const { g, seed, look } = view;
   const rows = g.length / W;
   const inside = (x, y) => x >= 0 && y >= 0 && x < W && y < rows;
-  const { structures, tops } = built ?? streetStructures(g, seed, civ);
+  const { structures, tops } = streetStructures(g, seed, civ);
   const lift = levelLots(
     streetLift(seed, rows),
     structures.map((s) => s.rect),
@@ -253,7 +233,6 @@ function makeSolids(view, civ, only = null, built = null) {
       for (let x = Math.floor(b.x - rx - ROOMY); x <= Math.floor(b.x + rx + ROOMY); x++) {
         if (!inside(x, y)) continue;
         const i = y * W + x;
-        if (only && !only.has(i)) continue;
         const over = b.x + rx > x && b.x - rx < x + 1 && b.z + rz > y && b.z - rz < y + 1;
         if (over) roof[i] = Math.max(roof[i], high);
         if (high <= groundOf[i] + STEP_UP) {
@@ -295,7 +274,6 @@ function makeSolids(view, civ, only = null, built = null) {
   const closed = new Set([...subway.openings, ...stationFootprints(g, seed, civ).keys()]);
   const { plants, taken } = grownPlants(view, look, closed);
   for (const plant of plants) {
-    if (only && !plant.giant && !only.has(plant.y * W + plant.x)) continue;
     const key = `${seed}:${plant.x},${plant.y}`;
     const place = plantPlacer(plant, key, g, groundOf);
     for (const c of plant.giant ? giantVoxels(plant.kind, key) : plantVoxels(plant.kind, key)) {
@@ -312,7 +290,7 @@ function makeSolids(view, civ, only = null, built = null) {
     for (const c of featureCubes(f)) cube({ ...c, x: c.x + backX, z: c.z + backZ }, groundOf[f.y * W + f.x]);
   }
   g.forEach((cell, i) => {
-    if (!cell.crop || (only && !only.has(i))) return;
+    if (!cell.crop) return;
     const x = i % W,
       y = (i - x) / W;
     for (const b of fieldTile(g, x, y, `${seed}:${x},${y}`))
@@ -383,7 +361,8 @@ function makeSolids(view, civ, only = null, built = null) {
     return passable.get(key);
   }
   // Works out who can pass where for up to `ms` milliseconds, tile by tile, carrying on where it left off. The view calls
-  // it every frame after arriving, so the first people to set off don't have to wait for all of it at once.
+  // it every frame after arriving, so the first people to set off don't have to wait for all of it at once. Returns
+  // whether that is all of it.
   let warmed = 0;
   function warm(ms) {
     const end = performance.now() + ms;
@@ -392,6 +371,7 @@ function makeSolids(view, civ, only = null, built = null) {
       for (const d of [1, -1, W, -W, W + 1, W - 1, 1 - W, -W - 1])
         if (isBeside(warmed, warmed + d) && !isBuilding(warmed + d)) canPass(warmed, warmed + d);
     }
+    return warmed >= g.length;
   }
   function findPassage(i, j) {
     const [from, to] = [spot(i), spot(j)];
@@ -489,7 +469,7 @@ function makeSolids(view, civ, only = null, built = null) {
   }
 
   // The height a flyer keeps over tile i: above everything on it and round it, rising in good time.
-  const sky = only ? [] : flightFloor(roof, rows);
+  const sky = flightFloor(roof, rows);
 
   return {
     spot,

@@ -3,9 +3,10 @@
 // water
 // can be crossed (swimming or rowing) but costs more, so a land route wins when there is one. Flyers go anywhere.
 // On the bigger layers (where characters are map pins) every tile is open. Paths are 8-way with no corner cutting
-// between two blocked tiles, found with A* on the 40 × 26 grid.
+// between two blocked tiles, found with A* over the ground people are on (ground.js).
 import { NAMES, W, liquidOf } from './world.js';
 import { obstacles } from './obstacles.js';
+import { groundOf } from './ground.js';
 import { streetLift } from './mountainRoutes.js';
 import { solidsOf, CLIFF } from './solids.js';
 
@@ -35,85 +36,113 @@ export function tileCost(view, i, mode = 'walk') {
   return 1;
 }
 
+const MARGIN = 24; // tiles a way may go round about, past the straight line between its ends
 // The tiles from (from) to (to), not counting the start, or null when there is no way. Someone standing on a tile
-// they could not enter (inside a building) may still step out of it.
+// they could not enter (inside a building) may still step out of it. On a street only the land round about is looked at.
 export function findPath(view, from, to, mode = 'walk') {
-  const h = view.g.length / W;
-  const start = from.y * W + from.x,
-    goal = to.y * W + to.x;
-  if (start === goal) return [];
-  if (tileCost(view, goal, mode) === Infinity) return null;
-  const dist = new Float64Array(W * h).fill(Infinity);
-  const prev = new Int32Array(W * h).fill(-1);
-  const done = new Uint8Array(W * h);
+  const ground = groundOf(view);
+  if (from.x === to.x && from.y === to.y) return [];
+  if (ground.cost(to.x, to.y, mode) === Infinity) return null;
+  const x0 = Math.max(0, Math.min(from.x, to.x) - MARGIN),
+    y0 = Math.max(0, Math.min(from.y, to.y) - MARGIN);
+  const w = Math.min(ground.w, Math.max(from.x, to.x) + MARGIN + 1) - x0,
+    h = Math.min(ground.h, Math.max(from.y, to.y) + MARGIN + 1) - y0;
+  const at = (x, y) => (y - y0) * w + x - x0;
+  const [start, goal] = [at(from.x, from.y), at(to.x, to.y)];
+  const dist = new Float64Array(w * h).fill(Infinity);
+  const prev = new Int32Array(w * h).fill(-1);
+  const done = new Uint8Array(w * h);
   dist[start] = 0;
-  // the least it can still cost from tile i: straight there over open ground
-  const [gx, gy] = [goal % W, Math.floor(goal / W)];
-  const toGo = (i) => {
-    const [dx, dy] = [Math.abs((i % W) - gx), Math.abs(Math.floor(i / W) - gy)];
+  // the least it can still cost from (x, y): straight there over open ground
+  const toGo = (x, y) => {
+    const [dx, dy] = [Math.abs(x - to.x), Math.abs(y - to.y)];
     return Math.max(dx, dy) + (DIAGONAL - 1) * Math.min(dx, dy);
   };
-  const reach = (i) => dist[i] + toGo(i);
-  const open = [start];
-  const solids = mode === 'fly' ? null : solidsOf(view);
-  while (open.length) {
-    let best = 0;
-    for (let k = 1; k < open.length; k++) if (reach(open[k]) < reach(open[best])) best = k;
-    const i = open.splice(best, 1)[0];
+  const open = smallestFirst();
+  open.push(start, toGo(from.x, from.y));
+  while (open.size()) {
+    const i = open.pop();
     if (done[i]) continue;
     done[i] = 1;
     if (i === goal) break;
-    const x = i % W,
-      y = (i - x) / W;
+    const x = (i % w) + x0,
+      y = Math.floor(i / w) + y0;
     for (let dy = -1; dy <= 1; dy++)
       for (let dx = -1; dx <= 1; dx++) {
         if (!dx && !dy) continue;
         const nx = x + dx,
           ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= W || ny >= h) continue;
-        const j = ny * W + nx;
-        let cost = tileCost(view, j, mode);
-        if (cost === Infinity || done[j]) continue;
-        if (solids?.isPlanted(j)) cost += PLANTED_COST;
+        if (nx < x0 || ny < y0 || nx >= x0 + w || ny >= y0 + h) continue;
+        const j = at(nx, ny);
+        if (done[j]) continue;
+        let cost = ground.cost(nx, ny, mode);
+        if (cost === Infinity) continue;
         if (mode !== 'fly') {
-          const rise = Math.abs(stepRise(view, i, j));
+          if (ground.isPlanted(nx, ny)) cost += PLANTED_COST;
+          const rise = Math.abs(ground.rise(x, y, nx, ny));
           if (rise >= CLIFF) continue; // a cliff: round it, or fly
           cost += rise * CLIMB_COST;
         }
         // no squeezing diagonally between two blocked tiles
-        if (
-          dx &&
-          dy &&
-          tileCost(view, y * W + nx, mode) === Infinity &&
-          tileCost(view, ny * W + x, mode) === Infinity
-        )
+        if (dx && dy && ground.cost(nx, y, mode) === Infinity && ground.cost(x, ny, mode) === Infinity)
           continue;
         const d = dist[i] + cost * (dx && dy ? DIAGONAL : 1);
-        if (d < dist[j] && (!solids || solids.canPass(i, j))) {
+        if (d < dist[j] && (mode === 'fly' || ground.canPass(x, y, nx, ny))) {
           dist[j] = d;
           prev[j] = i;
-          open.push(j);
+          open.push(j, d + toGo(nx, ny));
         }
       }
   }
   if (prev[goal] === -1) return null;
   const path = [];
-  for (let i = goal; i !== start; i = prev[i]) path.push({ x: i % W, y: Math.floor(i / W) });
+  for (let i = goal; i !== start; i = prev[i]) path.push({ x: (i % w) + x0, y: Math.floor(i / w) + y0 });
   return path.reverse();
+}
+
+// A heap of tiles, the one with the least `value` first (of equals, the one put in first).
+function smallestFirst() {
+  const heap = []; // [value, order, tile]
+  let order = 0;
+  const isLess = (a, b) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
+  return {
+    size: () => heap.length,
+    push(tile, value) {
+      const item = [value, order++, tile];
+      let k = heap.length;
+      for (let up; k && isLess(item, heap[(up = (k - 1) >> 1)]); k = up) heap[k] = heap[up];
+      heap[k] = item;
+    },
+    pop() {
+      const [[, , tile]] = heap;
+      const last = heap.pop();
+      if (!heap.length) return tile;
+      let k = 0;
+      for (;;) {
+        let next = 2 * k + 1;
+        if (next + 1 < heap.length && isLess(heap[next + 1], heap[next])) next++;
+        if (next >= heap.length || !isLess(heap[next], last)) break;
+        heap[k] = heap[next];
+        k = next;
+      }
+      heap[k] = last;
+      return tile;
+    },
+  };
 }
 
 // The open tile nearest (x, y): itself if it can be entered, else the closest one round it (for chasing someone who
 // stands somewhere others can't, like on a rooftop).
 export function nearestOpen(view, x, y, mode = 'walk') {
-  const h = view.g.length / W;
+  const ground = groundOf(view);
   for (let ring = 0; ring < 6; ring++)
     for (let dy = -ring; dy <= ring; dy++)
       for (let dx = -ring; dx <= ring; dx++) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue;
         const nx = x + dx,
           ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= W || ny >= h) continue;
-        if (tileCost(view, ny * W + nx, mode) !== Infinity) return { x: nx, y: ny };
+        if (nx < 0 || ny < 0 || nx >= ground.w || ny >= ground.h) continue;
+        if (ground.cost(nx, ny, mode) !== Infinity) return { x: nx, y: ny };
       }
   return null;
 }

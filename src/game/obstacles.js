@@ -6,6 +6,7 @@ import { W, H, NAMES, liquidOf, UNSAFE_LIQUIDS } from './world.js';
 import { streetPlants, WALK_THROUGH } from './space.js';
 import { parkFeatures } from './structures.js';
 import { streetRuins, fullTiles } from './ruins.js';
+import { groundOf } from './ground.js';
 
 const SOLID_FEATURES = new Set(['fountain', 'tent', 'campfire', 'crate']);
 const LOW = new Set(['bush', 'cactus']); // fill their tile at people's height, right to its edges
@@ -56,23 +57,27 @@ function solidOf(view) {
 // on a building). For arriving somewhere and for people who would otherwise start inside a tree. `taken` (tile
 // indices, optional): where others already stand.
 export function clearSpot(view, x, y, taken = new Set()) {
-  const solid = obstacles(view);
-  const blocked = (i) => solid.has(i) || taken.has(i);
-  if (!blocked(y * W + x)) return { x, y };
+  const ground = groundOf(view);
+  const { w, h } = ground;
+  const blocked = (nx, ny) => taken.has(ny * w + nx) || ground.isBlocked(nx, ny);
+  if (!blocked(x, y)) return { x, y };
   for (let ring = 1; ring < W; ring++)
     // far out on a lava sea the nearest islet may be a long way off
     for (let dy = -ring; dy <= ring; dy++)
       for (let dx = -ring; dx <= ring; dx++) {
         const nx = x + dx,
           ny = y + dy;
-        if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring || nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
-        if (!blocked(ny * W + nx)) return { x: nx, y: ny };
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring || nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        if (!blocked(nx, ny)) return { x: nx, y: ny };
       }
   return { x, y };
 }
 
-// The tiles (indices) these characters stand on.
-export const standingAt = (people) => new Set(people.map((c) => c.y * W + c.x));
+// The tiles these characters stand on, numbered over the whole ground of `view` (a map W wide without one).
+export const standingAt = (people, view = null) => {
+  const w = view ? groundOf(view).w : W;
+  return new Set(people.map((c) => c.y * w + c.x));
+};
 
 // Puts a street's characters off the private premises of airports and ports: anyone standing there moves to the
 // nearest free tile, and where the whole street is closed to them (a runway, a harbour basin) they are `away`:

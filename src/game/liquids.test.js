@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { gen, NAMES, W, liquidOf } from './world.js';
+import { gen, NAMES, W, MIDDLE, liquidOf } from './world.js';
 import { PLANET_TYPES, planetType, tintPlanet } from './planetTypes.js';
 import { ORIGINAL, buildView } from './realms.js';
 import { onWater } from './figure.js';
 import { tileCost } from './paths.js';
 import { clearSpot, obstacles } from './obstacles.js';
 import { stepMotion } from './behaviour.js';
-import { snapshot, restore } from './save.js';
+import { makeStreet, lookInto } from './street.js';
 import { streetBoats, streetLook, openSeaStreet } from './streetLook.js';
 
 // the first planet of each type in the starting star system (any tile of a system map can be entered as a planet)
@@ -129,17 +129,18 @@ describe('liquids on streets', () => {
     expect(water.some((c) => c.label === 'rock islet')).toBe(false);
   });
 
-  it('move anyone a save puts in lava to a safe tile when it loads', () => {
-    const v = wetStreets('volcanic')[0];
-    const i = v.g.findIndex((c) => liquidOf(c) === 'lava');
-    const [x, y] = [i % W, Math.floor(i / W)];
-    const key = v.npcs[0].id.split('#')[0];
+  it('give everyone a save puts in lava a safe tile, as soon as their land is looked at', () => {
+    const key = wetStreets('volcanic')[0].npcs[0].id.split('#')[0];
     const path = key.split('/').map((t) => ({ x: +t.split(',')[0], y: +t.split(',')[1] }));
-    Object.assign(v.npcs[0], { x, y });
-    const hero = { t: 10, x, y, st: { pow: 1, spd: 1, dur: 1, int: 1, cha: 1 } };
-    const data = snapshot({ ...world(), path, views: { [key]: v } }, hero);
-    const back = restore(JSON.parse(JSON.stringify(data)));
-    for (const c of [back.views[key].npcs[0], back.hero])
-      expect(liquidOf(back.views[key].g[c.y * W + c.x])).toBeNull();
+    const street = makeStreet({ ...world(), views: {} }, ORIGINAL, path);
+    const { g, origin } = street.cellAt(MIDDLE, MIDDLE);
+    const lava = g.findIndex((c) => liquidOf(c) === 'lava');
+    expect(lava).toBeGreaterThan(-1);
+    for (const c of street.npcs)
+      Object.assign(c, { x: origin[0] + (lava % W), y: origin[1] + Math.floor(lava / W) });
+    lookInto(street, {});
+    expect(street.npcs.every((c) => c.awake)).toBe(true);
+    for (const c of street.npcs) expect(liquidOf(street.ground.cell(c.x, c.y))).toBeNull();
+    expect(new Set(street.npcs.map((c) => c.x + ',' + c.y)).size).toBe(street.npcs.length);
   });
 });

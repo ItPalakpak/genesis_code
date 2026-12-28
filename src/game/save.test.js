@@ -1,19 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { snapshot, restore, SAVE_VERSION } from './save.js';
-import { keyP, mk } from './world.js';
+import { keyP, mk, W, H, SPAN, MIDDLE } from './world.js';
+import { makeStreet, PEOPLE } from './street.js';
 import { decorate } from './custom.js';
-import { clearSpot } from './obstacles.js';
 import { newChronicle, record, advance } from './story.js';
-import {
-  ORIGINAL,
-  addMultiverse,
-  addRealm,
-  editRealm,
-  deleteRealm,
-  realmKey,
-  placeKey,
-  buildView,
-} from './realms.js';
+import { ORIGINAL, addMultiverse, addRealm, editRealm, deleteRealm, realmKey, buildView } from './realms.js';
 
 const worldOf = (s) => ({
   path: s.path,
@@ -146,31 +137,50 @@ describe('custom characters (v2)', () => {
     expect(restore(data).views.root.npcs[0]).toMatchObject({ tx: null, ty: null });
   });
 
-  it('saves all ten people of a street and loads them back', () => {
-    const s = playedState();
-    const street = keyP([...s.path, { x: 6, y: 11 }]);
-    s.views[street] = buildView({ realms: {} }, ORIGINAL, [...s.path, { x: 6, y: 11 }]);
-    Object.assign(s.views[street].npcs[8], { x: 2, y: 3, t: 9 });
-    const data = JSON.parse(JSON.stringify(snapshot(worldOf(s), s.hero)));
-    expect(data.views[street]).toHaveLength(10);
-    expect(restore(data).views[street].npcs[8]).toMatchObject({ x: 2, y: 3, t: 9 });
-  });
-
-  it('loads a v9 street with six people: they keep their state, the four new ones start fresh', () => {
+  // A street of the planet in playedState, somebody on it moved about, and what is saved of it.
+  const withStreet = () => {
     const s = playedState();
     const path = [...s.path, { x: 6, y: 11 }];
-    const street = keyP(path);
-    s.views[street] = buildView({ realms: {} }, ORIGINAL, path);
-    const spot = clearSpot(s.views[street], 1, 2); // a free tile: older saves move anyone standing in a tree
-    Object.assign(s.views[street].npcs[0], spot);
-    const data = JSON.parse(JSON.stringify(snapshot(worldOf(s), s.hero)));
-    data.version = 9;
-    data.views[street] = data.views[street].slice(0, 6);
-    const npcs = restore(data).views[street].npcs;
-    const fresh = buildView({ realms: {} }, ORIGINAL, path).npcs;
-    expect(npcs).toHaveLength(10);
-    expect(npcs[0]).toMatchObject(spot);
-    expect(npcs.slice(6)).toEqual(fresh.slice(6));
+    const key = keyP(path);
+    s.views[key] = makeStreet({ realms: {}, views: {} }, ORIGINAL, path);
+    Object.assign(s.views[key].npcs[8], { x: 402, y: 203, t: 9 });
+    Object.assign(s.views[key].npcs[33], { x: 7, y: 280, t: 11 });
+    return { key, path, data: JSON.parse(JSON.stringify(snapshot(worldOf(s), s.hero))) };
+  };
+
+  it('saves all forty people of a street, where they are on it, and loads them back', () => {
+    const { key, data } = withStreet();
+    expect(data.views[key]).toHaveLength(PEOPLE);
+    const { npcs } = restore(data).views[key];
+    expect(npcs[8]).toMatchObject({ x: 402, y: 203, t: 9 });
+    expect(npcs[33]).toMatchObject({ x: 7, y: 280, t: 11 });
+    data.views[key][0].x = W * SPAN;
+    expect(() => restore(data)).toThrow(/must be a whole number from 0 to 439/);
+  });
+
+  // `count` people of the small street an old save knows, in its own tiles
+  const old = (version, count) => {
+    const { key, path, data } = withStreet();
+    data.version = version;
+    data.views[key] = data.views[key].slice(0, count).map((c, i) => ({ ...c, x: 3 + i, y: 5, tx: 9, ty: 6 }));
+    return { key, path, data };
+  };
+
+  it('loads a v32 street with ten people into its middle cell; the other thirty start fresh', () => {
+    const { key, path, data } = old(32, 10);
+    const { npcs } = restore(data).views[key];
+    const fresh = makeStreet({ realms: {}, views: {} }, ORIGINAL, path).npcs;
+    const [cx, cy] = [MIDDLE * W, MIDDLE * H];
+    expect(npcs).toHaveLength(PEOPLE);
+    expect(npcs[2]).toMatchObject({ name: fresh[2].name, x: cx + 5, y: cy + 5, tx: cx + 9, ty: cy + 6 });
+    expect(npcs.slice(10).map((c) => [c.name, c.x, c.y])).toEqual(
+      fresh.slice(10).map((c) => [c.name, c.x, c.y]),
+    );
+  });
+
+  it('loads a v9 street with six people, and refuses six in a later save', () => {
+    const { key, data } = old(9, 6);
+    expect(restore(data).views[key].npcs).toHaveLength(PEOPLE);
     data.version = 10;
     expect(() => restore(data)).toThrow(/must list 10 characters/);
   });
@@ -495,39 +505,43 @@ describe('save v4: the story', () => {
 
 describe('saves on the wide land of a street', () => {
   const STREET = [[12, 8], [25, 14], [19, 9], [23, 12], [20, 10]].map(([x, y]) => ({ x, y })); // prettier-ignore
-  const hero = { x: 4, y: 5, t: 10, st: { pow: 60, spd: 55, dur: 50, int: 70, cha: 65 } };
-  const saved = (last) => {
-    const path = STREET.slice(0, 4).concat({ ...STREET[4], ...last });
-    const world = { root: ORIGINAL, multiverses: [ORIGINAL], realms: {}, views: {}, path };
-    world.views[placeKey(ORIGINAL, path)] = buildView(world, ORIGINAL, path);
+  const KEY = realmKey(ORIGINAL, STREET);
+  const saved = (heroAt) => {
+    const world = { root: ORIGINAL, multiverses: [ORIGINAL], realms: {}, views: {}, path: STREET };
+    world.views[KEY] = makeStreet(world, ORIGINAL, STREET);
+    const hero = { ...heroAt, t: 10, st: { pow: 60, spd: 55, dur: 50, int: 70, cha: 65 } };
     return JSON.parse(JSON.stringify(snapshot(world, hero)));
   };
 
-  it('come back on the same cell, with its people', () => {
-    const data = saved({ i: 2, j: 9 });
-    const back = restore(data);
+  it('come back with the hero where they were, looking at that cell', () => {
+    const back = restore(saved({ x: 2 * W + 4, y: 9 * H + 5 }));
     expect(back.path.at(-1)).toMatchObject({ x: 20, y: 10, i: 2, j: 9 });
-    const key = `${realmKey(ORIGINAL, STREET)}~2,9`;
-    expect(Object.keys(back.views)).toEqual([key]);
-    expect(back.views[key].npcs.map((c) => c.t)).toEqual(data.views[key].map((c) => c.t));
+    expect(back.hero).toMatchObject({ x: 84, y: 239 });
   });
 
-  it('made before it stand in the middle of the street, off trees and walls', () => {
-    const data = { ...saved({}), version: 32 };
+  it('made on the small street put the hero in the middle', () => {
+    const data = { ...saved({ x: 4, y: 5 }), version: 32 };
+    data.views[KEY] = data.views[KEY].slice(0, 10).map((c) => ({ ...c, x: 1, y: 1 }));
     const back = restore(data);
-    expect(back.path.at(-1)).toMatchObject({ x: 20, y: 10 });
     expect(back.path.at(-1).i).toBeUndefined();
-    const view = back.views[realmKey(ORIGINAL, STREET)];
-    for (const c of view.npcs.filter((n) => !n.away))
-      expect(clearSpot(view, c.x, c.y)).toEqual({ x: c.x, y: c.y });
+    expect(back.hero).toMatchObject({ x: MIDDLE * W + 4, y: MIDDLE * H + 5 });
   });
 
-  it('are refused when a cell is not one of the street', () => {
-    const data = saved({ i: 2, j: 9 });
-    data.path[4].i = 11;
+  it('of v33 keep the cell the hero was on and the people of the middle; other cells had passing ones', () => {
+    const data = { ...saved({ x: 4, y: 5 }), version: 33 };
+    data.path[4] = { x: 20, y: 10, i: 2, j: 9 };
+    const ten = data.views[KEY].slice(0, 10).map((c) => ({ ...c, x: 1, y: 1 }));
+    data.views = { [KEY]: ten, [`${KEY}~2,9`]: ten };
+    const back = restore(data);
+    expect(back.hero).toMatchObject({ x: 84, y: 239 });
+    expect(Object.keys(back.views)).toEqual([KEY]);
+    expect(back.views[KEY].npcs).toHaveLength(PEOPLE);
+  });
+
+  it('are refused with a place off the street, or a view of one cell', () => {
+    expect(() => restore(saved({ x: W * SPAN, y: 5 }))).toThrow(/^Save rejected: /);
+    const data = saved({ x: 4, y: 5 });
+    data.views[`${KEY}~2,9`] = data.views[KEY];
     expect(() => restore(data)).toThrow(/^Save rejected: /);
-    const other = saved({});
-    other.views['12,8/25,14~1,1'] = []; // only streets have cells
-    expect(() => restore(other)).toThrow(/^Save rejected: /);
   });
 });

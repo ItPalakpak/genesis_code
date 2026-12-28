@@ -16,19 +16,10 @@ import {
 import { streetStructures, parkFeatures, featureCubes } from '../../game/structures.js';
 import { fieldTile } from '../../game/fields.js';
 import { streetRoads, BRIDGE_DECK } from '../../game/roads.js';
-import {
-  onWater,
-  FIGURE_PARTS,
-  PIVOT_Y,
-  BOAT_PARTS,
-  SEAT,
-  seatedDrop,
-  STREET_FIGURE_SIZE,
-  figureColours,
-  idleTurn,
-  hairstyleOf,
-} from '../../game/figure.js';
+import { onWater, STREET_FIGURE_SIZE } from '../../game/figure.js';
 import { streetLook } from '../../game/streetLook.js';
+import { groundInSight } from '../../game/ground.js';
+import { readyAround } from '../../game/street.js';
 import {
   crownFit,
   groundHeights,
@@ -36,11 +27,10 @@ import {
   plantPlacer,
   plantStand,
   setBack,
-  standingPlaces,
   streetSolids,
 } from '../../game/solids.js';
 import { skyIslands, dressSkyIsland, describeSkyIsland } from '../../game/skyIslands.js';
-import { SOIL, tileVariant, lookOf } from '../../game/pixelPatterns.js';
+import { SOIL, tileVariant } from '../../game/pixelPatterns.js';
 import { streetTerrain } from '../../game/streetTerrain.js';
 import { blockSet, addPlant } from './blocks.js';
 import { smoothStreetGround } from './smoothStreet.js';
@@ -53,14 +43,12 @@ import { buildingGroup, farTowers, windowsOf, proudBy } from './smoothBuildings.
 import { joinedBoxes } from './joinedBoxes.js';
 import { daylight } from './env.js';
 import { setWindowLight } from './windows.js';
-import { toon, vivid } from './toon.js';
+import { toon } from './toon.js';
 import { stepDayTime, dayTime } from '../daytime.js';
 import { airColour, lightAt, litShare, sunDirection } from '../../game/dayNight.js';
 import { trafficGroup } from './traffic.js';
 import { crowdGroup } from './crowd.js';
 import { wildlifeGroup } from './wildlife.js';
-import { peopleMeshes } from './people.js';
-import { boatMaterial, boatShapes } from './smoothFigure.js';
 import { subwayGroup } from './subway.js';
 import { streetSubway, dugTiles } from '../../game/subway.js';
 import { foundationBoxes } from '../../game/foundations.js';
@@ -582,93 +570,11 @@ function heightAt(view, seed, tops, x, y, lift, roadAt = null) {
   return ground + (lift?.[i] ?? 0);
 }
 
-// A neighbouring street's characters, standing still where they are, each facing its own way (in a boat on
-// water). A double-click walks across to them.
-function standingFigures({ view, seed, dx, dy, structures, tops, lift, roadAt }, civ, terrain) {
-  const people = view.npcs.filter((c) => !c.away); // nobody stands on a runway or in a harbour basin (obstacles.js settle)
-  const places = standingPlaces(view, civ, people, { structures, tops });
-  return people.map((c, n) => {
-    const [px, py] = places[n];
-    const p = tileToWorld(px - 0.5, py - 0.5);
-    const matrix = new THREE.Matrix4()
-      .makeRotationY(idleTurn(c.name))
-      .scale(new THREE.Vector3(STREET_FIGURE_SIZE, STREET_FIGURE_SIZE, STREET_FIGURE_SIZE))
-      .setPosition(
-        p.x,
-        terrain?.walkAt(dx * W + px, dy * H + py) ?? heightAt(view, seed, tops, c.x, c.y, lift, roadAt),
-        p.z,
-      );
-    const colours = figureColours(lookOf(c.name, c.col || view.fac[c.f].c));
-    return { c, matrix, colours, afloat: onWater(view.g[c.y * W + c.x]) };
-  });
-}
-
-// Seated in a boat: legs turn about the hip, then the whole body drops onto the bench (see SEAT in figure.js).
-const hip = new THREE.Vector3(0, PIVOT_Y.leg, 0);
-const seatedLeg = new THREE.Matrix4()
-  .makeTranslation(hip.x, hip.y, hip.z)
-  .multiply(new THREE.Matrix4().makeRotationX(SEAT.legTurn))
-  .multiply(new THREE.Matrix4().makeTranslation(-hip.x, -hip.y, -hip.z));
-const seated = new THREE.Matrix4().makeTranslation(0, seatedDrop(), SEAT.z);
-
-// In the block style: plain blocks in the shared block set, dozens of figures and no extra draw calls.
-function addStandingFigures(blocks, street, civ) {
-  const m = new THREE.Matrix4();
-  for (const { c, matrix, colours, afloat } of standingFigures(street, civ, null)) {
-    const tile = { x: c.x, y: c.y };
-    for (const q of FIGURE_PARTS) {
-      m.makeScale(...q.size).setPosition(...q.at);
-      if (afloat) {
-        if (q.pivot === 'leg') m.premultiply(seatedLeg); // turned forward about the hip
-        m.premultiply(seated);
-      }
-      blocks.add('plain', colours[q.role], 0, m.premultiply(matrix), tile);
-    }
-    if (afloat)
-      for (const q of BOAT_PARTS) {
-        m.makeScale(...q.size).setPosition(...q.at);
-        blocks.add('plain', q.colour, 0, m.premultiply(matrix), tile);
-      }
-  }
-}
-
-// In the smooth style: everyone on the streets round this one, drawn together.
-function smoothFigures(streets, terrain, civ) {
-  const people = streets.flatMap((street) =>
-    standingFigures(street, civ, terrain).map(({ c, matrix, ...rest }) => ({
-      ...rest,
-      hair: hairstyleOf(c.name),
-      matrix: matrix.premultiply(new THREE.Matrix4().makeTranslation(street.dx * W, 0, street.dy * H)),
-      tile: pickTile(street, c.x, c.y),
-    })),
-  );
-  const meshes = peopleMeshes(people, { smooth: true, pickOf: (i) => people[i].tile });
-  const { group } = meshes;
-  const body = new THREE.Matrix4();
-  people.forEach(({ matrix, afloat }, i) =>
-    meshes.place(i, afloat ? body.multiplyMatrices(matrix, seated) : matrix, (pivot) =>
-      afloat && pivot === 'leg' ? SEAT.legTurn : 0,
-    ),
-  );
-  const rowers = people.filter((p) => p.afloat);
-  for (const { geometry, colour } of boatShapes()) {
-    const mesh = new THREE.InstancedMesh(geometry, boatMaterial(), rowers.length);
-    rowers.forEach(({ matrix }, i) => {
-      mesh.setMatrixAt(i, matrix);
-      mesh.setColorAt(i, vivid(colour));
-    });
-    mesh.userData.pick = (hit) => rowers[hit.instanceId].tile;
-    group.add(mesh);
-  }
-  return group;
-}
-
 // Neighbours share the street's planet, so they share its civilization too.
 function addSurroundings(blocks, near, far, civ, terrain, towers) {
   for (const street of near) {
     const shifted = offsetBlocks(blocks, street.dx, street.dy);
     addStreet(shifted, street, civ, terrain);
-    if (!terrain) addStandingFigures(shifted, street, civ); // else smoothFigures draws them
   }
   for (const street of far) {
     const [land, tall] = [blocks, towers].map((set) => set && offsetBlocks(set, street.dx, street.dy));
@@ -961,7 +867,6 @@ export function* streetSteps(
       () => towers.build(),
       () => smoothPark([here], ground, look, true),
       () => smoothPark(near, ground, look, false),
-      () => smoothFigures(near, ground, civ),
     ]) {
       yield;
       world.add(part());
@@ -986,6 +891,7 @@ export function* streetSteps(
   world.add(highways, transport);
   yield;
   const solids = view.look ? streetSolids(view, civ) : null;
+  const footing = groundInSight(view);
   const daySky = '#' + new THREE.Color(look.sky).getHexString();
   const { crossings } = transport.userData;
   return {
@@ -994,7 +900,7 @@ export function* streetSteps(
     later: making && addOuterStreets(world, making, { laid: [here, ...near], ringTwo: outer, near: present, far, crossings, scenery, seed: view.seed }), // prettier-ignore
     // day and night (game/dayNight.js): the sun, the sky light and the windows
     update() {
-      solids?.warm(WARM_MS);
+      if (solids?.warm(WARM_MS) && view.street?.sight) readyAround(view.street, WARM_MS);
       const time = stepDayTime();
       const now = lightAt(time);
       light.userData.setLight(now, sunDirection(time));
@@ -1006,12 +912,16 @@ export function* streetSteps(
     // Where a character on tile (x, y) stands, and which way is up there.
     stand(x, y) {
       const p = tileToWorld(x, y);
+      if (x < 0 || y < 0 || x >= W || y >= rows) {
+        const at = new THREE.Vector3(p.x, footing.standing(x, y) ?? GROUND, p.z);
+        return { at, up: UP, water: onWater(footing.cell(x, y)) };
+      }
       const at = new THREE.Vector3(p.x, heightAt(view, seed, tops, x, y, lift, roadAt), p.z);
       return { at, up: UP, water: onWater(view.g[y * W + x]) };
     },
     // Where feet are at a spot of the smooth ground (map tiles, corners at whole numbers); null on anything built.
     walkAt: ground?.walkAt,
-    solids, // what characters step round and climb (game/solids.js)
+    solids: view.street && footing, // what characters step round and climb, on past the cell's edges (game/ground.js)
     size: STREET_FIGURE_SIZE, // true scale: a 1.75 m person next to 3 m storeys
     look: {
       background: look.sky,

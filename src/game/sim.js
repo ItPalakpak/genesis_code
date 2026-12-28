@@ -1,11 +1,12 @@
 // Simulation: fights and the per-tick world update. No DOM; functions return story lines for the UI to log.
-import { duel, tierLabel, W, H, FLAV } from './world.js';
+import { duel, tierLabel, FLAV } from './world.js';
+import { groundOf } from './ground.js';
+import { wake } from './street.js';
 import { onWater } from './figure.js';
-import { state, characters, fullName, tell, tileTaken } from './state.js';
+import { state, characters, fullName, tell, tileTaken, isBusy, lookAt } from './state.js';
 import { advance } from './story.js';
 import { PACE, startStep, stepDone } from './motion.js';
-import { findPath, nearestOpen, tileCost } from './paths.js';
-import { solidsOf } from './solids.js';
+import { findPath, nearestOpen } from './paths.js';
 import {
   idle,
   walkTo,
@@ -90,24 +91,26 @@ function syncTarget(c) {
 }
 
 // An open tile near (x, y), clamped to the map.
-const openNear = (x, y) => nearestOpen(state.view, clamp(x, 0, W - 1), clamp(y, 0, H - 1));
+const openNear = (x, y) => {
+  const { w, h } = groundOf(state.view);
+  return nearestOpen(state.view, clamp(x, 0, w - 1), clamp(y, 0, h - 1));
+};
 
 // Moves `c` a step to (x, y), on foot round what stands there (game/solids.js), in the air straight over it.
 export function stepTo(c, x, y, ticks, motion) {
-  const solids = solidsOf(state.view);
-  const [from, to] = [c.y * W + c.x, y * W + x];
-  const straight = () => ({ path: [solids.place(from), solids.place(to)] });
-  const way = solids && ((motion !== 'fly' && solids.route(from, to)) || straight());
+  const ground = groundOf(state.view);
+  const ends = [ground.place(c.x, c.y), ground.place(x, y)];
+  const straight = ends.every(Boolean) ? { path: ends } : null;
+  const way = (motion !== 'fly' && ground.way(c.x, c.y, x, y)) || straight;
   startStep(c, x, y, state.frame, ticks, motion, way);
   takePlace(c);
 }
 
 // Where each character stands on their tile: clear of lamps, benches and flowers.
 function takePlace(c) {
-  c.spot = solidsOf(state.view)?.place(c.y * W + c.x); // none where nothing is in the way: the tile's middle
+  c.spot = groundOf(state.view).place(c.x, c.y); // none where nothing is in the way: the tile's middle
 }
 export const takePlaces = () => characters().forEach(takePlace);
-const openSky = (i) => solidsOf(state.view)?.openSky(i) ?? true;
 
 // The loser of a fight runs: to an open tile a few tiles away from the winner, then stops to catch their breath.
 function runFrom(c, from) {
@@ -129,7 +132,11 @@ export function takeOver(c) {
 export function sendTo(c, x, y) {
   const spot = openNear(x, y) || { x, y };
   if (flying(c) && c.act.phase !== 'land') Object.assign(c.act, spot);
-  else c.act = walkTo(state.frame, spot.x, spot.y);
+  else {
+    c.act = walkTo(state.frame, spot.x, spot.y);
+    // a long way over a big street takes longer than a stroll may
+    c.act.until += Math.max(Math.abs(spot.x - c.x), Math.abs(spot.y - c.y)) * PACE.swim;
+  }
   syncTarget(c);
 }
 
@@ -162,23 +169,23 @@ function pickGoal(c) {
 const landingTaken = (c) =>
   othersAt(c, c.x, c.y) ||
   (state.view.L === 0 &&
-    (state.busy.has(c.y * W + c.x) ||
-      tileCost(state.view, c.y * W + c.x, 'walk') === Infinity ||
-      !openSky(c.y * W + c.x)));
+    (isBusy(c.x, c.y) ||
+      groundOf(state.view).cost(c.x, c.y) === Infinity ||
+      !groundOf(state.view).openSky(c.x, c.y)));
 // A flyer over a taken tile moves on toward the nearest tile it could land on: free, walkable, nobody there. Still in
 // the air, it passes over people and trees on the way, so a crowd or a thicket round it never keeps it up for good.
 const HOVER_REACH = 8; // tiles a flyer looks round for somewhere to land
 function hoverAside(c) {
-  const rows = state.view.g.length / W;
+  const ground = groundOf(state.view);
   const landable = (x, y) =>
     x >= 0 &&
     y >= 0 &&
-    x < W &&
-    y < rows &&
-    tileCost(state.view, y * W + x, 'walk') < Infinity &&
+    x < ground.w &&
+    y < ground.h &&
+    ground.cost(x, y) < Infinity &&
     !othersAt(c, x, y) &&
-    !(state.view.L === 0 && state.busy.has(y * W + x)) &&
-    openSky(y * W + x);
+    !isBusy(x, y) &&
+    ground.openSky(x, y);
   for (let ring = 1; ring <= HOVER_REACH; ring++) {
     let best = null;
     for (let dy = -ring; dy <= ring; dy++)
@@ -198,16 +205,41 @@ const MAX_WAIT = 6; // ticks a character waits for a tile to clear before choosi
 const SHORE_PAUSE = 1; // ticks at the water's edge before wading in or stepping into the boat
 const SHAKE_OFF = 2; // ticks shaking off after climbing out
 
+// The way to `to`. A long one is kept and followed: working it out again at every step would cost too much.
+const LONG = 12; // tiles
+const TRY_AGAIN = 5; // ticks: with no way there, looking again at once would cost as much and find as little
+function routeTo(c, to, mode) {
+  const ground = groundOf(state.view);
+  const { shut } = c;
+  if (shut?.mode === mode && shut.x === to.x && shut.y === to.y && state.frame < shut.until) return null;
+  const kept = c.way;
+  c.way = null;
+  if (kept?.mode === mode && Math.max(Math.abs(kept.x - to.x), Math.abs(kept.y - to.y)) <= 1) {
+    const at = kept.route.findIndex((t) => t.x === c.x && t.y === c.y);
+    const rest = kept.route.slice(at + 1);
+    const [next] = rest;
+    const isNext = next && Math.abs(next.x - c.x) <= 1 && Math.abs(next.y - c.y) <= 1;
+    if (isNext && rest.length > LONG / 2 && ground.cost(next.x, next.y, mode) < Infinity) {
+      c.way = { ...kept, route: rest };
+      return rest;
+    }
+  }
+  const route = findPath(state.view, c, { x: to.x, y: to.y }, mode);
+  if (route?.length > LONG) c.way = { mode, x: to.x, y: to.y, route };
+  c.shut = route ? null : { mode, x: to.x, y: to.y, until: state.frame + TRY_AGAIN };
+  return route;
+}
+
 // One step along the route to the activity's destination: 'moved', 'arrived', or 'stuck' (no way there).
 function stepAlong(c, kind) {
   const a = c.act;
   if (c.x === a.x && c.y === a.y) return 'arrived';
-  const route = findPath(state.view, c, { x: a.x, y: a.y }, kind === 'fly' ? 'fly' : 'walk');
+  const route = routeTo(c, a, kind === 'fly' ? 'fly' : 'walk');
   if (!route?.length) return 'stuck';
   const next = route[0];
-  const g = state.view.g;
-  const motion = stepMotion(c, g[c.y * W + c.x], g[next.y * W + next.x], kind);
-  const boarding = motion === 'row' && !onWater(g[c.y * W + c.x]);
+  const { cell } = groundOf(state.view);
+  const motion = stepMotion(c, cell(c.x, c.y), cell(next.x, next.y), kind);
+  const boarding = motion === 'row' && !onWater(cell(c.x, c.y));
   const edge = next.x + ',' + next.y;
   if ((motion === 'wadeIn' || boarding) && a.edge !== edge) {
     a.edge = edge; // stop at the water's edge first
@@ -232,14 +264,37 @@ function moveOn(c) {
   const last = c.act?.kind;
   const goal = last === 'idle' || Math.random() < 0.5 ? pickGoal(c) : null;
   c.act = nextActivity(c, f, Math.random, {
-    street: state.view.L === 0 && openSky(c.y * W + c.x), // nobody takes off through a roof
+    street: state.view.L === 0 && groundOf(state.view).openSky(c.x, c.y), // nobody takes off through a roof
     goal,
   });
   if (c.act.kind === 'walk' || c.act.kind === 'fly') remember(c, c, c.act);
   syncTarget(c);
 }
 
+// Someone on land of the street that is not worked out yet, far from the player: they go about without a care for walls,
+// a hunter straight for whom they hunt, until they come to land that is (street.js wake gives them a place there).
+const FAR_WALK = 40; // tiles
+function strollFar(c) {
+  const { ground } = state.view.street;
+  Object.assign(c, { step: null, act: null, spot: undefined, tx: null, ty: null, awake: false });
+  if (c.hurt > 0) c.hurt--;
+  const isHunting = c.rel <= HUNTS_AT;
+  if (isHunting) c.far = state.controlled;
+  else if (!c.far || c.far === state.controlled || (c.far.x === c.x && c.far.y === c.y))
+    c.far = {
+      x: clamp(c.x + Math.round((Math.random() * 2 - 1) * FAR_WALK), 0, ground.w - 1),
+      y: clamp(c.y + Math.round((Math.random() * 2 - 1) * FAR_WALK), 0, ground.h - 1),
+    };
+  if (!isHunting && state.frame % PACE.walk) return;
+  const [x, y] = [c.x + Math.sign(c.far.x - c.x), c.y + Math.sign(c.far.y - c.y)];
+  if (ground.isReady(x, y) && ground.cost(x, y) === Infinity && !isHunting) return void (c.far = null);
+  Object.assign(c, { x, y });
+  if (ground.isReady(x, y)) wake(state.view.street, [c]);
+}
+const isFar = (c) => Boolean(state.view.street) && !c.hero && !c.awake;
+
 function moveNpc(c) {
+  if (isFar(c)) return strollFar(c);
   const f = state.frame;
   if (c.hurt > 0) {
     c.hurt--;
@@ -345,7 +400,8 @@ export function tick(speed) {
   const lines = [];
   const all = characters();
   for (const c of all) (held(c) ? rest : moveNpc)(c);
-  const free = (c) => !fighting(c) && !flying(c) && c.act?.kind !== 'run';
+  lookAt(state.controlled); // one the player took over in the air may have flown on into the next cell
+  const free = (c) => !isFar(c) && !fighting(c) && !flying(c) && c.act?.kind !== 'run';
   for (let i = 0; i < all.length; i++) {
     for (let j = i + 1; j < all.length; j++) {
       const a = all[i];

@@ -1,6 +1,6 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { TIERS, BASE, W, MIDDLE, SPAN } from './world.js';
-import { state, hero, currentView } from './state.js';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { TIERS, BASE, W, H, MIDDLE, SPAN } from './world.js';
+import { state, hero, currentView, lookAt } from './state.js';
 import { MAX_CUSTOM } from './custom.js';
 import { ORIGINAL, isErased } from './realms.js';
 import { newChronicle } from './story.js';
@@ -35,6 +35,8 @@ import {
   streetAt,
   goToStreet,
 } from './actions.js';
+
+state.small = true; // streets of one cell (realms.js): these tests set people on exact tiles of it
 
 const someone = () => ({
   name: 'Rex',
@@ -404,6 +406,8 @@ describe('story beats from actions', () => {
 });
 
 describe('going to a neighbouring street', () => {
+  beforeEach(() => Object.assign(state, { small: false, views: {} }));
+  afterEach(() => Object.assign(state, { small: true, views: {} }));
   const START = [
     { x: 12, y: 8 },
     { x: 25, y: 14 },
@@ -421,7 +425,7 @@ describe('going to a neighbouring street', () => {
     goToStreet(1, -1, 3, 7);
     expect(state.path[4]).toMatchObject({ x: 10, y: 5, i: MIDDLE + 1, j: MIDDLE - 1 });
     expect(state.view.name).toBe(name);
-    expect([hero.x, hero.y]).toEqual([3, 7]);
+    expect([hero.x, hero.y]).toEqual([(MIDDLE + 1) * W + 3, (MIDDLE - 1) * H + 7]); // its place on the whole street
     goToStreet(-1, 1, 3, 7); // and back to the middle, where the street's people are
     expect(state.path[4]).toEqual({ x: 10, y: 5 });
   });
@@ -432,7 +436,7 @@ describe('going to a neighbouring street', () => {
     expect(name).not.toBe(state.view.name);
     const line = goToStreet(MIDDLE + 1, -MIDDLE - 1, 3, 7);
     expect(state.path[4]).toMatchObject({ x: 11, y: 4, i: 0, j: SPAN - 1 });
-    expect(Math.hypot(hero.x - 3, hero.y - 7)).toBeLessThan(3); // there, or beside the tree that stands there
+    expect(Math.hypot(hero.x - 3, hero.y - (SPAN - 1) * H - 7)).toBeLessThan(3); // there, or beside the tree that stands there
     expect(state.path.slice(0, 4)).toEqual(START);
     expect(state.view.name).toBe(name);
     expect(line).toContain(name);
@@ -441,17 +445,35 @@ describe('going to a neighbouring street', () => {
   it('lets the hero walk off the edge of the land in view onto the next, and no one else', () => {
     onStreet(10, 5);
     state.controlled = hero;
-    Object.assign(hero, { x: W - 1, y: 8, step: null, act: null });
+    const { street } = state.view;
+    const stand = (c, x, y) => {
+      const { i, j } = { i: Math.floor(x / W), j: Math.floor(y / H) };
+      street.ground.need(i, j);
+      Object.assign(c, { x, y, step: null, act: null, awake: true });
+      state.controlled = c;
+      lookAt(c);
+    };
+    // a row where nothing stands on either side of the edge between two cells
+    const edge = (MIDDLE + 1) * W;
+    street.ground.need(MIDDLE + 1, MIDDLE);
+    const y = Array.from({ length: H }, (_, k) => MIDDLE * H + k).find((row) =>
+      street.ground.canPass(edge - 1, row, edge, row),
+    );
+    stand(hero, edge - 1, y);
     move(1, 0);
+    expect(hero.x).toBe(edge);
     expect(state.path[4]).toMatchObject({ x: 10, y: 5, i: MIDDLE + 1, j: MIDDLE });
-    expect(hero.x).toBeLessThan(6); // on its west side, beside whatever stands in the way
-    const [other] = state.view.npcs;
-    state.controlled = other;
-    Object.assign(other, { x: 0, y: 8, step: null, act: null });
-    const { path } = state;
+    expect(state.view.street).toBe(street);
+    // off the street's own west edge: the hero into the next one, nobody else
+    const [other] = street.npcs;
+    stand(other, 0, 5 * H + 8);
     move(-1, 0);
-    expect(state.path).toBe(path);
-    state.controlled = hero;
+    expect(other.x).toBe(0);
+    expect(state.path[4]).toMatchObject({ x: 10, y: 5, i: 0, j: 5 });
+    stand(hero, 0, 5 * H + 8);
+    move(-1, 0);
+    expect(state.path[4]).toMatchObject({ x: 9, y: 5, i: SPAN - 1, j: 5 });
+    expect(state.view.street).not.toBe(street);
   });
 
   it('wraps round the planet east-west', () => {

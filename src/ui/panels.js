@@ -1,4 +1,5 @@
-import { tierLabel, LAYERS, W, NAMES } from '../game/world.js';
+import { groundOf, originOf } from '../game/ground.js';
+import { tierLabel, LAYERS, NAMES } from '../game/world.js';
 import { realmKey } from '../game/realms.js';
 import { esc } from '../game/custom.js';
 import { state, placeNameAt, tileRealmName, colourOf, factionName, powerOf } from '../game/state.js';
@@ -96,7 +97,9 @@ export function render() {
 // Hint line under the map: tile name and where zooming in would go.
 export function showHint(tile) {
   const v = state.view;
-  const t = v.g[tile.y * W + tile.x];
+  const [ox, oy] = originOf(v);
+  const t = groundOf(v).cell(tile.x + ox, tile.y + oy); // someone clicked in 3D may stand past the cell's edge
+  if (!t) return clearHover();
   const holder = holderAt(v, tile.x, tile.y);
   if (v.L === 1 && t.n === NAMES.ocean) {
     const civ = civLevel(state.root, state.path, state.realms);
