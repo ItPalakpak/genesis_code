@@ -2,7 +2,7 @@
 // while possessing someone, and at the limits.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { groundOf } from './ground.js';
-import { state, hero, currentView } from './state.js';
+import { state, hero, currentView, isHeroHere } from './state.js';
 import { ORIGINAL } from './realms.js';
 import { TIERS, W, H, rng } from './world.js';
 import { snapshot, restore } from './save.js';
@@ -140,13 +140,13 @@ describe('the hero', () => {
     expect(hero.hurt).toBe(0);
   });
 
-  it('is not left running after losing a fight while someone else is controlled', () => {
+  it('runs from a lost fight like anyone else while someone else is controlled', () => {
     quiet();
     take(a);
     a.t = 29;
     state.selected = hero;
     challenge();
-    expect(hero.act).toBeNull();
+    expect(hero.act.kind).toBe('run');
     run(HURT_TICKS);
     expect(hero.hurt).toBe(0);
   });
@@ -202,6 +202,7 @@ describe('an order to a trusting character', () => {
 
 describe('limits and refusals', () => {
   it('release with nobody possessed says so and records nothing', () => {
+    release(); // Aren
     const { length } = state.chronicle.beats;
     expect(release()).toMatch(/not possessing/i);
     expect(state.chronicle.beats).toHaveLength(length);
@@ -254,7 +255,7 @@ describe('the story told for each action', () => {
           act();
           const text = told().join(' ');
           expect(text).not.toMatch(/undefined|null|NaN|the (whole )?(Independent|Wanderer)\b/);
-          if (c.hero) expect(text).not.toMatch(/was hunting them/); // the hero only goes where the player says
+          if (c.hero) expect(text).not.toMatch(/was hunting them/); // the hero hunts nobody
         }
     });
 });
@@ -306,7 +307,7 @@ describe('any actions in any order, on every layer', () => {
         any([...Object.values(ACTIONS), release, () => move(any([-1, 0, 1]), any([-1, 0, 1]))])();
         if (r() < 0.2) clickTile(Math.floor(r() * W), Math.floor(r() * H));
         tick(1);
-        for (const c of people()) {
+        for (const c of people().filter((o) => o !== hero || isHeroHere())) {
           const { w, h } = groundOf(state.view);
           expect(c.x >= 0 && c.x < w && c.y >= 0 && c.y < h).toBe(true);
           expect(Math.abs(c.rel) <= 3 && c.t < TIERS.length && c.hurt >= 0).toBe(true);
@@ -315,7 +316,7 @@ describe('any actions in any order, on every layer', () => {
           expect(stuck.get(c).ticks, `${c.name} frozen in a fight`).toBeLessThan(10);
         }
       }
-      expect(['idle', 'fight', undefined]).toContain(hero.act?.kind); // never left running or flying
+      expect(hero.act?.kind).not.toBe('fly'); // he has no power to fly with
       expect(() => restore(JSON.parse(JSON.stringify(snapshot(state, hero))))).not.toThrow();
     }, 60000); // hundreds of world steps with everyone finding their way
 });

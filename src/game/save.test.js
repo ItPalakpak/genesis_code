@@ -8,6 +8,7 @@ import { ORIGINAL, addMultiverse, addRealm, editRealm, deleteRealm, realmKey, bu
 
 const worldOf = (s) => ({
   path: s.path,
+  eye: s.eye || { x: 20, y: 13 },
   views: s.views,
   root: s.root || ORIGINAL,
   multiverses: s.multiverses || [ORIGINAL],
@@ -27,6 +28,7 @@ const hero = () => ({
   x: 20,
   y: 13,
   st: { pow: 60, spd: 55, dur: 50, int: 70, cha: 65 },
+  at: { root: ORIGINAL, path: startPath() },
 });
 
 function playedState() {
@@ -53,7 +55,7 @@ describe('snapshot and restore', () => {
     // The labels hard-coded in main.js's start path don't match steps 2-4 (cosmic void / nebula / deep space);
     // they are never shown, and restore recomputes them from the real maps.
     expect(r.path.map((p) => p.n)).toEqual(['universe', 'cosmic void', 'nebula', 'deep space']);
-    expect(r.hero).toEqual({ x: 7, y: 9, t: 14, st: s.hero.st });
+    expect(r.hero).toEqual({ x: 7, y: 9, t: 14, st: s.hero.st, at: { root: ORIGINAL, path: r.path } });
     expect(r.views[s.key].npcs).toEqual(s.views[s.key].npcs);
     const fresh = buildView({ realms: {} }, ORIGINAL, []);
     expect(r.views.root.g).toEqual(fresh.g);
@@ -507,9 +509,17 @@ describe('saves on the wide land of a street', () => {
   const STREET = [[12, 8], [25, 14], [19, 9], [23, 12], [20, 10]].map(([x, y]) => ({ x, y })); // prettier-ignore
   const KEY = realmKey(ORIGINAL, STREET);
   const saved = (heroAt) => {
-    const world = { root: ORIGINAL, multiverses: [ORIGINAL], realms: {}, views: {}, path: STREET };
+    const world = {
+      root: ORIGINAL,
+      multiverses: [ORIGINAL],
+      realms: {},
+      views: {},
+      path: STREET,
+      eye: heroAt,
+    };
     world.views[KEY] = makeStreet(world, ORIGINAL, STREET);
-    const hero = { ...heroAt, t: 10, st: { pow: 60, spd: 55, dur: 50, int: 70, cha: 65 } };
+    const at = { root: ORIGINAL, path: STREET };
+    const hero = { ...heroAt, at, t: 10, st: { pow: 60, spd: 55, dur: 50, int: 70, cha: 65 } };
     return JSON.parse(JSON.stringify(snapshot(world, hero)));
   };
 

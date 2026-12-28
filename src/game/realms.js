@@ -58,6 +58,11 @@ const fail = (m) => {
 };
 const prefix = (root) => (root === ORIGINAL ? '' : root + ':');
 
+// Places nothing can live in, so there is no realm inside them to enter.
+const UNINHABITABLE = new Set([NAMES.sun]);
+// Whether a tile has a realm inside it you can zoom into.
+export const canEnter = (cell) => !cell.erased && !UNINHABITABLE.has(cell.n);
+
 export const realmKey = (root, path) => prefix(root) + keyP(path);
 
 // A street is SPAN × SPAN cells of land (world.js). A path's last step may say which one it is about: { x, y, i, j }, i and
@@ -157,6 +162,16 @@ function decorate(world, view, root, path) {
     if (rec.deleted) view.g[i] = ERASED_TILE;
     else if (rec.kind) view.g[i] = { c: P[rec.kind][0], n: NAMES[rec.kind] };
   }
+}
+
+// The map of a realm above the streets, without making its people.
+export function realmMap(world, root, path) {
+  const key = realmKey(root, path);
+  if (world.views[key]) return world.views[key].g;
+  const map = gen(layerOf(path), seedKey(world.realms, root, path));
+  const view = { g: layerOf(path) === 1 ? tintPlanet(map, planetType(key)) : map };
+  decorate(world, view, root, path);
+  return view.g;
 }
 
 // A street's planet type, the kind of planet tile it sits on (after the type's flooding, or as the player made it)

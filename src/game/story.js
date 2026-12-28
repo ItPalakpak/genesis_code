@@ -105,6 +105,7 @@ function remember(ch, beat) {
       mind(ch, b).empowered++;
       arc(advanceThread(ch, 'ascent', b, '', mind(ch, b).empowered));
       break;
+    case 'wander': // Aren, on his own
     case 'arrive': {
       const m = mind(ch, a);
       m.arrivals++;

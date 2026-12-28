@@ -5,7 +5,7 @@
 // Tier ring at the feet, accent ring when selected, a marker over the one you control, name labels.
 import * as THREE from 'three';
 import { TIERS, BASE } from '../../game/world.js';
-import { state, characters, colourOf } from '../../game/state.js';
+import { state, characters, colourOf, isUp } from '../../game/state.js';
 import { clamp } from '../../game/sim.js';
 import { lookOf } from '../../game/pixelPatterns.js';
 import {
@@ -442,7 +442,7 @@ export function createCharacters(scene) {
     const ground = layer.people ?? layer; // where they stand
     const t = performance.now() / 1000;
     const now = worldTime();
-    const alive = new Set(characters().filter((c) => !view.street || c.hero || c.awake)); // the rest are far off
+    const alive = new Set(characters().filter(isUp)); // the rest are far off
     for (const c of [...entries.keys()]) if (!alive.has(c)) drop(c);
 
     selectedRing.visible = marker.visible = false;

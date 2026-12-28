@@ -4,7 +4,7 @@
 import { W, H, NAMES } from './world.js';
 import { obstacles } from './obstacles.js';
 import { stepRise, tileCost } from './paths.js';
-import { solidsOf, streetSolids, BODY, CLIFF } from './solids.js';
+import { solidsOf, solidsWithin, streetSolids, BODY, CLIFF } from './solids.js';
 
 // The corner of the cell in sight, in street tiles; [0, 0] on any other map.
 export const originOf = (view) => view.origin ?? [0, 0];
@@ -126,6 +126,7 @@ export function streetGround({ w, h, civ, cellAt, peek }) {
     },
     // Gets a cell ready in pieces of about `ms`; returns whether it is.
     prepare(i, j, ms) {
+      if (!cells.has(i + ',' + j) && !solidsWithin(cellAt(i, j), civ, ms)) return false;
       const cell = open(i, j);
       if (!cell.ready) cell.ready = cell.solids.warm(ms);
       return cell.ready;

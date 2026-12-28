@@ -159,7 +159,7 @@ describe('actions on another character', () => {
     possess();
     expect(state.controlled).toBe(npc);
     release();
-    expect(state.controlled).toBe(hero);
+    expect(state.controlled).toBeNull();
   });
 });
 

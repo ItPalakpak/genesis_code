@@ -81,7 +81,9 @@ import {
 // stand on the middle one, where the street's people are. All land is new, so characters may stand in a tree or a wall.
 // v34: a street's people stand on street tiles (0-439, 0-285) and there are 40 of them (2026-12-28). Older saves list the ten
 // of its middle cell, in that cell's tiles; the other thirty start fresh. The people v33 gave every other cell are gone.
-export const SAVE_VERSION = 34;
+// v35: Aren goes his own way (2026-12-28): `hero.at` is the realm he is in, `eye` the tile the player looks at. In older saves he
+// is where the player is.
+export const SAVE_VERSION = 35;
 const MAX_RECORDS = 5000;
 const MAX_PAGES = 150; // same as game/book.js
 const MAX_STORY_BEATS = 200; // same as game/story.js
@@ -95,7 +97,9 @@ const placed = (v, c, version) => (version < 34 ? clearSpot(v, c.x, c.y) : outOf
 const body = (c) => ({ x: c.x, y: c.y, t: c.t, st: { ...c.st } });
 const moves = (n) => ({ rel: n.rel, tx: n.tx, ty: n.ty });
 
-// `world` is the game state: path, views, root, multiverses, realms.
+const bare = (path) => path.map(({ x, y, i, j }) => (i === undefined ? { x, y } : { x, y, i, j }));
+
+// `world` is the game state: path, eye, views, root, multiverses, realms.
 export function snapshot(world, hero) {
   const { path, views } = world;
   const vs = {},
@@ -110,8 +114,9 @@ export function snapshot(world, hero) {
   }
   return {
     version: SAVE_VERSION,
-    path: path.map(({ x, y, i, j }) => (i === undefined ? { x, y } : { x, y, i, j })),
-    hero: body(hero),
+    path: bare(path),
+    eye: { x: world.eye.x, y: world.eye.y },
+    hero: { ...body(hero), at: { root: hero.at.root, path: bare(hero.at.path) } },
     views: vs,
     custom,
     root: world.root,
@@ -164,6 +169,14 @@ const readStep = (s, isStreet, what) => ({
     ? { i: int(s.i, 0, SPAN - 1, what + '.i'), j: int(s.j, 0, SPAN - 1, what + '.j') }
     : {}),
 });
+
+// The realm Aren is in: the one the player looks at in saves from before he went his own way.
+function readPlace(data, world, path) {
+  if (data.version < 35) return { root: world.root, path };
+  const { root, path: his } = obj(obj(data.hero, 'hero').at, 'hero.at');
+  if (!world.multiverses.includes(root)) fail('hero.at.root must be one of the multiverses');
+  return { root, path: readPath(his, { ...world, root }) };
+}
 
 function readPath(p, world) {
   if (!Array.isArray(p) || p.length > MAX_DEPTH) fail('path must be a list of up to ' + MAX_DEPTH + ' steps');
@@ -305,11 +318,14 @@ export function restore(data) {
   const isWide = data.version >= 34; // streets in street tiles
   let path = readPath(data.path, world);
   const onStreetNow = path.length === MAX_DEPTH;
-  let hero = readBody(obj(data.hero, 'hero'), 'hero', onStreetNow && isWide ? STREET : MAP);
+  const at = readPlace(data, world, path);
+  const sizeOf = (p) => (isWide && p.length === MAX_DEPTH ? STREET : MAP);
+  let hero = readBody(obj(data.hero, 'hero'), 'hero', sizeOf(at.path));
   if (onStreetNow && !isWide) hero = onStreet(hero, cornerOf(path.at(-1)));
+  const eye = data.version < 35 ? { x: hero.x, y: hero.y } : cell(data.eye, 'eye', sizeOf(path));
   if (onStreetNow && isWide) {
     const { x, y, n } = path.at(-1);
-    path = path.slice(0, -1).concat({ n, ...homeStep({ x, y, ...cellAtTile(hero.x, hero.y) }) }); // the cell the hero is in
+    path = path.slice(0, -1).concat({ n, ...homeStep({ x, y, ...cellAtTile(eye.x, eye.y) }) }); // the cell the player looks at
   }
   const views = world.views;
   // A key's view, and the cell of a street it names (only in saves of v33).
@@ -362,7 +378,7 @@ export function restore(data) {
       }
     }
   const here = views[realmKey(root, path)];
-  if (here && !onStreetNow) Object.assign(hero, placed(here, hero, data.version));
+  if (here && !onStreetNow && data.version < 35) Object.assign(hero, placed(here, hero, data.version));
   const story = data.version >= 4 && data.story !== null ? readStory(data.story) : null; // older saves: new story
-  return { path, hero, views, root, multiverses, realms, story };
+  return { path, eye, hero: { ...hero, at }, views, root, multiverses, realms, story };
 }

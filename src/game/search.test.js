@@ -9,7 +9,7 @@ const START = [
   { x: 19, y: 9 },
   { x: 23, y: 12 },
 ];
-const hero = { name: 'Aren the Wanderer', hero: 1, f: -1, t: 10 };
+const hero = { name: 'Aren the Wanderer', hero: 1, f: -1, t: 10, at: { root: ORIGINAL, path: START } };
 
 function world() {
   const w = { root: ORIGINAL, small: true, multiverses: [ORIGINAL], realms: {}, views: {}, path: START };
@@ -123,11 +123,12 @@ describe('search', () => {
 
   it('leaves out erased realms and everything inside them', () => {
     const w = world();
+    const outside = { ...hero, at: { root: ORIGINAL, path: [] } }; // the game moves him out first (wanderer.js)
     const erased = START.slice(0, 1);
     deleteRealm(w, ORIGINAL, erased);
-    expect(find(w, 'veto prime')).toEqual([]);
+    expect(search(w, outside, 'veto prime')).toEqual([]);
     const inside = (r) => r.path.length >= 1 && r.path[0].x === erased[0].x && r.path[0].y === erased[0].y;
-    expect(find(w, 'ra').filter(inside)).toEqual([]);
+    expect(search(w, outside, 'ra').filter(inside)).toEqual([]);
     // Generated names repeat (other tiles are also called "Mardra Universe"), so check by path, not by name.
   });
 

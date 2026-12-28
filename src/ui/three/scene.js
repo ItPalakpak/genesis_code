@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { state, keyOf, tileOf } from '../../game/state.js';
-import { W } from '../../game/world.js';
+import { W, NAMES } from '../../game/world.js';
+import { groundOf } from '../../game/ground.js';
 import { runSteps } from '../../game/steps.js';
 import { holdTraffic } from '../traffic.js';
 import { streetLand } from '../outerStreets.js';
@@ -268,7 +269,7 @@ function applyLimits(look) {
 const sceneOf = (view) => view.street ?? view;
 const isBuilt = () => builtFor === sceneOf(state.view);
 
-const SLICE_MS = 25; // of each frame, for building a layer behind the picture
+const SLICE_MS = 40; // of each frame, for building a layer behind the picture
 let building = null; // the layer being built: { place, steps }
 let stepping = false; // inside one of its steps
 
@@ -446,6 +447,7 @@ let followed = null; // whom the camera goes along with, and where they were: { 
 // at once (you possess someone, or go to a far tile) it goes there, unless they are in sight already.
 function follow() {
   const c = state.controlled;
+  if (!c) return followEye();
   const at = cast.placeOf(c);
   if (!at || fly || sight >= 0) return;
   const step = followed?.c === c ? at.clone().sub(followed.at) : null;
@@ -454,6 +456,55 @@ function follow() {
   } else if (Math.hypot(at.x - controls.target.x, at.z - controls.target.z) > IN_SIGHT)
     moveCamera(at.clone().sub(controls.target));
   followed = { c, at: at.clone() };
+}
+// With nobody possessed the keys move the view: the camera glides after the tile the player looks at.
+const GLIDE = 0.2; // of the way there, a frame
+function followEye() {
+  if (fly || sight >= 0) return;
+  const to = eyePlace();
+  const from = followed && !followed.c ? followed.at : null;
+  const at = from && from.distanceTo(to) < IN_SIGHT ? from.clone().lerp(to, GLIDE) : to;
+  if (at !== to) moveCamera(at.clone().sub(from));
+  else if (followed && Math.hypot(to.x - controls.target.x, to.z - controls.target.z) > IN_SIGHT)
+    moveCamera(to.clone().sub(controls.target));
+  followed = { c: null, at };
+}
+// Where that tile is. Over buildings the camera keeps its height, or it would go up and down with every roof.
+function eyePlace() {
+  const { origin, stand } = layer.people;
+  const { x, y } = state.eye;
+  const { at } = stand(x - origin[0], y - origin[1]);
+  const cell = groundOf(state.view).cell(x, y);
+  if (followed && (!cell || cell.n === NAMES.bld)) at.y = followed.at.y;
+  return at;
+}
+
+// Above the streets the camera only moves when the player moves the view (round a globe, else along the map) or goes to
+// someone by search: then it flies over to them.
+let looked = null; // { eye, view } the camera has followed so far
+function lookAlong() {
+  const { eye, view, controlled, selected } = state;
+  if (fly || (looked?.eye === eye && looked.view === view)) return;
+  const from = looked?.view === view ? looked.eye : null;
+  looked = { eye, view };
+  if (controlled) return;
+  const isStep = from && Math.max(Math.abs(eye.x - from.x), Math.abs(eye.y - from.y)) <= 1;
+  if (isStep) stepView(from, eye);
+  else if (from || selected) flyOver(eye);
+}
+function stepView(from, eye) {
+  const [a, b] = [from, eye].map(({ x, y }) => layer.stand(x, y).at);
+  controls.autoRotate = false;
+  if (!layer.look.globe) return moveCamera(b.sub(a).setY(0));
+  camera.position.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(a.normalize(), b.normalize()));
+}
+function flyOver({ x, y }) {
+  const { at } = layer.stand(x, y);
+  controls.autoRotate = false;
+  if (layer.look.globe)
+    return flyTo(at.setLength(camera.position.length()), controls.target.clone(), undefined, { round: true });
+  const by = at.sub(controls.target).setY(0);
+  flyTo(camera.position.clone().add(by), controls.target.clone().add(by));
 }
 function moveCamera(by) {
   camera.position.add(by);
@@ -495,6 +546,7 @@ function frame() {
   for (const tick of ticks) tick(dt, camera);
   cast.sync(state.view, layer);
   if (layer.people) follow();
+  else lookAlong();
   controls.update();
   keepOver();
   draw();

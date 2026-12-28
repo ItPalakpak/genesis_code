@@ -27,7 +27,9 @@ import { levelLots } from './mountains.js';
 import { roadHeightAt, streetLift } from './mountainRoutes.js';
 import { cableCarBoxes } from './cableCar.js';
 import { BARK } from './pixelPatterns.js';
+import { runSteps } from './steps.js';
 
+const PLANTS_A_STEP = 25;
 export const BODY = { half: 0.13, tall: 0.58 }; // a street figure seen from above, and its height
 const STEP_UP = 0.13; // anything this low (kerbs, paint) is walked over, not round
 const ROOMY = BODY.half + 0.02; // room kept when choosing a place or a way, so nobody grazes what they pass
@@ -186,9 +188,18 @@ export const solidsOf = (view) => {
 // …of a map, when someone has asked for them: the one on screen always has them.
 export const solidsOnMap = (g) => cache.get(g) ?? null;
 
-export function streetSolids(view, civ) {
-  if (!cache.has(view.g)) cache.set(view.g, makeSolids(view, civ));
-  return cache.get(view.g);
+export const streetSolids = (view, civ) => solidsWithin(view, civ, Infinity);
+// The same, worked on for about `ms` a call; null until it is done.
+const making = new WeakMap(); // map → its steps under way
+export function solidsWithin(view, civ, ms) {
+  const { g } = view;
+  if (cache.has(g)) return cache.get(g);
+  if (!making.has(g)) making.set(g, makeSolids(view, civ));
+  const { done, value } = runSteps(making.get(g), ms);
+  if (!done) return null;
+  making.delete(g);
+  cache.set(g, value);
+  return value;
 }
 
 // The height of the ground on every tile of a street (a building's: its lot). `lift` and `ramp`: how far a mountain
@@ -202,11 +213,13 @@ export function groundHeights({ g, seed }, lift, ramp) {
   });
 }
 
-function makeSolids(view, civ) {
+// In steps (steps.js): all at once it takes long enough to be seen.
+function* makeSolids(view, civ) {
   const { g, seed, look } = view;
   const rows = g.length / W;
   const inside = (x, y) => x >= 0 && y >= 0 && x < W && y < rows;
   const { structures, tops } = streetStructures(g, seed, civ);
+  yield;
   const lift = levelLots(
     streetLift(seed, rows),
     structures.map((s) => s.rect),
@@ -250,8 +263,11 @@ function makeSolids(view, civ) {
   };
   const cube = (c, base) => add({ x: c.x, z: c.z, y: base + c.y, w: c.s, h: c.s, d: c.s });
 
-  for (const { cubes, rect } of structures)
+  for (const { cubes, rect } of structures) {
+    yield;
     for (const c of cubes) cube(c, GROUND + (lift?.[rect.y * W + rect.x] ?? 0));
+  }
+  yield;
   for (const b of [
     ...streetRoads(g, seed).boxes,
     ...parkingBoxes(g, seed),
@@ -259,9 +275,11 @@ function makeSolids(view, civ) {
     ...portBoxes(seed, civ, rows),
   ])
     onGround(b);
+  yield;
   const subway = streetSubway(g, seed, civ);
   const lines = elevatedLines(g, seed, civ);
   const highways = streetHighways(g, seed, civ);
+  yield;
   for (const b of [
     ...(subway.lines.length ? subwayBoxes(subway, GROUND) : []),
     ...elevatedBoxes(lines, GROUND),
@@ -270,10 +288,12 @@ function makeSolids(view, civ) {
     ...(highways.lanes.length || highways.ramps.length ? highwayBoxes(highways, g, seed, GROUND).boxes : []),
   ])
     add(b);
+  yield;
 
   const closed = new Set([...subway.openings, ...stationFootprints(g, seed, civ).keys()]);
   const { plants, taken } = grownPlants(view, look, closed);
-  for (const plant of plants) {
+  for (const [n, plant] of plants.entries()) {
+    if (n % PLANTS_A_STEP === 0) yield;
     const key = `${seed}:${plant.x},${plant.y}`;
     const place = plantPlacer(plant, key, g, groundOf);
     for (const c of plant.giant ? giantVoxels(plant.kind, key) : plantVoxels(plant.kind, key)) {
@@ -281,6 +301,7 @@ function makeSolids(view, civ) {
       if (at) onGroundOf(plant, { ...at, w: at.s, h: at.s, d: at.s }, softPart(plant, c.part));
     }
   }
+  yield;
   // …a box placed from the middle of a plant's own tile, at that tile's height
   function onGroundOf({ x, y }, b, soft) {
     add({ ...b, x: x + 0.5 + b.x, z: y + 0.5 + b.z, y: groundOf[y * W + x] + b.y }, soft);
@@ -296,6 +317,8 @@ function makeSolids(view, civ) {
     for (const b of fieldTile(g, x, y, `${seed}:${x},${y}`))
       onGroundOf({ x, y }, { ...b, x: b.x - 0.5, z: b.z - 0.5 }, b.mat !== BARK);
   });
+
+  yield;
 
   const planted = solid.map((boxes, i) =>
     boxes.some((b) => b.soft && Math.floor(b.z) * W + Math.floor(b.x) === i),
@@ -316,15 +339,9 @@ function makeSolids(view, civ) {
     const [tx, ty] = [Math.floor(x), Math.floor(z)];
     if (!inside(tx, ty)) return false;
     const i = ty * W + tx;
-    const isHit = (b) => {
-      if (hardOnly && b.soft) return false;
-      const along = across(b, x, z, half);
-      if (along === null) return false;
-      const rise = b.tilt * along;
-      return b.y0 + rise < y1 && b.y1 + rise > y0 + STEP_UP;
-    };
-    if (y0 === groundOf[i] && y1 <= y0 + BODY.tall) return atWalk(i).some(isHit);
-    return solid[i].some(isHit) || (y1 > groundOf[i] + REACH_UP && covers[i].some(isHit));
+    const isHit = (boxes) => hits(boxes, x, z, y0, y1, hardOnly, half);
+    if (y0 === groundOf[i] && y1 <= y0 + BODY.tall) return isHit(atWalk(i));
+    return isHit(solid[i]) || (y1 > groundOf[i] + REACH_UP && isHit(covers[i]));
   }
 
   // Where someone stands on tile i, as [x, z]: its middle, or the clear place nearest to it; null when something
@@ -375,7 +392,7 @@ function makeSolids(view, civ) {
   }
   function findPassage(i, j) {
     const [from, to] = [spot(i), spot(j)];
-    const isStraight = from && to && !cutsCorner(i, j) && pointsAlong([from, to]).every(freeTest(i, j));
+    const isStraight = from && to && !cutsCorner(i, j) && isClear([from, to], freeTest(i, j));
     return isStraight || Boolean(route(i, j));
   }
   function findRoute(i, j) {
@@ -404,10 +421,9 @@ function makeSolids(view, civ) {
     const beside = tilesBetween(i, j);
     if (beside.every((t) => !solid[t].length && !covers[t].length)) return withEdge(straight, i, j);
     const free = freeTest(i, j, hardOnly);
-    const clear = (path) => pointsAlong(path).every(free);
     const path =
-      [straight, ...bends(i, j).map((via) => [from, via, to])].find(clear) ??
-      wayRound(from, to, beside, clear);
+      [straight, ...bends(i, j).map((via) => [from, via, to])].find((p) => isClear(p, free)) ??
+      wayRound(from, to, beside, free);
     return path && withEdge(path, i, j);
   }
   const isBeside = (i, j) => j >= 0 && j < g.length && Math.abs((i % W) - (j % W)) <= 1;
@@ -515,6 +531,19 @@ function across(b, x, z, half) {
   return Math.abs(along) < b.hw + half && Math.abs(side) < b.hd + half ? along : null;
 }
 
+// Whether a body `half` wide at (x, z), from height y0 to y1, touches one of `boxes`. A plain loop: getting a street ready asks
+// this some millions of times.
+function hits(boxes, x, z, y0, y1, hardOnly, half) {
+  for (const b of boxes) {
+    if (hardOnly && b.soft) continue;
+    const along = across(b, x, z, half);
+    if (along === null) continue;
+    const rise = b.tilt * along;
+    if (b.y0 + rise < y1 && b.y1 + rise > y0 + STEP_UP) return true;
+  }
+  return false;
+}
+
 // Places to bend a straight step at, nearest the middle of the way first: along the edge the two tiles share, or, on a
 // diagonal, to either side of the corner they meet at.
 function bends(i, j) {
@@ -524,40 +553,58 @@ function bends(i, j) {
   return OFFSETS.toSorted((p, q) => Math.abs(p) - Math.abs(q)).map((o) => [mid[0] - dz * o, mid[1] + dx * o]);
 }
 
-// A way from one point to another through the free places of a fine grid over `tiles`, pulled as straight as `clear`
-// allows; null when there is none.
+// A way from one point to another through the free places of a fine grid over `tiles`, pulled as straight as `free` (a test
+// of a point) allows; null when there is none.
 const GRID = 0.1;
-function wayRound(from, to, tiles, clear) {
+function wayRound(from, to, tiles, free) {
   const within = ([x, z]) => tiles.includes(Math.floor(z) * W + Math.floor(x));
   const key = (a, b) => a * 1000 + b;
   const seen = new Set([key(0, 0)]);
+  const shut = new Set(); // places no one fits: each is looked at from all sides
   const queue = [{ a: 0, b: 0, at: from, before: null }];
   for (const node of queue) {
-    if (Math.hypot(node.at[0] - to[0], node.at[1] - to[1]) <= GRID && clear([node.at, to])) {
+    if (Math.hypot(node.at[0] - to[0], node.at[1] - to[1]) <= GRID && isClear([node.at, to], free)) {
       const points = [to];
       for (let n = node; n; n = n.before) points.unshift(n.at);
-      return pulledStraight(points, clear);
+      return pulledStraight(points, free);
     }
     for (let da = -1; da <= 1; da++)
       for (let db = -1; db <= 1; db++) {
         const [a, b] = [node.a + da, node.b + db];
+        const id = key(a, b);
+        if (seen.has(id) || shut.has(id)) continue;
         const at = [from[0] + a * GRID, from[1] + b * GRID];
-        if (seen.has(key(a, b)) || !within(at) || !clear([node.at, at])) continue;
-        seen.add(key(a, b));
+        if (!within(at) || !free(at)) {
+          shut.add(id);
+          continue;
+        }
+        if (!isClear([node.at, at], free)) continue;
+        seen.add(id);
         queue.push({ a, b, at, before: node });
       }
   }
   return null;
 }
-function pulledStraight(points, clear) {
+function pulledStraight(points, free) {
   const path = [points[0]];
   for (let n = 0; n < points.length - 1;) {
     let next = points.length - 1;
-    while (next > n + 1 && !clear([points[n], points[next]])) next--;
+    while (next > n + 1 && !isClear([points[n], points[next]], free)) next--;
     path.push(points[next]);
     n = next;
   }
   return path;
+}
+// Whether every point of pointsAlong(path) is free, without listing them.
+function isClear(path, free) {
+  if (!free(path[0])) return false;
+  for (let n = 1; n < path.length; n++) {
+    const [[x0, z0], [x1, z1]] = [path[n - 1], path[n]];
+    const count = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / SAMPLE));
+    for (let m = 1; m <= count; m++)
+      if (!free([x0 + (x1 - x0) * (m / count), z0 + (z1 - z0) * (m / count)])) return false;
+  }
+  return true;
 }
 // Points a little apart all along a path, each with its share of the way: [x, z, share].
 function pointsAlong(path) {
