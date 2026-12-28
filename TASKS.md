@@ -7,6 +7,14 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
+- [ ] Streets of 1.13 km² (plan approved 2026-12-28, own land for each; ADR 0024; plan and kickoff prompts in BIG-STREETS.md): 5 phases, one a session
+  - [x] 1. Big land: every planet tile has its own 11 × 11 cells; saves v33; branch `feat/g-code-big-streets`
+  - [ ] Rex to check phase 1: walk Aren across a few cells, and into the next street
+  - [ ] 2. Life on it: one 440 × 286 map for walking, paths, fights, search, territory; about 40 people
+  - [ ] 3. 2D map: the whole street, zoom, follow Aren
+  - [ ] 4. 3D: the whole street, full detail near the camera
+  - [ ] 5. Speed, full tests, notes
+- [ ] Bug: at the interchange of Ormaror Ward (planet 12,8/25,14/19,9/25,0, street 31,15, cell 5,2) 11 cars waited over 90 s at two ramp feet for a gap in a busy city road; 5 other interchanges were fine
 - [x] Street views of about 1.1 km² (plan approved 2026-12-28, ADR 0023; branch `feat/g-code-wide-streets`): 6 steps
   - [x] 1. One setting for the size (`game/viewRange.js`)
   - [x] 2. 92 more streets in low detail, trees in Blocks too
