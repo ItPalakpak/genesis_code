@@ -143,15 +143,17 @@ function smoothPark(streets, ground, look, outlines) {
 // Floating islands far out in the sky, 20 times wider than they are deep, their land dressed for this street's
 // planet and civilization (game/skyIslands.js). They are landmarks: the fog leaves them clear. Scenery: no pick, so
 // clicks pass through to whatever is behind. `sights` tells the island viewer (ui/sights.js) where each one hangs,
-// how far it reaches and what it is.
-export function skyIslandGroup(seed, look, civ, groundAt, isSmooth) {
+// how far it reaches and what it is. In steps (game/steps.js).
+export function* skyIslandGroup(seed, look, civ, groundAt, isSmooth) {
   const blocks = blockSet();
   const m = new THREE.Matrix4();
   const isles = skyIslands(seed, look.typeName || 'earthlike', groundAt);
   const sights = [];
   const rounded = new THREE.Group();
   for (const [i, isle] of isles.entries()) {
+    yield;
     const dressed = dressSkyIsland(isle, look, civ);
+    yield;
     const depth = -Math.min(...isle.shape.cells.map((c) => c.bottom));
     sights.push({
       x: isle.x,

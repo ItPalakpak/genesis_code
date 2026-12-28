@@ -119,7 +119,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider or keys `0`–`3` (0 = paused), `Esc` pauses and `Esc` again carries on at the last tempo (`game/tempo.js`; Esc first closes an open panel, dialog or the island viewer) · 3D view (drag rotate, wheel zooms to the cursor and on into the next layer (or out of this one), right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map) · `T` or the clock button skips to the next part of the day (streets only)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 988 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 989 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM; only the shapes in three/smoothNature.js, smoothGiants.js and smoothPark.js have some); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -281,7 +281,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   Entering a street: the views round it are kept for a while (`passingView`, realms.js; dropped on any realm edit), as are their people's places
   (solids.js) and ramp pieces are looked up by square (highways.js), so walking next door takes about half the time. The smooth ground adds ~0.5 s.
   On steep wild slopes about 1 step in 200 brushes a bush or trunk at the next tile's edge (a test keeps it under 1 in 100).
-- **A street is 1.13 km² (2026-12-28, ADR [[0024-g-code-big-streets]], plan in BIG-STREETS.md; phases 1-4 of 5 done):** a planet tile = one street of `SPAN` 11 × 11 land cells of 40 × 26 tiles
+- **A street is 1.13 km² (2026-12-28, ADR [[0024-g-code-big-streets]], plan in BIG-STREETS.md; all 5 phases done):** a planet tile = one street of `SPAN` 11 × 11 land cells of 40 × 26 tiles
   (440 × 286 tiles, 1,320 × 858 m). `state.view` is ONE cell, the one in sight (`view.g` is 40 × 26); the people, the rules and both views are the whole street's (below).
   - A path's last step may carry the cell: `{ x, y, i, j }`, i and j 0-10; none = the middle one (`MIDDLE`), where the street's first 10 people live. `placeKey` (remembered land: `…/12,13~3,4`) names a
     cell, `realmKey` the street (name, civ, edits). `homeStep` turns a step past the edge into one of the next street. The hero walks off a street's edge into the next (`walkOn`, actions.js).
@@ -321,9 +321,15 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
     carry over. Passers-by, animals and birds are kept per cell (`live.folk`), from 14 tiles before you reach a cell until you are 34 past it; `three/folk.js` draws them.
     It steps once a FRAME (`frameTime`), not once in some ms: in a slow frame the callers used to make it step several times, which made slow frames slower.
   - Blocks: a block mesh has two draw groups, sides and top (`blockShape`), not BoxGeometry's six.
-  - Going to another STREET is still a build: its picture stays up ~5 s (`goAcross`), with a hitch of up to 1.6 s for planning new land.
-  - Measured in the browser pane at 1280 × 960, where scripts run ~1.6 times slower than in Node: an edge by the interchange 2,837 → 73 ms (before a last split of that step), in the wild ~910 → 21 ms. Frames settled 10-15 ms in Smooth (19 before),
-    25-40 ms while the land comes in; the whole street is in after ~18 s if its land is known, 30-40 s on a first visit. Blocks ~36 ms in the same city while its land came in, not measured settled. Memory about as before (~0.5-0.65 GB).
+  - Going to another STREET is still a build: its picture stays up while it is made (`goAcross`), `SLICE_MS` 40 a frame.
+  - **Speed (phase 5, 2026-12-28).** Measured in the browser pane at 1280 × 960, where scripts run ~1.6 times slower than in Node, on a quiet machine:
+    next street 5.6 → 1.6 s (longest hitch 1.6 → 0.2 s; ~4.6 s while another program was busy); a block's edge 73 ms at most by the interchange (phase 4; 2.8 s before); settled frames by the
+    interchange 10 ms in Smooth, 16 ms in Blocks. Running 110 tiles at three times running pace through a city: 6 frames over 50 ms, the worst 89.
+    What did it, none of it changing a result (hashes of maps, routes and traffic were the same before and after): `trimRoadStubs` remembers its neighbours' ground and its junctions, `cityStretch` is
+    kept per planet (making a city block 113 → 20 ms); `wayRound` tests a spot once and `isClear` lists no points (who can pass where in a wild block: 2.3 → 0.34 s); a vehicle's body is
+    kept until it moves (`bodyOf`); a block's solids are made in steps (`solidsWithin`).
+  - In the inner loops of solids.js, roads.js and highwayTraffic.js write plain loops, no arrays or closures per call: garbage collection was 40% of the time there. Check a speed change there by hashing results before and after.
+  - Memory: the lowest reading after each of ~17 streets walked through lay between 340 and 1,120 MB, with no steady growth. What is planned for a street is kept for good, ~1 MB each.
   - `small: true` tests keep one-cell streets; street.test.js lives on real ones.
   - Known limit: highways, airports and interchanges are planned per window, so seen from the next street something far off may differ.
   - A base with no `~` is a small planet of one cell to a tile, as before 2026-12-28. Tests that replay an exact old street use it (`small: true` in the world); new tests should use real land.

@@ -246,7 +246,7 @@ function applyLimits(look) {
 const sceneOf = (view) => view.street ?? view;
 const isBuilt = () => builtFor === sceneOf(state.view);
 
-const SLICE_MS = 25; // of each frame, for building a layer behind the picture
+const SLICE_MS = 40; // of each frame, for building a layer behind the picture
 let building = null; // the layer being built: { place, steps }
 let stepping = false; // inside one of its steps
 

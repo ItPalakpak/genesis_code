@@ -2,7 +2,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { W, H, SPAN, MIDDLE, NAMES, rng } from './world.js';
 import { state, hero, currentView, lookAt, characterAt, tileOf } from './state.js';
-import { ORIGINAL, editRealm } from './realms.js';
+import { ORIGINAL, buildView, editRealm } from './realms.js';
+import { solidsWithin, streetSolids } from './solids.js';
 import { tick, sendTo } from './sim.js';
 import { move, possess, release, enter } from './actions.js';
 import { findPath } from './paths.js';
@@ -66,6 +67,22 @@ beforeEach(() => vi.spyOn(Math, 'random').mockImplementation(rng(7)));
 afterEach(() => vi.restoreAllMocks());
 
 describe('getting the ground ready', () => {
+  it('gives the same ground a little at a time as all at once, and none before it is done', () => {
+    const [bitByBit, atOnce] = [0, 1].map(() =>
+      buildView({ root: ORIGINAL, multiverses: [ORIGINAL], realms: {}, views: {} }, ORIGINAL, TOWN),
+    );
+    let calls = 1;
+    let solids = solidsWithin(bitByBit, bitByBit.civ, 0);
+    expect(solids).toBeNull();
+    for (; !solids && calls < 5000; calls++) solids = solidsWithin(bitByBit, bitByBit.civ, 0);
+    const same = streetSolids(atOnce, atOnce.civ);
+    expect(solids).not.toBe(same);
+    for (let i = 0; i < W * H; i++) {
+      expect(solids.spot(i)).toEqual(same.spot(i));
+      expect(solids.skyAt(i)).toBe(same.skyAt(i));
+    }
+  });
+
   it('starts with the cell the player is nearest to', () => {
     const street = go(WILD);
     const { ground, sight } = street;
