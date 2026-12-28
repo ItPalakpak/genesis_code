@@ -220,7 +220,7 @@ describe('the cell in sight', () => {
     expect(x >= 0 && x < W && y >= 0 && y < H).toBe(true);
     expect(characterAt(x, y)).toBe(far);
     release();
-    expect(street.sight).toEqual({ i: MIDDLE, j: MIDDLE });
+    expect(street.sight).toEqual(cell); // the view stays where they were let go
   });
 
   it('lets the hero walk a long way: many cells, one street, the same people', () => {

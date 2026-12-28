@@ -5,7 +5,7 @@
 // narrate(chronicle, beat, look) -> blocks: { type: 'chapter', number, title } | { type: 'p', text, tags }
 // `look.char(id)` -> { name, trait, goal, faction, motto, tier, hero } (or null if the character is gone)
 // `look.place(beat)` -> { name, layer, layerName, factions: [3 names], scale: 'tiny' | 'fits' | 'towers' } (or null)
-import { hs, tierLabel } from './world.js';
+import { hs, tierLabel, LAYERS } from './world.js';
 
 export const AMBIENT_GAP = 8; // ticks between quiet scenes
 const FIGHT_WINDOW = 3; // ticks: at most FIGHTS_PER_WINDOW background fights are told in full within it
@@ -752,6 +752,17 @@ function narrateArrival(ch, beat, look, opening) {
   ];
 }
 
+// Aren moved on by himself. The place may never have been visited, so only its name and layer are known.
+function wandered(ch, beat, name) {
+  const [place, layer] = [beat.placeName, LAYERS[beat.layer].toLowerCase()];
+  return choose(ch, beat, 'wander', [
+    () => `${name} had moved on. The road led to ${place}, a ${layer} like no other, or so travellers say.`,
+    () => `Word came that ${name} had been seen in ${place}, asking what lay beyond it.`,
+    () => `Nobody saw ${name} leave. By the time anyone asked, ${place} was the answer.`,
+    () => `One more ${layer} for ${name} to see: ${place} this time, and no telling for how long.`,
+  ])();
+}
+
 function narrateAmbient(ch, beat, look) {
   const n = memo(ch);
   if (beat.t - n.lastAmbient < AMBIENT_GAP) return [];
@@ -844,8 +855,12 @@ export function narrate(ch, beat, rawLook) {
       ];
     case 'release':
       return [
-        p(`The gaze returned to ${nm(char(beat.b))}, who had been waiting, as wanderers do.`, ['release']),
+        p(`The gaze lifted from ${nm(char(beat.a))}, and the road ahead was their own to choose again.`, [
+          'release',
+        ]),
       ];
+    case 'wander':
+      return [p(wandered(ch, beat, nm(char(beat.a))), ['wander'])];
     case 'order':
       return [
         beat.obeyed

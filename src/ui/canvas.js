@@ -1,7 +1,7 @@
 // The 2D map: its tiles, whoever stands on them with a tier ring, sprite, selection box and name label, and who holds the
 // land. A street is drawn by streetMap.js, zoomed and following who the player controls (game/mapCamera.js).
 import { TIERS, BASE, T } from '../game/world.js';
-import { state, characters, colourOf } from '../game/state.js';
+import { state, characters, colourOf, gaze, isUp, tileOf } from '../game/state.js';
 import { clamp } from '../game/sim.js';
 import { groundOf, originOf } from '../game/ground.js';
 import { mapCamera, tileAtShare, clampZoom, ZOOM_STEP } from '../game/mapCamera.js';
@@ -175,7 +175,7 @@ function drawFrame(ctx) {
   const v = state.view;
   const ground = groundOf(v);
   zoom = calm.matches || Math.abs(wanted - zoom) < 0.002 ? wanted : zoom + (wanted - zoom) * ZOOM_EASE;
-  camera = mapCamera(ground, zoom, stepPosition(state.controlled, worldTime()));
+  camera = mapCamera(ground, zoom, stepPosition(gaze(), worldTime()));
   const k = camera.scale / T;
   const onPage = (x, y) => [(x - camera.x) * camera.scale, (y - camera.y) * camera.scale];
 
@@ -187,7 +187,7 @@ function drawFrame(ctx) {
     (v.street ? () => drawStreetTerritory(ctx, v.street, camera) : () => drawTerritory(ctx, v))();
   ctx.imageSmoothingEnabled = false;
   const isClose = camera.scale >= SPRITES;
-  const seen = characters().filter((c) => !v.street || c.hero || c.awake);
+  const seen = characters().filter(isUp);
   if (isClose) for (const c of seen) drawCharacter(ctx, c, v.L);
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -206,6 +206,7 @@ function drawFrame(ctx) {
     ctx.setLineDash([]);
   };
   if (state.picked) boxed(state.picked, theme.accent, 2, [3, 2]);
+  if (!state.controlled) boxed(tileOf(state.eye), theme.ink, 1, [2, 2]); // what the player looks at
   if (state.hover) boxed(state.hover, theme.paper, 1, []);
   // far out: a dot for everyone on the street, also those too far from the player to be worked out (sim.js strollFar)
   if (!isClose) for (const c of characters()) drawDot(ctx, c, onPage);
@@ -256,7 +257,7 @@ export function startDrawing(canvas) {
 export function tileFromEvent(canvas, e) {
   const r = canvas.getBoundingClientRect();
   const ground = groundOf(state.view);
-  const shown = camera ?? mapCamera(ground, zoom, state.controlled);
+  const shown = camera ?? mapCamera(ground, zoom, gaze());
   const { x, y } = tileAtShare(shown, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, ground);
   const [ox, oy] = originOf(state.view);
   return { x: x - ox, y: y - oy };

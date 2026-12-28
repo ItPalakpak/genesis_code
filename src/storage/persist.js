@@ -1,6 +1,6 @@
 // Autosave, load on start, Export/Import and New world. localStorage can throw (blocked storage, private
 // windows), so every call is guarded and the game keeps running with saving switched off.
-import { clearSpot } from '../game/obstacles.js';
+import { settleHero } from '../game/wanderer.js';
 import { snapshot, restore } from '../game/save.js';
 import { state, hero, currentView } from '../game/state.js';
 import { render } from '../ui/panels.js';
@@ -40,9 +40,11 @@ function load(data) {
   state.multiverses = r.multiverses;
   state.realms = r.realms;
   Object.assign(hero, r.hero, { step: null, act: null, hurt: 0 }); // nothing carries over from the world before
+  hero.awake = false; // he gets a place clear of any tree that grew there since
+  state.controlled = null;
+  state.eye = r.eye;
   state.view = currentView();
-  Object.assign(hero, clearSpot(state.view, hero.x, hero.y)); // off a tree that grew there since
-  state.controlled = hero;
+  settleHero();
   state.selected = null;
   state.chronicle = r.story?.chronicle || newChronicle();
   state.book = r.story?.book || newBook();
@@ -73,7 +75,9 @@ export function boot() {
   }
   state.view = currentView();
   beginStory();
-  say('Move with WASD, dive with Z, climb with X. The story writes itself as the world moves.');
+  say(
+    'Look around with WASD, dive with Z, climb with X. Possess someone to walk as them. The story writes itself as the world moves.',
+  );
   render();
 }
 

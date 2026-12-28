@@ -297,7 +297,8 @@ function eachCharacter(world, hero, found) {
     ],
     char: c,
   });
-  found(about(hero, 'Wanderer', null), world.root, world.path, '');
+  const { root: r, path: p } = hero.at; // wherever he has gone
+  found(about(hero, 'Wanderer', null), r, p, realmName(world, r, p));
   for (const { view, root, path } of liveViews(world))
     for (const c of view.npcs) {
       if (c.away) continue; // not on the map: a street closed to them (obstacles.js settle)

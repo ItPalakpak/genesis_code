@@ -87,8 +87,12 @@ export function render() {
 
   const c = state.controlled;
   $('card').innerHTML =
-    `<span class="k">Controlling</span><b class="dossier__name">${esc(c.name)}</b><br>` +
-    `<span class="dossier__meta">${tierLabel(c.t)} · ${scaleNote()}</span><hr class="card__rule">` +
+    (c
+      ? `<span class="k">Possessing</span><b class="dossier__name">${esc(c.name)}</b><br>` +
+        `<span class="dossier__meta">${tierLabel(c.t)} · ${scaleNote()}</span>`
+      : `<span class="k">Watching</span><b class="dossier__name">${esc(state.view.name)}</b><br>` +
+        `<span class="dossier__meta">You possess no one. Select a character and press Possess.</span>`) +
+    '<hr class="card__rule">' +
     (state.selected ? dossier(state.selected) : 'Click or hover a character to read their dossier.') +
     factionList();
   for (const hook of renderHooks) hook();

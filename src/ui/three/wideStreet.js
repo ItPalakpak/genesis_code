@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { W, H, NAMES, MIDDLE } from '../../game/world.js';
 import { GROUND, tileToWorld } from '../../game/space.js';
 import { STREET_FIGURE_SIZE, onWater } from '../../game/figure.js';
-import { state } from '../../game/state.js';
+import { gaze } from '../../game/state.js';
 import { groundInSight } from '../../game/ground.js';
 import { readyAround } from '../../game/street.js';
 import { farLand } from '../../game/farLand.js';
@@ -252,8 +252,8 @@ export function* streetSteps(view, _key, { landOf, civ, artStyle, changed }) {
     return { at, up: UP, water: onWater(footing.cell(x, y)) };
   };
   const daySky = '#' + new THREE.Color(look.sky).getHexString();
-  const hero = state.controlled;
-  const start = stand(hero.x - ORIGIN[0], hero.y - ORIGIN[1]).at;
+  const { x, y } = gaze();
+  const start = stand(x - ORIGIN[0], y - ORIGIN[1]).at;
   return {
     world,
     later: cells.keepUp(), // full detail and the land still missing, a little a frame (scene.js)
@@ -261,7 +261,7 @@ export function* streetSteps(view, _key, { landOf, civ, artStyle, changed }) {
     update(_dt, eye, away) {
       if (away < CLOSE) cells.lookFrom(drawnCellAt(eye.x + W / 2, eye.z + H / 2));
       const { i, j } = street.sight;
-      if (street.ground.need(i, j).solids.warm(WARM_MS)) readyAround(street, WARM_MS, state.controlled);
+      if (street.ground.need(i, j).solids.warm(WARM_MS)) readyAround(street, WARM_MS, gaze());
       folk.update();
       const time = stepDayTime();
       const now = lightAt(time);

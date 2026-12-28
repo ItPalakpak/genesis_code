@@ -5,7 +5,7 @@ import { originOf } from './ground.js';
 import { newChronicle, record } from './story.js';
 import { newBook } from './book.js';
 import { W, H } from './world.js';
-import { powerSystem } from './factions.js';
+import { powerSystem, UNALIGNED_COLOUR } from './factions.js';
 
 export const hero = {
   id: 'hero',
@@ -16,11 +16,12 @@ export const hero = {
   x: 20,
   y: 13,
   rel: 0,
-  col: '#f4f4f4',
+  col: UNALIGNED_COLOUR, // like anyone without a faction: nothing on the maps gives him away
   st: { pow: 60, spd: 55, dur: 50, int: 70, cha: 65 },
   trait: 'Curious',
   goal: 'To see every layer of existence',
   home: 'Unknown',
+  at: null, // the realm he is in, { root, path }: he goes his own way (game/wanderer.js)
 };
 
 export const state = {
@@ -37,15 +38,33 @@ export const state = {
   realms: {}, // player edits on top of the generated world (game/realms.js)
   views: {}, // every visited view, keyed by realmKey(root, path); of a street the whole one (street.js)
   view: null, // the view on screen; on a street the cell in sight
-  controlled: hero,
+  controlled: null, // whom the player possesses; null = nobody, they only watch
+  eye: { x: 20, y: 13 }, // the tile the player looks at while they possess nobody (on a street in street tiles)
   selected: null,
   hover: null, // hovered tile {x, y}, or null
-  picked: null, // last clicked map tile {x, y}: the Realm panel's target (null = controlled character's tile)
+  picked: null, // last clicked map tile {x, y}: the Realm panel's target (null = the tile of gaze())
   frame: 0,
   busy: new Set(), // street tiles under a vehicle or a passer-by right now (ui/traffic.js keeps it up to date)
   chronicle: newChronicle(), // the story so far, as beats + memory + arcs (game/story.js)
   book: newBook(), // the story as told: chapters and paragraphs (game/book.js)
 };
+
+hero.at = here();
+export function here() {
+  return { root: state.root, path: state.path.slice() };
+}
+// Whether Aren is in the realm on screen. Whoever the player possesses always is.
+export function isHeroHere() {
+  if (state.controlled === hero) return true;
+  const { root, path } = hero.at;
+  return (
+    root === state.root &&
+    path.length === state.path.length &&
+    path.every((step, k) => step.x === state.path[k].x && step.y === state.path[k].y)
+  );
+}
+// What the player's view is about, { x, y }: the character they possess, else the tile they look at.
+export const gaze = () => state.controlled ?? state.eye;
 
 export const keyOf = (depth) => realmKey(state.root, state.path.slice(0, depth));
 export const placeNameAt = (depth) => realmName(state, state.root, state.path.slice(0, depth));
@@ -77,7 +96,13 @@ export function lookAt(c) {
   state.busy = new Set();
 }
 
-export const characters = () => [...state.view.npcs.filter((c) => !c.away), hero]; // `away`: obstacles.js settle
+// Everyone in the realm on screen. `away`: obstacles.js settle
+export const characters = () => {
+  const people = state.view.npcs.filter((c) => !c.away);
+  return isHeroHere() ? [...people, hero] : people;
+};
+// Whether `c` has a real place to stand; on a street those on land not worked out yet have none (street.js wake).
+export const isUp = (c) => !state.view.street || c === state.controlled || Boolean(c.awake);
 // Who stands on tile (x, y) of the view in sight.
 export function characterAt(x, y) {
   const [ox, oy] = originOf(state.view);

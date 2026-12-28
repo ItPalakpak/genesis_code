@@ -4,7 +4,7 @@
 // streets round it; walking into a neighbour carries the cars both areas share over (carryOver).
 import { W, H, SPAN } from '../game/world.js';
 import { originOf } from '../game/ground.js';
-import { state, characters } from '../game/state.js';
+import { state, characters, gaze, isUp } from '../game/state.js';
 import { cellOf, neighbourStreets } from '../game/realms.js';
 import { civLevel } from '../game/civilization.js';
 import {
@@ -48,7 +48,7 @@ const frameTime = () => document.timeline.currentTime ?? performance.now();
 function spotsOf(view, isCounted) {
   const [ox, oy] = originOf(view);
   return characters()
-    .filter((c) => isCounted(c) && (!state.view.street || c.hero || c.awake))
+    .filter((c) => isCounted(c) && isUp(c))
     .map((c) => {
       const at = stepPosition(c, worldTime());
       return { x: at.x + 0.5 - ox, y: at.y + 0.5 - oy };
@@ -139,7 +139,7 @@ const AHEAD = 14;
 const BEHIND = 34;
 function keepFolk() {
   const { street, origin } = state.view;
-  const c = state.controlled;
+  const c = gaze();
   const away = ([ox, oy]) => Math.max(ox - c.x, c.x - (ox + W - 1), oy - c.y, c.y - (oy + H - 1), 0); // tiles to the cell, 0 on it
   for (const [id, { view }] of live.folk)
     if (view.street !== street || away(view.origin ?? [0, 0]) > BEHIND) live.folk.delete(id);
