@@ -65,6 +65,20 @@ describe('Aren, free', () => {
     expect(seen.size).toBeGreaterThan(8);
   });
 
+  it('settles where there is room to walk, not on a ledge between cliffs', () => {
+    const STEEP = PLANET.concat({ x: 39, y: 18 }); // a mountainside, seen in the browser 2026-12-28
+    go(STEEP);
+    state.path = STEEP.slice(0, 4).concat({ x: 39, y: 18, i: 6, j: 7 });
+    state.view = currentView();
+    Object.assign(hero, { x: 241, y: 207, awake: false });
+    const seen = new Set();
+    for (let i = 0; i < 200; i++) {
+      tick(1);
+      seen.add(hero.x + ',' + hero.y);
+    }
+    expect(seen.size).toBeGreaterThan(8);
+  });
+
   it('does not answer to the keys: they move the view', () => {
     go(PLANET);
     tick(0);

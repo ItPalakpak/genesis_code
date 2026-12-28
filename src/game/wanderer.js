@@ -2,7 +2,8 @@
 // here is the rest: he stays a while in each realm, then moves on, up or down a layer or to the street next door, also
 // while nobody watches. He keeps to the multiverse he is in.
 import { W, H, NAMES } from './world.js';
-import { state, hero, here, isHeroHere, tell } from './state.js';
+import { state, hero, here, isHeroHere, tell, tileTaken } from './state.js';
+import { CLIFF } from './paths.js';
 import { clearSpot, standingAt } from './obstacles.js';
 import { STREET, wake } from './street.js';
 import { TOP, canEnter, isErased, realmKey, realmMap, realmName } from './realms.js';
@@ -22,12 +23,53 @@ export function settleHero() {
   if (hero.awake || state.controlled === hero || !isHeroHere()) return;
   const { view } = state;
   hero.step = hero.act = null;
-  if (view.street) return wake(view.street, [hero]); // on land not worked out yet he strolls until he comes to some
+  if (view.street) {
+    wake(view.street, [hero]); // on land not worked out yet he strolls until he comes to some
+    if (hero.awake) findRoom(view.street.ground);
+    return;
+  }
   const others = standingAt(
     view.npcs.filter((c) => !c.away),
     view,
   );
   Object.assign(hero, clearSpot(view, hero.x, hero.y, others), { awake: true });
+}
+
+const ROOM = 40; // tiles he can walk to from where he settles: steep mountains are full of ledges between cliffs
+const SEARCH = 40; // tiles round him he looks for such a place
+const BESIDE = [[1, 0], [-1, 0], [0, 1], [0, -1]]; // prettier-ignore
+
+function findRoom(ground) {
+  const cramped = new Set(); // tiles of the ledges looked at so far
+  const roomAt = (x, y) => {
+    const found = new Set([y * ground.w + x]);
+    for (const i of found) {
+      const [ax, ay] = [i % ground.w, Math.floor(i / ground.w)];
+      for (const [dx, dy] of BESIDE) {
+        const [bx, by] = [ax + dx, ay + dy];
+        if (bx < 0 || by < 0 || bx >= ground.w || by >= ground.h) continue;
+        // land not worked out yet costs Infinity too: what lies there, nobody knows
+        if (ground.cost(bx, by) === Infinity || Math.abs(ground.rise(ax, ay, bx, by)) >= CLIFF) continue;
+        if (ground.canPass(ax, ay, bx, by)) found.add(by * ground.w + bx);
+      }
+      if (found.size >= ROOM) return ROOM;
+    }
+    for (const i of found) cramped.add(i);
+    return found.size;
+  };
+  const { x, y } = hero;
+  let best = { room: 0 }; // the roomiest place so far, where none has enough
+  for (let ring = 0; ring <= SEARCH && best.room < ROOM; ring++)
+    for (let dy = -ring; dy <= ring; dy++)
+      for (let dx = -ring; dx <= ring; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue;
+        const [nx, ny] = [x + dx, y + dy];
+        if (cramped.has(ny * ground.w + nx) || ground.cost(nx, ny) === Infinity) continue;
+        if (tileTaken(hero, nx, ny)) continue;
+        const room = roomAt(nx, ny);
+        if (room > best.room) best = { room, x: nx, y: ny };
+      }
+  if (best.room) Object.assign(hero, { x: best.x, y: best.y, spot: ground.place(best.x, best.y) });
 }
 
 // A tick of his travels.
@@ -72,8 +114,7 @@ function wayBeside() {
   const planet = path.slice(0, -1);
   const { x, y } = path.at(-1);
   const map = realmMap(state, root, planet);
-  const beside = [[1, 0], [-1, 0], [0, 1], [0, -1]] // prettier-ignore
-    .map(([dx, dy]) => ({ x: (x + dx + W) % W, y: y + dy })) // a planet wraps east-west
+  const beside = BESIDE.map(([dx, dy]) => ({ x: (x + dx + W) % W, y: y + dy })) // a planet wraps east-west
     .filter((tile) => tile.y >= 0 && tile.y < H && isOpen(map, planet, tile));
   return beside.length ? into(planet, beside[Math.floor(Math.random() * beside.length)]) : null;
 }
