@@ -378,14 +378,27 @@ function addPierEdge(out, x, y, dx, dy) {
 export function trimRoadStubs(g, seed, look, around = null) {
   const frame = streetFrame(seed);
   const rows = g.length / W;
+  const grounds = new Map(); // the neighbours' asked for so far: every tile of a road asks again
+  const groundOf = (dx, dy) => {
+    const id = dx + ',' + dy;
+    if (!grounds.has(id)) grounds.set(id, around(dx, dy));
+    return grounds.get(id);
+  };
   const cellAt = (x, y) => {
     if (x >= 0 && y >= 0 && x < W && y < rows) return g[y * W + x];
     if (!around) return null;
     const dx = Math.floor(x / W),
       dy = Math.floor(y / rows);
-    return around(dx, dy)?.[(y - dy * rows) * W + (x - dx * W)] ?? null;
+    return groundOf(dx, dy)?.[(y - dy * rows) * W + (x - dx * W)] ?? null;
   };
-  const isJunction = (x, y) => roadKind(frame.gx0 + x, frame.gy0 + y, cityBase(frame))?.dir === 'junction';
+  const city = cityBase(frame);
+  const junctions = new Map(); // tile → whether it is in one
+  const isJunction = (x, y) => {
+    const id = x + ',' + y;
+    if (!junctions.has(id))
+      junctions.set(id, roadKind(frame.gx0 + x, frame.gy0 + y, city)?.dir === 'junction');
+    return junctions.get(id);
+  };
   // whether the road from (x, y) going `step` meets something other than road before a junction
   const deadEnd = (x, y, [sx, sy]) => {
     for (let cx = x + sx, cy = y + sy; ; cx += sx, cy += sy) {
@@ -400,7 +413,7 @@ export function trimRoadStubs(g, seed, look, around = null) {
   for (let y = 0; y < rows; y++)
     for (let x = 0; x < W; x++) {
       if (g[y * W + x].n !== NAMES.road || g[y * W + x].endsRoad) continue;
-      const kind = roadKind(frame.gx0 + x, frame.gy0 + y, cityBase(frame));
+      const kind = roadKind(frame.gx0 + x, frame.gy0 + y, city);
       if (!kind || kind.dir === 'junction') continue;
       const steps =
         kind.dir === 'ns'

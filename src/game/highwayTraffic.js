@@ -127,6 +127,9 @@ export function makeHighwayTraffic(hw, seed) {
 const LANE_HALF = 0.45; // half a lane's width: wide enough for the widest vehicle
 function lanesUnder(tr, body) {
   const out = [];
+  const isOnLevel = (lane) => Math.abs(lane.pts[0].h - body.h0) <= 0.5; // the others are another deck's
+  const lanes = tr.hw.lanes.filter(isOnLevel);
+  if (!lanes.length) return out;
   const [ox, oy] = tr.offset ?? [0, 0];
   const corners = [
     [1, 1],
@@ -137,9 +140,8 @@ function lanesUnder(tr, body) {
     body.x - ox + Math.cos(body.yaw) * body.hl * a - Math.sin(body.yaw) * body.hw * b,
     body.y - oy + Math.sin(body.yaw) * body.hl * a + Math.cos(body.yaw) * body.hw * b,
   ]);
-  for (const lane of tr.hw.lanes) {
+  for (const lane of lanes) {
     const [a, b] = [lane.pts[0], lane.pts[1]];
-    if (Math.abs(a.h - body.h0) > 0.5) continue; // another deck level
     const [ux, uy] = [(b.x - a.x) / lane.length, (b.y - a.y) / lane.length];
     const along = corners.map(([x, y]) => (x - a.x) * ux + (y - a.y) * uy);
     const across = corners.map(([x, y]) => (y - a.y) * ux - (x - a.x) * uy);
@@ -434,27 +436,30 @@ function takeUp(tr, ground, ramp) {
 }
 
 // Every vehicle's body over the whole network: centre (network tiles), heading, half length and width, height band.
-function bodiesOf(trs) {
-  const out = [];
-  for (const tr of trs)
-    for (const v of tr.vehicles) {
-      if (v.off) continue;
-      const p = highwaySpot(v);
-      const [len, height, width] = VEHICLES[v.type].size;
-      const [ox, oy] = v.offset ?? [0, 0];
-      out.push({
-        v,
-        x: p.x + ox,
-        y: p.y + oy,
-        h0: p.h,
-        h1: p.h + height,
-        yaw: p.yaw,
-        hl: len / 2,
-        hw: width / 2,
-      });
-    }
-  return out;
+const bodiesOf = (trs) => trs.flatMap((tr) => tr.vehicles.filter((v) => !v.off).map(bodyOf));
+// A vehicle's own is worked out again only once it has moved: in a network every street's step asks for all of them.
+function bodyOf(v) {
+  const { s, path, branch, tail, offset, len: reach } = v;
+  const known = bodies.get(v);
+  if (known && [s, path, branch, tail, offset, reach].every((now, k) => now === known.from[k]))
+    return known.body;
+  const p = highwaySpot(v);
+  const [len, height, width] = VEHICLES[v.type].size;
+  const [ox, oy] = offset ?? [0, 0];
+  const body = {
+    v,
+    x: p.x + ox,
+    y: p.y + oy,
+    h0: p.h,
+    h1: p.h + height,
+    yaw: p.yaw,
+    hl: len / 2,
+    hw: width / 2,
+  };
+  bodies.set(v, { from: [s, path, branch, tail, offset, reach], body });
+  return body;
 }
+const bodies = new WeakMap();
 
 // Whether two bodies (bodiesOf) touch, with `pad` tiles to spare: separating axes of two rectangles.
 function touch(a, b, pad = a.v?.path?.bend && b.v?.path?.bend ? 0 : 0.05) {

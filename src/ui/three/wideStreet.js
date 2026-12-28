@@ -224,13 +224,15 @@ export function* streetSteps(view, _key, { landOf, civ, artStyle, changed }) {
   const cells = cellsOf(world, land, scenery, changed);
   yield* cells.arrive(inSight());
   yield;
-  world.add(yield* farLandGroup(farLand(seed, look, civ, cells.ids, scenery), scenery));
+  const beyond = farLand(seed, look, civ, cells.ids, scenery);
+  yield;
+  world.add(yield* farLandGroup(beyond, scenery));
   yield;
   const terrain = horizonTerrain(seed, look, scenery.groundAt, OUTER_HALF);
   yield;
   if (terrain) world.add(horizonMesh(terrain, isSmooth));
   yield;
-  const islands = skyIslandGroup(seed, look, civ, terrainHeightAt(seed), isSmooth);
+  const islands = yield* skyIslandGroup(seed, look, civ, terrainHeightAt(seed), isSmooth);
   yield;
   const light = daylight();
   const middleOf = ({ origin: [ox, oy] }) => new THREE.Vector3(ox - ORIGIN[0], 0, oy - ORIGIN[1]);

@@ -284,7 +284,18 @@ export function cityStreetAt(base, gx, gy) {
   return citySet(base).has(py * W + modOf(Math.floor(gx / W), W));
 }
 // Whether road `index` (axis) is a city road on its stretch between crossing roads m and m + 1 (the other axis).
+// Kept per planet: every road tile asks, about the same few stretches.
+const stretches = new Map();
+const ROAD_IDS = 65536; // more than a planet has roads
 function cityStretch(base, axis, index, m) {
+  let known = stretches.get(base);
+  if (!known) stretches.set(base, (known = { [ROAD_EVERY_X]: new Map(), [ROAD_EVERY_Y]: new Map() }));
+  const id = index * ROAD_IDS + m; // a number: text keys took longer than the answer
+  let isCity = known[axis].get(id);
+  if (isCity === undefined) known[axis].set(id, (isCity = isCityStretch(base, axis, index, m)));
+  return isCity;
+}
+function isCityStretch(base, axis, index, m) {
   const other = otherAxis(axis);
   const along = (centreOf(m, other) + centreOf(m + 1, other)) / 2;
   const across = centreOf(index, axis);
