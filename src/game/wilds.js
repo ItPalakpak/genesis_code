@@ -9,10 +9,10 @@ import { RUIN_KINDS, ruinSize, ruinCubes, stonesOn } from './ruins.js';
 const CAMP_ONE_IN = 3; // streets
 const HALF = 2; // tiles from the fire to a camp's edge: tents stand there, facing the fire
 const CLEAR = HALF + 1; // no tree right behind a tent, whose branches would hang into it
-const CLOTHS = ['#c8a878', '#a8743c', '#8a8f5a', '#b5654a', '#d8c8a0']; // hides and dyed cloth
+export const CLOTHS = ['#c8a878', '#a8743c', '#8a8f5a', '#b5654a', '#d8c8a0']; // hides and dyed cloth
 const TRODDEN = 0.45; // how far the grass has worn to the colour of a trail
 // Sides of the fire, each { dx, dy, turn }: `turn` quarter turns make a thing's front, which faces south, face the fire.
-const SIDES = [
+export const SIDES = [
   { dx: 0, dy: -1, turn: 0 },
   { dx: -1, dy: 0, turn: 1 },
   { dx: 0, dy: 1, turn: 2 },
@@ -100,6 +100,7 @@ const STONES = {
   toxic: '#8d8a6a',
   crystal: '#9aa4c4',
 };
+export const stoneOf = (biome) => STONES[biome] ?? STONES.temperate;
 
 // The ground of a natural street with its ruin, if it has one, somewhere on open level ground clear of trails and the
 // camp. The tile at its corner carries `ruin` (ruins.js); grass and flowers grow between the stones, trees do not.
@@ -126,7 +127,7 @@ export function addRuin(g, seed, look) {
     }
   if (!sites.length) return g;
   const corner = sites[Math.floor(r() * sites.length)];
-  const stone = STONES[look.biome] ?? STONES.temperate;
+  const stone = stoneOf(look.biome);
   const ruin = { kind, turned, stone };
   const built = stonesOn(ruinCubes(ruin, corner % W, Math.floor(corner / W), seed));
   const out = g.slice();

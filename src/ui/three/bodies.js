@@ -1,7 +1,7 @@
 // Decorations for the space layers: heavenly bodies that make a realm feel alive but are not realms you can enter.
 // None of them has userData.pick, so clicks pass through them to the map's own tiles behind, except the cores of
 // bodies nothing could live on (stars, black holes, pulsars, quasars): those are userData.solid and swallow the click.
-// Anything that moves sets userData.tick(seconds); scene.js calls every tick once per frame.
+// Anything that moves sets userData.tick(seconds, camera); scene.js calls every tick once per frame.
 import * as THREE from 'three';
 import { hs, rng } from '../../game/world.js';
 import { galaxyStars, orbitPoint, orbitSpeed } from '../../game/space.js';

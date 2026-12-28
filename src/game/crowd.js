@@ -29,7 +29,7 @@ const PACE = [0.35, 0.55]; // walking speed range, tiles a second (about 1.0–1
 const CROSS_NEEDS = 6; // seconds of red still to come before anyone steps off the kerb
 const STRAIGHT = 0.5; // chance to keep going straight at a corner when that is possible
 const BACK_IN = 0.4; // chances a second that someone who walked off the street comes back in
-const SHIRTS = [
+export const SHIRTS = [
   '#c0392b',
   '#2e6fb5',
   '#2f8a4c',

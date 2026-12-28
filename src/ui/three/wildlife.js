@@ -17,7 +17,7 @@ const STRIDE = { walk: 0.45, run: 0.75 }; // how far the legs swing, radians
 const FEW = 0.02; // blocks: parts thinner than this get no outline, which would swallow them
 
 // What each part of an animal wears, from its coat.
-const COLOURS = {
+export const COLOURS = {
   coat: (a) => a.coat,
   legs: (a) => mixColour(a.coat, DARK, 0.35),
   tail: (a) => mixColour(a.coat, '#ffffff', 0.35),
@@ -34,7 +34,7 @@ function shapeOf({ size, at, tilt = 0, pivot = [0, 0, 0] }, smooth) {
 
 // The meshes of `creatures` that share `parts`, coloured by colourOf(creature, role). Returns place(i, body, turnOf): puts
 // number i where the matrix `body` says, each jointed part turned by turnOf(part), a matrix about its joint.
-function creatureMeshes(group, parts, creatures, colourOf, smooth) {
+export function creatureMeshes(group, parts, creatures, colourOf, smooth) {
   const drawn = parts.map((part) => {
     const mesh = new THREE.InstancedMesh(
       shapeOf(part, smooth),
@@ -67,7 +67,7 @@ function creatureMeshes(group, parts, creatures, colourOf, smooth) {
 const turn = new THREE.Matrix4(),
   tip = new THREE.Matrix4();
 
-function animalTurn(a) {
+export function animalTurn(a) {
   const { run, hops, bend } = ANIMALS[a.kind];
   const isRunning = a.pace > run / 2;
   const stride = a.pace ? (isRunning ? STRIDE.run : STRIDE.walk) : 0;

@@ -3,9 +3,7 @@
 import * as THREE from 'three';
 import { NAMES } from '../../game/world.js';
 import { CELL } from '../../game/skyIslands.js';
-import { plantLook } from '../../game/space.js';
 import { toonBoxes } from './smoothBuilt.js';
-import { farTrees } from './smoothFar.js';
 import { sheet } from './smoothStreet.js';
 import { outlineOf, toon, vivid } from './toon.js';
 
@@ -110,8 +108,8 @@ function rounded(boxes, shape, [wide, high]) {
   return mesh;
 }
 
-// `isle`, `dressed`: game/skyIslands.js; `cube`: the size of a street tree's cubes.
-export function smoothSkyIsland(isle, dressed, look, cube) {
+// `isle`, `dressed`: game/skyIslands.js. Its trees and what lies flat on it are drawn apart, alike in both styles (street.js).
+export function smoothSkyIsland(isle, dressed, look) {
   const palette = new Map();
   const rgb = (c) => palette.get(c) ?? palette.set(c, vivid(c).toArray()).get(c);
   const cells = dressed.ground.map((c) => ({ ...c }));
@@ -139,14 +137,6 @@ export function smoothSkyIsland(isle, dressed, look, cube) {
     built.add(b.name, b.colour, 0, m, null);
   }
   group.add(built.build());
-  group.add(
-    farTrees(
-      dressed.plants.map(({ kind, seed, x, y, z, size }) => {
-        const s = cube * plantLook(kind, seed).scale * size;
-        return { kind, seed, matrix: new THREE.Matrix4().makeScale(s, s, s).setPosition(x, y - 0.3, z) };
-      }),
-    ),
-  );
   group.position.set(isle.x, isle.y, isle.z);
   return group;
 }

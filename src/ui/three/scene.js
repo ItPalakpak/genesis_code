@@ -219,8 +219,9 @@ function goToSight(step) {
   else if (sight < 0) sight = step > 0 ? 0 : sights.length - 1;
   else sight = (sight + step + sights.length) % sights.length;
   const isle = sights[sight];
-  // look at the island from the city's side, a little above it, far enough back to see it whole
-  const target = new THREE.Vector3(isle.x, isle.y - isle.depth * 0.35, isle.z);
+  // look at the island from the city's side, a little above it, far enough back to see it whole; at its ground, so the
+  // wheel closes in on the town or field under the pointer
+  const target = new THREE.Vector3(isle.x, isle.y, isle.z);
   const away = new THREE.Vector3(isle.x, 0, isle.z).normalize();
   const reach = isle.reach * 1.9; // far enough back to see the whole island in the view
   const to = target.clone().addScaledVector(away, -reach * 0.9);
@@ -228,6 +229,23 @@ function goToSight(step) {
   freeLimits(4);
   flyTo(to, target);
   showSight(isle.label, `${isle.label}. I next, Shift+I back, Esc to the street.`);
+}
+
+// The wheel may take the camera down to the streets of the island on screen, not through its ground. Seen from underneath,
+// it may go anywhere.
+const EYE = 6; // blocks over the ground at the lowest, about as near as on the street below
+let isOver = false; // the camera was above that island's ground
+function keepOver() {
+  if (sight < 0 || fly) return;
+  const isle = layer.sights[sight];
+  const { position } = camera;
+  const under = isle.y + EYE - position.y; // how far too low
+  const isInside = Math.hypot(position.x - isle.x, position.z - isle.z) < isle.reach;
+  if (isOver && isInside && under > 0) {
+    position.y += under;
+    controls.target.y += under; // still looking the same way
+  }
+  isOver = position.y >= isle.y + EYE;
 }
 
 // Lets a flight take the camera past the layer's own limits.
@@ -424,9 +442,10 @@ function frame() {
   addLater(dt);
   if (layer.air) paintAir(layer.air());
   pullBack(layer.look);
-  for (const tick of ticks) tick(dt);
+  for (const tick of ticks) tick(dt, camera);
   cast.sync(state.view, layer);
   controls.update();
+  keepOver();
   draw();
   if (unveil && --unveil === 0) {
     picture.fade();

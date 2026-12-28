@@ -1,20 +1,27 @@
 // The floating islands in a street's sky: wide lands, about 20 times wider than they are deep, hanging far out
 // round the city. Each is a grid of cells (CELL blocks square); every cell is one column with its own top (hills)
-// and bottom (the island narrows to a rocky point below). What covers the top follows the planet's civilization:
-// wild woods and meadows on a natural world, farmland and a village from Type 0, a town from Type I, a city from
-// Type II, filling almost the whole island from Type III. Everything is in street blocks; the 3D view
+// and bottom (the island narrows to a rocky point below). What covers the top follows the ground's own rules and the
+// planet's civilization (islandLand.js: roads, towns, farms and wilds; islandLots.js: buildings): wild woods, meadows and
+// trails on a natural world, a city with suburbs, small towns and farmland round it on an advanced one. Everything is in street blocks; the 3D view
 // (ui/three/street.js) draws the boxes as they come. Scenery only: never part of the map, nothing is saved.
 import { hs, rng, noise, NAMES } from './world.js';
-import { SOIL } from './pixelPatterns.js';
+import { SOIL, LAMP_GLASS } from './pixelPatterns.js';
 import { plantLook, WALK_THROUGH } from './space.js';
-import { CROPS, CROPS_BY_BIOME, fieldBoxes } from './fields.js';
+import { CROPS, CROPS_BY_BIOME, FIELD_MAX, fieldBoxes } from './fields.js';
 import { islandCount, islandDepth } from './islands.js';
+import { featureCubes, SIDEWALK_W } from './structures.js';
+import { RUIN_KINDS, ruinCubes, ruinSize } from './ruins.js';
+import { TRAIL } from './streetLook.js';
+import { CLOTHS, SIDES, stoneOf } from './wilds.js';
 import { OUTER_HALF } from './viewRange.js';
+import { CELL, DIRS, armsOf, islandLand, isUrban, nodeAt } from './islandLand.js';
+import { buildingBoxes, cellLots, edgesOf, farmBoxes, styleOf, yardOf } from './islandLots.js';
 
-export const CELL = 12; // blocks per island cell: one city block with its road, or one field
+export { CELL };
 export const WIDER = 20; // sky islands are this many times wider than the old 15–30 block ones
 const MAX_ISLANDS = 5;
-const TREE_CAP = 400; // real trees per island; woods are drawn as canopy blocks
+const PLAIN = 0.55; // hill noise below this is level land, where people can build
+const TREE_CAP = 3500; // single trees per island, two simple shapes each; the thick of a wood is drawn as clumps
 
 // The shape of one island: cells { i, j, top, bottom } (top = the ground layer's y, 0 or a hill; bottom < 0) and
 // `reach`, the furthest any cell reaches from the middle, in blocks. `radius` is in blocks, `depth` in blocks too.
@@ -43,7 +50,8 @@ export function islandShape(seed, radius, depth) {
       if (inner <= 0) continue;
       const deep = Math.min(1, inner) ** 0.7;
       const bottom = -Math.round(2 + (depth - 2) * deep * (0.8 + noise(seed + ':under', i, j, 4) * 0.4));
-      const top = Math.round(noise(seed + ':hill', i, j, wobble) * hills * Math.min(1, inner * 2) * 1.6);
+      const rise = Math.max(0, noise(seed + ':hill', i, j, wobble) - PLAIN) / (1 - PLAIN);
+      const top = Math.round(rise * hills * Math.min(1, inner * 2) * 1.6);
       cells.set(i + ',' + j, { i, j, top, bottom: Math.min(bottom, -2) });
     }
   const list = [...cells.values()];
@@ -90,113 +98,134 @@ export function skyIslands(key, typeName, groundAt = null) {
   return list;
 }
 
-// How far out the town or city spreads from its middle, as a share of the island's radius, by civilization.
-const URBAN_SHARE = { 0: 0.1, 1: 0.28, 2: 0.55, 3: 0.85, 4: 1.2, 5: 1.4 };
-// Storeys of the tallest buildings by civilization (at the middle; they get lower outward).
-const TALLEST = { 0: 3, 1: 10, 2: 32, 3: 50, 4: 70, 5: 80 };
-const WOODS = {
-  tropical: 0.55,
-  toxic: 0.45,
-  temperate: 0.45,
-  crystal: 0.4,
-  alpine: 0.4,
-  snowy: 0.3,
-  beach: 0.25,
-  desert: 0.08,
-  volcanic: 0,
-};
 const TOP_KIND = { [NAMES.sand]: NAMES.sand, [NAMES.ice]: NAMES.ice, [NAMES.mtn]: NAMES.mtn };
-const FACADES = {
-  low: [
-    ['plaster', ['#e8dcc8', '#d8c8b0', '#f0e6d0', '#c8d8d0', '#e0c8c0']],
-    [NAMES.bld, ['#8a5a44', '#7a4e3c', '#9a6a52']],
-  ],
-  tall: [
-    ['glass', ['#7fb8d8', '#5fa0c8', '#88c8c0', '#9aa8d8', '#6a8fb0']],
-    [NAMES.bld, ['#6b6f86', '#8a5a44']],
-    ['metal', ['#9aa3ab', '#7d868f', '#b0b8c0']],
-  ],
-};
-const ROOFS = ['#a8452f', '#6b4a8a', '#2f5a7a', '#3f6a3a', '#8a3a3a', '#4a4a52'];
-const NEON = ['#7fe0ff', '#ff6fd8', '#9cff7f', '#ffd46f'];
+const PLAZA = '#8a8a90'; // the paving between city buildings, as on the ground
+const PATH = '#c9b98f';
+const ASPHALT = '#4a4a52';
+const PAVEMENT = '#b9b6ad';
+// What lies flat on the ground, bottom to top: each level is drawn over the one before (ui/three/islandFlats.js).
+export const FLAT = { plot: 0, pavement: 1, road: 2, paint: 3 };
+const WHITE = '#f2f2ee';
+const YELLOW = '#e8b030';
+const LAMP_OUT = SIDEWALK_W - 0.04; // blocks from the road's edge to a lamp, at the back of the pavement
+const CAMP_ONE_IN = 60; // meadow cells of a natural island
+const RUIN_ONE_IN = 75;
+const HERD_ONE_IN = 45;
+const FARM_ONE_IN = 7; // fields
 
-// What covers each cell: 'city', 'town', 'field', 'woods', 'meadow' or 'pond', and whether a dirt track runs through.
-function landUse(seed, shape, look, civ) {
-  const r = rng(hs(seed + ':land'));
-  const biome = look.biome || 'temperate';
-  const R = Math.max(...shape.cells.map((c) => Math.hypot(c.i, c.j)));
-  const inland = shape.cells.filter((c) => Math.hypot(c.i, c.j) < R * 0.4);
-  const core = inland[Math.floor(r() * inland.length)] ?? { i: 0, j: 0 };
-  const urban = civ === null ? 0 : R * URBAN_SHARE[civ];
-  const crops = civ === null ? [] : (CROPS_BY_BIOME[biome] ?? []);
-  const woods = WOODS[biome] ?? 0.35;
-  const wet = look.lakes || biome === 'volcanic';
-  const at = new Set(shape.cells.map((c) => c.i + ',' + c.j));
-  const isRim = (c) =>
-    !at.has(c.i + 1 + ',' + c.j) ||
-    !at.has(c.i - 1 + ',' + c.j) ||
-    !at.has(c.i + ',' + (c.j + 1)) ||
-    !at.has(c.i + ',' + (c.j - 1));
-  return shape.cells.map((c) => {
-    const fromCore = Math.hypot(c.i - core.i, c.j - core.j);
-    const spread = urban * (0.8 + noise(seed + ':town', c.i, c.j, 6) * 0.4);
-    const centre = spread > 0 ? Math.max(0, 1 - fromCore / spread) : 0; // 1 at the core, 0 at the town's edge
-    const rim = isRim(c);
-    let use;
-    if (!rim && centre > 0 && c.top <= 2) use = civ >= 2 ? 'city' : 'town';
-    else if (wet && !rim && c.top === 0 && noise(seed + ':pond', c.i, c.j, 5) > 0.78) use = 'pond';
-    else if (noise(seed + ':woods', c.i, c.j, 7) < woods) use = 'woods';
-    else if (crops.length && c.top <= 1 && noise(seed + ':farm', c.i, c.j, 9) < 0.75) use = 'field';
-    else use = 'meadow';
-    const open = civ !== null && use !== 'city' && use !== 'town' && use !== 'pond' && !rim;
-    return {
-      ...c,
-      use,
-      centre,
-      rim,
-      track: !open ? null : c.i === core.i ? 'z' : c.j === core.j ? 'x' : null, // the dirt track's direction
-      crop: use === 'field' ? crops[Math.floor(noise(seed + ':crop', c.i, c.j, 3) * crops.length)] : null,
+// The roads as flat strips: pavement, asphalt, and paint where the ground has it: a yellow line down the middle of main
+// roads, white dashes between lanes, zebra crossings where people live. Trails are bare earth. Lamps and lights stand on
+// the pavement of towns. `flat` and `box` put things down (dressSkyIsland).
+function layRoads({ roads, nodes }, civ, flat, box) {
+  const floor = 0.5;
+  // half the width of the road that runs along `dir` at a node, 0 without one: the wider of its two arms, or the narrower
+  const halfAt = ({ arms }, dir, pick = Math.max) => {
+    const widths = [arms[dir % 4], arms[(dir + 2) % 4]].filter(Boolean).map((road) => road.width / 2);
+    return widths.length ? pick(...widths) : 0;
+  };
+  for (const { a, b, dir, width, cells } of roads) {
+    const from = nodeAt(a, b);
+    const isEast = dir === 1;
+    const half = width / 2;
+    // a strip from `u0` to `u1` along the road, `v` to its side
+    const strip = (level, u0, u1, v, wide, colour) => {
+      const [u, long] = [(u0 + u1) / 2, u1 - u0];
+      if (isEast) flat(from.x + u, from.z + v, long, wide, colour, level);
+      else flat(from.x + v, from.z + u, wide, long, colour, level);
     };
-  });
+    const nodesOn = [nodes.get(a + ',' + b), nodes.get(a + DIRS[dir][0] + ',' + (b + DIRS[dir][1]))];
+    const ends = nodesOn.map((node) => halfAt(node, dir + 1)); // half the road it meets
+    // it covers the junction where it ends there; a road going on carries on itself, perhaps at another width
+    const past = nodesOn.map((node, n) => (node.arms[n ? dir : (dir + 2) % 4] ? 0 : halfAt(node, dir + 1, Math.min))); // prettier-ignore
+    if (civ === null) {
+      strip(FLAT.road, -0.6, CELL + 0.6, 0, 1.2, TRAIL.c);
+      continue;
+    }
+    strip(
+      FLAT.pavement,
+      -past[0] - (past[0] && SIDEWALK_W),
+      CELL + past[1] + (past[1] && SIDEWALK_W),
+      0,
+      width + 2 * SIDEWALK_W,
+      PAVEMENT,
+    );
+    strip(FLAT.road, -past[0], CELL + past[1], 0, width, ASPHALT);
+    const inTown = cells.some(isUrban);
+    const joins = nodesOn.map((node) => armsOf(node).length > 2);
+    const start = joins[0] ? ends[0] + 1.4 : 0;
+    const stop = CELL - (joins[1] ? ends[1] + 1.4 : 0);
+    if (width >= 4) for (const v of [-0.1, 0.1]) strip(FLAT.paint, start, stop, v, 0.08, YELLOW);
+    for (let v = width >= 4 ? 1 : 0; v < half; v++)
+      for (const side of v ? [-v, v] : [0])
+        for (let u = 0.8; u < CELL; u += 3.2)
+          if (u >= start && u + 1.2 <= stop) strip(FLAT.paint, u, u + 1.2, side, 0.08, WHITE);
+    if (!inTown) continue;
+    joins.forEach((isJunction, end) => {
+      if (!isJunction) return;
+      const u = end ? CELL - ends[1] - 1 : ends[0] + 0.3;
+      for (let v = -half + 0.35; v < half; v += 0.7) strip(FLAT.paint, u, u + 0.7, v, 0.35, WHITE);
+    });
+    for (const [u, side] of [
+      [CELL / 4, -1],
+      [(CELL * 3) / 4, 1],
+    ]) {
+      // prettier-ignore
+      const v = side * (half + LAMP_OUT);
+      const [x, z] = isEast ? [from.x + u, from.z + v] : [from.x + v, from.z + u];
+      const over = -side * 0.35;
+      box(x, floor + 1.25, z, 0.08, 2.5, 0.08, 'plain', '#3a3f48');
+      if (isEast) box(x, floor + 2.5, z + over, 0.16, 0.08, 0.7, 'glass', LAMP_GLASS);
+      else box(x + over, floor + 2.5, z, 0.7, 0.08, 0.16, 'glass', LAMP_GLASS);
+    }
+  }
+  if (civ === null) return;
+  for (const node of nodes.values()) {
+    if (armsOf(node).length < 3 || !node.arms.some((road) => road?.cells.some(isUrban))) continue;
+    const { x, z } = nodeAt(node.a, node.b);
+    const [east, south] = [halfAt(node, 0) + LAMP_OUT, halfAt(node, 1) + LAMP_OUT];
+    for (const side of [-1, 1]) {
+      box(x + side * east, floor + 0.55, z - side * south, 0.08, 1.1, 0.08, 'plain', '#3a3f48');
+      box(x + side * east, floor + 1.2, z - side * south, 0.16, 0.42, 0.16, 'plain', '#2a2a2e');
+    }
+  }
 }
 
 // One island's look for its street: boxes { x, y, z, sx, sy, sz, name, colour, variant, part } centred at (x, y, z)
 // from the island's top middle (`part` = 'ground', 'woods', 'building' or 'fall' where the smooth style draws something
-// rounder, ui/three/smoothIslands.js), the cells' ground { i, j, top, bottom, colour }, real trees { kind, seed, x, y, z } standing at height y, and a summary of what is
+// rounder, ui/three/smoothIslands.js); `flats` lying on level ground { x, z, sx, sz, y, colour, level } (see FLAT); the
+// cells' ground { i, j, top, bottom, colour }; real trees { kind, seed, x, y, z, size } standing at height y; `herds`, the
+// spots where animals graze; `land` (islandLand.js), which its traffic runs on; and a summary of what is
 // on it (`parts` counts, for describeIsland). `civ` is the planet's level (0–5) or null for a natural world.
 export function dressSkyIsland(isle, look, civ) {
   const { seed, shape } = isle;
-  const r = rng(hs(seed + ':dress'));
   const biome = look.biome || 'temperate';
   const wet = look.lakes || biome === 'volcanic';
   const sandy = look.sea || look.shore || look.oceanMode || biome === 'beach';
   const park = look.park?.length ? look.park : [look.groundColour];
   const topKind = TOP_KIND[look.ground] || NAMES.grass;
-  const trees = biome === 'volcanic' ? [] : (look.trees || []).filter((k) => !WALK_THROUGH.has(k)); // burnt land: none
-  const roadColour = civ === null ? null : civ >= 1 ? '#4a4a52' : '#8a7a5a';
-  const pick = (list, salt) => list[hs(seed + salt) % list.length];
-  const boxes = [];
-  const plants = [];
-  const parts = { city: 0, town: 0, field: 0, woods: 0, pond: 0, buildings: 0, crops: new Set() };
-  const ground = [];
+  const trees = (look.trees || []).filter((k) => !WALK_THROUGH.has(k));
+  const style = styleOf(biome);
+  const boxes = [],
+    flats = [],
+    plants = [],
+    ground = [],
+    herds = [];
+  const parts = { city: 0, town: 0, suburb: 0, park: 0, field: 0, woods: 0, pond: 0, meadow: 0, buildings: 0, camps: 0, ruins: 0, crops: new Set() }; // prettier-ignore
   const box = (x, y, z, sx, sy, sz, name, colour, variant = 0, part = null) =>
     boxes.push({ x, y, z, sx, sy, sz, name, colour, variant, part });
+  const flat = (x, z, sx, sz, colour, level) => flats.push({ x, z, sx, sz, y: 0.5, colour, level });
+  const land = islandLand(seed, shape, look, civ);
   const peak = Math.max(...shape.cells.map((c) => c.top));
-  // a building of `storeys` on a footprint w × d whose middle is at (x, z), standing on ground at y
-  const building = (x, floor, z, w, d, storeys, facades, salt) => {
-    const [name, colours] = facades[hs(seed + salt) % facades.length];
-    const colour = colours[hs(seed + salt + 'c') % colours.length];
-    box(x, floor + storeys / 2, z, w, storeys, d, name, colour, hs(seed + salt + 'v') % 3, 'building');
-    if (storeys <= 3) box(x, floor + storeys + 0.25, z, w + 0.4, 0.5, d + 0.4, 'rooftile', pick(ROOFS, salt));
-    else if (civ >= 3 && hs(seed + salt + 'n') % 4 === 0)
-      box(x, floor + storeys + 0.5, z, w * 0.4, 1, d * 0.4, 'glow', pick(NEON, salt));
-    parts.buildings++;
-  };
-  for (const c of landUse(seed, shape, look, civ)) {
+  layRoads(land, civ, flat, box);
+
+  for (const c of land.cells) {
     const x = c.i * CELL,
       z = c.j * CELL;
     const floor = c.top + 0.5; // the cell's walking surface
     const salt = `:${c.i},${c.j}`;
+    const r = rng(hs(seed + ':dress' + salt));
+    const oneIn = (n, what) => hs(seed + salt + what) % n === 0;
+    const isOpen = c.isLevel && c.use === 'meadow' && !c.sides.some(Boolean); // room for a camp, a ruin or a herd
     // the rock body under the surface layer, down to the cell's bottom
     box(
       x,
@@ -212,83 +241,101 @@ export function dressSkyIsland(isle, look, civ) {
     );
     let name = topKind,
       colour = park[hs(seed + salt) % park.length];
-    if (c.use === 'city' || c.use === 'town') [name, colour] = [NAMES.road, roadColour];
+    if (c.use === 'city') [name, colour] = ['stone', PLAZA];
     else if (c.use === 'pond') [name, colour] = [NAMES.water, look.water];
-    else if (c.use === 'field') [name, colour] = [NAMES.grass, CROPS[c.crop].ground];
-    else if (sandy && c.rim) [name, colour] = [NAMES.sand, look.sand];
+    else if (sandy && c.isRim) [name, colour] = [NAMES.sand, look.sand];
     else if (biome === 'alpine' && peak >= 3 && c.top >= peak - 1)
       [name, colour] = [NAMES.ice, look.peakColour];
     else if (topKind === NAMES.grass && c.use === 'meadow' && biome === 'volcanic')
       [name, colour] = [SOIL, ''];
     box(x, c.top, z, CELL, 1, CELL, name, colour, hs(seed + salt + 'v') % 3, 'ground');
     ground.push({ i: c.i, j: c.j, top: floor, bottom: c.bottom, colour: colour || look.groundColour });
-    parts[c.use] = (parts[c.use] ?? 0) + 1;
-    if (c.track === 'z') box(x, floor + 0.03, z, 2, 0.06, CELL, NAMES.road, roadColour);
-    if (c.track === 'x') box(x, floor + 0.03, z, CELL, 0.06, 2, NAMES.road, roadColour);
-    if (c.use === 'city') {
-      // a city block: the road shows round the edge, one to four buildings on the lot inside
-      const split = c.centre > 0.5 ? 2 : 1 + (hs(seed + salt + 's') % 2);
-      const lot = (CELL - 3) / split;
-      const tall = Math.max(4, Math.round(TALLEST[civ] * (0.25 + 0.75 * c.centre ** 1.5)));
-      for (let a = 0; a < split; a++)
-        for (let b = 0; b < split; b++) {
-          const storeys = Math.max(3, Math.round(tall * (0.5 + (hs(seed + salt + a + b) % 100) / 200)));
-          const bx = x - (CELL - 3) / 2 + (a + 0.5) * lot,
-            bz = z - (CELL - 3) / 2 + (b + 0.5) * lot;
-          building(bx, floor, bz, lot - 1, lot - 1, storeys, FACADES.tall, salt + a + b);
-        }
-    } else if (c.use === 'town') {
-      // houses round a small square; a Type I town centre has a few taller blocks
-      const tall = civ >= 1 && c.centre > 0.6;
-      const count = 2 + (hs(seed + salt + 'h') % 3);
-      for (let n = 0; n < count; n++) {
-        const u = ((n % 2) - 0.5) * 5,
-          v = (Math.floor(n / 2) - 0.5) * 5;
-        const storeys = tall ? 4 + (hs(seed + salt + n) % 6) : 1 + (hs(seed + salt + n) % 2);
-        building(x + u, floor, z + v, 3.5, 3.5, storeys, tall ? FACADES.tall : FACADES.low, salt + n);
+    parts[c.use]++;
+
+    // `count` trees of the street's kinds, somewhere in the rectangle `room` (from the cell's middle)
+    const plant = (count, { x0, x1, z0, z1 }, [least, most]) => {
+      for (let n = 0; n < count && trees.length; n++) {
+        const kind = trees[Math.floor(r() * trees.length)];
+        const [u, v] = [x0 + r() * (x1 - x0), z0 + r() * (z1 - z0)];
+        plants.push({ kind, seed: seed + salt + ':t' + n, x: x + u, y: floor, z: z + v, size: least + r() * (most - least) }); // prettier-ignore
       }
+    };
+    const edges = edgesOf(c);
+    const inside = (by) => {
+      const out = c.isLevel ? by : CELL / 4; // on a slope only the middle is at the cell's own height
+      return { x0: edges[3] + out - CELL / 2, x1: CELL / 2 - edges[1] - out, z0: edges[0] + out - CELL / 2, z1: CELL / 2 - edges[2] - out }; // prettier-ignore
+    };
+    const build = (list) => {
+      for (const b of list) box(x + b.x, floor + b.y, z + b.z, b.sx, b.sy, b.sz, b.name, b.colour, hs(seed + salt + b.x) % 3, b.part); // prettier-ignore
+      parts.buildings++;
+    };
+    const place = (cubes, dx, dz) => {
+      for (const q of cubes)
+        box(x + dx + q.x, floor + q.y + q.s / 2, z + dz + q.z, q.s, q.s, q.s, q.mat, q.c);
+    };
+
+    if (c.use === 'city' || c.use === 'town' || c.use === 'suburb') {
+      for (const lot of cellLots(seed, c)) build(buildingBoxes(seed + salt, lot, c, civ, style));
+      const yard = yardOf(c);
+      if (!yard) continue;
+      const [w, d] = [yard.x1 - yard.x0, yard.z1 - yard.z0];
+      if (c.use === 'city') flat(x + yard.x0 + w / 2, z + yard.z0 + d / 2, w, d, park[0], FLAT.plot);
+      if (Math.min(w, d) > 3) plant(1 + Math.floor((w * d) / 60), { x0: yard.x0 + 1.3, x1: yard.x1 - 1.3, z0: yard.z0 + 1.3, z1: yard.z1 - 1.3 }, [0.8, 1.3]); // prettier-ignore
+    } else if (c.use === 'park') {
+      const room = inside(1.8);
+      const [w, d] = [room.x1 - room.x0, room.z1 - room.z0];
+      const [mx, mz] = [(room.x0 + room.x1) / 2, (room.z0 + room.z1) / 2];
+      flat(x + mx, z + mz, w + 3.6, 1, PATH, FLAT.plot);
+      flat(x + mx, z + mz, 1, d + 3.6, PATH, FLAT.plot);
+      if (oneIn(3, 'fountain')) {
+        box(x + mx, floor + 0.25, z + mz, 2.4, 0.5, 2.4, 'stone', '#b8b4aa');
+        box(x + mx, floor + 0.3, z + mz, 2, 0.5, 2, NAMES.water, look.water);
+        box(x + mx, floor + 0.7, z + mz, 0.3, 1.4, 0.3, 'stone', '#b8b4aa');
+      }
+      for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1]]) // prettier-ignore
+        plant(1 + (hs(seed + salt + u + v) % 2), {
+          x0: u ? mx + 2.2 : room.x0,
+          x1: u ? room.x1 : mx - 2.2,
+          z0: v ? mz + 2.2 : room.z0,
+          z1: v ? room.z1 : mz - 2.2,
+        }, [1, 2]); // prettier-ignore
     } else if (c.use === 'woods') {
-      // a wood seen from afar: a few canopy blocks of the street's own trees
-      const kind = trees.length ? trees[hs(seed + salt + 'k') % trees.length] : null;
-      if (!kind) continue;
-      for (let n = 0; n < 3; n++) {
-        const leaf = plantLook(kind, seed + salt + n).leaf;
-        const h = 3 + (hs(seed + salt + 'h' + n) % 4);
-        const u = ((hs(seed + salt + 'u' + n) % 100) / 100 - 0.5) * 5,
-          v = ((hs(seed + salt + 'w' + n) % 100) / 100 - 0.5) * 5;
-        box(x + u, floor + 1 + h / 2, z + v, 6, h, 6, NAMES.forest, leaf, n % 3, 'woods');
-        box(x + u, floor + 0.5, z + v, 1, 1, 1, 'plain', '#5a3a1e', 0, 'ground');
+      // a wood seen from afar: rounded clumps of the street's own trees, with single trees between them
+      if (!trees.length) continue;
+      // a wood runs on into the next cell, and keeps back from anything else
+      const back = DIRS.map(([di, dj], n) => {
+        const next = land.cellAt(c.i + di, c.j + dj);
+        return !c.sides[n] && next?.use === 'woods' && next.top === c.top ? 0 : 3.5;
+      });
+      const room = { x0: edges[3] + back[3] - CELL / 2, x1: CELL / 2 - edges[1] - back[1], z0: edges[0] + back[0] - CELL / 2, z1: CELL / 2 - edges[2] - back[2] }; // prettier-ignore
+      const kind = trees[hs(seed + salt + 'k') % trees.length];
+      for (let n = 0; n < 5; n++) {
+        const { leaf } = plantLook(kind, seed + salt + n);
+        const [wide, h] = [4 + r() * 3, 2.5 + r() * 2.5];
+        const [u, v] = [room.x0 + r() * (room.x1 - room.x0), room.z0 + r() * (room.z1 - room.z0)];
+        box(x + u, floor + h / 2, z + v, wide, h, wide, NAMES.forest, leaf, n % 3, 'woods');
       }
+      plant(3, inside(1.8), [1.5, 2.6]);
     } else if (c.use === 'field') {
-      // crop rows across the field, as tall and coloured as the crop's own (game/fields.js)
-      const crop = fieldBoxes(c.crop, seed + salt, look.water).find((b) => b.mat !== NAMES.water);
-      parts.crops.add(CROPS[c.crop].label);
-      const along = hs(seed + salt + 'd') % 2 === 0;
-      for (let n = 0; n < 4; n++) {
-        const off = (n - 1.5) * 2.6;
-        box(
-          along ? x : x + off,
-          floor + crop.h / 2,
-          along ? z + off : z,
-          along ? CELL - 1 : 1.2,
-          crop.h,
-          along ? 1.2 : CELL - 1,
-          crop.mat,
-          crop.c,
-        );
-      }
-      if (civ <= 2 && hs(seed + salt + 'f') % 14 === 0) {
-        building(x + 3.5, floor, z + 3.5, 3, 4, 2, FACADES.low, salt + 'farm');
-        box(x - 3, floor + 1.5, z + 3.5, 2, 3, 2, 'stone', '#b8b0a0'); // a barn store
-      }
-    }
-    // a few real trees on open meadow and round farms, up to the cap
-    if ((c.use === 'meadow' || c.use === 'field') && trees.length && plants.length < TREE_CAP && r() < 0.25) {
-      const kind = trees[Math.floor(r() * trees.length)];
-      const u = (r() - 0.5) * (CELL - 2),
-        v = (r() - 0.5) * (CELL - 2);
-      if (c.use === 'meadow' || Math.abs(u) > 4.5 || Math.abs(v) > 4.5)
-        plants.push({ kind, seed: seed + salt + ':t', x: x + u, y: floor, z: z + v, size: 1.5 + r() * 1.5 });
+      const side = c.sides.findIndex(Boolean);
+      const hasFarm = oneIn(FARM_ONE_IN, 'farm');
+      if (hasFarm) build(farmBoxes(seed + salt, c, side, style));
+      const room = inside(0.4);
+      if (hasFarm) room[['z0', 'x1', 'z1', 'x0'][side]] += (side === 0 || side === 3 ? 1 : -1) * 5;
+      sow(c, room, { x, z, floor }, { seed: seed + salt, r, look, parts, flat, box });
+    } else if (c.use === 'meadow') {
+      if (civ === null && isOpen && oneIn(CAMP_ONE_IN, 'camp')) {
+        for (const q of campThings(seed + salt)) place(featureCubes({ x: 0, y: 0, ...q.thing }), q.x, q.z);
+        parts.camps++;
+      } else if (civ === null && isOpen && oneIn(RUIN_ONE_IN, 'ruin')) {
+        const kind = RUIN_KINDS[hs(seed + salt + 'kind') % RUIN_KINDS.length];
+        const turned = hs(seed + salt + 'turn') % 2 === 0;
+        const [w, d] = ruinSize(kind, turned);
+        place(ruinCubes({ kind, turned, stone: stoneOf(biome) }, 0, 0, seed + salt), -w / 2, -d / 2);
+        parts.ruins++;
+      } else if (civ === null && isOpen && oneIn(HERD_ONE_IN, 'herd'))
+        herds.push({ x, y: floor, z, seed: seed + salt });
+      else if (r() < 0.45) plant(1 + Math.floor(r() * 2), inside(1.8), [1.2, 2.6]);
     }
   }
   if (shape.fall && wet) {
@@ -297,7 +344,50 @@ export function dressSkyIsland(isle, look, civ) {
     box(x, (top + bottom - 30) / 2, j * CELL, 2, top - bottom + 30, 4, NAMES.water, look.water, 0, 'fall');
     parts.fall = true;
   }
-  return { boxes, plants, parts, ground };
+  return { boxes, flats, plants: thinned(plants), parts, ground, herds, land };
+}
+
+// At most TREE_CAP trees, the same share gone everywhere.
+const thinned = (plants) =>
+  plants.length <= TREE_CAP
+    ? plants
+    : plants.filter((_, i) => Math.floor((i * TREE_CAP) / plants.length) !== Math.floor(((i + 1) * TREE_CAP) / plants.length)); // prettier-ignore
+
+// Sows a field: two to four plots inside `room` (from the cell's middle), none longer than the ground's largest, with a path
+// between them, each with its crop in rows (game/fields.js).
+function sow(c, room, { x, z, floor }, { seed, r, look, parts, flat, box }) {
+  const cut = ([from, to], most) => {
+    const half = from + (to - from) * (0.4 + r() * 0.2);
+    return to - from > most || r() < 0.35 ? [[from, half - 0.3], [half + 0.3, to]] : [[from, to]]; // prettier-ignore
+  };
+  const all = CROPS_BY_BIOME[look.biome];
+  for (const [x0, x1] of cut([room.x0, room.x1], FIELD_MAX.w))
+    for (const [z0, z1] of cut([room.z0, room.z1], FIELD_MAX.h)) {
+      const kind = r() < 0.7 ? c.crop : all[Math.floor(r() * all.length)];
+      const crop = fieldBoxes(kind, seed, look.water).find((b) => b.mat !== NAMES.water);
+      const [w, d] = [x1 - x0, z1 - z0];
+      const [mx, mz] = [x + x0 + w / 2, z + z0 + d / 2];
+      parts.crops.add(CROPS[kind].label);
+      flat(mx, mz, w, d, CROPS[kind].ground, FLAT.plot);
+      const isAlong = r() < 0.5; // the rows run along x
+      const rows = Math.max(1, Math.floor((isAlong ? d : w) / 2.4));
+      for (let n = 0; n < rows; n++) {
+        const off = ((n + 0.5) / rows - 0.5) * (isAlong ? d : w);
+        box(mx + (isAlong ? 0 : off), floor + crop.h / 2, mz + (isAlong ? off : 0), isAlong ? w - 0.6 : 1.1, crop.h, isAlong ? 1.1 : d - 0.6, crop.mat, crop.c); // prettier-ignore
+      }
+    }
+}
+
+// A camp as on natural streets (wilds.js): tents round a fire, logs to sit on, a crate.
+function campThings(seed) {
+  const cloth = CLOTHS[hs(seed + ':cloth') % CLOTHS.length];
+  const tents = 2 + (hs(seed + ':tents') % 3);
+  return [
+    { x: 0, z: 0, thing: { kind: 'campfire' } },
+    ...SIDES.slice(0, tents).map(({ dx, dy, turn }) => ({ x: dx * 2, z: dy * 2, thing: { kind: 'tent', turn, cloth } })), // prettier-ignore
+    ...SIDES.slice(2).map(({ dx, dy, turn }) => ({ x: dx, z: dy, thing: { kind: 'log', turn } })),
+    { x: 2, z: 2, thing: { kind: 'crate' } },
+  ];
 }
 
 // A line for the island viewer, e.g. "Sky island 2 of 3: a giant temperate island with a city, farmland and woods".
@@ -312,10 +402,12 @@ export function describeSkyIsland(index, count, isle, dressed, look) {
   const liquid = look.biome === 'volcanic' ? 'lava' : 'water';
   const parts2 = [
     parts.city > 0 && 'a city',
-    parts.town > 0 && (parts.town > 40 ? 'a town' : 'a village'),
+    parts.town > 0 && (parts.town > 22 ? 'a town' : 'a village'),
     parts.field > 0 && 'farmland' + (parts.crops.size ? ` (${[...parts.crops].slice(0, 2).join(', ')})` : ''),
     parts.woods > 0 && 'woods',
     parts.pond > 0 && (liquid === 'lava' ? 'lava pools' : 'lakes'),
+    parts.camps > 0 && 'camps',
+    parts.ruins > 0 && 'old ruins',
     parts.fall && (liquid === 'lava' ? 'a lavafall' : 'a waterfall'),
   ].filter(Boolean);
   const tail = parts2.length > 1 ? parts2.slice(0, -1).join(', ') + ' and ' + parts2.at(-1) : parts2[0];

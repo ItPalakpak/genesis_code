@@ -104,12 +104,12 @@ describe('dressSkyIsland', () => {
     expect(tallest(two)).toBeGreaterThan(tallest(dress(1)));
   });
 
-  it("wears the planet's rock underneath and keeps a volcanic island bare of plants", () => {
+  it("wears the planet's rock underneath and grows only dead trees on burnt land, as the ground does", () => {
     const toxic = streetLook('d', 'toxic');
     const { boxes } = dressSkyIsland(isleOf(), toxic, null);
     expect(boxes.filter((b) => b.name === NAMES.mtn).every((b) => b.colour === toxic.rock)).toBe(true);
     const volcanic = dressSkyIsland(isleOf(), streetLook('d', 'volcanic'), null);
-    expect(volcanic.plants).toHaveLength(0);
+    expect(new Set(volcanic.plants.map((p) => p.kind))).toEqual(new Set(['deadtree']));
     expect(volcanic.parts.woods).toBe(0);
   });
 
@@ -118,7 +118,7 @@ describe('dressSkyIsland', () => {
     for (const civ of [null, 0, 2, 5]) {
       const d = dress(civ, isle);
       expect(d.boxes.length).toBeLessThan(isle.shape.cells.length * 8);
-      expect(d.plants.length).toBeLessThanOrEqual(400);
+      expect(d.plants.length).toBeLessThanOrEqual(3500);
     }
   });
 });

@@ -35,6 +35,8 @@ import { streetTerrain } from '../../game/streetTerrain.js';
 import { blockSet, addPlant } from './blocks.js';
 import { smoothStreetGround } from './smoothStreet.js';
 import { smoothSkyIsland } from './smoothIslands.js';
+import { flatsGroup } from './islandFlats.js';
+import { islandLifeGroup } from './islandLife.js';
 import { farSheet, farTrees, smoothHorizon } from './smoothFar.js';
 import { crownOf, plantGroup } from './smoothNature.js';
 import { giantGroup } from './smoothGiants.js';
@@ -192,14 +194,16 @@ function addLandscape(blocks, seed, look, present) {
 // planet and civilization (game/skyIslands.js). They are landmarks: the fog leaves them clear. Scenery: no pick, so
 // clicks pass through to whatever is behind. `sights` tells the island viewer (ui/sights.js) where each one hangs,
 // how far it reaches and what it is.
-function skyIslandGroup(seed, look, civ, groundAt, isSmooth) {
-  const blocks = blockSet();
+// It yields once an island is planned, and again once it is drawn.
+function* skyIslandGroup(seed, look, civ, groundAt, isSmooth) {
   const m = new THREE.Matrix4();
   const isles = skyIslands(seed, look.typeName || 'earthlike', groundAt);
   const sights = [];
-  const rounded = new THREE.Group();
+  const group = new THREE.Group();
+  const blocks = blockSet();
   for (const [i, isle] of isles.entries()) {
     const dressed = dressSkyIsland(isle, look, civ);
+    yield;
     const depth = -Math.min(...isle.shape.cells.map((c) => c.bottom));
     sights.push({
       x: isle.x,
@@ -209,32 +213,31 @@ function skyIslandGroup(seed, look, civ, groundAt, isSmooth) {
       reach: isle.reach,
       label: describeSkyIsland(i, isles.length, isle, dressed, look),
     });
-    if (isSmooth) {
-      rounded.add(smoothSkyIsland(isle, dressed, look, PLANT_CUBE));
-      continue;
-    }
-    for (const b of dressed.boxes)
-      blocks.add(
-        b.name,
-        b.colour,
-        b.variant,
-        m.makeScale(b.sx, b.sy, b.sz).setPosition(isle.x + b.x, isle.y + b.y, isle.z + b.z),
-        null,
-      );
-    for (const plant of dressed.plants) {
-      const cube = PLANT_CUBE * plantLook(plant.kind, plant.seed).scale * plant.size;
-      const place = (x, y, z, mm) =>
-        mm
-          .makeScale(cube, cube, cube)
-          .setPosition(
-            isle.x + plant.x + x * cube,
-            isle.y + plant.y + (y + 0.5) * cube,
-            isle.z + plant.z + z * cube,
-          );
-      addPlant(blocks, plant.kind, plant.seed, place, null);
-    }
+    if (isSmooth) group.add(smoothSkyIsland(isle, dressed, look));
+    else
+      for (const b of dressed.boxes)
+        blocks.add(
+          b.name,
+          b.colour,
+          b.variant,
+          m.makeScale(b.sx, b.sy, b.sz).setPosition(isle.x + b.x, isle.y + b.y, isle.z + b.z),
+          null,
+        );
+    const onIt = new THREE.Group();
+    onIt.position.set(isle.x, isle.y, isle.z);
+    const trees = dressed.plants.map(({ kind, seed: own, x, y, z, size }) => {
+      const s = PLANT_CUBE * plantLook(kind, own).scale * size;
+      return { kind, seed: own, matrix: new THREE.Matrix4().makeScale(s, s, s).setPosition(x, y - 0.1, z) };
+    });
+    onIt.add(
+      flatsGroup(dressed.flats, isSmooth),
+      farTrees(trees, isSmooth),
+      islandLifeGroup(isle, dressed, look, civ, isSmooth),
+    );
+    group.add(onIt);
+    yield;
   }
-  const group = isSmooth ? rounded : blocks.build();
+  if (!isSmooth) group.add(blocks.build());
   group.traverse((o) => {
     delete o.userData.pick;
     if (o.material) for (const mat of [o.material].flat()) mat.fog = false;
@@ -834,7 +837,7 @@ export function* streetSteps(
   const world = blocks.build();
   if (isSmooth) world.add(around.build());
   yield;
-  const islands = skyIslandGroup(seed, look, civ, terrainHeightAt(view.seed), isSmooth);
+  const islands = yield* skyIslandGroup(seed, look, civ, terrainHeightAt(view.seed), isSmooth);
   yield;
   const light = daylight();
   if (far) world.add(far);
