@@ -52,6 +52,7 @@ g_code/
 │  │  ├─ skyTraffic.js     # flying cars in sky lanes over the roads, Type II+ (second tier from Type III)
 │  │  ├─ compass.js        # heading (0 N = −z, 90 E = +x), 16 point names, heading-tape marks
 │  │  ├─ fields.js         # crop fields (2×2…10×14) on rural park land of civilized streets; fieldBoxes = 3D crop per tile
+│  │  ├─ mapCamera.js      # which part of a map the 2D view shows: zoom, follow, tile under the pointer
 │  │  ├─ viewRange.js      # how many streets round a street its 3D view draws
 │  │  ├─ mountains.js      # horizon mountains: the planet's real ranges round a street as real 3D terrain out to the horizon under exponential haze
 │  │  ├─ mountainRoutes.js # level foot roads round mountains, winding climbs to summits (planned per range), streetLift, roadHeightAt, mountainStreet
@@ -75,7 +76,7 @@ g_code/
 │  │  ├─ custom.js         # player-made characters: checkCustom(), decorate(), esc()
 │  │  └─ *.test.js         # Vitest tests next to each module
 │  ├─ ui/                  # DOM only: reads `state`, calls game/ functions
-│  │  ├─ canvas.js         # 2D draw loop, tileFromEvent(); view3d.js = starts 3D, 2D map → minimap, 3D mouse; three/ = scene, tileAt() via userData.pick, characters, env, blocks, bodies (decorations, no pick), a builder per layer; pixelArt.js = patterns → cached canvases
+│  │  ├─ canvas.js         # 2D map: draw loop, zoom, people, tileFromEvent(); streetMap.js = a whole street (blocks close by, one picture far out), streetLayers.js = the layers of one block, territoryLayer.js, mapTheme.js; view3d.js = starts 3D, 2D map → minimap, 3D mouse; three/ = scene, tileAt() via userData.pick, characters, env, blocks, bodies (decorations, no pick), a builder per layer; pixelArt.js = patterns → cached canvases
 │  │  ├─ panels.js         # breadcrumb, side card, dossier, tooltip, hint (innerHTML + esc)
 │  │  ├─ hud.js            # floating panels: side-panel tabs, folding, --hud-top/--hud-bottom (saved per browser)
 │  │  ├─ input.js          # mouse, keyboard, pad; act() = run action → log → render
@@ -86,7 +87,7 @@ g_code/
 │  │  ├─ outerStreets.js   # the outer streets of a view, made by streetWorker.js
 │  │  ├─ log.js            # the book: chapters, paragraphs, small notes (textContent); story.js = report()
 │  │  ├─ compass.js        # heading tape under the top bar on the street (game/compass.js); click = face north
-│  │  │                    # three/airTraffic.js, three/shipTraffic.js: planes and ships in 3D (instanced parts, live clock); canvas.js drawAirAndSea = the same from above
+│  │  │                    # three/airTraffic.js, three/shipTraffic.js: planes and ships in 3D (instanced parts, live clock); streetLayers.js drawAirAndSea = the same from above
 │  │  ├─ artStyle.js       # Art style switch (Smooth / Blocks) for planets and streets in the Theme panel, saved as g_code-planet-style
 │  │  │                    # three/: toon.js (flat light, outlines), smoothPlanet.js (land, sea), smoothNature.js (trees, clouds, islands), smoothBuilt.js (cities, orbit), smoothStreet.js (street ground), smoothGiants.js, smoothPark.js (crops, lamps, benches, fountains), shapes.js (their building blocks), smoothFar.js (far land, horizon, far trees), smoothIslands.js (sky islands), islandFlats.js (their roads and fields), islandLife.js (their traffic, people, herds), fineEdges.js (smoothed edges)
 │  │  ├─ daytime.js        # the street's clock (runs on real time, stops at tempo 0); three/windows.js = lit windows in the shader
@@ -118,7 +119,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider or keys `0`–`3` (0 = paused), `Esc` pauses and `Esc` again carries on at the last tempo (`game/tempo.js`; Esc first closes an open panel, dialog or the island viewer) · 3D view (drag rotate, wheel zooms to the cursor and on into the next layer (or out of this one), right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map) · `T` or the clock button skips to the next part of the day (streets only)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 1004 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 1009 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM; only the shapes in three/smoothNature.js, smoothGiants.js and smoothPark.js have some); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -299,6 +300,11 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   - Search lists each made cell; the worker makes all 121 (`restOfStreet`, ui/outerStreets.js). Territory is asked tile by tile over the street (`seatsOf`, `holderAt`).
   - Leaving a street forgets its land (`forget`), not its people. Scenery of the next street shows no people any more.
   - solids.js must not import state.js or realms.js: the import circle broke the worker. A view carries its own `civ`.
+  - **2D map (phase 3, 2026-12-28):** `mapCamera` zooms from the whole street (1.45 px a tile) to 16 px and keeps the controlled character in the middle; wheel over the map or its + / − (`zoomMap`,
+    remembered as g_code-map-zoom). From `DETAIL` 5 px a tile the blocks on screen are drawn: each block's tiles and roads are painted once (`cellPicture`, 30 kept), what moves is drawn over them. Further
+    out one picture (4 px a tile) stands in, land colours first, filled in as the worker makes blocks. People: dots below `SPRITES` 7 px, everyone on the street; figures above, only those `awake`.
+    The street is drawn in street tiles under one transform; a layer in streetLayers.js draws one block in its own tiles. Dots, banners and boxes have a fixed size on the page (`perPixel`).
+    Cost: 1 ms a frame far out, 3 ms close by. Double-click on the map goes to that tile (`goOnStreet`); sending someone where the ground is not ready is refused.
   - `small: true` tests keep one-cell streets; street.test.js lives on real ones.
   - Known limit: highways, airports and interchanges are planned per window, so seen from the next street something far off may differ.
   - A base with no `~` is a small planet of one cell to a tile, as before 2026-12-28. Tests that replay an exact old street use it (`small: true` in the world); new tests should use real land.
@@ -334,7 +340,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   A body is a list of boxes from `fourLegged`; three/wildlife.js draws them plain or rounded. A new kind needs a body, its ways and a biome, and must stay under a tile long. Cost ~0.01 ms a frame.
 - **Birds (2026-12-27, `game/birds.js`):** beside the herds (`live.birds`), by biome (`SKIES`): flocks peck on open ground, take off together when a person comes within 3.2 tiles (or an animal within 0.8),
   circle and settle elsewhere; soaring birds never land. They keep above `solids.skyAt` and go straight up or down only over tiles with nothing overhead (`isOpen`), so none meets a tree (test).
-  three/wildlife.js draws both herds and birds (`creatureMeshes`). The 2D map shows them bigger than life (canvas.js `drawWildlife`), a flying bird with its shadow. Cost < 0.01 ms a frame.
+  three/wildlife.js draws both herds and birds (`creatureMeshes`). The 2D map shows them bigger than life (streetLayers.js `drawWildlife`), a flying bird with its shadow. Cost < 0.01 ms a frame.
 - **Plants never meet anything built (2026-12-27, Rex's screenshot of crowns through a monorail):** `clearOfTrees` (treeRoom.js, last in buildView) marks `noTree` within a crown's reach of
   elevated lines and their trains, stations, ramps, lamps, lights and subway entrances (`clearUnderHighways` sees to the main decks), and along an edge with a road or lot across it. Beside
   buildings `plantStand` grows a smaller tree (`BY_A_WALL`) standing back from the wall, and `crownFit` stops its crown at `toWall`. No tree grows where a road and a building leave no room

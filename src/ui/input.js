@@ -1,7 +1,8 @@
 // Mouse on the map, keyboard (WASD/arrows, Z/X, F territory, U underground, I sky islands, T time of day, 0–3 and Esc tempo) and the on-screen pad.
 import { state, characterAt } from '../game/state.js';
-import { zoomIn, zoomOut, jumpTo, move, clickTile } from '../game/actions.js';
-import { tileFromEvent, toggleTerritory } from './canvas.js';
+import { zoomIn, zoomOut, jumpTo, move, clickTile, goOnStreet } from '../game/actions.js';
+import { tileFromEvent, toggleTerritory, zoomMap } from './canvas.js';
+import { wheelPixels } from './wheel.js';
 import { render, onRender, showHint, showTip, clearHover } from './panels.js';
 import { report } from './story.js';
 import { $ } from './dom.js';
@@ -67,6 +68,8 @@ function walk(dx, dy) {
 // Esc closes an open Search or Theme panel (their own handlers) before it means pause.
 const panelOpen = () => !$('spanel').hidden || !$('tpanel').hidden;
 
+const WHEEL_STEP = 100; // pixels of wheel for one step of the map's zoom: a notch
+
 export function bindInput({ isTyping }) {
   const canvas = $('c');
   canvas.addEventListener('mousemove', (e) => {
@@ -84,9 +87,22 @@ export function bindInput({ isTyping }) {
     act(clickTile)(tile.x, tile.y);
   });
   canvas.addEventListener('dblclick', (e) => {
-    state.hover = tileFromEvent(canvas, e);
-    act(zoomIn)();
+    const tile = (state.hover = tileFromEvent(canvas, e));
+    if (state.view.street) act(() => goOnStreet(tile))();
+    else act(zoomIn)();
   });
+  canvas.addEventListener(
+    'wheel',
+    (e) => {
+      if (!state.view.street) return;
+      e.preventDefault();
+      zoomMap(-wheelPixels(e) / WHEEL_STEP);
+    },
+    { passive: false },
+  );
+  $('mapIn').onclick = () => zoomMap(1);
+  $('mapOut').onclick = () => zoomMap(-1);
+  onRender(() => ($('mapZoom').hidden = !state.view.street));
 
   addEventListener('keydown', (e) => {
     if (isTyping()) return; // typing a name in the Add character dialog must not move or zoom

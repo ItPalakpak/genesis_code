@@ -51,7 +51,8 @@ function oneMap(view) {
 
 // The ground of a street. `cellAt(i, j)`: the view of one of its cells, made if need be; `civ`: its civilization.
 // A cell is ready once its solids are known and looked over (`prepare`); nobody walks where it is not.
-export function streetGround({ w, h, civ, cellAt }) {
+// `peek(i, j)`: that view if it is made already, else null.
+export function streetGround({ w, h, civ, cellAt, peek }) {
   const cells = new Map(); // 'i,j' → { view, solids, ready }
   const inside = (x, y) => x >= 0 && y >= 0 && x < w && y < h;
   const known = (x, y) => (inside(x, y) ? cells.get(Math.floor(x / W) + ',' + Math.floor(y / H)) : undefined);
@@ -129,7 +130,10 @@ export function streetGround({ w, h, civ, cellAt }) {
       if (!cell.ready) cell.ready = cell.solids.warm(ms);
       return cell.ready;
     },
-    cell: (x, y) => known(x, y)?.view.g[index(x, y)],
+    cell(x, y) {
+      const view = known(x, y)?.view ?? (inside(x, y) ? peek(Math.floor(x / W), Math.floor(y / H)) : null);
+      return view?.g[index(x, y)];
+    },
     cost: (x, y, mode) => {
       const cell = ready(x, y);
       return cell ? tileCost(cell.view, index(x, y), mode) : Infinity;

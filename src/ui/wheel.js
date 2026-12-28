@@ -14,7 +14,7 @@ const HAND_PX = 12; // a pointer that moves less than this is still on the same 
 const LINE_PX = 33; // some mice count in lines or pages, not pixels
 const PAGE_PX = 300;
 
-const pixels = (e) => e.deltaY * [1, LINE_PX, PAGE_PX][e.deltaMode];
+export const wheelPixels = (e) => e.deltaY * [1, LINE_PX, PAGE_PX][e.deltaMode];
 
 export function bindWheel(map, scene) {
   const push = wheelPush();
@@ -82,7 +82,7 @@ export function bindWheel(map, scene) {
       rest();
       const at = scene.wheelLimits();
       if (!at) return push.reset();
-      const travel = pixels(e);
+      const travel = wheelPixels(e);
       if (travel >= 0 || state.view.L === 0) aim = null;
       const tile = travel < 0 && state.view.L > 0 ? aimAt(e) : null;
       if (tile) {

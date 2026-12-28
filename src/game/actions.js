@@ -137,9 +137,16 @@ export function streetAt(dx, dy) {
 export function goToStreet(dx, dy, x, y) {
   const street = streetAt(dx, dy);
   if (!street) return 'There is no street over there to go to.';
+  const isSame = realms.realmKey(state.root, street.path) === realms.realmKey(state.root, state.path);
   state.path = street.path;
-  return enter(x, y);
+  if (!isSame) return enter(x, y);
+  settleIn(x, y); // another part of the street they are on: no story of an arrival
+  return null;
 }
+
+// Goes to a tile anywhere on the street, given in the tiles of the cell in sight (a double-click on the 2D map).
+export const goOnStreet = ({ x, y }) =>
+  goToStreet(Math.floor(x / W), Math.floor(y / H), ((x % W) + W) % W, ((y % H) + H) % H);
 
 // The hero steps off the edge of a street into the next one. Returns whether they did.
 function walkOn(x, y) {
@@ -189,6 +196,8 @@ export function clickTile(x, y) {
   if (selected && selected !== controlled && !selected.hero) {
     if (selected.rel >= 2) {
       const [ox, oy] = originOf(state.view);
+      if (state.view.street && !state.view.street.ground.isReady(x + ox, y + oy))
+        return `${selected.name} shakes their head: that is too far to find the way from here.`;
       sendTo(selected, x + ox, y + oy);
       tell('order', controlled, selected, { obeyed: true, x, y });
       return `${selected.name} nods and strides off, trusting ${controlled.name}’s word.`;

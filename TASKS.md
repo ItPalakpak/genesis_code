@@ -14,7 +14,8 @@ project: "[[g_code]]"
   - [ ] Rex to check phase 1: walk Aren across a few cells, and into the next street
   - [x] 2. Life on it: one 440 × 286 map for walking, paths, fights, search, territory; 40 people; saves v34
   - [ ] Rex to check phase 2: walk far, get hunted across blocks, search for someone far off
-  - [ ] 3. 2D map: the whole street, zoom, follow Aren
+  - [x] 3. 2D map: the whole street, zoom, follow Aren
+  - [ ] Rex to check phase 3: the wheel over the map, clicks when zoomed out; is the map big enough on the page?
   - [ ] 4. 3D: the whole street, full detail near the camera
   - [ ] 5. Speed, full tests, notes
 - [ ] Bug: at the interchange of Ormaror Ward (planet 12,8/25,14/19,9/25,0, street 31,15, cell 5,2) 11 cars waited over 90 s at two ramp feet for a gap in a busy city road; 5 other interchanges were fine

@@ -103,8 +103,34 @@
   right: 12px;
   bottom: var(--hud-bottom, 77px);
   width: var(--minimap-w);
+  image-rendering: auto; /* drawn larger than it is shown: blended, or a whole street is only noise */
   border: 2px solid var(--ink);
   box-shadow: 4px 4px 0 var(--ink);
+}
+/* The street map's zoom, in its bottom right corner */
+.mapzoom {
+  position: fixed;
+  z-index: 6;
+  right: 20px;
+  bottom: calc(var(--hud-bottom, 77px) + 8px);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mapzoom[hidden] {
+  display: none;
+}
+.mapzoom .panel__fold {
+  width: 24px;
+  height: 24px;
+  background: var(--paper);
+}
+.mapzoom .panel__fold:hover:enabled {
+  background: var(--ink);
+}
+.mapzoom .panel__fold:disabled {
+  color: var(--muted);
+  cursor: default;
 }
 .hud-page[data-minimap] .hud--side {
   bottom: calc(var(--hud-bottom, 77px) + var(--minimap-w) * 0.65 + 12px);
@@ -493,6 +519,11 @@
   .hud-page[data-minimap] #c {
     top: var(--hud-top, 98px);
     right: 8px;
+    bottom: auto;
+  }
+  .hud-page[data-minimap] .mapzoom {
+    top: calc(var(--hud-top, 98px) + 6px);
+    right: 14px;
     bottom: auto;
   }
   .hud-page[data-minimap] .hud--side {
