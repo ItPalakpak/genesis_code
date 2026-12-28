@@ -12,7 +12,9 @@ project: "[[g_code]]"
   - [ ] Rex to check phase 1 in a normal browser window: the minimap on every layer, clicks on it, Territory on and off
   - [x] 2. Street map: smooth shores, roofs, tree crowns, rounded corners, smooth territory; same branch
   - [ ] Rex to check phase 2 in a normal browser window: the map zoomed out and in, on a city, a coast and a wild street; smoothness while it fills in
-  - [ ] 3. Ground roads and natural trails: gaps in the grid, long lone roads, curves (T, cross, L, U and S; Rex, 2026-12-28); saves v36
+  - [x] 3. Ground roads and natural trails: gaps in the grid, long lone roads, bends (T, cross, L, U and S); winding trails; saves v36
+  - [x] Ponds and lakes from 16% to about 4-5% of the land, as fewer lakes with natural shores (asked by Rex, 2026-12-28)
+  - [ ] Rex to check phase 3 in a normal browser window: a city, the country and a wild planet; traffic at bends; are the ground roads' curves wide enough?
   - [ ] 4. Elevated highways: long bends in open country
 - [x] Sky islands by the ground's rules (plan approved 2026-12-28, ADR 0025; branch `feat/g-code-sky-island-land`): zones, streets, lots, plants and theme, vehicles, people and herds
   - [ ] Rex to check in a normal browser window: `I` on a few planets, wheel down to street level, smoothness

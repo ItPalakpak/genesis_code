@@ -83,7 +83,9 @@ import {
 // of its middle cell, in that cell's tiles; the other thirty start fresh. The people v33 gave every other cell are gone.
 // v35: Aren goes his own way (2026-12-28): `hero.at` is the realm he is in, `eye` the tile the player looks at. In older saves he
 // is where the player is.
-export const SAVE_VERSION = 35;
+// v36 has the same fields as v35; roads got gaps and bends and natural trails wind (2026-12-28), so all land with roads or trails is
+// new. Nobody is left in a wall or a tree: people get a place to stand when someone looks at their street (street.js wake).
+export const SAVE_VERSION = 36;
 const MAX_RECORDS = 5000;
 const MAX_PAGES = 150; // same as game/book.js
 const MAX_STORY_BEATS = 200; // same as game/story.js

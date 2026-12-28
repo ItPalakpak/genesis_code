@@ -3,6 +3,7 @@
 // view draws: game/streetTerrain.js, structures.js, solids.js (plants), roads.js, fields.js.
 import { W, H, T, NAMES, P } from '../game/world.js';
 import { streetTerrain } from '../game/streetTerrain.js';
+import { TRAIL } from '../game/streetLook.js';
 import { streetLift } from '../game/mountainRoutes.js';
 import { grownPlants, groundHeights, plantStand } from '../game/solids.js';
 import { GIANT_CUBE, GIANT_FORMS, giantSize, plantLook } from '../game/space.js';
@@ -41,6 +42,7 @@ export function* smoothCellSteps(view, around) {
   yield* paintLand(ctx, terrain, look);
   yield* paintWater(ctx, terrain, view);
   yield;
+  paintTrails(ctx, terrain, g);
   paintPaved(ctx, terrain, g);
   const boxes = [...streetRoads(g, seed).boxes, ...parkingBoxes(g, seed)].filter(isPaint);
   const works = [
@@ -78,7 +80,9 @@ const isPaint = (b) => b.y >= 0 && b.y <= FLAT && b.h <= FLAT;
 
 function paintBox(ctx, b) {
   ctx.fillStyle = b.c;
-  if (b.yaw === undefined) return ctx.fillRect((b.x - b.w / 2) * T, (b.z - b.d / 2) * T, b.w * T, b.d * T);
+  // pavement laid in thin strips (a bend's outer side): a little over each other, or the joints show
+  const d = b.h > 0.02 && b.d < 0.11 ? b.d + 0.04 : b.d;
+  if (b.yaw === undefined) return ctx.fillRect((b.x - b.w / 2) * T, (b.z - d / 2) * T, b.w * T, d * T);
   ctx.save();
   ctx.translate(b.x * T, b.z * T);
   ctx.rotate(b.yaw);
@@ -91,7 +95,7 @@ const SPOTS = 2; // a tile, each way
 const RELIEF = 0.07; // how much a slope brightens or darkens the ground
 function* paintLand(ctx, terrain, look) {
   const [wide, high] = [W * SPOTS + 2, H * SPOTS + 2]; // one more all round, so cells blend into each other
-  const colourIn = terrain.painter({ sand: look.sand, rock: look.rock }, rgbOf);
+  const colourIn = terrain.painter({ sand: look.sand, rock: look.rock, trails: false }, rgbOf); // paintTrails does
   const picture = newCanvas(wide, high);
   const small = picture.getContext('2d');
   const image = small.createImageData(wide, high);
@@ -178,12 +182,33 @@ function paintBank(data, heights, level, { deep, shallow, foam }) {
     }
 }
 
+// Winding trails, pixel by pixel: their edges are curves (streetTerrain.js trailAt).
+function paintTrails(ctx, terrain, g) {
+  const [r, green, b] = rgbOf(TRAIL.c);
+  const image = new ImageData(T, T);
+  const tile = newCanvas(T, T);
+  g.forEach((_, i) => {
+    const [x, y] = [i % W, Math.floor(i / W)];
+    const t = terrain.tileAt(x, y);
+    if (!t.land || !terrain.hasTrail(t)) return;
+    for (let k = 0; k < T * T; k++) {
+      const share = terrain.trailAt(x + ((k % T) + 0.5) / T, y + (Math.floor(k / T) + 0.5) / T);
+      image.data.set([r, green, b, 255 * share], k * 4);
+    }
+    tile.getContext('2d').putImageData(image, 0, 0);
+    ctx.drawImage(tile, x * T, y * T);
+  });
+}
+
 // --- What is paved: roads, lots, aprons. Trails have no kerb, so their corners are round ---------------------------
 const WINDING = new Set(['trail', 'dirt', 'mountain road']);
 const isTrail = (cell) => cell?.n === NAMES.road && WINDING.has(cell.label);
 const ROUND = 0.5; // tiles: a trail's corners
 function paintPaved(ctx, terrain, g) {
-  const trail = (x, y) => isTrail(terrain.tileAt(x, y)?.cell);
+  const trail = (x, y) => {
+    const t = terrain.tileAt(x, y);
+    return Boolean(t) && !t.land && isTrail(t.cell); // trodden ones are part of the land
+  };
   g.forEach((cell, i) => {
     const [x, y] = [i % W, Math.floor(i / W)];
     if (trail(x, y)) {

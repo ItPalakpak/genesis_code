@@ -22,6 +22,9 @@ import {
   SIDE_WIDTH,
   plainBase,
   landName,
+  armsAt,
+  isBendAt,
+  roadPos,
 } from './world.js';
 import { LAMP_GLASS } from './pixelPatterns.js';
 
@@ -39,8 +42,8 @@ const LINE = 0.04; // a 12 cm painted line
 const DASH = 0.3; // 0.9 m dashes, two to a tile
 export const KERB_W = SIDE_WIDTH * 0.25; // 25% of a 2-lane road (0.5 tiles) sidewalk on each side
 export const KERB_H = 0.05; // 15 cm kerb
+const OUTER_R = 2; // tiles: the outer side of a corner the sea or a ramp made of a crossing, clear of who turns there
 export const CORNER_R = 1; // tiles (3 m): the kerb's curve where two roads meet, from the road's edge to its middle
-const OUTER_R = 2; // …and its outer side where a road only turns: the curve a vehicle turning in the outer lane keeps clear of
 const CORNER_STEPS = 10; // straight pieces each curve is made of
 const LAMP_EVERY = 4; // tiles between street lamps (12 m)
 const LAMP_H = 2.5; // 7.5 m lamp post
@@ -61,21 +64,25 @@ export const SIGNAL_CYCLE = 30;
 
 // Signal offset of the junction holding planet-wide street tile (gx, gy): from where its two roads start (plain
 // width, so a city junction's extra rows agree), so every tile of a junction, on any street, gets the same lights.
-// `city`: the planet whose city roads count (cityBase), or null.
+// `city`: the planet whose city roads count (cityBase), or null. Null where a road only turns.
 export function junctionOffset(base, gx, gy, city = null) {
   const across = roadAt(gx, ROAD_EVERY_X, gy, city),
     down = roadAt(gy, ROAD_EVERY_Y, gx, city);
+  if (across && down && city && isBendAt(city, across.index, down.index)) return null; // no lights: it only turns
   const x = across ? roadStart(across.index, ROAD_EVERY_X) : gx,
     y = down ? roadStart(down.index, ROAD_EVERY_Y) : gy;
   return hs(`${plainBase(base)}:signal:${x},${y}`) % SIGNAL_CYCLE;
 }
 
 // A road tile's direction, lane and road width: 'ns' (a road running north-south) or 'ew', lane 0 (west/north) to
-// width − 1, or a junction. `city`: the planet whose city roads count (world.js cityBase), or null for plain roads.
+// width − 1, or a junction (`bend`: where a road only turns). `city`: the planet whose city roads count (world.js cityBase), or null for plain roads.
 export function roadKind(gx, gy, city = null) {
   const across = roadAt(gx, ROAD_EVERY_X, gy, city),
     down = roadAt(gy, ROAD_EVERY_Y, gx, city);
-  if (across && down) return { dir: 'junction', lane: -1, width: 0 };
+  if (across && down) {
+    const junction = { dir: 'junction', lane: -1, width: 0 };
+    return city && isBendAt(city, across.index, down.index) ? { ...junction, bend: true } : junction;
+  }
   if (across) return { dir: 'ns', lane: across.lane, width: across.width };
   if (down) return { dir: 'ew', lane: down.lane, width: down.width };
   return null;
@@ -84,7 +91,8 @@ export function roadKind(gx, gy, city = null) {
 const isTrail = (g) =>
   g.some(
     (cell) =>
-      cell.n === NAMES.road && (cell.label === 'trail' || cell.label === 'dirt' || cell.c === '#8a7350'),
+      cell.isWild ||
+      (cell.n === NAMES.road && (cell.label === 'trail' || cell.label === 'dirt' || cell.c === '#8a7350')),
   );
 
 // The kind of road on tile (x, y) of a street, or null; the end of a highway's ramp at a junction counts (lane -1). Past the street's edge, where its map ends, the road grid says.
@@ -115,6 +123,9 @@ export function roadCorners(g, seed) {
   });
   return corners;
 }
+
+// Whether that is a junction where roads meet, with crossings and lights, not one road's bend.
+const isMeeting = (kind) => kind?.dir === 'junction' && !kind.bend;
 
 export function streetRoads(g, seed, { live = false } = {}) {
   if (isTrail(g)) return { boxes: [], piers: new Set(), lights: [], parts: [] }; // trails: no markings
@@ -156,10 +167,16 @@ export function streetRoads(g, seed, { live = false } = {}) {
       }
       const kind = roadKind(gx, gy, city);
       if (kind?.dir === 'junction') {
-        part('Junction', x, y, 'road crossroads');
+        if (!kind.bend) part('Junction', x, y, 'road crossroads');
         const turn = outerCorner(kindAt, x, y);
         if (turn) {
+          // drivers keep their lanes round a bend (traffic.js bendRadius), so its two kerbs run round one middle
+          if (kind.bend) turn.r = CORNER_R + Math.min(turn.w, turn.h);
           addOuterCorner(boxes, turn);
+          if (kind.bend) {
+            addBendLine(boxes, turn);
+            part('Bend', x, y, 'road curve corner');
+          }
           // where the pavements along the two roads meet, past the corner
           const { dx, dy } = turn;
           if ([NAMES.water, undefined].includes(at(x + dx, y + dy)?.n)) return;
@@ -170,7 +187,7 @@ export function streetRoads(g, seed, { live = false } = {}) {
       if (!kind || kind.dir === 'junction') return;
       const ns = kind.dir === 'ns';
       const [ax, ay] = ns ? [0, 1] : [1, 0]; // along the road
-      const nearJunction = [1, -1].some((s) => kindAt(x + ax * s, y + ay * s)?.dir === 'junction');
+      const nearJunction = [1, -1].some((s) => isMeeting(kindAt(x + ax * s, y + ay * s)));
       if (nearJunction) {
         addCrossing(boxes, x, y, ns);
         part('Zebra crossing', x, y, 'crosswalk pedestrian');
@@ -207,7 +224,7 @@ export function streetRoads(g, seed, { live = false } = {}) {
       const polesOn = roundsOff ? (dx ? -corner.dy : -corner.dx) : 0;
       const along = dx ? gy : gx;
       const ahead = dx ? [x + dx, y + 1, x + dx, y - 1] : [x + 1, y + dy, x - 1, y + dy];
-      const junction = [0, 2].find((k) => kindAt(ahead[k], ahead[k + 1])?.dir === 'junction');
+      const junction = [0, 2].find((k) => isMeeting(kindAt(ahead[k], ahead[k + 1])));
       const hasLight = road.dir !== 'junction' && junction !== undefined;
       const lampFits = !isLow(cell, LAMP_ROOM) && !isLow(roadCell, LAMP_ROOM) && !(hasLight && roundsOff); // one pole there
       if (lampFits && road.dir !== 'junction' && ((along % LAMP_EVERY) + LAMP_EVERY) % LAMP_EVERY === 0) {
@@ -287,7 +304,7 @@ function addCorner(out, { x, y, dx, dy }, road) {
 const ASPHALT = '#4a4a52';
 
 // The outer corner of a junction two roads only turn in (an L), if it is on tile (x, y): { x, y, dx, dy } as in
-// roadCorners, dx, dy pointing out; else null.
+// roadCorners, dx, dy pointing out, w × h its box, and r, the radius of its kerb; else null.
 function outerCorner(kindAt, x, y) {
   const isBox = (tx, ty) => kindAt(tx, ty)?.dir === 'junction';
   for (const dx of [-1, 1])
@@ -296,31 +313,56 @@ function outerCorner(kindAt, x, y) {
       let [w, h] = [1, 1];
       while (isBox(x - dx * w, y)) w++;
       while (isBox(x, y - dy * h)) h++;
-      if (Math.min(w, h) < OUTER_R || !kindAt(x - dx * w, y) || !kindAt(x, y - dy * h)) continue;
-      return { x: x + (dx + 1) / 2, y: y + (dy + 1) / 2, dx, dy };
+      if (Math.min(w, h) < 2 || !kindAt(x - dx * w, y) || !kindAt(x, y - dy * h)) continue;
+      return { x: x + (dx + 1) / 2, y: y + (dy + 1) / 2, dx, dy, w, h, r: OUTER_R };
     }
   return null;
 }
 
 // Pavement over the outer corner of an L, up to a round kerb that runs on into the pavement along both roads.
-function addOuterCorner(out, { x, y, dx, dy }) {
-  const [cx, cz] = [x - dx * OUTER_R, y - dy * OUTER_R];
+function addOuterCorner(out, { x, y, dx, dy, r: outer }) {
+  const [cx, cz] = [x - dx * outer, y - dy * outer];
   const [mat, c] = KERB;
   const step = Math.PI / 2 / CORNER_STEPS;
-  const inner = OUTER_R + KERB_W / 2; // the fill reaches in under the kerb's middle
+  const inner = outer + KERB_W / 2; // the fill reaches in under the kerb's middle
   const width = 0.1;
   for (let k = 0; k < CORNER_STEPS; k++) {
     const a = (k + 0.5) * step;
     const [cos, sin] = [Math.cos(a), Math.sin(a)];
-    const r = OUTER_R + KERB_W / 2;
+    const r = outer + KERB_W / 2;
     const yaw = Math.atan2(dy * cos, -dx * sin);
-    const w = 2 * (OUTER_R + KERB_W) * Math.tan(step / 2);
+    const w = 2 * (outer + KERB_W) * Math.tan(step / 2);
     out.push({ x: cx + dx * r * cos, y: 0, z: cz + dy * r * sin, w, h: KERB_H, d: KERB_W, yaw, mat, c });
   }
-  for (let u = 0; u < OUTER_R; u += width) {
-    const len = OUTER_R - Math.sqrt(Math.max(0, inner ** 2 - (OUTER_R - u) ** 2));
+  for (let u = 0; u < outer; u += width) {
+    const len = outer - Math.sqrt(Math.max(0, inner ** 2 - (outer - u) ** 2));
     if (len <= 0) break;
     box(out, KERB, x - (dx * len) / 2, 0, y - dy * (u + width / 2), len, KERB_H, width);
+  }
+}
+
+// The line between the two ways, dashed round a bend: { x, y } its outer corner, w × h its box.
+const BEND_DASHES = 9;
+function addBendLine(out, { x, y, dx, dy, w, h }) {
+  if (w !== h) return; // between a wide road and a narrow one the lanes don't line up
+  const r = CORNER_R + w / 2;
+  const [cx, cz] = [x - dx * (w + CORNER_R), y - dy * (h + CORNER_R)];
+  const step = Math.PI / 2 / BEND_DASHES;
+  const [mat, c] = w > SIDE_WIDTH ? PAINT_YELLOW : PAINT;
+  for (let k = 0; k < BEND_DASHES; k += w > SIDE_WIDTH ? 1 : 2) {
+    const a = (k + 0.5) * step;
+    const [cos, sin] = [Math.cos(a), Math.sin(a)];
+    out.push({
+      x: cx + dx * r * cos,
+      y: 0,
+      z: cz + dy * r * sin,
+      w: r * step,
+      h: 0.01,
+      d: LINE,
+      yaw: Math.atan2(dy * cos, -dx * sin),
+      mat,
+      c,
+    });
   }
 }
 
@@ -375,6 +417,7 @@ function addPierEdge(out, x, y, dx, dy) {
 // trimming (null when there is none, e.g. past a pole), and each street trims only its own tiles, so the two halves
 // of a cut road go together. A road into a cell marked `endsRoad` has somewhere to go and stays. With no `around`, or where it gives null, the road is taken to carry on. The freed
 // tiles become a grass verge.
+const MOST_BENDS = 40; // looked round
 export function trimRoadStubs(g, seed, look, around = null) {
   const frame = streetFrame(seed);
   const rows = g.length / W;
@@ -393,28 +436,57 @@ export function trimRoadStubs(g, seed, look, around = null) {
   };
   const city = cityBase(frame);
   const junctions = new Map(); // tile → whether it is in one
-  const isJunction = (x, y) => {
+  const junctionAt = (x, y) => {
     const id = x + ',' + y;
-    if (!junctions.has(id))
-      junctions.set(id, roadKind(frame.gx0 + x, frame.gy0 + y, city)?.dir === 'junction');
+    if (!junctions.has(id)) {
+      const kind = roadKind(frame.gx0 + x, frame.gy0 + y, city);
+      junctions.set(id, kind?.dir === 'junction' ? kind : null);
+    }
     return junctions.get(id);
   };
+  // A bend is no end: the road goes on round it. Whether it comes to a dead end past the bend that tile (x, y) is in, for
+  // someone who got there going `step`, or with none, either way out of it.
+  const pastBend = new Map();
+  const deadPastBend = (x, y, step = null, bends = 0) => {
+    const i = roadAt(frame.gx0 + x, ROAD_EVERY_X, frame.gy0 + y, city).index;
+    const j = roadAt(frame.gy0 + y, ROAD_EVERY_Y, frame.gx0 + x, city).index;
+    const { s, e } = armsAt(city, i, j);
+    const arms = [[0, s ? 1 : -1], [e ? 1 : -1, 0]].filter(([ax]) => !step || Boolean(ax) !== Boolean(step[0]));
+    return arms.some((arm) => {
+      const id = `${i},${j},${arm}`;
+      if (!pastBend.has(id)) {
+        pastBend.set(id, false); // round in a ring there is no end
+        // along the middle of the road, from the bend's middle
+        const [mx, my] = [roadPos(i, ROAD_EVERY_X) - frame.gx0, roadPos(j, ROAD_EVERY_Y) - frame.gy0];
+        let [cx, cy] = [mx, my];
+        while (junctionAt(cx, cy)) [cx, cy] = [cx + arm[0], cy + arm[1]];
+        pastBend.set(id, bends < MOST_BENDS && deadEnd(cx - arm[0], cy - arm[1], arm, bends + 1));
+      }
+      return pastBend.get(id);
+    });
+  }; // prettier-ignore
   // whether the road from (x, y) going `step` meets something other than road before a junction
-  const deadEnd = (x, y, [sx, sy]) => {
+  const deadEnd = (x, y, [sx, sy], bends = 0) => {
     for (let cx = x + sx, cy = y + sy; ; cx += sx, cy += sy) {
       const cell = cellAt(cx, cy);
       if (!cell) return false; // past what we know: it carries on
       if (cell.endsRoad) return false; // it leads somewhere: an airport's car park, a mountain's foot road
       if (cell.n !== NAMES.road) return true;
-      if (isJunction(cx, cy)) return false;
+      const junction = junctionAt(cx, cy);
+      if (junction) return junction.bend && deadPastBend(cx, cy, [sx, sy], bends);
     }
   };
+  const verge = (x, y) => ({ n: NAMES.grass, c: look.park[(x + y) % look.park.length], label: 'verge' });
   const out = g.slice();
   for (let y = 0; y < rows; y++)
     for (let x = 0; x < W; x++) {
       if (g[y * W + x].n !== NAMES.road || g[y * W + x].endsRoad) continue;
       const kind = roadKind(frame.gx0 + x, frame.gy0 + y, city);
-      if (!kind || kind.dir === 'junction') continue;
+      if (!kind) continue;
+      if (kind.dir === 'junction') {
+        if (kind.bend && deadPastBend(x, y)) out[y * W + x] = verge(x, y);
+        continue;
+      }
       const steps =
         kind.dir === 'ns'
           ? [
@@ -425,8 +497,7 @@ export function trimRoadStubs(g, seed, look, around = null) {
               [1, 0],
               [-1, 0],
             ];
-      if (steps.some((step) => deadEnd(x, y, step)))
-        out[y * W + x] = { n: NAMES.grass, c: look.park[(x + y) % look.park.length], label: 'verge' };
+      if (steps.some((step) => deadEnd(x, y, step))) out[y * W + x] = verge(x, y);
     }
   return out;
 }

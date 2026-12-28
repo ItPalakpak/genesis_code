@@ -77,6 +77,7 @@ function sidewalkLines(first, count, every, city, along) {
     if (city)
       for (let u = 0; u < along.length; u++)
         widths.add(roadWidthAt(road.index, every, along.first + u, city));
+    widths.delete(0); // where it has a gap
     for (const width of widths) {
       const start = roadPos(road.index, every) - (width - SIDE_WIDTH) / 2 - first;
       for (const [at, side] of [
@@ -363,6 +364,7 @@ function segment(crowd, p) {
     } else if (!besideRoad(pos)) offSidewalk = true; // a line of the road's other width runs through a lot here
   }
   if (!road && offSidewalk) return null;
+  if (road && isBend(crowd, p)) return null; // no crossing where a road only turns
   return road ? 'cross' : 'walk';
 }
 
@@ -377,10 +379,19 @@ function crossingOf(crowd, p) {
   return { road: corner.road, axis: p.vertical ? 'ew' : 'ns', line: lineOf(crowd, p).road };
 }
 
-function canCross(crowd, p, t) {
-  const { road, axis, line } = p.crossing;
+// The signal cycle of the junction p's crossing is at; null at a bend.
+function offsetOf(crowd, p, { road, line }) {
   const [gx, gy] = p.vertical ? [crowd.gx0 + line, crowd.gy0 + road] : [crowd.gx0 + road, crowd.gy0 + line];
-  const offset = junctionOffset(crowd.base, gx, gy, crowd.city);
+  return junctionOffset(crowd.base, gx, gy, crowd.city);
+}
+function isBend(crowd, p) {
+  const isCorner = (p.vertical ? crowd.ys : crowd.xs).some((l) => Math.abs(l.at - p.pos) < 1e-6);
+  return isCorner && offsetOf(crowd, p, crossingOf(crowd, p)) === null;
+}
+
+function canCross(crowd, p, t) {
+  const { axis } = p.crossing;
+  const offset = offsetOf(crowd, p, p.crossing);
   return signalAt(offset, t)[axis] === 'red' && signalAt(offset, t + CROSS_NEEDS)[axis] === 'red';
 }
 

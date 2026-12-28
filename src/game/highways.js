@@ -962,6 +962,7 @@ export function planetCoastalNetwork(base, civ, isOcean) {
       const prevEnd = roadStart(sIdx - 1, acrossEvery) + roadWidth(sIdx - 1);
       const nextStart = roadStart(sIdx + 1, acrossEvery);
       if (!dryBox(a0, a1, prevEnd, road) && !dryBox(a0, a1, road + MAIN_WIDTH, nextStart)) continue;
+      if (!roadWidthAt(idx, alongEvery, posCoord, base)) continue; // that road has a gap here
       const foot = footAt(idx);
       if (T.sign * (T.coastEdge - foot) + rampLen + 1 <= T.inlandLimit) {
         return { curved: false, foot, turnSign: 1, wFoot: 0, uPre: 0, L_stem: rampLen };

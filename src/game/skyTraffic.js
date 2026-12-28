@@ -12,7 +12,19 @@
 // anywhere ahead turns off at the next crossing onto a lane that can take it on, so the traffic goes round the
 // mountain. Free flyers only take straight lines that clear every mountain. Never saved.
 // Units: map tiles along, blocks (3 m) above the street's ground for heights.
-import { hs, rng, W, NAMES, streetFrame, roadAt, ROAD_EVERY_X, ROAD_EVERY_Y, MAIN_WIDTH } from './world.js';
+import {
+  hs,
+  rng,
+  W,
+  NAMES,
+  streetFrame,
+  cityBase,
+  roadAt,
+  roadWidthAt,
+  ROAD_EVERY_X,
+  ROAD_EVERY_Y,
+  MAIN_WIDTH,
+} from './world.js';
 import { groundLift } from './mountains.js';
 import { cableCarsNear, onLine, ropeAt } from './cableCar.js';
 
@@ -69,12 +81,20 @@ const MAX_DT = 0.1;
 const isTrail = (g) => g.some((cell) => cell.n === NAMES.road && cell.label === 'trail');
 const travel = (lane, coord) => (lane.dir > 0 ? coord : lane.length - coord);
 
+// Whether road `index` is there all the way over the area: where it has a gap, buildings stand under the lane.
+const runsThrough = (index, axis, first, length, base) => {
+  for (let u = 0; u < length; u += 4) if (!roadWidthAt(index, axis, first + u, base)) return false;
+  return true;
+};
+
 function buildLanes(rows, frame, tiers, cols = W) {
   const lanes = [];
+  const city = cityBase(frame);
   for (let tier = 0; tier < tiers; tier++) {
     for (let c = 1 - MAIN_WIDTH; c < cols; c++) {
       const road = roadAt(frame.gx0 + c, ROAD_EVERY_X);
       if (road?.lane !== 0 || road.index % LANE_EVERY) continue;
+      if (!runsThrough(road.index, ROAD_EVERY_X, frame.gy0, rows, city)) continue;
       for (const dir of [1, -1])
         lanes.push({
           axis: 'ns',
@@ -88,6 +108,7 @@ function buildLanes(rows, frame, tiers, cols = W) {
     for (let r = 1 - MAIN_WIDTH; r < rows; r++) {
       const road = roadAt(frame.gy0 + r, ROAD_EVERY_Y);
       if (road?.lane !== 0 || road.index % LANE_EVERY) continue;
+      if (!runsThrough(road.index, ROAD_EVERY_Y, frame.gx0, cols, city)) continue;
       for (const dir of [1, -1])
         lanes.push({
           axis: 'ew',

@@ -52,12 +52,13 @@ describe('foundations', () => {
 
   it('stay under their building and never cut into the subway, on real streets', () => {
     let nearStations = 0;
+    // where buildings stand over a station: since roads have gaps (2026-12-28) many streets are open country
     for (const [x, y] of [
-      [12, 13],
-      [13, 13],
-      [30, 14],
-      [22, 11],
-      [20, 10],
+      [15, 7],
+      [33, 10],
+      [3, 11],
+      [36, 12],
+      [3, 5],
     ]) {
       const { structures, subway, rows } = laid(x, y);
       const dug = dugTiles(subway, rows);

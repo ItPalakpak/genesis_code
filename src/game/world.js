@@ -1,6 +1,7 @@
 // Pure world generation: seeded hashing, noise, maps, names and view contents. No DOM, no shared state.
 import { factionsFor, joinFactions } from './factions.js';
 import { planetTypeOfSeed, floodedKind } from './planetKinds.js';
+import { planSquare, SQUARE } from './roadPlan.js';
 // Tier index t is what the game compares; codes follow the VS Battles style, names are what players see.
 export const TIERS = [
   ['11-C', 'Microscopic'],
@@ -304,23 +305,95 @@ function isCityStretch(base, axis, index, m) {
 // Whether road `index` (axis) is a city road in its junction box with crossing road c: either stretch beside it is.
 const cityBox = (base, axis, index, c) =>
   cityStretch(base, axis, index, c - 1) || cityStretch(base, axis, index, c);
-// How wide road `index` (axis) is where it passes planet-wide coordinate u on the other axis, on planet `base`.
+// Roads leave gaps in the grid (2026-12-28): between the main roads, side roads are open on some stretches only
+// (roadPlan.js), few of them in the country and most in towns. A small planet of the old kind keeps its whole grid.
+// Main roads carry the highways and monorails and stay open, as do the side roads under the suspended trains
+// (subway.js ELEVATED_AT), whose pylons stand on them.
+const HAS_TRAINS = { every: 16, at: 4 };
+const plans = new Map(); // a window (its seed) → its squares between main roads, as they are asked for
+let lastPlans = { base: null, known: null };
+function planOf(base, across, down) {
+  if (base !== lastPlans.base) {
+    if (!plans.has(base)) plans.set(base, new Map());
+    lastPlans = { base, known: plans.get(base) };
+  }
+  const { known } = lastPlans;
+  const square = modOf(across, ROAD_PERIOD / SQUARE); // as a window counts columns
+  const id = down * (ROAD_PERIOD / SQUARE) + square;
+  if (!known.has(id)) {
+    const key = plainBase(base);
+    const west = square * SQUARE;
+    const { col } = landCell(base, Math.floor(roadPos(west, ROAD_EVERY_X) / W)); // the planet's own column
+    const isTown = townMap(key);
+    const middle = (index, axis) => (centreOf(index, axis) + centreOf(index + 1, axis)) / 2;
+    // the cell of land at a place in the square, `col` being the one its first road is in
+    const isTownAt = (x, y) => {
+      const c = col + Math.floor(x / W) - Math.floor(roadPos(west, ROAD_EVERY_X) / W);
+      return isTown(modOf(c, W * SPAN), Math.floor(y / H));
+    };
+    const first = down * SQUARE;
+    known.set(
+      id,
+      planSquare({
+        seed: `${key}:roads:${col},${down}`,
+        inTown: (axis, road, m) =>
+          axis === ROAD_EVERY_X
+            ? isTownAt(centreOf(west + road, axis), middle(first + m, ROAD_EVERY_Y))
+            : isTownAt(middle(west + m, ROAD_EVERY_X), centreOf(first + road, axis)),
+        isKept: (axis, road) =>
+          axis === ROAD_EVERY_Y && modOf(first + road, HAS_TRAINS.every) === HAS_TRAINS.at,
+      }),
+    );
+  }
+  return known.get(id);
+}
+// Whether road `index` (axis) is there between crossing roads m and m + 1 (the other axis).
+export function isRoadOpen(base, axis, index, m) {
+  const road = modOf(index, SQUARE);
+  if (!road || !isWindow(base)) return true;
+  const [i, j] = [Math.floor(index / SQUARE), Math.floor(m / SQUARE)];
+  const plan = axis === ROAD_EVERY_X ? planOf(base, i, j) : planOf(base, j, i);
+  return plan[axis][road * SQUARE + modOf(m, SQUARE)] === 1;
+}
+
+// Which arms the crossing of north-south road i and east-west road j has: { n, s, w, e }.
+export const armsAt = (base, i, j) => ({
+  n: isRoadOpen(base, ROAD_EVERY_X, i, j - 1),
+  s: isRoadOpen(base, ROAD_EVERY_X, i, j),
+  w: isRoadOpen(base, ROAD_EVERY_Y, j, i - 1),
+  e: isRoadOpen(base, ROAD_EVERY_Y, j, i),
+});
+// Whether one road only turns there (an L), into the other: nobody meets, so it has no lights and no crossings.
+export function isBendAt(base, i, j) {
+  const { n, s, w, e } = armsAt(base, i, j);
+  return n !== s && w !== e;
+}
+
+// How wide road `index` (axis) is where it passes planet-wide coordinate u on the other axis, on planet `base`: 0 where it has
+// a gap. In the junction box with a crossing road it is there if it is on either side of it.
 export function roadWidthAt(index, axis, u, base) {
   const plain = roadWidth(index);
   if (!base) return plain;
   const other = otherAxis(axis);
   const near = roadFloor(u + 1 + CITY_EXTRA / 2, other);
   let city = null;
+  let isOpen = false;
   for (const c of [near, near - 1]) {
     // the crossing road's box rows, at its width beside this road
     const width = roadWidth(c) + (cityBox(base, other, c, index) ? CITY_EXTRA : 0);
     const start = roadPos(c, other) - (width - SIDE_WIDTH) / 2;
     if (u >= start && u < start + width) {
       city = cityBox(base, axis, index, c);
+      isOpen = isRoadOpen(base, axis, index, c - 1) || isRoadOpen(base, axis, index, c);
       break;
     }
   }
-  if (city === null) city = cityStretch(base, axis, index, roadFloor(u, other)); // past crossing roadFloor's box
+  if (city === null) {
+    const m = roadFloor(u, other); // past crossing m's box
+    city = cityStretch(base, axis, index, m);
+    isOpen = isRoadOpen(base, axis, index, m);
+  }
+  if (!isOpen) return 0;
   return plain + (city ? CITY_EXTRA : 0);
 }
 // The planet a street frame's city roads come from (streetFrame): null off a planet's street layout.
@@ -381,8 +454,48 @@ export function planetCityClusters(g, key, civ = 1) {
 export function streetLayout({ base, wrap }, gx, gy) {
   const city = cityBase({ base, wrap });
   if (roadLane(gx, ROAD_EVERY_X, gy, city) >= 0 || roadLane(gy, ROAD_EVERY_Y, gx, city) >= 0) return 'road';
+  const kind = wildLayout({ base, wrap }, gx, gy);
+  return kind === 'bld' && isWindow(base) && !isBuildable(base, gx, gy) ? 'grass' : kind;
+}
+// Whether a building may stand there: anywhere in a town, but in the country only along a road.
+const ALONG_ROAD = 9; // tiles from the road's middle: a house deep
+function isBuildable(base, gx, gy) {
+  const { col, row } = landCell(base, cellRow(base, gy) * W + modOf(Math.floor(gx / W), W));
+  if (townMap(plainBase(base))(col, row)) return true;
+  const isBeside = (v, axis, u) => {
+    const near = roadFloor(v, axis);
+    return [near, near + 1].some(
+      (index) =>
+        Math.abs(centreOf(index, axis) - v - 0.5) <= ALONG_ROAD && roadWidthAt(index, axis, u, base) > 0,
+    );
+  };
+  return isBeside(gx, ROAD_EVERY_X, gy) || isBeside(gy, ROAD_EVERY_Y, gx);
+}
+// Water on dry land is rare: here and there a lake (slow noise, so it is broad and round), and a few small ponds. An old small planet
+// keeps a pond in every hollow.
+const LAKE_NOISE = 32; // divides the planet's width, as STREET_NOISE does; so do the next two
+const SHORE_NOISE = [20, 8]; // bends a lake's shore, broadly and finely, by up to SHORE_BEND tiles: plain noise makes boxes
+const SHORE_BEND = [16, 5];
+const [LAKES, PONDS, OLD_PONDS] = [0.15, 0.09, 0.3];
+function isWet(base, gx, gy, wrap, v) {
+  if (!isWindow(base)) return v < OLD_PONDS;
+  if (v < PONDS) return true;
+  const key = plainBase(base) + ':lakes';
+  if (noise(key, gx, gy, LAKE_NOISE, wrap) > LAKES * 3) return false; // nowhere near one
+  const bend = (axis) =>
+    SHORE_NOISE.reduce(
+      (sum, step, k) => sum + (noise(key + axis + k, gx, gy, step, wrap) - 0.5) * 2 * SHORE_BEND[k],
+      0,
+    );
+  return noise(key, gx + bend('x'), gy + bend('y'), LAKE_NOISE, wrap) < LAKES;
+}
+// The hollows that are no ponds are meadows: open ground among the woods, which would otherwise close in on whoever is there.
+const isMeadow = ({ base, wrap }, gx, gy) =>
+  isWindow(base) && noise(plainBase(base) + ':streets', gx, gy, STREET_NOISE, wrap) < OLD_PONDS;
+// …and what it would have there without any road.
+export function wildLayout({ base, wrap }, gx, gy) {
   const v = noise(plainBase(base) + ':streets', gx, gy, STREET_NOISE, wrap);
-  return v < 0.3 ? 'water' : v > 0.58 ? 'bld' : 'grass';
+  return isWet(base, gx, gy, wrap, v) ? 'water' : v > 0.58 ? 'bld' : 'grass';
 }
 
 // A planet tile is one street of SPAN × SPAN land cells, each W × H tiles (440 × 286 tiles, 1,320 × 858 m), so a planet has
@@ -402,7 +515,9 @@ export const windowBase = (planet, { x, y }, made = []) =>
   `${planet}~${x},${y}${made.map((t) => `!${t.x},${t.y}=${t.kind}`).join('')}`;
 const madeTiles = (marks) =>
   new Map([...marks.matchAll(/!(\d+),(\d+)=(\w+)/g)].map(([, x, y, kind]) => [y * W + Number(x), kind]));
+let lastWindow = { base: null, found: null }; // asked for the same one thousands of times in a row
 function windowOf(base) {
+  if (base === lastWindow.base) return lastWindow.found;
   if (!windows.has(base)) {
     const m = /^(.*)~(\d+),(\d+)((?:!\d+,\d+=\w+)*)$/.exec(base ?? '');
     const [x, y] = m ? [Number(m[2]), Number(m[3])] : [0, 0];
@@ -414,7 +529,8 @@ function windowOf(base) {
         : { plain: base, top: 0, rows: H },
     );
   }
-  return windows.get(base);
+  lastWindow = { base, found: windows.get(base) };
+  return lastWindow.found;
 }
 export const isWindow = (base) => windowOf(base).x !== undefined;
 // The planet's own key, the same for all its windows: what seeds anything that streets must agree on.
@@ -498,15 +614,39 @@ function windowMap(base) {
 }
 
 const TOWNS = 0.3; // chance that a map tile without a city has a town, times CITY_FACTOR
-// The cities of a window: every map tile the planet shows as a city, whole, and small towns between them.
-function windowCities(g, base, civ) {
-  const key = plainBase(base);
+// Where a planet's cities and towns are: { cities (map tiles that are one whole), townAt(tile) → its middle cell [i, j] or null }.
+function townsOf(key, civ) {
   const type = planetTypeOfSeed(key);
   const shown = plainMap(key).map((cell) => ({ n: floodedKind(type, cell.n) }));
   const cities = new Set(
     planetCityClusters(shown, key, civ).flatMap((c) => c.tiles.map((t) => t.y * W + t.x)),
   );
   const chance = (what) => (hs(`${key}:${what}`) % 1000) / 1000;
+  const townAt = (tile) =>
+    chance('town' + tile) >= TOWNS * CITY_FACTOR[civ]
+      ? null
+      : ['i', 'j'].map((axis) => 2 + (hs(`${key}:town${axis}${tile}`) % (SPAN - 4)));
+  return { cities, townAt, chance };
+}
+// Whether land cell (col, row) of a planet is in or right beside a city or town, at the planetary level.
+const townMaps = new Map();
+function townMap(key) {
+  if (!townMaps.has(key)) {
+    const { cities, townAt } = townsOf(key, 1);
+    townMaps.set(key, (col, row) => {
+      const tile = Math.floor(row / SPAN) * W + Math.floor(col / SPAN);
+      if (cities.has(tile)) return true;
+      const town = townAt(tile);
+      return (
+        Boolean(town) && Math.max(Math.abs((col % SPAN) - town[0]), Math.abs((row % SPAN) - town[1])) <= 1
+      );
+    });
+  }
+  return townMaps.get(key);
+}
+// The cities of a window: every map tile the planet shows as a city, whole, and small towns between them.
+function windowCities(g, base, civ) {
+  const { cities, townAt, chance } = townsOf(plainBase(base), civ);
   const byTile = new Map(); // the buildable cells of each map tile
   g.forEach((cell, i) => {
     if (!CITY_GROUND.has(cell.n)) return;
@@ -519,8 +659,9 @@ function windowCities(g, base, civ) {
   for (const [tile, cells] of byTile) {
     let tiles = cells;
     if (!cities.has(tile)) {
-      if (chance('town' + tile) >= TOWNS * CITY_FACTOR[civ]) continue;
-      const [ti, tj] = ['i', 'j'].map((axis) => 2 + (hs(`${key}:town${axis}${tile}`) % (SPAN - 4)));
+      const town = townAt(tile);
+      if (!town) continue;
+      const [ti, tj] = town;
       tiles = cells.filter(
         ({ i, j }) =>
           (i === ti && j === tj) ||
@@ -561,12 +702,13 @@ export function gen(L, seed) {
   if (L === 5) for (const p of multiverseSeeds(seed)) pts.push([p.x, p.y, p.hue]);
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
-      let t, c, n, pv;
+      let t, c, n, pv, isOpen;
       if (L === 0) {
         const { base, gx0, gy0, wrap } = streetFrame(seed);
         const gx = gx0 + x,
           gy = gy0 + y;
         t = streetLayout({ base, wrap }, gx, gy);
+        isOpen = t === 'grass' && isMeadow({ base, wrap }, gx, gy);
         pv = hs(plainBase(base) + 'p' + gx + '_' + gy); // colour variant from the planet-wide position too
       } else if (L === 1) {
         const lat = Math.abs(y - H / 2) / (H / 2),
@@ -625,7 +767,7 @@ export function gen(L, seed) {
         c = P[t][(pv ?? R(x, y, 'p')) % P[t].length];
         n = NAMES[t];
       }
-      g.push({ c, n });
+      g.push(isOpen ? { c, n, noTree: true } : { c, n });
     }
   return g;
 }

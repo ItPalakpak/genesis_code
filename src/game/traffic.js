@@ -83,7 +83,9 @@ const MAX_DT = 0.1; // longer frames are run in steps, so nothing jumps through 
 
 // One signal cycle (seconds): north-south green, amber, all red; then the same for east-west.
 export const CYCLE = SIGNAL_CYCLE;
+const NO_LIGHTS = { ns: 'green', ew: 'green' };
 export function signalAt(offset, t) {
+  if (offset === null) return NO_LIGHTS; // a road's bend (roads.js junctionOffset)
   const s = (((t + offset) % CYCLE) + CYCLE) % CYCLE;
   const phase = (from) => (s < from ? 'red' : s < from + 10 ? 'green' : s < from + 13 ? 'amber' : 'red');
   return { ns: phase(0), ew: phase(15) };
@@ -514,8 +516,16 @@ function turnTarget(traffic, lane, j, turn, strict = true) {
   });
   if (to < 0) return null;
   const target = traffic.lanes[to];
-  return { turn, to, at: travel(lane, target.tile + 0.5), entry: travel(target, lane.tile + 0.5) };
+  const at = travel(lane, target.tile + 0.5),
+    entry = travel(target, lane.tile + 0.5);
+  return { turn, to, at, entry, ...(j.offset === null && { radius: bendRadius(target, j, lane) }) };
 }
+
+// Where a road only turns, every lane keeps its place round one middle, that of the inner kerb's curve (roads.js CORNER_R).
+const bendRadius = (target, { box }, lane) => {
+  const [low, high] = lane.axis === 'ns' ? [box.x0, box.x1] : [box.y0, box.y1];
+  return CORNER_R + (target.dir > 0 ? high - lane.tile - 0.5 : lane.tile + 0.5 - low);
+};
 
 // On a road with more than one lane each way, right turns are made from the kerb lane and left turns from the lane
 // next to the centre line, so a turning vehicle never cuts across the lane beside it.
@@ -781,6 +791,23 @@ function exitFull(traffic, v, li, p) {
   );
 }
 
+// Where drivers on a busy road stop at a junction to let someone in from the side: lane → the starts of those junctions. A queue on
+// that road can be back every time the side road gets its green, so whoever waits there for LET_IN_AFTER would wait for good.
+const LET_IN_AFTER = (1.5 * CYCLE) / MAX_DT; // steps its way has been full
+function lettingIn(traffic) {
+  const lanes = new Map();
+  for (const v of traffic.vehicles) {
+    if (!(v.blocked > LET_IN_AFTER) || !onRoad(v) || !v.plan || v.plan.turn === 'straight') continue;
+    const { j, to, entry } = v.plan;
+    if (j.start - v.p - v.len / 2 > 1) continue; // not at the front
+    const box = traffic.lanes[to].junctions.find((o) => entry >= o.start && entry < o.end);
+    if (!box) continue;
+    if (!lanes.has(to)) lanes.set(to, new Set());
+    lanes.get(to).add(box.start);
+  }
+  return lanes;
+}
+
 // How far vehicle v's centre may move before it must have stopped: traffic ahead, red lights, people, road's end.
 function room(traffic, v, t, people) {
   const lane = traffic.lanes[v.lane];
@@ -815,10 +842,13 @@ function room(traffic, v, t, people) {
     const light = signalAt(j.offset, t)[lane.axis];
     const canStop = d - STOP_LINE >= (v.v * v.v) / (2 * BRAKE);
     const turning = v.plan?.j === j && v.plan.turn !== 'straight';
-    // Don't block the box: whichever way v goes, it needs room past the junction for the whole vehicle.
-    const boxBlocked = turning
-      ? exitFull(traffic, v, v.plan.to, v.plan.entry)
-      : exitFull(traffic, v, v.lane, (j.start + j.end) / 2);
+    // Don't block the box: whichever way v goes, it needs room past the junction for the whole vehicle. Nobody crosses at a
+    // bend: there the queue stands right round it.
+    const boxBlocked =
+      j.offset !== null &&
+      (turning
+        ? exitFull(traffic, v, v.plan.to, v.plan.entry)
+        : exitFull(traffic, v, v.lane, (j.start + j.end) / 2));
     if (boxBlocked) v.blocked = (v.blocked ?? 0) + 1;
     if (
       light === 'red' ||
@@ -826,7 +856,8 @@ function room(traffic, v, t, people) {
       boxBlocked ||
       crossingInBox(traffic, v, j) ||
       facingLeft(traffic, v, j) ||
-      rampTurnTaken(traffic, v)
+      rampTurnTaken(traffic, v) ||
+      (!turning && traffic.letIn?.get(v.lane)?.has(j.start))
     )
       limit = Math.min(limit, d - STOP_LINE);
   }
@@ -854,6 +885,7 @@ function decide(traffic, v) {
         to: hop.to,
         at: hop.at,
         entry: hop.entry,
+        radius: hop.radius,
       };
       return;
     }
@@ -952,15 +984,18 @@ function advance(traffic, v, moved, people = []) {
     const toTurn = plan.at - v.p;
     // steers into it (curveSpot) while it can turn; held up, it waits straight in its lane
     // (nor does it cut a corner where someone stands off the kerb: it turns sharp then, out in the road)
+    const isNear = toTurn >= 0 && toTurn <= (plan.radius ?? turnRadius(v));
+    // round a bend there is no other way: it follows the road also when held up
     plan.begun =
-      toTurn >= 0 &&
-      toTurn <= turnRadius(v) &&
-      !(plan.turn === 'right' && someoneOffKerb(traffic, v, people)) &&
-      turnNow(traffic, v, people) !== null;
+      isNear &&
+      (plan.radius !== undefined ||
+        (!(plan.turn === 'right' && someoneOffKerb(traffic, v, people)) &&
+          turnNow(traffic, v, people) !== null));
     if (toTurn >= 0 && toTurn <= moved + 1e-6) {
       const p = turnNow(traffic, v, people, Math.max(0, moved - toTurn));
       if (p !== null) {
-        const turned = plan.begun ? { lane: plan.to, entry: plan.entry, dir: headingOf(lane) } : null;
+        const { to, entry, radius } = plan;
+        const turned = plan.begun ? { lane: to, entry, radius, dir: headingOf(lane) } : null;
         Object.assign(v, { lane: plan.to, p, plan: null, turned });
         return;
       }
@@ -1203,6 +1238,7 @@ export function stepTraffic(traffic, t, dt, streetPeople = []) {
     const step = Math.min(MAX_DT, dt - done);
     traffic.t = t + done;
     traffic.near = nearBoxes(traffic);
+    traffic.letIn = lettingIn(traffic);
     for (const v of traffic.vehicles) {
       if (v.off) {
         comeBack(traffic, v, step);
@@ -1255,10 +1291,12 @@ const turnRadius = (v) => (v.len > LONG.len ? LONG.turn : TURN_R);
 export function curveSpot(traffic, v) {
   const { x, y, dir } = vehicleSpot(traffic, v);
   const straight = { x, y, yaw: Math.atan2(dir[1], dir[0]) };
-  if (v.parked || v.v < STOPPED) return straight;
   const { plan, turned } = v;
-  const radius = turnRadius(v);
-  const past = turned?.lane === v.lane ? v.p - turned.entry : Infinity;
+  const isTurned = turned?.lane === v.lane;
+  const bend = isTurned && turned.radius > v.p - turned.entry ? turned.radius : plan?.radius;
+  if (v.parked || (v.v < STOPPED && !bend)) return straight; // round a bend it stands where the road is
+  const radius = bend ?? turnRadius(v);
+  const past = isTurned ? v.p - turned.entry : Infinity;
   const [from, to, d] =
     past >= 0 && past < radius
       ? [turned.dir, dir, past]
@@ -1268,7 +1306,7 @@ export function curveSpot(traffic, v) {
   if (!from) return straight;
   const corner = [x - dir[0] * d, y - dir[1] * d];
   const a = ((d + radius) / (2 * radius)) * (Math.PI / 2);
-  const cut = v.len > LONG.len ? LONG.cut * Math.sin(2 * a) : 0;
+  const cut = v.len > LONG.len && !bend ? LONG.cut * Math.sin(2 * a) : 0;
   const [on, over] = [radius * (Math.sin(a) - 1) - cut, radius * (1 - Math.cos(a)) + cut];
   return {
     x: corner[0] + from[0] * on + to[0] * over,

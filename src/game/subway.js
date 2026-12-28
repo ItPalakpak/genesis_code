@@ -220,23 +220,36 @@ export function streetSubway(g, seed, civ) {
   const nsHalls = new Set(nsBoxes.flatMap((l) => l.stations.flatMap((s) => hallTiles(l, s))));
   const underNs = (x, y) => nsBoxes.some((ns) => inSection(ns, y, x));
   for (const line of lines)
-    if (line.axis === 'ew')
-      for (const s of line.stations) {
-        const clashes = (e) =>
-          e.below.some((k) => underNs(k, e.across)) ||
-          hallTiles(line, { entrances: [e] }).some((key) => nsHalls.has(key));
-        const dropped = new Set(s.entrances.filter(clashes).map((e) => e.side));
-        s.entrances = s.entrances.filter((e) => !dropped.has(e.side));
-        s.openings = s.openings.filter(
-          (o) => !(o.kind === 'stairs' && dropped.has(o.side)) && !underNs(o.x, o.y),
+    for (const s of line.stations) {
+      const isDeep = line.axis === 'ew';
+      const clashes = (e) => {
+        const tiles = hallTiles(line, { entrances: [e] });
+        return (
+          !isUnderRoad(g, tiles) ||
+          (isDeep && (e.below.some((k) => underNs(k, e.across)) || tiles.some((key) => nsHalls.has(key))))
         );
-      }
+      };
+      const dropped = new Set(s.entrances.filter(clashes).map((e) => e.side));
+      s.entrances = s.entrances.filter((e) => !dropped.has(e.side));
+      s.openings = s.openings.filter(
+        (o) => !(o.kind === 'stairs' && dropped.has(o.side)) && !(isDeep && underNs(o.x, o.y)),
+      );
+    }
   const openings = new Set();
   for (const line of lines)
     for (const s of line.stations) for (const o of s.openings) openings.add(o.y * W + o.x);
   return { lines, openings };
 }
 
+// Whether a ticket hall ('x,y' tiles) lies beside a road that is there: where the road has a gap nobody would come by, and in a pond,
+// whose bed is lower than the street, the hall would stick out.
+function isUnderRoad(g, tiles) {
+  const cells = tiles.flatMap((key) => {
+    const [x, y] = key.split(',').map(Number);
+    return x >= 0 && x < W && y >= 0 && g[y * W + x] ? [g[y * W + x]] : [];
+  });
+  return cells.some((c) => c.n === NAMES.road) && cells.every((c) => c.n !== NAMES.water);
+}
 const stationAt = (line, along) => line.stations.find((s) => Math.abs(along - s.centre) < STATION.half);
 // The map tiles ('x,y') a station's ticket halls take: the entrance's row and the road beside it, HALL tiles long.
 function hallTiles(line, s) {
