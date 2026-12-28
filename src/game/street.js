@@ -2,7 +2,7 @@
 // and y 0 … 285; its cells are made when someone looks at them or walks there. The view on screen is one cell
 // (`lookInto`), which shares the street's people, factions and ground.
 import { W, H, SPAN, MIDDLE, mk, npcCount, hs, rng } from './world.js';
-import { cellView, isCellMade, realmKey, realmName, seedKey, homeStep } from './realms.js';
+import { cellView, isCellMade, lookBeside, realmKey, realmName, seedKey, homeStep } from './realms.js';
 import { factionsFor, joinFactions, linkParents } from './factions.js';
 import { civLevel } from './civilization.js';
 import { streetGround } from './ground.js';
@@ -53,10 +53,16 @@ function layLand(street, world, root, path) {
     }
     return cells.get(id);
   };
+  // the colour of a cell's land seen from afar, before the cell is made
+  street.landColour = (i, j) => {
+    const look = lookBeside(world, root, pathTo(i, j), 0, 0);
+    return look ? (look.sea ? look.water : look.groundColour) : '#2b2723';
+  };
   street.ground = streetGround({
     ...STREET,
     civ: civLevel(root, path, world.realms),
     cellAt: street.cellAt,
+    peek: (i, j) => (street.isMade(i, j) ? street.cellAt(i, j) : null),
   });
   for (const c of street.npcs) c.awake = false;
 }

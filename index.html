@@ -29,6 +29,11 @@
       <canvas id="c3" class="map3d" width="640" height="416" hidden></canvas>
     </main>
 
+    <div class="mapzoom" id="mapZoom" role="group" aria-label="Zoom of the street map" hidden>
+      <button class="panel__fold" id="mapIn" type="button" aria-label="Zoom the map in">+</button>
+      <button class="panel__fold" id="mapOut" type="button" aria-label="Zoom the map out">–</button>
+    </div>
+
     <button class="compass" id="compass" type="button" hidden title="Click to face north">
       <span class="compass__tape" id="compassTape" aria-hidden="true"></span>
       <span class="compass__read" id="compassRead" aria-live="off">N 0°</span>

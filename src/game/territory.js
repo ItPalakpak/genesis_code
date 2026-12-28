@@ -115,6 +115,7 @@ function cellTerritory({ street, origin: [ox, oy] }) {
   const owner = Int8Array.from({ length: W * H }, (_, i) => holder(ox + (i % W), oy + Math.floor(i / W)));
   return { owner, share, seats: seats.map((s) => ({ x: s.x - ox, y: s.y - oy })) };
 }
+export const streetTerritoryAt = (street, x, y) => streetTerritory(street).holder(x, y);
 // Where on a street each of its factions has its seat, in street tiles.
 export const seatsOf = (street) => streetTerritory(street).seats;
 

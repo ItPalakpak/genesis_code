@@ -1,0 +1,196 @@
+// A whole street on the 2D map (game/street.js, 440 × 286 tiles). Close by, the cells on screen are drawn layer by layer
+// with everything that moves; further out one picture of the whole street stands in for them, which fills in as its
+// cells are made (ui/outerStreets.js). Everything here draws in street tiles of T pixels; canvas.js sets the scale.
+import { W, H, T, SPAN } from '../game/world.js';
+import { STREET, gather } from '../game/street.js';
+import { cellsInView } from '../game/mapCamera.js';
+import { streetTerritoryAt } from '../game/territory.js';
+import { liveTraffic } from './traffic.js';
+import { paintTerritory } from './territoryLayer.js';
+import {
+  paintCell,
+  drawTraffic,
+  drawCrowd,
+  drawWildlife,
+  drawLights,
+  drawSubway,
+  drawElevated,
+  drawHighways,
+  drawCableCars,
+  drawAirAndSea,
+  drawSky,
+  drawDark,
+  drawWindows,
+  nightNow,
+} from './streetLayers.js';
+
+const DETAIL = 5; // pixels a tile from which the cells themselves are drawn
+const PICTURE = 4; // pixels a tile in the picture of the whole street
+const KEPT = 30; // cell pictures kept, 1 MB each: a screenful at DETAIL is 20
+const PAINT_MS = 5; // of a frame, for painting cells into the picture
+const LOOK_EVERY = 400; // ms between looks for cells made meanwhile
+
+const within = (ctx, [x, y], draw) => {
+  ctx.save();
+  ctx.translate(x * T, y * T);
+  draw();
+  ctx.restore();
+};
+
+// The pictures of single cells, the ones used last at the end.
+const pictures = new Map();
+function cellPicture(view) {
+  const picture = pictures.get(view.g) ?? paintCell(view);
+  pictures.delete(view.g);
+  pictures.set(view.g, picture);
+  if (pictures.size > KEPT) pictures.delete(pictures.keys().next().value);
+  return picture;
+}
+
+const newCanvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
+
+// The picture of the whole street: the colour of its land at first, then cell by cell what stands there.
+let whole = { cells: null };
+function wholePicture(street) {
+  if (whole.cells !== street.cells) {
+    const canvas = newCanvas(STREET.w * PICTURE, STREET.h * PICTURE);
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    for (let j = 0; j < SPAN; j++)
+      for (let i = 0; i < SPAN; i++) {
+        ctx.fillStyle = street.landColour(i, j);
+        ctx.fillRect(i * W * PICTURE, j * H * PICTURE, W * PICTURE, H * PICTURE);
+      }
+    whole = { cells: street.cells, canvas, ctx, painted: new Set(), waiting: [], lookedAt: -Infinity };
+  }
+  fillIn(street);
+  return whole.canvas;
+}
+function fillIn(street) {
+  const now = performance.now();
+  if (whole.painted.size < SPAN * SPAN && now - whole.lookedAt > LOOK_EVERY) {
+    whole.lookedAt = now;
+    gather(street);
+    whole.waiting = [...street.cells.keys()].filter((id) => !whole.painted.has(id));
+  }
+  while (whole.waiting.length && performance.now() - now < PAINT_MS) {
+    const id = whole.waiting.shift();
+    const view = street.cells.get(id);
+    const [x, y] = view.origin;
+    const cell = paintCell(view);
+    const ctx = cell.getContext('2d');
+    drawElevated(ctx, view, null);
+    drawHighways(ctx, view);
+    whole.ctx.drawImage(cell, x * PICTURE, y * PICTURE, W * PICTURE, H * PICTURE);
+    whole.painted.add(id);
+  }
+}
+
+// Draws the street round `camera` (game/mapCamera.js), all but its people and its territory.
+export function drawStreet(ctx, view, camera) {
+  const { street, civ } = view;
+  const live = liveTraffic();
+  const t = live?.t ?? 0;
+  const isNear = camera.scale >= DETAIL;
+  const [ox, oy] = view.origin;
+  // a place in the tiles of the cell in sight: is it on the map now?
+  const isIn = (x, y, reach = 2) =>
+    x + ox > camera.x - reach &&
+    y + oy > camera.y - reach &&
+    x + ox < camera.x + camera.w + reach &&
+    y + oy < camera.y + camera.h + reach;
+  const { dark, share } = nightNow(civ);
+
+  ctx.drawImage(wholePicture(street), 0, 0, STREET.w * T, STREET.h * T);
+  const cells = isNear
+    ? cellsInView(camera)
+        .filter(({ i, j }) => street.isMade(i, j))
+        .map(({ i, j }) => street.cellAt(i, j))
+    : [];
+  const eachCell = (draw) => cells.forEach((cell) => within(ctx, cell.origin, () => draw(cell)));
+  eachCell((cell) => ctx.drawImage(cellPicture(cell), 0, 0));
+  within(ctx, view.origin, () => {
+    if (!live) return;
+    drawTraffic(ctx, live, isIn, !isNear);
+    if (!isNear) return;
+    drawCrowd(ctx, live.crowd, t);
+    drawWildlife(ctx, live);
+  });
+  eachCell((cell) => {
+    drawLights(ctx, cell, t);
+    drawSubway(ctx, cell, t);
+    drawElevated(ctx, cell, t);
+  });
+  eachCell((cell) => drawHighways(ctx, cell, simOf(live, view, cell)));
+  within(ctx, view.origin, () => {
+    drawCableCars(ctx, view, t);
+    drawAirAndSea(ctx, view, t, isIn);
+    if (isNear) drawSky(ctx, live?.sky);
+  });
+  drawDark(ctx, dark, camera);
+  eachCell((cell) => drawWindows(ctx, cell, share));
+}
+
+// The live traffic on a cell's highways: it runs there and on the cells round the one in sight (ui/traffic.js).
+function simOf(live, view, cell) {
+  const [dx, dy] = [(cell.origin[0] - view.origin[0]) / W, (cell.origin[1] - view.origin[1]) / H];
+  return live?.highways.sims.find((sim) => sim.dx === dx && sim.dy === dy)?.tr;
+}
+
+// Who holds the land, over the whole street: worked out a few rows a frame, a square of SQUARE tiles at a time.
+const SQUARE = 4;
+const ROWS_A_FRAME = 4;
+const WASH = 0.22; // faint, so the map still reads under it
+const LINE = 0.9;
+let held = { street: null };
+export function drawStreetTerritory(ctx, street, camera) {
+  if (camera.scale >= DETAIL) return drawHeldCells(ctx, street, camera);
+  if (held.street !== street) {
+    const [across, down] = [STREET.w / SQUARE, Math.ceil(STREET.h / SQUARE)];
+    const canvas = newCanvas(STREET.w * 2, STREET.h * 2);
+    held = { street, canvas, across, down, rows: [] };
+  }
+  const { canvas, across, down, rows } = held;
+  for (let n = 0; n < ROWS_A_FRAME && rows.length < down; n++) {
+    const y = rows.length;
+    rows.push(
+      Array.from({ length: across }, (_, x) =>
+        streetTerritoryAt(street, (x + 0.5) * SQUARE, (y + 0.5) * SQUARE),
+      ),
+    );
+    if (y) paintRow(canvas.getContext('2d'), street, rows, y - 1);
+    if (y === down - 1) paintRow(canvas.getContext('2d'), street, rows, y);
+  }
+  ctx.drawImage(canvas, 0, 0, STREET.w * T, STREET.h * T);
+}
+// Close by, cell by cell with its exact borders; one new cell a frame, as each takes some ms.
+const heldCells = new WeakMap();
+function drawHeldCells(ctx, street, camera) {
+  let isNew = false;
+  for (const { i, j } of cellsInView(camera)) {
+    if (!street.isMade(i, j)) continue;
+    const view = street.cellAt(i, j);
+    if (!heldCells.has(view.g)) {
+      if (isNew) continue;
+      isNew = true;
+      heldCells.set(view.g, paintTerritory(view));
+    }
+    within(ctx, view.origin, () => ctx.drawImage(heldCells.get(view.g), 0, 0));
+  }
+}
+function paintRow(ctx, { fac }, rows, y) {
+  const size = SQUARE * 2;
+  const at = (x, row) => rows[row]?.[x] ?? -1;
+  rows[y].forEach((f, x) => {
+    if (f < 0) return;
+    const [px, py] = [x * size, y * size];
+    ctx.fillStyle = fac[f].c;
+    ctx.globalAlpha = WASH;
+    ctx.fillRect(px, py, size, size);
+    ctx.globalAlpha = LINE;
+    if (at(x, y - 1) !== f) ctx.fillRect(px, py, size, 2);
+    if (at(x, y + 1) !== f) ctx.fillRect(px, py + size - 2, size, 2);
+    if (at(x - 1, y) !== f) ctx.fillRect(px, py, 2, size);
+    if (at(x + 1, y) !== f) ctx.fillRect(px + size - 2, py, 2, size);
+  });
+}

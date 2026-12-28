@@ -252,7 +252,7 @@ function pathBeside(world, root, path, dx, dy) {
 
 // The look of the street dx, dy streets from the one at `path`, or null where there is none (as groundBeside), without
 // building its ground.
-function lookBeside(world, root, path, dx, dy) {
+export function lookBeside(world, root, path, dx, dy) {
   const at = pathBeside(world, root, path, dx, dy);
   if (!at) return null;
   const { typeName, tileN, col, row } = streetSetting(world, root, at);
