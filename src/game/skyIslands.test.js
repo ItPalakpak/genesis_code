@@ -2,7 +2,15 @@ import { describe, it, expect } from 'vitest';
 import { NAMES } from './world.js';
 import { OUTER_HALF } from './viewRange.js';
 import { islandDepth } from './islands.js';
-import { skyIslands, islandShape, dressSkyIsland, describeSkyIsland, CELL, WIDER } from './skyIslands.js';
+import {
+  skyIslands,
+  islandShape,
+  dressSkyIsland,
+  describeSkyIsland,
+  groundNear,
+  CELL,
+  WIDER,
+} from './skyIslands.js';
 import { streetLook } from './streetLook.js';
 
 const keys = Array.from({ length: 12 }, (_, i) => 's' + i);
@@ -66,6 +74,17 @@ describe('islandShape', () => {
       expect(c.bottom).toBeLessThan(c.top);
       expect(Math.hypot(c.i, c.j) * CELL).toBeLessThanOrEqual(reach);
     }
+  });
+});
+
+describe('groundNear', () => {
+  it('is never lower than the ground, on hills and beside them, and level past the rim', () => {
+    const { shape, reach } = isles.find((isle) => isle.shape.cells.some((c) => c.top > 2));
+    const groundAt = groundNear(shape);
+    for (const c of shape.cells)
+      for (const off of [-CELL / 2 + 1, 0, CELL / 2 - 1])
+        expect(groundAt(c.i * CELL + off, c.j * CELL - off)).toBeGreaterThanOrEqual(c.top);
+    expect(groundAt(reach * 2, 0)).toBe(0);
   });
 });
 

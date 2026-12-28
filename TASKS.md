@@ -16,7 +16,8 @@ project: "[[g_code]]"
   - [ ] Rex to check phase 2: walk far, get hunted across blocks, search for someone far off
   - [x] 3. 2D map: the whole street, zoom, follow Aren
   - [ ] Rex to check phase 3: the wheel over the map, clicks when zoomed out; is the map big enough on the page?
-  - [ ] 4. 3D: the whole street, full detail near the camera
+  - [x] 4. 3D: the whole street, full detail near the camera, no reload at a block's edge
+  - [ ] Rex to check phase 4 in a normal browser window: run over several block edges, zoom right out, both art styles, smoothness while the land comes in
   - [ ] 5. Speed, full tests, notes
 - [ ] Bug: at the interchange of Ormaror Ward (planet 12,8/25,14/19,9/25,0, street 31,15, cell 5,2) 11 cars waited over 90 s at two ramp feet for a gap in a busy city road; 5 other interchanges were fine
 - [x] Street views of about 1.1 km² (plan approved 2026-12-28, ADR 0023; branch `feat/g-code-wide-streets`): 6 steps
@@ -27,7 +28,7 @@ project: "[[g_code]]"
   - [x] 5. Sky islands past the drawn streets
   - [x] 6. Speed: street traffic stepped ~17 times a frame, now once (interchange ~120 → 12 ms a frame)
   - [ ] Rex to check in a normal browser window: smoothness while the streets fill in, the wheel out to the planet
-- [ ] Blocks style takes ~50 ms a frame at an interchange (Smooth 12); not from the wide view
+- [ ] Blocks style takes ~50 ms a frame at an interchange (Smooth 12); since 2026-12-28 each mesh is 2 draw calls instead of 6 (a city: 71 → 36 ms), measure it again there
 - [x] Realistic buildings, then life on natural streets (plan approved 2026-12-27): two parts
   - [x] Part A, buildings (ADR 0021): 4 steps
     - [x] 1. Rules (`game/engineering.js`) and a test of every type on every lot size

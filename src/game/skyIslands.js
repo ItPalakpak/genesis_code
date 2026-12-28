@@ -60,6 +60,16 @@ export function islandShape(seed, radius, depth) {
   return { cells: list, reach, fall: r() < 0.45 ? east : null };
 }
 
+// How high an island's ground reaches round a spot, blocks above its level land: hills run on into the cells beside them.
+export function groundNear({ cells }) {
+  const tops = new Map(cells.map((c) => [c.i + ',' + c.j, c.top]));
+  return (x, z) => {
+    const [i, j] = [Math.round(x / CELL), Math.round(z / CELL)];
+    const round = [-1, 0, 1].flatMap((di) => [-1, 0, 1].map((dj) => tops.get(i + di + ',' + (j + dj)) ?? 0));
+    return Math.max(...round);
+  };
+}
+
 const OUTSIDE = Math.max(OUTER_HALF.x, OUTER_HALF.z) + 10; // blocks from the street's middle to the nearest island's edge, at least
 
 // Islands round a street: as many as fit on a ring round the city without crowding, each 20 times as wide as

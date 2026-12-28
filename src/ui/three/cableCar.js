@@ -1,20 +1,18 @@
-// Cable cars in 3D: their stations, towers and ropes (game/cableCar.js boxes) and the cabins going round on the
-// street's live clock. The street round the player draws every cabin near enough to be seen, its neighbours' too.
+// The cabins of the cable cars in 3D, going round on the street's live clock: all those on the land drawn. Their stations,
+// towers and ropes are drawn with the other transport (horizon.js).
 import * as THREE from 'three';
 import { W, streetFrame } from '../../game/world.js';
-import { cableCarBoxes, cableCarsNear, cabinsAt, offLine, CABIN, CABIN_PARTS } from '../../game/cableCar.js';
+import { cableCarsNear, cabinsAt, offLine, CABIN, CABIN_PARTS } from '../../game/cableCar.js';
+import { OUTER } from '../../game/viewRange.js';
 import { liveTraffic } from '../traffic.js';
 import { boxesOf, fleet } from './fleet.js';
-import { boxMeshes } from './rails.js';
 
-const SEEN = 3; // planet tiles round the street whose cable cars show their cabins
+const SEEN = Math.max(OUTER.x, OUTER.y); // cells out from the middle of the street
 
-// `style`: see rails.js boxMeshes.
-export function cableCarGroup(seed, civ, rows, ground, style) {
+// `style`: see fleet.js.
+export function cabinGroup(seed, civ, rows, ground, style) {
   const group = new THREE.Group();
   if (civ === null || civ === undefined) return group;
-  const boxes = cableCarBoxes(seed, civ, ground, rows);
-  if (boxes.length) boxMeshes(group, boxes, rows, style);
   const lines = cableCarsNear(streetFrame(seed), SEEN);
   const count = lines.reduce((n, line) => n + line.round.cabins, 0);
   if (!count) return group;

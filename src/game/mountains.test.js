@@ -12,7 +12,7 @@ import {
   SEA_Y,
   UNDER,
 } from './mountains.js';
-import { NEAR_HALF } from './viewRange.js';
+import { OUTER_HALF } from './viewRange.js';
 import { streetLift } from './mountainRoutes.js';
 import { biomeLook, withPeaks } from './space.js';
 import { getPlanetSea } from './coastalLine.js';
@@ -97,7 +97,7 @@ describe('horizon terrain', () => {
     const planet = planetAround(busiest);
     // past the drawn streets and the terrain's inner hole, so the mesh has points all round the tile's middle
     const out = (m) =>
-      (Math.abs(m.dx * W) > NEAR_HALF.x || Math.abs(m.dy * H) > NEAR_HALF.z) &&
+      (Math.abs(m.dx * W) > OUTER_HALF.x || Math.abs(m.dy * H) > OUTER_HALF.z) &&
       Math.hypot(m.dx * W, m.dy * H) > TERRAIN.inner + 14;
     const tall = nearbyMountains(busiest).filter(out);
     expect(tall.length).toBeGreaterThan(0);

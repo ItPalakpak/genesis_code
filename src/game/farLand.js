@@ -34,7 +34,7 @@ import { airportColourAt, hasAirports } from './airports.js';
 import { portColourAt, hasPorts } from './ports.js';
 import { OUTER } from './viewRange.js';
 
-export const FAR_STREETS = { x: 7, y: 10 }; // streets out each way: 280 and 260 tiles, past the fog (140) at full zoom
+export const FAR_STREETS = { x: 13, y: 16 }; // cells out each way: 520 and 416 tiles, well past the drawn ones (viewRange.js)
 const CELL = { w: 4, d: H / 4 }; // ground cells: 10 × 4 per street
 const WATER_TOP = 1; // as a canal or the sea in a street (space.js CANAL)
 const STRIP = 0.04; // roads lie this thick on the ground
@@ -74,17 +74,18 @@ function polarIce(gx, gy, base) {
 
 // `present`: offsets 'dx,dy' of the streets that are drawn (the street itself included); civ as for the street.
 // `groundAt`: the smooth style's own ground (farGround.js), which also runs on under the mountains.
-export function farLand(seed, look, civ, present, { road = '#45474c', groundAt = null } = {}) {
+// `only`: lay just these cells [{ dx, dy }] instead.
+export function farLand(seed, look, civ, present, { road = '#45474c', groundAt = null, only = null } = {}) {
   const frame = streetFrame(seed);
   if (!frame.wrap) return []; // a map with no planet round it: the landscape ring is enough
   const { planetG } = getPlanetSea(frame.base, frame.wrap);
   const boxes = [];
   const sx0 = frame.gx0 / W,
     sy0 = cellRow(frame.base, frame.gy0);
-  const streets = [];
+  const streets = [...(only ?? [])];
   for (let dy = -FAR_STREETS.y; dy <= FAR_STREETS.y; dy++)
     for (let dx = -FAR_STREETS.x; dx <= FAR_STREETS.x; dx++) {
-      if (!present.has(dx + ',' + dy)) streets.push({ dx, dy }); // missing near streets too (past a pole, erased)
+      if (!only && !present.has(dx + ',' + dy)) streets.push({ dx, dy }); // missing near streets too (past a pole, erased)
     }
 
   // ground cells; `land` keeps each cell's ground for the strips laid over it

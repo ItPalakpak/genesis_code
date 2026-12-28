@@ -438,7 +438,7 @@ export function deleteRealm(world, root, path) {
 
 // Neighbouring streets nobody has visited, kept for a while: the picture and the traffic both ask for the two dozen round
 // a street, and most are still there after a walk next door. They only depend on the player's realm edits.
-const PASSING = 280; // all the land one view draws (viewRange.js), the rest of the street, and some of the last one's
+const PASSING = 400; // all the land one view draws (viewRange.js), the rest of the street, and some of the last one's
 const passing = { edits: '', views: new Map() };
 function passingViews(world) {
   const edits = JSON.stringify(world.realms);

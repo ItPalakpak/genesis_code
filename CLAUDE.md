@@ -53,7 +53,7 @@ g_code/
 │  │  ├─ compass.js        # heading (0 N = −z, 90 E = +x), 16 point names, heading-tape marks
 │  │  ├─ fields.js         # crop fields (2×2…10×14) on rural park land of civilized streets; fieldBoxes = 3D crop per tile
 │  │  ├─ mapCamera.js      # which part of a map the 2D view shows: zoom, follow, tile under the pointer
-│  │  ├─ viewRange.js      # how many streets round a street its 3D view draws
+│  │  ├─ viewRange.js      # which cells of a street its 3D view draws, and which in full
 │  │  ├─ mountains.js      # horizon mountains: the planet's real ranges round a street as real 3D terrain out to the horizon under exponential haze
 │  │  ├─ mountainRoutes.js # level foot roads round mountains, winding climbs to summits (planned per range), streetLift, roadHeightAt, mountainStreet
 │  │  ├─ cableCar.js       # cable cars over summits no road reaches (civilized planets): lines, stations, towers, ropes, cabins' timetable, boxes; ui/three/cableCar.js draws them
@@ -84,12 +84,12 @@ g_code/
 │  │  ├─ addDialog.js      # Add character dialog
 │  │  ├─ realmPanel.js     # Realm panel: multiverse switcher, add/edit/delete realms, shared realm dialog
 │  │  ├─ search.js         # Search panel in the top strip ("/" opens it); clicking a result calls goTo(). moving.js = live traffic by kind, for search
-│  │  ├─ outerStreets.js   # the outer streets of a view, made by streetWorker.js
+│  │  ├─ outerStreets.js   # the land of a street, made by streetWorker.js
 │  │  ├─ log.js            # the book: chapters, paragraphs, small notes (textContent); story.js = report()
 │  │  ├─ compass.js        # heading tape under the top bar on the street (game/compass.js); click = face north
 │  │  │                    # three/airTraffic.js, three/shipTraffic.js: planes and ships in 3D (instanced parts, live clock); streetLayers.js drawAirAndSea = the same from above
 │  │  ├─ artStyle.js       # Art style switch (Smooth / Blocks) for planets and streets in the Theme panel, saved as g_code-planet-style
-│  │  │                    # three/: toon.js (flat light, outlines), smoothPlanet.js (land, sea), smoothNature.js (trees, clouds, islands), smoothBuilt.js (cities, orbit), smoothStreet.js (street ground), smoothGiants.js, smoothPark.js (crops, lamps, benches, fountains), shapes.js (their building blocks), smoothFar.js (far land, horizon, far trees), smoothIslands.js (sky islands), islandFlats.js (their roads and fields), islandLife.js (their traffic, people, herds), fineEdges.js (smoothed edges)
+│  │  │                    # three/: toon.js (flat light, outlines), smoothPlanet.js (land, sea), smoothNature.js (trees, clouds, islands), smoothBuilt.js (cities, orbit), smoothStreet.js (street ground), smoothGiants.js, smoothPark.js (crops, lamps, benches, fountains), shapes.js (their building blocks), smoothFar.js (far land, horizon, far trees), smoothIslands.js (sky islands), islandFlats.js (their roads and fields), islandLife.js (their traffic, people, herds), fineEdges.js (smoothed edges); wideStreet.js = the whole street's scene, street.js = drawing one cell, folk.js = passers-by and animals by cell
 │  │  ├─ daytime.js        # the street's clock (runs on real time, stops at tempo 0); three/windows.js = lit windows in the shader
 │  │  ├─ sights.js         # sky island viewer requests (I / Shift+I / Esc / Islands button); scene.js flies the camera
 │  │  ├─ theme.js          # Theme panel: palette + Auto/Light/Dark, saved as g_code-palette / g_code-mode
@@ -119,7 +119,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider or keys `0`–`3` (0 = paused), `Esc` pauses and `Esc` again carries on at the last tempo (`game/tempo.js`; Esc first closes an open panel, dialog or the island viewer) · 3D view (drag rotate, wheel zooms to the cursor and on into the next layer (or out of this one), right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map) · `T` or the clock button skips to the next part of the day (streets only)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 1009 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 1013 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM; only the shapes in three/smoothNature.js, smoothGiants.js and smoothPark.js have some); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -268,7 +268,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   curve pieces). In `toonBoxes` a box without a tile has no `pick`, so clicks pass through highway decks as in blocks.
   Buildings: `mergeCubes` (game/) turns a structure's cubes into few boxes (same outside; closed-in hollows are filled), drawn by
   three/smoothBuildings.js through `toonBoxes`; `windows(name)` there picks each material's window strips (`towerMaterial`). Rules still use the cubes.
-  Ring 2 buildings stay one plain tower per tile (`farTowers`). A click gives the tile under the pointer. A box's outline vanishes while the camera is inside it.
+  Far cells draw only their larger parts (`farBuildings`, street.js). A click gives the tile under the pointer. A box's outline vanishes while the camera is inside it.
   People: `three/people.js` gives a person's parts, materials and colours in either style (`personParts(smooth)`), for the characters
   (characters.js), the crowd and the neighbours' people (`peopleMeshes`, one InstancedMesh per part). The rounded shapes and boats
   (three/smoothFigure.js) hang from the same joints as `FIGURE_PARTS` and stay within the block figure's width (tests check), so poses and rules are
@@ -278,8 +278,8 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   Entering a street: the views round it are kept for a while (`passingView`, realms.js; dropped on any realm edit), as are their people's places
   (solids.js) and ramp pieces are looked up by square (highways.js), so walking next door takes about half the time. The smooth ground adds ~0.5 s.
   On steep wild slopes about 1 step in 200 brushes a bush or trunk at the next tile's edge (a test keeps it under 1 in 100).
-- **A street is 1.13 km² (2026-12-28, ADR [[0024-g-code-big-streets]], plan in BIG-STREETS.md; phase 1 of 5 done):** a planet tile = one street of `SPAN` 11 × 11 land cells of 40 × 26 tiles
-  (440 × 286 tiles, 1,320 × 858 m). What is drawn is still ONE cell (`state.view`, the cell in sight: `view.g` is 40 × 26); the people and rules are the whole street's (phase 2, below).
+- **A street is 1.13 km² (2026-12-28, ADR [[0024-g-code-big-streets]], plan in BIG-STREETS.md; phases 1-4 of 5 done):** a planet tile = one street of `SPAN` 11 × 11 land cells of 40 × 26 tiles
+  (440 × 286 tiles, 1,320 × 858 m). `state.view` is ONE cell, the one in sight (`view.g` is 40 × 26); the people, the rules and both views are the whole street's (below).
   - A path's last step may carry the cell: `{ x, y, i, j }`, i and j 0-10; none = the middle one (`MIDDLE`), where the street's first 10 people live. `placeKey` (remembered land: `…/12,13~3,4`) names a
     cell, `realmKey` the street (name, civ, edits). `homeStep` turns a step past the edge into one of the next street. The hero walks off a street's edge into the next (`walkOn`, actions.js).
   - `view.seed` is the land's (`planet~x,y/col,row`), never the realm key: use it for anything drawn or laid on a street. The base `planet~x,y` is a **window**: the land the street at (x, y) plans
@@ -295,7 +295,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
     `place`, `isBlocked`…), which works the same for one map and for a street.
   - A cell is walked on only once it is ready (`ground.need` at once, `prepare` in pieces). `readyAround` gets the 8 round the cell in sight ready, 4 ms a frame. People there are `awake`; the others
     `strollFar` (sim.js): straight on, no walls, a hunter straight at the hero, until they reach ready land and `wake` gives them a free tile. They are not drawn.
-  - `lookAt(c)` turns the view to the cell of the controlled character. It rebuilds the 3D view (~0.9 s pause) until phase 4.
+  - `lookAt(c)` turns the view to the cell of the controlled character. Nothing is rebuilt (phase 4, below).
   - `findPath` looks 24 tiles round the straight line; ways over 12 tiles are kept (`routeTo`), and with no way it waits 5 ticks. A tick: ~0.5 ms, 2 ms with all forty near, 26 ms with all forty hunting.
   - Search lists each made cell; the worker makes all 121 (`restOfStreet`, ui/outerStreets.js). Territory is asked tile by tile over the street (`seatsOf`, `holderAt`).
   - Leaving a street forgets its land (`forget`), not its people. Scenery of the next street shows no people any more.
@@ -305,17 +305,28 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
     out one picture (4 px a tile) stands in, land colours first, filled in as the worker makes blocks. People: dots below `SPRITES` 7 px, everyone on the street; figures above, only those `awake`.
     The street is drawn in street tiles under one transform; a layer in streetLayers.js draws one block in its own tiles. Dots, banners and boxes have a fixed size on the page (`perPixel`).
     Cost: 1 ms a frame far out, 3 ms close by. Double-click on the map goes to that tile (`goOnStreet`); sending someone where the ground is not ready is refused.
+  - **3D (phase 4, 2026-12-28):** one scene for the whole street (`three/wideStreet.js`), centred on its middle cell (`ORIGIN`), so walking from cell to cell builds nothing again: scene.js rebuilds only when
+    `sceneOf(view)` (the street) changes. `game/viewRange.js` sets what is drawn: the street and `MARGIN` cells past it, 15 × 17. Two levels of detail, both drawn by street.js: `fullStreet` (the cell half-way between the camera and
+    what it looks at, and the 8 round it, `FULL_RINGS`; one group a cell, in its own tiles) and `farStreets` (batches of 3 × 3 cells: ground, the larger parts of the real buildings in their colours,
+    `farBuildings`, trees, transport). A batch not drawn yet shows coarse far land. `keepUp` (the layer's `later`) follows the camera: it builds the new full cells and the batches without them, then swaps
+    all at once (`change`). It never ends; `yield WAIT` when there is nothing to do. `fullCells` keeps detail one ring longer than it gives it, so an edge walked to and fro changes nothing.
+  - Drawing builders must work a cell in its own tiles (dx, dy 0) and keep each step under ~10 ms (`LATER_MS`): a long step is a hitch while someone plays. Free what you replace with `discard`.
+  - An interchange is drawn by the cell its middle is on (`drawsCrossing`), never by whoever comes first.
+  - Clicks: `userData.pick` answers in the tiles of the cell or batch hit; `layer.pick` turns that into tiles of the cell in sight. People are drawn from street tiles through `layer.people`.
+  - The camera goes along with who you control (`follow`, scene.js), keeping angle and distance; after a jump (possess, far double-click) it moves there unless they are in sight.
+  - Live traffic (`ui/traffic.js`) goes by the tiles of `live.view` (`live.origin`), which lags `state.view` for some frames after an edge while the next cell's area is made in steps (`areaSteps`); the cars
+    carry over. Passers-by, animals and birds are kept per cell (`live.folk`), from 14 tiles before you reach a cell until you are 34 past it; `three/folk.js` draws them.
+    It steps once a FRAME (`frameTime`), not once in some ms: in a slow frame the callers used to make it step several times, which made slow frames slower.
+  - Blocks: a block mesh has two draw groups, sides and top (`blockShape`), not BoxGeometry's six.
+  - Going to another STREET is still a build: its picture stays up ~5 s (`goAcross`), with a hitch of up to 1.6 s for planning new land.
+  - Measured in the browser pane at 1280 × 960, where scripts run ~1.6 times slower than in Node: an edge by the interchange 2,837 → 73 ms (before a last split of that step), in the wild ~910 → 21 ms. Frames settled 10-15 ms in Smooth (19 before),
+    25-40 ms while the land comes in; the whole street is in after ~18 s if its land is known, 30-40 s on a first visit. Blocks ~36 ms in the same city while its land came in, not measured settled. Memory about as before (~0.5-0.65 GB).
   - `small: true` tests keep one-cell streets; street.test.js lives on real ones.
   - Known limit: highways, airports and interchanges are planned per window, so seen from the next street something far off may differ.
   - A base with no `~` is a small planet of one cell to a tile, as before 2026-12-28. Tests that replay an exact old street use it (`small: true` in the world); new tests should use real land.
-- **Wide street view (2026-12-28, ADR [[0023-g-code-wide-street-view]]):** a view draws 9 × 13 streets, about 1.1 km². `game/viewRange.js` is the one place that sets it:
-  `NEAR_RINGS` 2 (drawn on arrival, live traffic) and `OUTER` 4 × 6 (92 more in low detail). `ui/outerStreets.js` has a worker (`streetWorker.js`) make the outer views;
-  the street layer's `later` steps (`addOuterStreets`, street.js) draw them, run by scene.js `addLater` for about a third of the time once you have arrived. They pause in the
-  underground view. A step with nothing to do yet yields `WAIT` (steps.js). The far land and horizon are made twice: past the near rings, then past the outer streets.
-  The map you walk on is still 40 × 26, and road cars drive only in the near rings. Camera: out to 300; on the way the haze thins (`hazeOut`) and the lowest angle rises
-  (`maxPolarOut`), or it would end up inside a mountain. Sky islands hang past the outer streets (`OUTSIDE`).
-  Measured on the dev server, 1280×960: all in 2.5-4.5 s after arriving, 8-15 ms a frame after that (Smooth), 20-27 ms while filling in. Blocks takes ~50 ms at an interchange, with or without the outer streets.
-- `liveTraffic()` steps at most once in 8 ms (`MIN_STEP`): before 2026-12-28 each of its ~17 callers a frame ran a whole step, 5 ms at an interchange, so those streets drew at ~120 ms a frame.
+- **Wide street view (2026-12-28, ADR [[0023-g-code-wide-street-view]]):** the first step to the whole street in 3D; what stands of it: `ui/outerStreets.js` has a worker (`streetWorker.js`) make the land of a
+  street, nearest first; the layer's `later` steps draw it for about a third of the time once you have arrived. Camera: out to 300; on the way the haze thins (`hazeOut`) and the lowest angle rises
+  (`maxPolarOut`), or it would end up inside a mountain. Sky islands hang past the drawn land (`OUTSIDE`).
 - **Planets and streets (2026-10-26):** a planet's type and size come from its realm key; a street's look from its planet's type and the
   planet tile it sits on (`streetSetting` in realms.js regenerates the parent planet map to read that tile). Ocean tiles → sea streets.
   Tile labels (`cell.label`, e.g. 'lava sea') show in the hint; `cell.n` stays the kind. Floating islands, clouds and sky islands carry

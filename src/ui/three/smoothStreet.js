@@ -5,8 +5,7 @@ import { W } from '../../game/world.js';
 import { ICE_EDGE, LAVA_EDGE, WATER_EDGE, groundTone, toon, vivid, waterMaterial } from './toon.js';
 
 const NEAR_DETAIL = 4; // mesh steps per tile, on the street itself and along every shore
-const FAR_DETAIL = 2; // …on the neighbours' land; even, so tile middles are corners of the mesh
-const OUTER_RING = 2; // streets this far out: level land there is a plain square
+const FAR_DETAIL = 2; // …on land far off, where level tiles are plain squares; even, so tile middles are corners of the mesh
 const EARTH = '#7a5230'; // where the ground is cut to a wall
 const SIDES = [
   { to: [0, -1], from: [0, 0], along: [1, 0] },
@@ -57,11 +56,11 @@ const tilePicked = ({ x, y, dx, dy }, rows) => ({
   ...(dx || dy ? { street: { dx, dy } } : {}),
 });
 
-const TILES_A_STEP = 400; // the ground is laid in steps of about 10 ms (game/steps.js)
+const CORNERS_A_STEP = 1500; // the ground is laid in steps of some ms (game/steps.js)
 
 // `terrain`: game/streetTerrain.js; `look`: the street's (streetLook.js); `rows`: the map's height; `streets`: which of
-// the terrain's streets to draw (all).
-export function* smoothStreetGround(terrain, look, rows, streets) {
+// the terrain's streets to draw; `isFar`: with fewer corners.
+export function* smoothStreetGround(terrain, look, rows, streets, isFar) {
   const palette = new Map(); // colour text → [r, g, b], linear
   const rgb = (c) => palette.get(c) ?? palette.set(c, groundTone(c).toArray()).get(c);
   const colourIn = terrain.painter({ sand: look.sand, rock: look.rock }, rgb);
@@ -72,9 +71,13 @@ export function* smoothStreetGround(terrain, look, rows, streets) {
 
   let laid = 0;
   for (const t of terrain.softTiles(streets)) {
-    if (++laid % TILES_A_STEP === 0) yield;
     const shore = t.water && terrain.hasShore(t);
     const detail = detailOf(t, shore);
+    laid += (detail + 1) ** 2;
+    if (laid > CORNERS_A_STEP) {
+      laid = 0;
+      yield;
+    }
     const spots = Array.from({ length: (detail + 1) ** 2 }, (_, k) => [
       t.x + (k % (detail + 1)) / detail,
       t.y + Math.floor(k / (detail + 1)) / detail,
@@ -104,9 +107,8 @@ export function* smoothStreetGround(terrain, look, rows, streets) {
   }
 
   function detailOf(t, shore) {
-    const ring = Math.max(Math.abs(t.dx), Math.abs(t.dy));
-    if (ring >= OUTER_RING) return t.land && terrain.isLevel(t) ? 1 : FAR_DETAIL;
-    return shore || (t.land && !ring) ? NEAR_DETAIL : FAR_DETAIL;
+    if (isFar) return t.land && terrain.isLevel(t) ? 1 : FAR_DETAIL;
+    return shore || t.land ? NEAR_DETAIL : FAR_DETAIL;
   }
 
   // Where land ends at something built or dug out that lies lower, it is cut straight down.

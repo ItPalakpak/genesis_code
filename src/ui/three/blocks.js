@@ -22,7 +22,20 @@ function texture(name, face, colour, variant) {
   return textures.get(key);
 }
 
-// BoxGeometry faces in order: +x, -x, +y (top), -y (bottom), +z, -z. Glowing blocks ignore the light.
+// A block's faces in two groups, its sides (and bottom) and its top: BoxGeometry has a group for each of the six, and each
+// group is a draw call of its own.
+function blockShape() {
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  const faces = Array.from({ length: 6 }, (_, k) => [...box.index.array.slice(k * 6, k * 6 + 6)]);
+  const [top] = faces.splice(2, 1); // in the order +x, -x, +y, -y, +z, -z
+  box.setIndex([...faces.flat(), ...top]);
+  box.clearGroups();
+  box.addGroup(0, 30, 0);
+  box.addGroup(30, 6, 1);
+  return box;
+}
+
+// One for each group of blockShape. Glowing blocks ignore the light.
 function materials(name, colour, variant) {
   if (name === 'glow') return new THREE.MeshBasicMaterial({ map: texture(name, 'top', colour, variant) });
   const side = lightWindows(
@@ -31,7 +44,7 @@ function materials(name, colour, variant) {
     colour,
   );
   const top = new THREE.MeshLambertMaterial({ map: texture(name, 'top', colour, variant) });
-  return [side, side, top, side, side, side];
+  return [side, top];
 }
 
 // Collects blocks, then build() turns them into meshes. `matrix` places a unit box; `tile` is its map tile.
@@ -47,7 +60,7 @@ export function blockSet() {
     },
     build() {
       const group = new THREE.Group();
-      const box = new THREE.BoxGeometry(1, 1, 1);
+      const box = blockShape();
       for (const g of groups.values()) {
         const mesh = new THREE.InstancedMesh(box, materials(g.name, g.colour, g.variant), g.matrices.length);
         g.matrices.forEach((m, i) => mesh.setMatrixAt(i, m));

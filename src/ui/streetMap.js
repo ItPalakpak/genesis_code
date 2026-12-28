@@ -92,13 +92,14 @@ export function drawStreet(ctx, view, camera) {
   const live = liveTraffic();
   const t = live?.t ?? 0;
   const isNear = camera.scale >= DETAIL;
-  const [ox, oy] = view.origin;
-  // a place in the tiles of the cell in sight: is it on the map now?
-  const isIn = (x, y, reach = 2) =>
-    x + ox > camera.x - reach &&
-    y + oy > camera.y - reach &&
-    x + ox < camera.x + camera.w + reach &&
-    y + oy < camera.y + camera.h + reach;
+  // a place in the tiles that begin at a corner of the street: is it on the map now?
+  const isIn =
+    ([ox, oy]) =>
+    (x, y, reach = 2) =>
+      x + ox > camera.x - reach &&
+      y + oy > camera.y - reach &&
+      x + ox < camera.x + camera.w + reach &&
+      y + oy < camera.y + camera.h + reach;
   const { dark, share } = nightNow(civ);
 
   ctx.drawImage(wholePicture(street), 0, 0, STREET.w * T, STREET.h * T);
@@ -109,32 +110,33 @@ export function drawStreet(ctx, view, camera) {
     : [];
   const eachCell = (draw) => cells.forEach((cell) => within(ctx, cell.origin, () => draw(cell)));
   eachCell((cell) => ctx.drawImage(cellPicture(cell), 0, 0));
-  within(ctx, view.origin, () => {
-    if (!live) return;
-    drawTraffic(ctx, live, isIn, !isNear);
-    if (!isNear) return;
-    drawCrowd(ctx, live.crowd, t);
-    drawWildlife(ctx, live);
-  });
+  if (live) within(ctx, live.origin, () => drawTraffic(ctx, live, isIn(live.origin), !isNear));
+  if (live && isNear)
+    for (const folk of live.folk.values())
+      within(ctx, folk.view.origin, () => {
+        drawCrowd(ctx, folk.crowd, t);
+        drawWildlife(ctx, folk);
+      });
   eachCell((cell) => {
     drawLights(ctx, cell, t);
     drawSubway(ctx, cell, t);
     drawElevated(ctx, cell, t);
   });
-  eachCell((cell) => drawHighways(ctx, cell, simOf(live, view, cell)));
+  eachCell((cell) => drawHighways(ctx, cell, simOf(live, cell)));
   within(ctx, view.origin, () => {
     drawCableCars(ctx, view, t);
-    drawAirAndSea(ctx, view, t, isIn);
-    if (isNear) drawSky(ctx, live?.sky);
+    drawAirAndSea(ctx, view, t, isIn(view.origin));
   });
+  if (live && isNear) within(ctx, live.origin, () => drawSky(ctx, live.sky));
   drawDark(ctx, dark, camera);
   eachCell((cell) => drawWindows(ctx, cell, share));
 }
 
 // The live traffic on a cell's highways: it runs there and on the cells round the one in sight (ui/traffic.js).
-function simOf(live, view, cell) {
-  const [dx, dy] = [(cell.origin[0] - view.origin[0]) / W, (cell.origin[1] - view.origin[1]) / H];
-  return live?.highways.sims.find((sim) => sim.dx === dx && sim.dy === dy)?.tr;
+function simOf(live, cell) {
+  if (!live) return undefined;
+  const [dx, dy] = [(cell.origin[0] - live.origin[0]) / W, (cell.origin[1] - live.origin[1]) / H];
+  return live.highways.sims.find((sim) => sim.dx === dx && sim.dy === dy)?.tr;
 }
 
 // Who holds the land, over the whole street: worked out a few rows a frame, a square of SQUARE tiles at a time.

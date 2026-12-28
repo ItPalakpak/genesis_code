@@ -1,15 +1,14 @@
 // The 3D map: one renderer, camera and orbit controls (drag to rotate, wheel to zoom, right-drag to pan).
-// It rebuilds the layer's objects whenever the current view changes; the game state itself stays the 2D grid.
+// It rebuilds the layer's objects whenever another place comes on screen; the game state itself stays the 2D grid.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { state, keyOf, tileOf } from '../../game/state.js';
 import { W } from '../../game/world.js';
-import { eachNeighbour } from '../../game/realms.js';
 import { runSteps } from '../../game/steps.js';
 import { holdTraffic } from '../traffic.js';
-import { outerStreets } from '../outerStreets.js';
+import { streetLand } from '../outerStreets.js';
 import { civLevel } from '../../game/civilization.js';
-import { streetSteps } from './street.js';
+import { streetSteps } from './wideStreet.js';
 import { buildPlanet } from './planet.js';
 import { buildSystem } from './system.js';
 import { buildGalaxy } from './galaxy.js';
@@ -22,11 +21,12 @@ import { undergroundShown } from '../underground.js';
 import { takeSightRequest, showSight, setSights } from '../sights.js';
 import { artStyle, STYLE_EVENT } from '../artStyle.js';
 import { crossing, isSolidMap, thingsOn } from '../../game/zoom.js';
+import { discard } from './discard.js';
 import { closeUp, backOff, arrival, createPicture } from './crossing.js';
 import { veilFor, createVeil } from './veil.js';
 
 // One builder per layer (L counts down: 0 = Street … 5 = Multiverse). A builder returns { world, stand(x, y) → { at, up }, size (character scale), look (sky, camera, spin),
-// later? (steps that add more once the player is there), update(seconds)?, air()? (the sky's colour now), focus(x, y)? (where a moving thing on the tile is now) } and gives every clickable object `userData.pick(hit) → tile`.
+// later? (steps that go on once the player is there), update(seconds, the middle of what is in front of the camera, how far it looks)?, people? (how characters stand, if not by `stand`), pick(hit, pick)?, air()? (the sky's colour now), focus(x, y)? (where a moving thing on the tile is now) } and gives every clickable object `userData.pick(hit) → tile`.
 // The street's builder works in steps (game/steps.js); the others are quick enough to build at once.
 const BUILDERS = [streetSteps, buildPlanet, buildSystem, buildGalaxy, buildUniverse, buildMultiverse];
 const POINT_PICK = 0.35; // how near (world units) a click must be to a glowing point to count as hitting it
@@ -39,7 +39,8 @@ const HEIGHT = 416;
 let renderer, scene, camera, controls, layer, cast, edges;
 let ticks = []; // userData.tick of every moving decoration in the layer (see bodies.js)
 const MAX_STEP = 0.1; // seconds: after a pause (hidden tab) things carry on instead of jumping
-let builtFor = null; // the view the current objects were built from
+let builtFor = null; // the place the current objects were built from (sceneOf)
+let lastView = null; // the view of the last frame
 let builtAt = null; // and its place in the world: { root, path }
 let seeThroughOn = false; // whether the current layer shows the underground view
 const timer = new THREE.Timer(); // seconds between frames, for orbits
@@ -51,7 +52,7 @@ let home = null; // where the camera was before the viewer took it
 let fly = null; // the camera's flight under way: { from, fromTarget, to, toTarget, t, done, time, ease, round }
 const LEAVE_TIME = 0.6; // seconds the camera takes to fly at a tile before the next layer is built
 const ARRIVE_TIME = 1.1; // and to settle in the new layer
-let leaving = null; // the old layer on its way out: { way, waited } (frames since its picture was taken, or null)
+let leaving = null; // the old layer on its way out: { way, waited, view } (frames since its picture was taken, or null; the camera's place from its target, to keep)
 let unveil = 0; // frames of the new layer still to draw before the picture over it fades
 let picture;
 let veil; // the clouds, glow or bubble skin the player passes through (veil.js)
@@ -75,7 +76,7 @@ function setup(canvas) {
   controls.zoomToCursor = true; // the wheel zooms toward what you point at, not the map centre
   controls.addEventListener('start', () => (controls.autoRotate = false)); // a spinning planet stops when grabbed
   cast = createCharacters(scene);
-  holdTraffic(() => on3D && builtFor !== state.view && !stepping);
+  holdTraffic(() => on3D && !isBuilt() && !stepping);
   picture = createPicture(canvas);
   veil = createVeil(picture.element);
   document.addEventListener(STYLE_EVENT, restyle);
@@ -235,17 +236,22 @@ function goToSight(step) {
 // it may go anywhere.
 const EYE = 6; // blocks over the ground at the lowest, about as near as on the street below
 let isOver = false; // the camera was above that island's ground
+let lastZoom = 0; // how far the camera was from what it looks at
 function keepOver() {
   if (sight < 0 || fly) return;
   const isle = layer.sights[sight];
   const { position } = camera;
-  const under = isle.y + EYE - position.y; // how far too low
-  const isInside = Math.hypot(position.x - isle.x, position.z - isle.z) < isle.reach;
-  if (isOver && isInside && under > 0) {
+  const lowest = isle.y + isle.groundAt(position.x - isle.x, position.z - isle.z) + EYE;
+  const under = lowest - position.y; // how far too low
+  const zoom = controls.getDistance();
+  // closing in, it must not dip under the ground on its way there either; turning round, it may go below beside the island
+  const room = isle.reach * (zoom < lastZoom - 0.001 ? 2 : 1);
+  if (isOver && under > 0 && Math.hypot(position.x - isle.x, position.z - isle.z) < room) {
     position.y += under;
     controls.target.y += under; // still looking the same way
   }
-  isOver = position.y >= isle.y + EYE;
+  isOver = position.y >= isle.y + EYE - 0.001;
+  lastZoom = zoom;
 }
 
 // Lets a flight take the camera past the layer's own limits.
@@ -258,23 +264,30 @@ function applyLimits(look) {
   controls.maxPolarAngle = look.maxPolar;
 }
 
+// One scene serves a whole street, whichever of its cells is in sight; any other view has its own.
+const sceneOf = (view) => view.street ?? view;
+const isBuilt = () => builtFor === sceneOf(state.view);
+
 const SLICE_MS = 25; // of each frame, for building a layer behind the picture
-let building = null; // the layer being built: { view, steps }
+let building = null; // the layer being built: { place, steps }
 let stepping = false; // inside one of its steps
 
 function startBuild() {
   const { view, root } = state;
   const path = state.path.slice(); // the player may go on while a street is built
-  // Context for the builders: the streets round a street, and the realm's civilization level (Kardashev 0–5).
+  // Context for the builders: a street's land, and the realm's civilization level (Kardashev 0–5).
   const ctx = {
-    around: (ring) => eachNeighbour(state, root, path, ring),
-    outer: () => outerStreets(state, root, path),
+    landOf: (offsets) => streetLand(state, root, path, offsets),
+    changed: () => listTicks(),
     civ: civLevel(root, path, state.realms), // null: a natural realm with no civilization
     artStyle: artStyle(),
   };
   const build = BUILDERS[view.L];
   const key = view.L === 0 ? view.seed : keyOf(path.length); // a street's land has a seed of its own
-  building = { view, steps: view.L === 0 ? build(view, key, ctx) : atOnce(() => build(view, key, ctx)) };
+  building = {
+    place: sceneOf(view),
+    steps: view.L === 0 ? build(view, key, ctx) : atOnce(() => build(view, key, ctx)),
+  };
 }
 
 // eslint-disable-next-line require-yield
@@ -301,37 +314,35 @@ function rebuild() {
 }
 
 function listTicks() {
+  if (!layer) return; // still being built
   ticks = [];
   layer.world.traverse((o) => o.userData.tick && ticks.push(o.userData.tick));
 }
 
-const LATER_SHARE = 0.35; // of the time, for what a layer adds once it is on screen: 6 ms of a frame at 60 a second
+const LATER_SHARE = 0.35; // of the time, for what a layer goes on with once it is on screen: 6 ms of a frame at 60 a second…
+const LATER_MS = 10; // …and never more than this, or slow frames would make each other slower
 function addLater(dt) {
-  if (!layer.later || seeThroughOn || fly || unveil) return;
+  if (!layer.later || fly || unveil) return;
   try {
-    if (!runSteps(layer.later, Math.min(SLICE_MS, dt * 1000 * LATER_SHARE)).done) return;
+    runSteps(layer.later, Math.min(LATER_MS, dt * 1000 * LATER_SHARE));
   } catch (error) {
     console.error('The rest of this street could not be drawn:', error); // what is on screen stays
+    layer.later = null;
   }
-  layer.later = null;
-  listTicks();
 }
 
 // Puts a layer just built on screen in place of the last one.
 function show(made) {
   if (layer) {
-    scene.remove(layer.world);
-    layer.world.traverse((o) => {
-      o.geometry?.dispose();
-      [].concat(o.material ?? []).forEach((mat) => mat.dispose()); // textures are cached and stay
-    });
+    discard(layer.world);
   }
   setWindowLight(0, 0); // only a street has nights; its layer sets this each frame
   layer = made;
   scene.add(layer.world);
   listTicks();
   cast.clear();
-  builtFor = state.view;
+  followed = null;
+  builtFor = sceneOf(state.view);
   builtAt = { root: state.root, path: state.path.slice() };
   seeThroughOn = false;
   fly = null;
@@ -344,8 +355,10 @@ function show(made) {
 }
 
 // The view changed. When one realm lies inside the other, the old layer stays a moment while the camera flies at the
-// tile between them (or back from it); otherwise the new layer is simply built. The game itself has already moved on.
+// tile between them (or back from it). From one street to another its picture stays while the next one is built; otherwise the
+// new layer is simply built. The game itself has already moved on.
 function leave() {
+  if (builtFor && layer.people && state.view.L === 0) return goAcross();
   const plan = builtFor && !calm.matches ? crossing(builtAt, state) : null;
   if (!plan) return rebuild();
   const { position } = camera;
@@ -355,7 +368,7 @@ function leave() {
       ? closeUp(layer, plan.tile, position.clone().sub(target))
       : backOff(layer, position, target.clone());
   const inward = plan.way === 'in';
-  const [outer, inner] = inward ? [builtFor, state.path] : [state.view, builtAt.path];
+  const [outer, inner] = inward ? [lastView, state.path] : [state.view, builtAt.path];
   veil.rise(
     plan.way,
     veilFor(state.root, inner, outer.g[plan.tile.y * W + plan.tile.x].c),
@@ -369,6 +382,14 @@ function leave() {
   flyTo(spot.at, spot.target, () => (leaving.waited = 0), { time: LEAVE_TIME, ease: easeIn, round });
 }
 
+function goAcross() {
+  turn = null;
+  leaving = { way: 'across', waited: 0, view: camera.position.clone().sub(controls.target) };
+  controls.enabled = false;
+  draw();
+  picture.take(leaving.way);
+}
+
 // One frame of leaving. The old layer stands still, since its people and cars are no longer the game's. The picture
 // gets a frame on screen before the build, which holds everything else up.
 function leaveFrame(dt) {
@@ -378,7 +399,7 @@ function leaveFrame(dt) {
     draw();
     if (leaving.waited === 0) picture.take(leaving.way);
   } else if (++leaving.waited > 2) {
-    if (building?.view !== state.view) startBuild(); // or start over: the player has gone further
+    if (building?.place !== sceneOf(state.view)) startBuild(); // or start over: the player has gone further
     const made = buildOn(SLICE_MS);
     if (made) arrive(made);
   }
@@ -386,9 +407,11 @@ function leaveFrame(dt) {
 
 function arrive(made) {
   const plan = crossing(builtAt, state); // asked again: the player may have gone further meanwhile
+  const { view } = leaving;
   leaving = null;
   controls.enabled = true;
   show(made);
+  if (view) camera.position.copy(controls.target).add(view); // the land goes on, so the player looks on the same way
   unveil = 2; // the first frame also prepares the new layer's materials, which takes a while
   if (!plan) return;
   const { from, to } = arrival(layer, plan);
@@ -402,7 +425,7 @@ function arrive(made) {
 // The art style changed: draw the planet or street again, seen from the same place.
 function restyle() {
   building = null; // one under way starts over in the new style
-  if (!on3D || leaving || state.view.L > 1 || builtFor !== state.view) return;
+  if (!on3D || leaving || state.view.L > 1 || !isBuilt()) return;
   const [position, target, spinning] = [
     camera.position.clone(),
     controls.target.clone(),
@@ -416,6 +439,29 @@ function restyle() {
   controls.autoRotate = spinning;
 }
 
+const STRIDE = 3; // tiles: further in one frame is no walk
+const IN_SIGHT = 25; // tiles from what the camera looks at
+let followed = null; // whom the camera goes along with, and where they were: { c, at }
+// On a street the camera goes along with the character you control, keeping its angle and distance. When they are somewhere else
+// at once (you possess someone, or go to a far tile) it goes there, unless they are in sight already.
+function follow() {
+  const c = state.controlled;
+  const at = cast.placeOf(c);
+  if (!at || fly || sight >= 0) return;
+  const step = followed?.c === c ? at.clone().sub(followed.at) : null;
+  if (!followed || (step && step.length() < STRIDE)) {
+    if (step) moveCamera(step);
+  } else if (Math.hypot(at.x - controls.target.x, at.z - controls.target.z) > IN_SIGHT)
+    moveCamera(at.clone().sub(controls.target));
+  followed = { c, at: at.clone() };
+}
+function moveCamera(by) {
+  camera.position.add(by);
+  controls.target.add(by);
+}
+
+const inFront = new THREE.Vector3(); // half-way from what the camera looks at to the camera
+
 function draw() {
   if (layer.look.edges) edges.render(scene, camera, layer.look.edges);
   else renderer.render(scene, camera);
@@ -423,7 +469,11 @@ function draw() {
 
 function frame() {
   if (!on3D) return;
-  if (builtFor !== state.view && !leaving) leave();
+  if (!isBuilt() && !leaving) leave();
+  if (!leaving && lastView !== state.view) {
+    lastView = state.view; // on a street the player may have walked onto another cell
+    builtAt.path = state.path.slice();
+  }
   fitToScreen();
   timer.update();
   const dt = Math.min(timer.getDelta(), MAX_STEP);
@@ -438,12 +488,13 @@ function frame() {
   if (step !== null) goToSight(step);
   if (fly && !unveil) stepFlight(dt); // the flight in starts as the picture fades, not behind it
   if (turn) stepTurn(dt);
-  layer.update?.(dt);
+  layer.update?.(dt, inFront.lerpVectors(controls.target, camera.position, 0.5), controls.getDistance());
   addLater(dt);
   if (layer.air) paintAir(layer.air());
   pullBack(layer.look);
   for (const tick of ticks) tick(dt, camera);
   cast.sync(state.view, layer);
+  if (layer.people) follow();
   controls.update();
   keepOver();
   draw();
@@ -490,14 +541,16 @@ export function tileAt(event) {
   const hit = raycaster
     .intersectObjects(layer.world.children, true)
     .find((h) => h.object.userData.pick || h.object.userData.solid);
-  return hit?.object.userData.pick ? hit.object.userData.pick(hit) : null; // a solid body (a sun…) swallows the click
+  const pick = hit?.object.userData.pick;
+  if (!pick) return null; // a solid body (a sun…) swallows the click
+  return layer.pick ? layer.pick(hit, pick) : pick(hit);
 }
 
 const AT_LIMIT = 1.02; // within 2% of a limit counts as being there
 // Whether the camera is as near or as far as this layer lets the wheel go, or null while the wheel cannot cross:
 // a crossing or flight under way, or the island viewer.
 export function wheelLimits() {
-  if (!on3D || builtFor !== state.view || leaving || unveil || fly || sight >= 0) return null;
+  if (!on3D || !isBuilt() || leaving || unveil || fly || sight >= 0) return null;
   const distance = controls.getDistance();
   return {
     near: distance <= controls.minDistance * AT_LIMIT,

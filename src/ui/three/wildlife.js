@@ -1,5 +1,5 @@
 // The animals and birds of a natural street in 3D: one InstancedMesh per part of each kind, moved every frame from the
-// shared live herds and flocks (ui/traffic.js). Both styles draw the same boxes (game/animals.js, game/birds.js): plain, or
+// live herds and flocks (ui/traffic.js). Both styles draw the same boxes (game/animals.js, game/birds.js): plain, or
 // rounded and outlined. Nothing here can be clicked: no userData.pick, so clicks pass through to the street below.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -8,7 +8,6 @@ import { ANIMALS } from '../../game/animals.js';
 import { animalSpot } from '../../game/wildlife.js';
 import { BIRDS } from '../../game/birds.js';
 import { mixColour } from '../../game/dayNight.js';
-import { liveTraffic } from '../traffic.js';
 import { outlineOf, toon, vivid } from './toon.js';
 
 const LINE = 0.008; // outline width, blocks
@@ -99,44 +98,35 @@ const leapOf = (a) => {
   return Math.abs(Math.sin(a.gone * (hops ? 9 : 3.5))) * 0.06;
 };
 
-// `walkAt(x, y)`: the height of the smooth ground, where there is one.
-export function wildlifeGroup(rows, walkAt, smooth) {
+// The animals and birds of one cell, in its own tiles. `walkAt(x, y)`: the height of the smooth ground, null where there is none.
+export function wildlifeGroup({ wildlife, birds }, rows, walkAt, smooth) {
   const group = new THREE.Group();
   group.userData.keepSolid = true; // stays solid in the underground view
-  let shown = null,
-    herds = [],
-    flocks = [];
   const byKind = (creatures, partsOf, colourOf) =>
     [...Map.groupBy(creatures, (a) => a.kind)].map(([kind, list]) => ({
       list,
       place: creatureMeshes(group, partsOf(kind), list, colourOf, smooth),
     }));
-  const show = (live) => {
-    shown = live.wildlife;
-    herds = byKind(live.wildlife.animals, (kind) => ANIMALS[kind].parts, (a, role) => COLOURS[role](a)); // prettier-ignore
-    flocks = byKind(
-      live.birds.birds,
-      (kind) => BIRDS[kind].parts,
-      (b, role) => BIRDS[b.kind][role],
-    );
-  };
+  const herds = byKind(wildlife.animals, (kind) => ANIMALS[kind].parts, (a, role) => COLOURS[role](a)); // prettier-ignore
+  const flocks = byKind(
+    birds.birds,
+    (kind) => BIRDS[kind].parts,
+    (b, role) => BIRDS[b.kind][role],
+  );
   const body = new THREE.Matrix4();
   // the models face +z; a heading on the map (x east, y south) is `face`
   const stand = (x, y, h, face) =>
     body.makeRotationY(Math.PI / 2 - face).setPosition(x - W / 2, h, y - rows / 2);
   const update = () => {
-    const live = liveTraffic();
-    if (!shown && live?.wildlife) show(live); // the herds are made after the ground they stand on
-    if (!shown || shown !== live?.wildlife) return; // on the way to another street
     for (const { list, place } of herds)
       list.forEach((a, i) => {
         const { x, y } = animalSpot(a);
-        const ground = walkAt?.(x, y) ?? shown.solids.groundOf[a.i];
+        const ground = walkAt(x, y) ?? wildlife.solids.groundOf[a.i];
         place(i, stand(x, y, ground + leapOf(a), a.face), animalTurn(a));
       });
     for (const { list, place } of flocks)
       list.forEach((b, i) => {
-        stand(b.x, b.y, b.isUp ? b.h : (walkAt?.(b.x, b.y) ?? b.h), b.face);
+        stand(b.x, b.y, b.isUp ? b.h : (walkAt(b.x, b.y) ?? b.h), b.face);
         if (b.peck) body.multiply(tip.makeRotationX(b.peck * 0.7));
         else if (b.flock.isSoaring) body.multiply(tip.makeRotationZ(-BANK));
         place(i, body, birdTurn(b));

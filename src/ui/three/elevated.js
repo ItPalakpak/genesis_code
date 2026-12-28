@@ -1,10 +1,6 @@
-// Elevated railways in 3D: pylons, beams and covered stations (game/elevated.js boxes), with monorail cars riding on
-// the beams and suspended cars hanging under theirs, both on the street's live clock (ui/traffic.js).
-// Above the street, so the underground view turns them see-through like the buildings.
-import * as THREE from 'three';
-import { elevatedBoxes, stationBuildingBoxes, ELEVATED_TRAIN, LEVELS } from '../../game/elevated.js';
-import { liveTraffic } from '../traffic.js';
-import { boxMeshes, railTrains } from './rails.js';
+// The cars of the elevated railways in 3D: monorail cars riding on their beams and suspended cars hanging under theirs.
+// horizon.js draws the lines and runs the trains.
+import { ELEVATED_TRAIN, LEVELS } from '../../game/elevated.js';
 
 const BODY = '#e9e6df';
 const GLASS = '#2a3644';
@@ -25,34 +21,3 @@ export const HANGING = [
   [0.82, 0.08, 0.92, 0.85, DARK],
   [ELEVATED_TRAIN.height, HANG, 0.25, 0.18, DARK], // the hanger up to the bogie on the beam
 ];
-
-// `style`: see rails.js boxMeshes.
-export function elevatedGroup(lines, rows, ground, style) {
-  const group = new THREE.Group();
-  if (!lines.length) return group;
-  boxMeshes(group, [...elevatedBoxes(lines, ground), ...stationBuildingBoxes(lines, ground)], rows, style);
-  const base = (line) => ground + LEVELS[line.kind].floor;
-  const runs = [
-    railTrains(
-      group,
-      lines.filter((l) => l.kind === 'monorail'),
-      { spec: ELEVATED_TRAIN, parts: MONORAIL, base },
-      rows,
-      style,
-    ),
-    railTrains(
-      group,
-      lines.filter((l) => l.kind === 'hanging'),
-      { spec: ELEVATED_TRAIN, parts: HANGING, base },
-      rows,
-      style,
-    ),
-  ];
-  const update = () => {
-    const t = liveTraffic()?.t ?? 0;
-    for (const place of runs) place(t);
-  };
-  update();
-  group.userData.tick = update;
-  return group;
-}

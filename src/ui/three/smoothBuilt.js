@@ -118,11 +118,13 @@ export function toonBoxes({
           mesh.setColorAt(i, vivid(colour));
         });
         // things without a tile let clicks through to what is behind them
-        if (list[0].tile)
+        if (list[0].tile) {
+          const tiles = list.map((b) => b.tile); // and not the boxes: they would stay in memory
           mesh.userData.pick = (hit) => {
-            const { tile } = list[hit.instanceId];
+            const tile = tiles[hit.instanceId];
             return typeof tile === 'function' ? tile(hit) : tile;
           };
+        }
         group.add(mesh);
         const lined = !outlines || clear[kind] ? [] : outlines === true ? list : list.filter(hasLine);
         if (!lined.length) continue;
