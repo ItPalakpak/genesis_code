@@ -76,7 +76,7 @@ g_code/
 │  │  ├─ custom.js         # player-made characters: checkCustom(), decorate(), esc()
 │  │  └─ *.test.js         # Vitest tests next to each module
 │  ├─ ui/                  # DOM only: reads `state`, calls game/ functions
-│  │  ├─ canvas.js         # 2D map: draw loop, zoom, people, tileFromEvent(); streetMap.js = a whole street (blocks close by, one picture far out), streetLayers.js = the layers of one block, territoryLayer.js, mapTheme.js; realmMap.js = the smooth maps past the street (planetMap.js, spaceMaps.js); view3d.js = starts 3D, 2D map → minimap, 3D mouse; three/ = scene, tileAt() via userData.pick, characters, env, blocks, bodies (decorations, no pick), a builder per layer; pixelArt.js = patterns → cached canvases
+│  │  ├─ canvas.js         # 2D map: draw loop, zoom, people, tileFromEvent(); streetMap.js = a whole street (blocks close by, one picture far out), streetLayers.js = the layers of one block, smoothStreet.js + smoothCell.js = its land in the Smooth style, mapPaint.js = what the smooth maps share, territoryLayer.js, mapTheme.js; realmMap.js = the smooth maps past the street (planetMap.js, spaceMaps.js); view3d.js = starts 3D, 2D map → minimap, 3D mouse; three/ = scene, tileAt() via userData.pick, characters, env, blocks, bodies (decorations, no pick), a builder per layer; pixelArt.js = patterns → cached canvases
 │  │  ├─ panels.js         # breadcrumb, side card, dossier, tooltip, hint (innerHTML + esc)
 │  │  ├─ hud.js            # floating panels: side-panel tabs, folding, --hud-top/--hud-bottom (saved per browser)
 │  │  ├─ input.js          # mouse, keyboard, pad; act() = run action → log → render
@@ -167,9 +167,13 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - New game rules go in `src/game/` with a test; `ui/` only displays and wires events. Shared state lives in `state` (state.js).
 
 ## Gotchas
-- **Smooth 2D maps (2026-12-28, phase 1 of SMOOTH-MAPS-ROADS.md):** Planet to Multiverse only; the street map is still tiles, and so is every map in the Blocks style. `drawRealm` paints a picture per
+- **Smooth 2D maps (2026-12-28, phases 1 and 2 of SMOOTH-MAPS-ROADS.md):** in the Smooth style; in Blocks every map is still tiles. Planet to Multiverse: `drawRealm` paints a picture per
   `view.g`, 8 ms a frame (a generator: `yield` in anything new and long), over a blurred sketch. It takes the 3D view's data and its seed (`realmKey`). Anything enterable is drawn on its own tile, at most 0.3 off its
   middle, so clicks go by tiles. The coast follows `softBorders`, bent between tile middles only. Planets stay on their tile; in 3D they move. People are dots there. Territory comes from `claims`, not the tiles.
+  Streets: ui/smoothCell.js paints a cell in two pictures from what the 3D view draws (streetTerrain, structures, plants, road boxes): `ground`, and `over` (roofs, crowns, shadows) reaching `MARGIN` 2 tiles past
+  its edges. All grounds are drawn before any `over`, or seams show. A cell needs its 8 neighbours for its shores and colours: painted without them it is painted again (`isWhole`). ui/smoothStreet.js runs the
+  painting, 6 ms a frame, cells in sight first, and fills two pictures of the whole street. A new round building goes in `ROUND_KINDS`, a new plant kind in `CROWNS` (else a round crown).
+  Settled cost 1-3 ms a frame (Blocks 1-1.5), up to 7 while filling in; time it without reading the canvas back, which makes it ~10 times slower. People close up are still pixel sprites.
 - **Starts at the Planet layer, not the top.** `path` is pre-filled with 4 steps. Their hard-coded `n` labels (galaxy cluster, star, planet) don't match the real tiles
   (cosmic void, nebula, deep space). Never shown; `restore` recomputes `n` from the maps.
 - **Zoom-in target is the hovered tile** (`state.hover`) if the mouse is over the canvas, otherwise the controlled character's tile.

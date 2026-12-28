@@ -6,6 +6,7 @@ import { softBorders } from '../game/softBorders.js';
 import { PLANET_TYPES, planetCities, planetType } from '../game/planetTypes.js';
 import { civSites } from '../game/planetCiv.js';
 import { planetPlants } from '../game/space.js';
+import { LAVA_FOAM, SHADOW, WHITE, clamp, css, disc, ease, mix, rgbOf } from './mapPaint.js';
 
 const PER_TILE = 4; // spots a tile the ground is worked out at; between them it is blended
 const ACROSS = W * PER_TILE + 1;
@@ -22,13 +23,6 @@ const SOFT = 0.05; // land turns to water: no jagged edge
 const FOAM = 0.16; // the sea breaks
 const DEEP = 0.85; // the shallows end
 const SHALLOW = 0.4; // how much paler the shallows are
-const WHITE = [255, 255, 255];
-const LAVA_FOAM = [255, 210, 74];
-
-const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
-const ease = (t) => t * t * (3 - 2 * t);
-const rgbOf = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
-const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 
 // Paints the planet at `seed` (its realm key) onto ctx, W × H tiles of T pixels. A generator: yields between rows.
 export function* planetSteps(ctx, view, seed, civ) {
@@ -133,15 +127,6 @@ function paintRow(image, py, spots, { deep, shallow, foam }) {
 }
 
 const middleOf = ({ x, y }) => [(x + 0.5) * T, (y + 0.5) * T];
-const css = (rgb) => `rgb(${rgb.map(Math.round).join(' ')})`;
-const SHADOW = 'rgb(20 20 30 / 0.3)';
-
-function dot(ctx, x, y, r, colour) {
-  ctx.fillStyle = colour;
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, 2 * Math.PI);
-  ctx.fill();
-}
 
 // Each of the globe's trees as a small wood, in the planet's own forest colour.
 const CROWNS = [
@@ -155,8 +140,8 @@ function drawTrees(ctx, g, seed, built, forest) {
     if (built.has(plant.y * W + plant.x)) continue;
     const r = rng(hs(`${seed}:mapwood:${plant.x},${plant.y}`)); // off the middle, or they stand in rows
     const [x, y] = middleOf(plant).map((v) => v + (r() - 0.5) * 9);
-    for (const [dx, dy, r] of CROWNS) dot(ctx, x + dx + 0.8, y + dy + 1, r, dark);
-    for (const [dx, dy, r] of CROWNS) dot(ctx, x + dx - 0.3, y + dy - 0.4, r * 0.72, light);
+    for (const [dx, dy, r] of CROWNS) disc(ctx, x + dx + 0.8, y + dy + 1, r, dark);
+    for (const [dx, dy, r] of CROWNS) disc(ctx, x + dx - 0.3, y + dy - 0.4, r * 0.72, light);
   }
 }
 
@@ -179,8 +164,8 @@ function drawCity(ctx, at) {
 
 function drawDome(ctx, at, colour) {
   const [x, y] = middleOf(at);
-  dot(ctx, x + 1.2, y + 1.4, 5, SHADOW);
-  dot(ctx, x, y, 5, '#5a6470');
-  dot(ctx, x, y, 3.8, colour);
-  dot(ctx, x - 1.2, y - 1.3, 1.2, '#ffffff');
+  disc(ctx, x + 1.2, y + 1.4, 5, SHADOW);
+  disc(ctx, x, y, 5, '#5a6470');
+  disc(ctx, x, y, 3.8, colour);
+  disc(ctx, x - 1.2, y - 1.3, 1.2, '#ffffff');
 }

@@ -17,6 +17,7 @@ import {
   webNodes,
 } from '../game/space.js';
 import { galaxyCiv, multiverseCiv, systemCiv, universeCiv } from '../game/spaceCiv.js';
+import { disc } from './mapPaint.js';
 
 const [WIDE, HIGH] = [W * T, H * T];
 const TURN = 2 * Math.PI;
@@ -37,12 +38,6 @@ const placeOf = (seed, { x, y }) => {
 const tilesOf = (g, name) =>
   g.flatMap((cell, i) => (cell.n === name ? [{ x: i % W, y: Math.floor(i / W), c: cell.c }] : []));
 
-function disc(ctx, x, y, r, fill) {
-  ctx.fillStyle = fill;
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, TURN);
-  ctx.fill();
-}
 function ring(ctx, x, y, rx, ry, colour, width, turn = 0) {
   ctx.strokeStyle = colour;
   ctx.lineWidth = width;

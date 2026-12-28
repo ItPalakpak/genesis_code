@@ -1,7 +1,9 @@
 // Who holds the land on one map (or one cell of a street), painted into a canvas of its own.
-import { W, H, T } from '../game/world.js';
-import { claimable, claims, holderAt, territoryOf } from '../game/territory.js';
+import { W, H, T, SPAN } from '../game/world.js';
+import { STREET } from '../game/street.js';
+import { claimable, claims, holderAt, streetClaims, territoryOf } from '../game/territory.js';
 import { softBorders } from '../game/softBorders.js';
+import { rgbOf } from './mapPaint.js';
 
 const WASH_ALPHA = 0.22; // faint, so the pixel art still reads under it
 const EDGE = 2; // px of border drawn inside a tile where the holder changes
@@ -45,12 +47,35 @@ const AROUND = LINE.flatMap(([a, b, solid]) =>
 ); // prettier-ignore
 
 // The same with smooth borders, for the smooth style's maps: from the claims themselves, not from the tiles.
-// A generator: yields between rows and returns the canvas.
-export function* softTerritorySteps(view) {
-  const [wide, high] = [W * T, H * T];
-  const holder = yield* holders(view, wide, high);
-  const colours = view.fac.map(({ c }) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)));
-  const image = new ImageData(wide, high);
+// Generators: they yield between rows and return the canvas.
+export function softTerritorySteps(view) {
+  const open = view.g.every(claimable);
+  const holds = softBorders(view.g.map((cell) => (claimable(cell) ? 0 : -1))); // nobody holds a sun or a hole
+  const canHold = open ? null : (x, y) => holds(x, y).owner === 0;
+  return softLayer(view.fac, claims(view), {
+    x: 0,
+    y: 0,
+    w: W,
+    h: H,
+    scale: T,
+    every: 1 / PER_TILE,
+    canHold,
+  });
+}
+// A whole street at `scale` pixels a tile, and one of its cells at the map's own size.
+export const softStreetSteps = (street, scale) =>
+  softLayer(street.fac, streetClaims(street), { x: 0, y: 0, ...STREET, scale, every: SPAN / PER_TILE });
+export const softCellSteps = ({ street, origin: [x, y] }) =>
+  softLayer(street.fac, streetClaims(street), { x, y, w: W, h: H, scale: T, every: SPAN / PER_TILE });
+
+// The w × h tiles from tile (x, y) at `scale` pixels a tile. `every`: tiles between the spots worked out.
+function* softLayer(fac, claimed, area) {
+  const [wide, high] = [area.w * area.scale, area.h * area.scale];
+  const holder = yield* holders(claimed, area, wide, high);
+  const colours = fac.map(({ c }) => rgbOf(c));
+  const canvas = Object.assign(document.createElement('canvas'), { width: wide, height: high });
+  const ctx = canvas.getContext('2d');
+  const image = ctx.createImageData(wide, high);
   for (let y = 0; y < high; y++) {
     yield;
     for (let x = 0; x < wide; x++) {
@@ -66,31 +91,28 @@ export function* softTerritorySteps(view) {
       image.data[(y * wide + x) * 4 + 3] = 255 * solid;
     }
   }
-  const canvas = document.createElement('canvas');
-  canvas.width = wide;
-  canvas.height = high;
-  canvas.getContext('2d').putImageData(image, 0, 0);
+  ctx.putImageData(image, 0, 0);
   return canvas;
 }
 
-// Who holds each pixel of the map: a faction's index, or -1.
-function* holders(view, wide, high) {
-  const { reach, scoreAt } = claims(view);
-  const canHold = softBorders(view.g.map((cell) => (claimable(cell) ? 0 : -1))); // nobody holds a sun or a hole
-  const isAllOpen = view.g.every(claimable);
-  const across = W * PER_TILE + 1;
-  const spots = reach.map((_, f) =>
-    Float32Array.from({ length: across * (H * PER_TILE + 1) }, (_, k) =>
-      scoreAt(f, (k % across) / PER_TILE - 0.5, Math.floor(k / across) / PER_TILE - 0.5),
-    ),
-  );
-  yield;
+// Who holds each pixel of the area: a faction's index, or -1.
+function* holders({ reach, scoreAt }, { x: left, y: top, w, h, scale, every, canHold }, wide, high) {
+  const across = Math.ceil(w / every) + 2;
+  const down = Math.ceil(h / every) + 2;
+  const spots = [];
+  for (const f of reach.keys()) {
+    const s = new Float32Array(across * down);
+    for (let k = 0; k < s.length; k++)
+      s[k] = scoreAt(f, left + (k % across) * every - 0.5, top + Math.floor(k / across) * every - 0.5);
+    spots.push(s);
+    yield;
+  }
   const holder = new Int8Array(wide * high).fill(-1);
   for (let y = 0; y < high; y++) {
     yield;
     for (let x = 0; x < wide; x++) {
-      const u = ((x + 0.5) / T) * PER_TILE,
-        v = ((y + 0.5) / T) * PER_TILE;
+      const u = (x + 0.5) / scale / every,
+        v = (y + 0.5) / scale / every;
       const i = Math.floor(u),
         j = Math.floor(v);
       const fx = u - i,
@@ -100,15 +122,15 @@ function* holders(view, wide, high) {
         score = 1; // past it nobody reaches
       for (let f = 0; f < spots.length; f++) {
         const s = spots[f];
-        const top = s[k] * (1 - fx) + s[k + 1] * fx;
-        const bottom = s[k + across] * (1 - fx) + s[k + across + 1] * fx;
-        const here = top * (1 - fy) + bottom * fy;
+        const upper = s[k] * (1 - fx) + s[k + 1] * fx;
+        const lower = s[k + across] * (1 - fx) + s[k + across + 1] * fx;
+        const here = upper * (1 - fy) + lower * fy;
         if (here <= score) {
           best = f;
           score = here;
         }
       }
-      if (best < 0 || (!isAllOpen && canHold((x + 0.5) / T - 0.5, (y + 0.5) / T - 0.5).owner < 0)) continue;
+      if (best < 0 || (canHold && !canHold((x + 0.5) / scale - 0.5, (y + 0.5) / scale - 0.5))) continue;
       holder[y * wide + x] = best;
     }
   }

@@ -10,8 +10,9 @@ project: "[[g_code]]"
 - [ ] Smooth 2D maps and irregular roads (plan approved 2026-12-28; plan and kickoff prompts in SMOOTH-MAPS-ROADS.md): 4 phases, one a session
   - [x] 1. Maps of Planet to Multiverse: smooth, from the 3D views' data; smooth territory; branch `feat/g-code-smooth-maps`
   - [ ] Rex to check phase 1 in a normal browser window: the minimap on every layer, clicks on it, Territory on and off
-  - [ ] 2. Street map
-  - [ ] 3. Ground roads: gaps in the grid, long lone roads, turns (saves v36)
+  - [x] 2. Street map: smooth shores, roofs, tree crowns, rounded corners, smooth territory; same branch
+  - [ ] Rex to check phase 2 in a normal browser window: the map zoomed out and in, on a city, a coast and a wild street; smoothness while it fills in
+  - [ ] 3. Ground roads and natural trails: gaps in the grid, long lone roads, curves (T, cross, L, U and S; Rex, 2026-12-28); saves v36
   - [ ] 4. Elevated highways: long bends in open country
 - [x] Sky islands by the ground's rules (plan approved 2026-12-28, ADR 0025; branch `feat/g-code-sky-island-land`): zones, streets, lots, plants and theme, vehicles, people and herds
   - [ ] Rex to check in a normal browser window: `I` on a few planets, wheel down to street level, smoothness

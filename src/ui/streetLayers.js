@@ -33,6 +33,7 @@ import { undergroundShown } from './underground.js';
 import { stepDayTime } from './daytime.js';
 import { lightAt, litShare, windowRank } from '../game/dayNight.js';
 import { theme } from './mapTheme.js';
+import { artStyle } from './artStyle.js';
 
 const kept = (make) => {
   const known = new WeakMap(); // a cell's map → what was made for it
@@ -153,6 +154,16 @@ export function drawWildlife(ctx, { wildlife, birds }) {
 }
 const BULB_PX = 3;
 
+// One part of a vehicle seen from above, `along` it from its middle, in tiles; its corners are round in the smooth style.
+const CORNER = 0.12; // tiles
+function fillPart(ctx, along, len, width) {
+  const place = [(along - len / 2) * T, (-width / 2) * T, len * T, width * T];
+  if (artStyle() === 'blocks') return ctx.fillRect(...place);
+  ctx.beginPath();
+  ctx.roundRect(...place, Math.min(CORNER, len / 3, width / 3) * T);
+  ctx.fill();
+}
+
 // Seen from above: each vehicle's parts as rectangles turned to its heading (roofs over bodies). `isIn(x, y)`: whether
 // that place is on the map now. `plain`: just the body, for a map too small to show more.
 export function drawTraffic(ctx, { traffic }, isIn, plain = false) {
@@ -170,7 +181,7 @@ export function drawTraffic(ctx, { traffic }, isIn, plain = false) {
       for (const [forward, , len, , width, look] of VEHICLE_PARTS[v.type]) {
         if (look === 'tyre') continue; // under the body
         ctx.fillStyle = look === 'body' ? v.colour : PART_COLOURS[look];
-        ctx.fillRect((forward - len / 2) * T, (-width / 2) * T, len * T, width * T);
+        fillPart(ctx, forward, len, width);
       }
     ctx.restore();
   }
@@ -438,7 +449,7 @@ export function drawHighways(ctx, view, sim = null) {
       for (const [forward, , len, , width, look] of VEHICLE_PARTS[v.type]) {
         if (look === 'tyre') continue;
         ctx.fillStyle = look === 'body' ? v.colour : PART_COLOURS[look];
-        ctx.fillRect((forward - len / 2) * T, (-width / 2) * T, len * T, width * T);
+        fillPart(ctx, forward, len, width);
       }
       ctx.restore();
     }
@@ -462,7 +473,7 @@ export function drawSky(ctx, sky) {
     ctx.globalAlpha = 1;
     for (const [forward, , len, , width, look] of SKY_PARTS[v.type]) {
       ctx.fillStyle = look === 'body' ? v.colour : SKY_COLOURS[look];
-      ctx.fillRect((forward - len / 2) * T, (-width / 2) * T, len * T, width * T);
+      fillPart(ctx, forward, len, width);
     }
     ctx.restore();
   }
