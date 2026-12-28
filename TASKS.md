@@ -8,7 +8,8 @@ project: "[[g_code]]"
 
 ## Next
 - [ ] Streets of 1.13 km² (plan approved 2026-12-28, own land for each; ADR 0024; plan and kickoff prompts in BIG-STREETS.md): 5 phases, one a session
-  - [x] 1. Big land: every planet tile has its own 11 × 11 cells; saves v33; branch `feat/g-code-big-streets`
+  - [x] Aren free: he wanders through all layers on his own, can be possessed and released, has no marker, found by search; save v35; branch `feat/g-code-free-aren` (2026-12-28)
+- [x] 1. Big land: every planet tile has its own 11 × 11 cells; saves v33; branch `feat/g-code-big-streets`
   - [ ] Rex to check phase 1: walk Aren across a few cells, and into the next street
   - [x] 2. Life on it: one 440 × 286 map for walking, paths, fights, search, territory; 40 people; saves v34
   - [ ] Rex to check phase 2: walk far, get hunted across blocks, search for someone far off
