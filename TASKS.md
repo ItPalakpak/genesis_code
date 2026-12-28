@@ -15,7 +15,9 @@ project: "[[g_code]]"
   - [x] 3. Ground roads and natural trails: gaps in the grid, long lone roads, bends (T, cross, L, U and S); winding trails; saves v36
   - [x] Ponds and lakes from 16% to about 4-5% of the land, as fewer lakes with natural shores (asked by Rex, 2026-12-28)
   - [ ] Rex to check phase 3 in a normal browser window: a city, the country and a wild planet; traffic at bends; are the ground roads' curves wide enough?
-  - [ ] 4. Elevated highways: long bends in open country
+  - [x] 4. Elevated highways: long bends in open country (`game/highwayBends.js`)
+  - [ ] Rex to check phase 4 in a normal browser window: a highway in the country from above and close by
+  - [ ] Merge `feat/g-code-smooth-maps` into `feat/g-code` once Rex has checked all four phases
 - [x] Sky islands by the ground's rules (plan approved 2026-12-28, ADR 0025; branch `feat/g-code-sky-island-land`): zones, streets, lots, plants and theme, vehicles, people and herds
   - [ ] Rex to check in a normal browser window: `I` on a few planets, wheel down to street level, smoothness
 - [ ] Streets of 1.13 km² (plan approved 2026-12-28, own land for each; ADR 0024; plan and kickoff prompts in BIG-STREETS.md): 5 phases, one a session

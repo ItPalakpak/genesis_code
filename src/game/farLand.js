@@ -238,17 +238,35 @@ function beam(c, a, b, axis, kind) {
 
 // The planet's highways (game/highways.js coastal network: where each highway runs, coast to coast) through the far
 // streets, as decks on pylons at their own levels, with their detours round mountains (each side run on to the corner).
+const BEND_PIECE = 6; // points of a bend's line to a piece
 function farHighways(frame, civ, streets) {
   const isOcean = planetType(frame.base.replace(/@[^/:]+/g, '')) === 'ocean';
-  const { stems, detours } = planetCoastalNetwork(frame.base, civ, isOcean);
+  const { stems, detours, bends } = planetCoastalNetwork(frame.base, civ, isOcean);
+  const cornerOf = (T) => (T.isBend ? 0 : TURN_R); // a long bend is drawn whole, below
   const runs = stems.map((s) => ({
     axis: s.axis,
     centreGlobal: s.centreGlobal,
     fullRing: s.fullRing,
-    gStart: s.startTerm?.mode === 'detour' ? s.stemStart - TURN_R : s.gStart,
-    gEnd: s.endTerm?.mode === 'detour' ? s.stemEnd + TURN_R : s.gEnd,
+    gStart: s.startTerm?.mode === 'detour' ? s.stemStart - cornerOf(s.startTerm) : s.gStart,
+    gEnd: s.endTerm?.mode === 'detour' ? s.stemEnd + cornerOf(s.endTerm) : s.gEnd,
     level: LEVEL[s.axis],
   }));
+  // a long bend in short pieces along the highway's way, each a little further aside
+  for (const b of bends) {
+    const ns = b.from.axis === 'ns';
+    const line = b.pieces.flatMap(({ samples }) => samples);
+    for (let i = 0; i < line.length - 1; i += BEND_PIECE) {
+      const [p, q] = [line[i], line[Math.min(i + BEND_PIECE, line.length - 1)]];
+      const [from, to] = ns ? [p.gy, q.gy] : [p.gx, q.gx];
+      runs.push({
+        axis: b.from.axis,
+        centreGlobal: ns ? (p.gx + q.gx) / 2 : (p.gy + q.gy) / 2,
+        gStart: from,
+        gEnd: to,
+        level: LEVEL[b.from.axis],
+      });
+    }
+  }
   for (const d of detours)
     for (const { kind, u, samples } of d.pieces) {
       if (kind === 'curve') continue;

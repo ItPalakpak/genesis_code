@@ -460,8 +460,7 @@ export function streetLayout({ base, wrap }, gx, gy) {
 // Whether a building may stand there: anywhere in a town, but in the country only along a road.
 const ALONG_ROAD = 9; // tiles from the road's middle: a house deep
 function isBuildable(base, gx, gy) {
-  const { col, row } = landCell(base, cellRow(base, gy) * W + modOf(Math.floor(gx / W), W));
-  if (townMap(plainBase(base))(col, row)) return true;
+  if (isInTown(base, gx, gy)) return true;
   const isBeside = (v, axis, u) => {
     const near = roadFloor(v, axis);
     return [near, near + 1].some(
@@ -643,6 +642,11 @@ function townMap(key) {
     });
   }
   return townMaps.get(key);
+}
+// Whether planet-wide tile (gx, gy) of a window is in a city or town, or right beside one: the same from every window.
+export function isInTown(base, gx, gy) {
+  const { col, row } = landCell(base, cellRow(base, gy) * W + modOf(Math.floor(gx / W), W));
+  return townMap(plainBase(base))(col, row);
 }
 // The cities of a window: every map tile the planet shows as a city, whole, and small towns between them.
 function windowCities(g, base, civ) {

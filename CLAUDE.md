@@ -49,7 +49,7 @@ g_code/
 │  │  ├─ traffic.js        # vehicles, lanes, signal cycle, following, turns; crowd.js = passers-by on sidewalks and crossings
 │  │  ├─ subway.js         # subway lines under main roads, stations + openings, planet-wide train timetable, tunnel boxes
 │  │  ├─ elevated.js       # monorails (north-south) and suspended trains (east-west) on pylons over roads, Type I+
-│  │  ├─ highways.js       # elevated highways, decks, gantries, interchange land; interchange.js = stack ramps; highwayDetours.js = ways round mountains; highwayTraffic.js = cars
+│  │  ├─ highways.js       # elevated highways, decks, gantries, interchange land; interchange.js = stack ramps; highwayDetours.js = ways round mountains; highwayBends.js = long bends in open country; highwayTraffic.js = cars
 │  │  ├─ skyTraffic.js     # flying cars in sky lanes over the roads, Type II+ (second tier from Type III)
 │  │  ├─ compass.js        # heading (0 N = −z, 90 E = +x), 16 point names, heading-tape marks
 │  │  ├─ fields.js         # crop fields (2×2…10×14) on rural park land of civilized streets; fieldBoxes = 3D crop per tile
@@ -176,6 +176,11 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
     field must take `radius` along. A corner the SEA makes of a crossing is no bend: it keeps its lights and the tighter kerb (`OUTER_R`).
   - `trimRoadStubs` looks on round bends (`deadPastBend`). Sky lanes run only over roads without a gap (`runsThrough`). `lettingIn`: drivers on a busy road stop for someone who has waited 1.5 cycles at the side.
   - Outside towns buildings stand only along roads (`isBuildable`); the rest is open land and fields.
+- **Highways bend (2026-12-28, phase 4 of SMOOTH-MAPS-ROADS.md, highwayBends.js):** real land only, in open country. A highway is cut into slots (300 tiles north-south, 320 east-west), each with at most one
+  bend: a wide S out by 18-38 tiles, a straight beside the old line, an S back. `planetCoastalNetwork` cuts the stem there (`bends`, terms with mode 'detour' and `isBend`) and joins the parts as it does round
+  mountains, so decks, piers, cars and cleared land need nothing more. The ground main road below stays straight.
+  - `isOpen` picks the place and must say the same from every street (land, sea, towns, highway lines); `isFree` (ramps, airports, ports, other decks) may differ and only says no. Mixing them made streets disagree
+    on up to 14% of the bends near their shared edge; now 1 in 143. A curve must stay shorter than the 200 x 130 tiles traffic runs on, or it has no cars.
 - **Trails wind (2026-12-28, trails.js):** natural land has no grid: curves between points, the same from every street, in the planet's own tiles. A trail is soft ground (`isSoft`); its edge is the curve of `trailAt`,
   not the tiles' corners. Cells carry `isWild` (no kerbs). Along the old grid one tile stays clear (`withoutRoads`, `noTree`): without it thick woods fall into pockets nobody gets
   out of. After a change here measure the largest joined piece of land (91% on the toxic test world, 75% with the old grid).

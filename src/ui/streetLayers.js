@@ -399,8 +399,18 @@ export function drawHighways(ctx, view, sim = null) {
     ...hw.roads.map((road) => ({ road, h: LEVEL[road.axis], coastal: false })),
     ...(hw.coastalRoads ?? []).map((road) => ({ road, h: road.level ?? LEVEL[road.axis], coastal: true })),
     ...hw.ramps.map((ramp) => ({ ramp, h: ramp.pts.reduce((sum, p) => sum + p.h, 0) / ramp.pts.length })),
+    // the barrier down the middle of a curve, over its four lanes
+    ...(hw.coastalCurves ?? []).map(({ pts, level }) => ({ middle: pts, h: level + 0.001 })),
   ].sort((a, b) => a.h - b.h);
   for (const layer of layers) {
+    if (layer.middle) {
+      ctx.strokeStyle = HIGHWAY_COLOURS.barrier;
+      ctx.lineWidth = 0.12 * T;
+      ctx.beginPath();
+      layer.middle.forEach((p, i) => (i ? ctx.lineTo(p.x * T, p.y * T) : ctx.moveTo(p.x * T, p.y * T)));
+      ctx.stroke();
+      continue;
+    }
     ctx.fillStyle = ctx.strokeStyle = HIGHWAY_COLOURS.asphalt;
     if (layer.road) {
       const { axis, road, centre } = layer.road;

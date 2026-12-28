@@ -14,6 +14,9 @@ import {
   roadStartAt,
   roadWidthAt,
   cityStreetAt,
+  isInTown,
+  isWindow,
+  landCell,
   H,
   NAMES,
   P,
@@ -54,6 +57,8 @@ import {
 import { planetType, tintPlanet, planetCityClusters } from './planetTypes.js';
 import { seaField, isPlanetSeaWater } from './streetLook.js';
 import { wayRound } from './highwayDetours.js';
+import { BENDS, bendIn } from './highwayBends.js';
+import { hasPorts, planetPorts } from './ports.js';
 import { planetAirports, hasAirports, inApproach } from './airports.js';
 
 export { FLYOVER, REACH };
@@ -335,6 +340,7 @@ const T_TURN = 3.2;
 // enough for a curve, not a kink.
 const JOIN = { stem: 4, parkway: 5 };
 const T_STEM = 2.9 + JOIN.stem + rampRun(2 * T_FLY);
+const BEND_ROOM = 60; // tiles of its line a highway keeps between a bend and its end: room for the ramps there
 const DETOUR_CLEAR = 4; // tiles kept free each side of a detour's centre line (its deck is 2.2 wide each way)
 const coastalNetworkCache = new Map();
 
@@ -819,6 +825,92 @@ export function planetCoastalNetwork(base, civ, isOcean) {
     take(way.pieces.flatMap((piece) => piece.samples));
   }
 
+  // In open country a highway bends (highwayBends.js): its stem is cut there and goes on past the bend as another one.
+  const bends = [];
+  const bendTerm = (stem, isEnd, stemCut) => ({
+    stem,
+    isEnd,
+    ns: stem.axis === 'ns',
+    mode: 'detour',
+    isBend: true,
+    stemCut,
+  });
+  const inPort = (gx, gy) =>
+    ports.some(
+      (p) =>
+        mod(gx - p.gx + DETOUR_CLEAR, wrap) < p.w + 2 * DETOUR_CLEAR &&
+        gy > p.gy - DETOUR_CLEAR &&
+        gy < p.gy + p.h + DETOUR_CLEAR,
+    );
+  const ports = isWindow(base) && hasPorts(civ) ? planetPorts(base) : [];
+  const bendStem = (whole) => {
+    const { axis } = whole;
+    const ns = axis === 'ns';
+    const { slot } = BENDS[axis];
+    const isClear = clearFor([whole], LEVEL[axis]);
+    const isFree = (p, straightOn) => isClear(p, straightOn) && !inPort(Math.floor(p.gx), Math.floor(p.gy));
+    // a highway of the other kind is crossed straight, wherever its line runs
+    const isByLine = (p) => {
+      const v = ns ? p.gy : p.gx;
+      const other = ns ? 'ew' : 'ns';
+      return Math.abs(highwayStart(other, nearestHighwayK(other, v)) + HALF - v) <= 2 * DETOUR_CLEAR + 1;
+    };
+    const isOpen = (p, straightOn) => {
+      const [gx, gy] = [Math.floor(p.gx), Math.floor(p.gy)];
+      if ((!straightOn && isByLine(p)) || isInTown(base, gx, gy)) return false;
+      return [-DETOUR_CLEAR, 0, DETOUR_CLEAR].every((dy) =>
+        [-DETOUR_CLEAR, 0, DETOUR_CLEAR].every((dx) => !isSeaAt(gx + dx, gy + dy)),
+      );
+    };
+    // the road's own place on the planet, whichever window it is seen from
+    const colOf = (gx) => landCell(base, Math.floor(mod(gx, wrap) / W)).col * W + (mod(gx, wrap) % W);
+    let stem = whole; // the stretch that is left to bend
+    let last = whole.fullRing ? whole.gStart + wrap : whole.gEnd;
+    for (let at = Math.ceil(whole.gStart / slot) * slot; at + slot <= last; at += slot) {
+      const name = ns ? `${colOf(whole.roadGlobal)}:${at}` : `${colOf(at)}:${whole.roadGlobal}`;
+      const bend = bendIn({
+        axis,
+        centre: whole.centreGlobal,
+        at,
+        level: LEVEL[axis],
+        seed: `${plainBase(base)}:bend:${axis}:${name}`,
+        isOpen,
+        isFree,
+      });
+      if (!bend) continue;
+      const { startTerm, endTerm } = stem;
+      // how much of its line is left on either side (an end of its own takes some for its ramps)
+      const before = bend.start - (startTerm?.stemCut ?? stem.gStart);
+      const after = (endTerm?.stemCut ?? stem.gEnd) - bend.end;
+      if ((startTerm && before < BEND_ROOM) || (endTerm && after < BEND_ROOM)) continue;
+      if (stem.fullRing) {
+        // cut open at its first bend: one stretch from there all the way round
+        Object.assign(stem, { fullRing: false, gStart: bend.end, gEnd: bend.start + wrap });
+        Object.assign(stem, { terminatesStart: true, terminatesEnd: true });
+        stem.startTerm = bendTerm(stem, false, bend.end);
+        stem.endTerm = bendTerm(stem, true, bend.start + wrap);
+        last = stem.gEnd;
+        bends.push({ from: stem, to: stem, pieces: bend.pieces });
+      } else {
+        const next = { ...stem, id: `${stem.id}:${bend.end}`, gStart: bend.end, terminatesStart: true };
+        next.startTerm = bendTerm(next, false, bend.end);
+        if (endTerm) {
+          endTerm.stem = next;
+          endTerm.inlandLimit = Math.min(endTerm.inlandLimit ?? Infinity, after - 2);
+        }
+        if (startTerm) startTerm.inlandLimit = Math.min(startTerm.inlandLimit ?? Infinity, before - 2);
+        Object.assign(stem, { gEnd: bend.start, terminatesEnd: true });
+        stem.endTerm = bendTerm(stem, true, bend.start);
+        for (const other of [...detours, ...bends]) if (other.from === stem) other.from = next;
+        bends.push({ from: stem, to: next, pieces: bend.pieces });
+        stems.push(next);
+        stem = next;
+      }
+      take(bend.pieces.flatMap((piece) => piece.samples));
+    }
+  };
+  if (isWindow(base)) for (const stem of [...stems]) bendStem(stem);
+
   // The outermost crossing on a stem's ground road that its waterfront street keeps, either curving 90° at elevated
   // height onto the coastal cross-road (followed by a straight 4-lane 20° flyover approach) or descending straight
   // along the 4-lane boulevard into the coastal ground road intersection.
@@ -1093,7 +1185,7 @@ export function planetCoastalNetwork(base, civ, isOcean) {
   }
 
   // A detour's straight pieces are parkways and its curves bend from one onto the next, or onto the highway's own line
-  for (const { from, to, pieces } of detours) {
+  for (const { from, to, pieces } of [...detours, ...bends]) {
     const parts = pieces.map(({ kind, u, samples }) => {
       if (kind === 'curve') return null;
       const cAxis = axisOf(u);
@@ -1112,7 +1204,7 @@ export function planetCoastalNetwork(base, civ, isOcean) {
     pieces.forEach(({ kind, u, v, samples }, i) => {
       if (kind !== 'curve') return;
       sCurves.push({
-        id: `detour:${from.id}:${i}`,
+        id: `detour:${from.id}:${Math.round(pieces[0].samples[0].gx)}:${i}`,
         dirA: u,
         dirB: v,
         level: LEVEL[from.axis],
@@ -1168,7 +1260,7 @@ export function planetCoastalNetwork(base, civ, isOcean) {
     return false;
   };
 
-  const net = { stems, terms, parkways, sCurves, detours, isSeaAt, hasSeaInBox };
+  const net = { stems, terms, parkways, sCurves, detours, bends, isSeaAt, hasSeaInBox };
   coastalNetworkCache.set(cacheKey, net);
   return net;
 }

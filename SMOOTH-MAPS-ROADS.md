@@ -1,6 +1,6 @@
 ---
 type: plan
-status: active
+status: done
 created: 2026-12-28
 project: "[[g_code]]"
 tags: [project/g_code]
@@ -15,7 +15,7 @@ an incomplete grid, in places only a highway or road for miles, straight through
 1. **Maps, Planet to Multiverse** - done 2026-12-28, branch `feat/g-code-smooth-maps`.
 2. **Street map** - done 2026-12-28, same branch. Smooth shores and land, building roofs, tree crowns, rounded road corners; zoomed out and close up.
 3. **Ground roads and natural trails** - done 2026-12-28, same branch. How it works: CLAUDE.md, "Roads with gaps and bends" and "Trails wind".
-4. **Elevated highways** - long bends in open country, with the curves that take them round mountains (`highwayDetours.js`).
+4. **Elevated highways** - done 2026-12-28, same branch: long bends in open country (`highwayBends.js`). How it works: CLAUDE.md, "Highways bend".
 
 ## Decided
 - The Blocks art style keeps the pixel maps.
@@ -30,7 +30,8 @@ an incomplete grid, in places only a highway or road for miles, straight through
 - Long sweeping ground roads would need lanes, pavements, passers-by, lots and `solids.js` to follow a curve instead of straight tiles.
 - Main roads stay a grid (every 600 to 1,000 m), as highways and trains run on them.
 
-## Kickoff prompt for phase 4
-> G_Code, phase 4 of `01-Projects/g_code/SMOOTH-MAPS-ROADS.md`: long bends for elevated highways in open country. Read that file and the notes on highways, detours and "Roads with gaps and bends" in the project's
-> CLAUDE.md first. Reuse the curves that take highways round mountains (`highwayDetours.js`). Check first how a bend fits with interchanges, piers and the main road below, and show me a short plan before building.
-> Work on a branch from `feat/g-code-smooth-maps` (or from `feat/g-code` once it is merged). Do phase 4 only.
+## Limits of phase 4
+- A highway still follows its line across the planet; a bend leaves it by up to 114 m and comes back. The ground road below stays straight.
+- No bends in or beside towns, at interchanges, or near a highway's end.
+
+All four phases are on the branch `feat/g-code-smooth-maps`, ready to merge into `feat/g-code` once Rex has looked at them.
