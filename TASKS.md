@@ -10,7 +10,8 @@ project: "[[g_code]]"
 - [ ] Streets of 1.13 km² (plan approved 2026-12-28, own land for each; ADR 0024; plan and kickoff prompts in BIG-STREETS.md): 5 phases, one a session
   - [x] 1. Big land: every planet tile has its own 11 × 11 cells; saves v33; branch `feat/g-code-big-streets`
   - [ ] Rex to check phase 1: walk Aren across a few cells, and into the next street
-  - [ ] 2. Life on it: one 440 × 286 map for walking, paths, fights, search, territory; about 40 people
+  - [x] 2. Life on it: one 440 × 286 map for walking, paths, fights, search, territory; 40 people; saves v34
+  - [ ] Rex to check phase 2: walk far, get hunted across blocks, search for someone far off
   - [ ] 3. 2D map: the whole street, zoom, follow Aren
   - [ ] 4. 3D: the whole street, full detail near the camera
   - [ ] 5. Speed, full tests, notes
