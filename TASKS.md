@@ -7,6 +7,8 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
+- [x] Sky islands by the ground's rules (plan approved 2026-12-28, ADR 0025; branch `feat/g-code-sky-island-land`): zones, streets, lots, plants and theme, vehicles, people and herds
+  - [ ] Rex to check in a normal browser window: `I` on a few planets, wheel down to street level, smoothness
 - [ ] Streets of 1.13 km² (plan approved 2026-12-28, own land for each; ADR 0024; plan and kickoff prompts in BIG-STREETS.md): 5 phases, one a session
   - [x] 1. Big land: every planet tile has its own 11 × 11 cells; saves v33; branch `feat/g-code-big-streets`
   - [ ] Rex to check phase 1: walk Aren across a few cells, and into the next street

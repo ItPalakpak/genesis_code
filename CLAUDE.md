@@ -56,7 +56,7 @@ g_code/
 │  │  ├─ mountains.js      # horizon mountains: the planet's real ranges round a street as real 3D terrain out to the horizon under exponential haze
 │  │  ├─ mountainRoutes.js # level foot roads round mountains, winding climbs to summits (planned per range), streetLift, roadHeightAt, mountainStreet
 │  │  ├─ cableCar.js       # cable cars over summits no road reaches (civilized planets): lines, stations, towers, ropes, cabins' timetable, boxes; ui/three/cableCar.js draws them
-│  │  ├─ islands.js        # floating island shapes over planets (islandVoxels, planetIslands); skyIslands.js = the wide street-sky islands: shape, ring placement, land by civilization, describeSkyIsland
+│  │  ├─ islands.js        # floating island shapes over planets (islandVoxels, planetIslands); skyIslands.js = the wide street-sky islands: shape, ring placement, dressing, describeSkyIsland; islandLand.js = their roads and zones, islandLots.js = lots and buildings, islandLife.js = cars, people, herds by timetable
 │  │  ├─ airports.js       # planet-wide airport sites (fence, runway, 5° approach corridor), airportLand, LAYOUT, airportBoxes (terminal, tower, paint, lights); airTraffic.js = planes' timetable, gate scheduler, plane models
 │  │  ├─ ports.js          # planet-wide sea port sites (quay, yard, basin, port waters), portLand, portBoxes (cranes, containers, tanks); shipTraffic.js = ships' timetable, tugs, ship models
 │  │  ├─ motion.js         # steps that take time (from, at, ticks, motion); paths.js = Dijkstra routes round buildings/water
@@ -88,7 +88,7 @@ g_code/
 │  │  ├─ compass.js        # heading tape under the top bar on the street (game/compass.js); click = face north
 │  │  │                    # three/airTraffic.js, three/shipTraffic.js: planes and ships in 3D (instanced parts, live clock); canvas.js drawAirAndSea = the same from above
 │  │  ├─ artStyle.js       # Art style switch (Smooth / Blocks) for planets and streets in the Theme panel, saved as g_code-planet-style
-│  │  │                    # three/: toon.js (flat light, outlines), smoothPlanet.js (land, sea), smoothNature.js (trees, clouds, islands), smoothBuilt.js (cities, orbit), smoothStreet.js (street ground), smoothGiants.js, smoothPark.js (crops, lamps, benches, fountains), shapes.js (their building blocks), smoothFar.js (far land, horizon, far trees), smoothIslands.js (sky islands), fineEdges.js (smoothed edges)
+│  │  │                    # three/: toon.js (flat light, outlines), smoothPlanet.js (land, sea), smoothNature.js (trees, clouds, islands), smoothBuilt.js (cities, orbit), smoothStreet.js (street ground), smoothGiants.js, smoothPark.js (crops, lamps, benches, fountains), shapes.js (their building blocks), smoothFar.js (far land, horizon, far trees), smoothIslands.js (sky islands), islandFlats.js (their roads and fields), islandLife.js (their traffic, people, herds), fineEdges.js (smoothed edges)
 │  │  ├─ daytime.js        # the street's clock (runs on real time, stops at tempo 0); three/windows.js = lit windows in the shader
 │  │  ├─ sights.js         # sky island viewer requests (I / Shift+I / Esc / Islands button); scene.js flies the camera
 │  │  ├─ theme.js          # Theme panel: palette + Auto/Light/Dark, saved as g_code-palette / g_code-mode
@@ -118,7 +118,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider or keys `0`–`3` (0 = paused), `Esc` pauses and `Esc` again carries on at the last tempo (`game/tempo.js`; Esc first closes an open panel, dialog or the island viewer) · 3D view (drag rotate, wheel zooms to the cursor and on into the next layer (or out of this one), right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map) · `T` or the clock button skips to the next part of the day (streets only)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 980 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 1004 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM; only the shapes in three/smoothNature.js, smoothGiants.js and smoothPark.js have some); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -392,12 +392,17 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   (`highGround`). Planned per range, ~0.1-0.6 s once. Decoration and landmark only: nobody can ride yet. Sky: lanes level, walled where ground comes within `CLEARANCE` 3 (`highGround` grid, `canGoOn`):
   cars turn off before a wall; free flyers only on clear lines. Walking: `stepRise`, `CLIFF` 3, climb cost 0.5.
   Steep mountain streets break into pockets (accepted with tall mountains). Far land skips mountain cells.
-- **Sky islands (2026-11-04, game/skyIslands.js):** 20× wider than before (radius 300–600 blocks), same depth and height
+- **Sky islands (2026-11-04; land and life by the ground's rules since 2026-12-28, ADR [[0025-g-code-sky-island-land]]):** radius 300–600 blocks, depth as the old small ones
   (top 48–96; raised over mountains via `terrainHeightAt` so the point clears them by 12). Gaps: 10–55 blocks past the outermost drawn streets,
-  60–120 between neighbours, so only ~2–3 fit round a city. Built from 12-block cells (`CELL`): a rock column + a 1-block top
-  each. Land by civ: natural = woods (canopy blocks) / meadow / lakes; Type 0 farms + village; I town; II+ city on a road grid
-  (taller and wider with civ, neon tops from III). ≤400 real trees per island. ~34k boxes, ~55 ms per street. Fog off on them;
-  street `look.far` 3600. Viewer: `I`/`Shift+I`/`Esc` (`ui/sights.js` → scene.js `goToSight`, frames `reach × 1.9`).
+  60–120 between neighbours, so only ~2–3 fit round a city. Fog off on them; street `look.far` 3600.
+  - `islandLand.js` plans it in cells of `CELL` 16 blocks (the ground's shortest block, so roads fall on cell edges; node (a, b) = corner north-west of cell (a, b)): roads from the ground's own table,
+    on `isLevel` cells only (flat, all 8 neighbours too, so never by the rim), dead ends pruned, one connected network; then city / suburb / town / park / field / woods / meadow / pond. Natural: trails.
+  - `islandLots.js`: lots along roads behind the pavement, buildings by `storeysFor`, `TALLEST` by civ, `STYLES` = colours by biome (a new biome needs one). `dressSkyIsland` turns it all into `boxes` + `flats`.
+  - `flats` (three/islandFlats.js): fields, pavement, asphalt, paint at the SAME height, one mesh per level, kept apart by polygonOffset. Raising them instead flickers from afar.
+  - `islandLife.js`: a timetable, nothing is stepped. A car takes one `BEAT` a cell, east-west on the beat, north-south half a beat later; `wayOn` gives every lane one lane to go on into and no left turn across
+    traffic. People walk round their own block and never cross. Tests check: no two vehicles touch, nobody on a road or in a wall. Change a pace, lane or bend and re-run them.
+  - three/islandLife.js draws it: traffic within 650 blocks and only from above, people and animals within 130. `tick(dt, camera)`.
+  - ~10–19k boxes, ≤ 3,500 trees, 30–75 ms to plan an island. Viewer: `I`/`Shift+I`/`Esc` (`ui/sights.js` → scene.js `goToSight`); the wheel goes down to 6 blocks over the ground (`keepOver`).
 - **Airports and sea ports (2026-11-04):** both are laid out once per planet (like highways) and every street takes its
   slice: `airportLand` / `portLand` (in streetGround, after addFields) turn the tiles into park cells with a `tex`
   override (asphalt, concrete, rock; `noPlant`), so roads, traffic and crowd ignore them; `airportBoxes` / `portBoxes`
