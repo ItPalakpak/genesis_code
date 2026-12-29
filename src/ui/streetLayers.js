@@ -6,8 +6,8 @@ import { airportTraffic, vehicleParts, LIVERIES } from '../game/airTraffic.js';
 import { onPlanet, planetShips, shipParts } from '../game/shipTraffic.js';
 import { portWork, workParts, TRUCK_PAINT } from '../game/portWork.js';
 import { planetPorts, portBoxes, hasPorts } from '../game/ports.js';
-import { W, H, T, NAMES, streetFrame } from '../game/world.js';
-import { hasPattern, tileVariant, lookOf, GLASS_LIT } from '../game/pixelPatterns.js';
+import { W, H, T, NAMES, MIDDLE, plainBase, streetFrame } from '../game/world.js';
+import { hasPattern, shade, tileVariant, lookOf, GLASS_LIT } from '../game/pixelPatterns.js';
 import { tileCanvas } from './pixelArt.js';
 import { streetRoads, SIGNALS } from '../game/roads.js';
 import { VEHICLE_PARTS, PART_COLOURS, signalAt, drawnSpot } from '../game/traffic.js';
@@ -31,8 +31,12 @@ import {
   STATION_HALF,
 } from '../game/elevated.js';
 import { undergroundShown } from './underground.js';
-import { stepDayTime } from './daytime.js';
-import { lightAt, litShare, windowRank } from '../game/dayNight.js';
+import { stepDayTime, clockDays } from './daytime.js';
+import { tideAt, tideRange } from '../game/tide.js';
+import { SHORE, crestFrom, hasWaves, wavePace } from '../game/waves.js';
+import { shoresOf, glintsOf } from '../game/shoreline.js';
+import { waterlineAt } from '../game/streetTerrain.js';
+import { DAY_SECONDS, lightAt, litShare, windowRank } from '../game/dayNight.js';
 import { theme } from './mapTheme.js';
 
 const kept = (make) => {
@@ -90,6 +94,63 @@ function paintRoads(ctx, view) {
       ctx.restore();
     }
   }
+}
+
+// How high the sea stands at a street now, over its middle level (game/tide.js).
+export const tideNow = ({ seed, look }) =>
+  look ? tideAt(clockDays(), tideRange(plainBase(streetFrame(seed).base), look.liquid)) : 0;
+
+const FOAM = { lava: '#ffd24a' }; // as in three/toon.js; white elsewhere
+const WET = 0.72; // how dark sand is that the sea has just left
+const GLINT = { s: 3, shows: 0.45 }; // seconds of a glint's turn, and the share of it that it shows
+const seas = new WeakMap(); // a cell's map → { made, shores, glints }
+
+// The sea of a cell: sand the tide has left bare, breakers coming in, foam along the land and glinting ripples, over the tiles
+// painted once (paintCell). `cellAt(x, y)`: tiles of the cell and those round it, undefined where not made yet; `made`: how many
+// of the cells round it are, as its shores are looked for again when one more is.
+export function drawSea(ctx, view, cellAt, made) {
+  const { liquid, sand } = view.look;
+  if (!hasWaves(liquid)) return;
+  let sea = seas.get(view.g);
+  if (sea?.made !== made) {
+    sea = { made, shores: shoresOf(cellAt), glints: glintsOf(cellAt, view.seed) };
+    seas.set(view.g, sea);
+  }
+  if (!sea.glints.length && !sea.shores.length) return;
+  const seconds = clockDays() * DAY_SECONDS * wavePace(liquid).speed;
+  const bare = waterlineAt(tideNow(view));
+  const paths = { sand: new Path2D(), foam: new Path2D(), breakers: new Path2D(), glints: new Path2D() };
+  // a strip of a shore's tile, from `far` tiles off the land on, `wide` px deep
+  const strip = (path, { x, y, dx, dy }, far, wide) => {
+    const from = Math.round(far * T);
+    const near = (d, long) => (d > 0 ? T - from - wide : d < 0 ? from : 0) + long * T;
+    path.rect(near(dx, x), near(dy, y), dx ? wide : T, dy ? wide : T);
+  };
+  // the place as the 3D scene counts it, so the same waves come in on both
+  const [ox, oy] = [view.origin[0] - MIDDLE * W - W / 2, view.origin[1] - MIDDLE * H - H / 2];
+  for (const shore of sea.shores) {
+    const crest = crestFrom(shore.x + ox + 0.5, shore.y + oy + 0.5, seconds);
+    const dry = shore.isSand ? bare : 0;
+    if (dry) strip(paths.sand, shore, 0, Math.round(dry * T));
+    const washed = crest < 0.6 || crest > SHORE.long - 0.6; // a wave has just come in
+    strip(paths.foam, shore, dry, washed ? 2 : 1);
+    if (crest > dry + 0.2 && crest < shore.out - 0.1)
+      strip(paths.breakers, shore, crest, crest < 1.2 ? 2 : 1);
+  }
+  for (const { x, y, beat } of sea.glints)
+    if ((seconds / GLINT.s + beat) % 1 < GLINT.shows) paths.glints.rect(Math.round(x * T), Math.round(y * T), 4, 1); // prettier-ignore
+  const foam = FOAM[liquid] ?? '#ffffff';
+  for (const [name, colour, alpha] of [
+    ['glints', foam, 0.35],
+    ['breakers', foam, 0.75],
+    ['foam', foam, 0.9],
+    ['sand', shade(sand, WET), 1], // over the foam of the shore round the corner
+  ]) {
+    ctx.fillStyle = colour;
+    ctx.globalAlpha = alpha;
+    ctx.fill(paths[name]);
+  }
+  ctx.globalAlpha = 1;
 }
 
 const SHOWN = { red: 0, amber: 1, green: 2 };

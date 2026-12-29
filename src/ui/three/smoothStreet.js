@@ -51,13 +51,13 @@ const uphill = ([east, south]) => {
   return [-east / long, 1 / long, -south / long];
 };
 
-const tilePicked = ({ x, y, dx, dy }, rows) => ({
+export const tilePicked = ({ x, y, dx, dy }, rows) => ({
   x: x - dx * W,
   y: y - dy * rows,
   ...(dx || dy ? { street: { dx, dy } } : {}),
 });
 
-const CORNERS_A_STEP = 1500; // the ground is laid in steps of some ms (game/steps.js)
+export const CORNERS_A_STEP = 1500; // the ground is laid in steps of some ms (game/steps.js)
 
 // `terrain`: game/streetTerrain.js; `look`: the street's (streetLook.js); `rows`: the map's height; `streets`: which of
 // the terrain's streets to draw; `isFar`: with fewer corners.
@@ -162,7 +162,7 @@ export function* smoothStreetGround(terrain, look, rows, streets, isFar) {
 }
 
 // What three/waves.js needs at every corner of the water's mesh, in bytes: a sea has a million corners.
-function swellSheet(terrain) {
+export function swellSheet(terrain) {
   const [coast, open, inTile] = [[], [], []];
   const byte = (share) => Math.round(share * 255);
   return {

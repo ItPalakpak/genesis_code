@@ -9,6 +9,7 @@ import { liveTraffic } from './traffic.js';
 import { paintTerritory } from './territoryLayer.js';
 import {
   paintCell,
+  drawSea,
   drawTraffic,
   drawCrowd,
   drawWildlife,
@@ -86,6 +87,22 @@ function fillIn(street) {
   }
 }
 
+// The sea of the cell `view` (i, j), which goes by the tiles round it too.
+const ROUND = [-1, 0, 1].flatMap((dj) => [-1, 0, 1].map((di) => [di, dj]));
+function drawSeaOf(ctx, street, view) {
+  const [i, j] = [view.origin[0] / W, view.origin[1] / H];
+  const maps = ROUND.map(([di, dj]) =>
+    i + di >= 0 && j + dj >= 0 && i + di < SPAN && j + dj < SPAN && street.isMade(i + di, j + dj)
+      ? street.cellAt(i + di, j + dj).g
+      : null,
+  );
+  const cellAt = (x, y) => {
+    const [di, dj] = [Math.floor(x / W), Math.floor(y / H)];
+    return maps[(dj + 1) * 3 + di + 1]?.[(y - dj * H) * W + x - di * W];
+  };
+  drawSea(ctx, view, cellAt, maps.filter(Boolean).length);
+}
+
 // Draws the street round `camera` (game/mapCamera.js), all but its people and its territory.
 export function drawStreet(ctx, view, camera) {
   const { street, civ } = view;
@@ -110,6 +127,7 @@ export function drawStreet(ctx, view, camera) {
     : [];
   const eachCell = (draw) => cells.forEach((cell) => within(ctx, cell.origin, () => draw(cell)));
   eachCell((cell) => ctx.drawImage(cellPicture(cell), 0, 0));
+  eachCell((cell) => drawSeaOf(ctx, street, cell));
   if (live) within(ctx, live.origin, () => drawTraffic(ctx, live, isIn(live.origin), !isNear));
   if (live && isNear)
     for (const folk of live.folk.values())

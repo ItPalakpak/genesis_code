@@ -19,6 +19,9 @@ const DEEP_AT = 0.95; // tiles from the shore where it gets there; under 1, as o
 // A sandy shore by the sea: the tiles from the land where the highest and the lowest tide end. Steeper at the top, as beaches are.
 const BEACH = { high: 0.06, low: 0.7, curve: 0.6 };
 const AFLOAT = 0.3; // blocks of water that lift a swimmer or a boat as high as the waves go
+// How far from the land the sea's edge lies on such a beach, in tiles, the tide standing `tide` over its middle level.
+export const waterlineAt = (tide) =>
+  BEACH.high + (BEACH.low - BEACH.high) * (clamp((TIDE_MAX - tide) / (2 * TIDE_MAX), 0, 1) ** (1 / BEACH.curve)); // prettier-ignore
 const WOBBLE = 0.22; // tiles: how far the edge between two kinds of land wanders
 const REACH = 1.2; // tiles: how far a tile's colour is felt
 const SPREAD = 4; // how fast it fades on the way

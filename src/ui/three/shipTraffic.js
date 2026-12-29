@@ -21,7 +21,7 @@ const SLACK = 3; // tiles off its berth from which a ship moves with the waves a
 const UP = new THREE.Vector3(0, 1, 0);
 const mod = (v, n) => ((v % n) + n) % n;
 
-// `style`: see fleet.js; `sea`: { tide(): blocks over the middle level, waveAt(x, y) in the middle cell's tiles }, or null for a still one.
+// `style`: see fleet.js; `sea`: { tide(): blocks over the middle level, waveAt(x, y) in the middle cell's tiles }.
 export function shipTrafficGroup(seed, civ, rows, style, sea) {
   const group = new THREE.Group();
   const frame = streetFrame(seed);
@@ -58,7 +58,6 @@ export function shipTrafficGroup(seed, civ, rows, style, sea) {
   const there = new THREE.Vector3(),
     lean = new THREE.Quaternion();
   function swayOf(v, tide) {
-    if (!sea) return null;
     const free = v.visit ? Math.min(1, Math.abs(v.d - v.visit.moor) / SLACK) : 1; // tugs have no berth
     if (!free) return null;
     const { len, beam } = SHIPS[v.kind];
@@ -86,7 +85,7 @@ export function shipTrafficGroup(seed, civ, rows, style, sea) {
   };
   const update = (t) => {
     for (const f of fleets.values()) f.used = 0;
-    const tide = sea?.tide() ?? 0;
+    const tide = sea.tide();
     for (const p of ports) {
       const sways = new Map(); // berth → its ship's
       for (const v of planetShips(frame.base, t, [p])) {

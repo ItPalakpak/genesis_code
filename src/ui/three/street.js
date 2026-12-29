@@ -20,6 +20,7 @@ import { skyIslands, dressSkyIsland, describeSkyIsland, groundNear } from '../..
 import { SOIL, tileVariant } from '../../game/pixelPatterns.js';
 import { streetTerrain } from '../../game/streetTerrain.js';
 import { blockSet, addPlant } from './blocks.js';
+import { blockSea } from './blockSea.js';
 import { smoothStreetGround } from './smoothStreet.js';
 import { smoothSkyIsland } from './smoothIslands.js';
 import { flatsGroup } from './islandFlats.js';
@@ -38,6 +39,7 @@ import { streetSubway, dugTiles } from '../../game/subway.js';
 import { foundationBoxes } from '../../game/foundations.js';
 import { transportGroup } from './horizon.js';
 import { boxMeshes } from './rails.js';
+import { hasWaves } from '../../game/waves.js';
 import { farKeep } from '../../game/farLand.js';
 import { levelLots } from '../../game/mountains.js';
 import { streetLift, roadHeightAt } from '../../game/mountainRoutes.js';
@@ -333,7 +335,7 @@ function addRoadBoxes(blocks, boxes, rows) {
   }
 }
 
-// A pier tile: a deck at street level over water (its own liquid; none when the smooth water runs on underneath),
+// A pier tile: a deck at street level over water (its own liquid; none when a sheet of water runs on underneath),
 // paved like the road it carries (`colour`, `variant`).
 function addPierTile(blocks, p, tile, water, colour, variant) {
   const m = new THREE.Matrix4();
@@ -391,8 +393,9 @@ const terrainOf = (streets, outer, seed) =>
     seed,
   );
 
-// Draws a laid street. `terrain`: the smooth ground, drawn on its own; without it the ground is block columns.
-function addStreet(blocks, street, civ, terrain) {
+// Draws a laid street. `terrain`: the smooth ground, drawn on its own; without it the ground is block columns, and `sea` (the same
+// surface, asked only for its water) is drawn on its own (blockSea.js); null for a frozen sea.
+function addStreet(blocks, street, civ, terrain, sea) {
   const { view, seed, dx, dy, look, rows, structures, lift, roadAt, stations, roads, features, open } = street; // prettier-ignore
   const onGround = liftedBlocks(blocks, lift, rows, view.g, roadAt);
   const m = new THREE.Matrix4();
@@ -404,9 +407,10 @@ function addStreet(blocks, street, civ, terrain) {
     if (open.has(idx)) continue;
     if (terrain && isNatural(terrain, col.x + dx * W, col.y + dy * H)) continue;
     if (roads.piers.has(idx)) {
-      addPierTile(onGround, p, tile, terrain ? null : look.water, col.c, variant);
+      addPierTile(onGround, p, tile, terrain || sea ? null : look.water, col.c, variant);
       continue;
     }
+    if (sea?.tileAt(col.x, col.y).water) continue;
     if (roadAt && col.n === NAMES.road) {
       addRoadDeck(blocks, p, col.x, col.y, col.c, variant, tile, roadAt, terrain ? DECK_PROUD : 0);
       continue;
@@ -458,14 +462,15 @@ function terrainMesh(terrain) {
 // A far street in low detail: one stretched plain block per tile, in the tile's own colour; at that distance colour is enough. Its
 // buildings: farBuildings. They thin out towards the drawn world's edge (game/farLand.js farKeep), whole buildings at a
 // time: the lot of one that no longer stands is bare ground. `dx, dy`: how many streets away this one is.
-// On smooth ground (`terrain`) only what is built is drawn here.
-function addFarStreet(blocks, { view, seed, dx, dy, gone, lift }, terrain) {
+// On smooth ground (`terrain`) only what is built is drawn here; `sea`: see addStreet.
+function addFarStreet(blocks, { view, seed, dx, dy, gone, lift }, terrain, sea) {
   const bare = view.look.groundColour;
   const m = new THREE.Matrix4();
   view.g.forEach((cell, i) => {
     const x = i % W,
       y = (i - x) / W;
     if (terrain && isNatural(terrain, x + dx * W, y + dy * H)) return;
+    if (sea?.tileAt(x + dx * W, y + dy * H).water) return;
     const p = tileToWorld(x, y);
     const isLot = cell.n === NAMES.bld;
     const h = (lift?.[i] ?? 0) + (isLot ? GROUND : streetHeight(cell, x, y, seed));
@@ -678,6 +683,8 @@ function farBlocks() {
 
 // The two ways to draw a part of a street, in steps (game/steps.js). `scenery`: { civ, look, isSmooth }, the same for
 // the whole street. Both return { group, ground }, the smooth ground (game/streetTerrain.js) or null.
+// The block style needs that surface too, but only to draw its water.
+const hasSheet = (look, isSmooth) => isSmooth || hasWaves(look.liquid);
 
 // A laid street in full detail, in its own tiles. `beside`: { full, far }, what is laid round it (layStreet, layFarStreet), offsets
 // from it; `at`: its own offset from the middle of the whole street.
@@ -685,12 +692,18 @@ export function* fullStreet(street, beside, at, { civ, look, isSmooth }) {
   const { view, lift, rows, seed, roads, subway } = street;
   const style = { smooth: isSmooth, outlines: true };
   const group = new THREE.Group();
-  const ground = isSmooth ? terrainOf([street, ...beside.full], beside.far, seed) : null;
+  const surface = hasSheet(look, isSmooth) ? terrainOf([street, ...beside.full], beside.far, seed) : null;
+  const [ground, sea] = isSmooth ? [surface, null] : [null, surface];
   const blocks = isSmooth ? joinedBoxes({ windows: windowsOf }) : blockSet();
-  addStreet(blocks, street, civ, ground);
+  addStreet(blocks, street, civ, ground, sea);
   yield;
   group.add(blocks.build());
   yield;
+  if (sea) {
+    const water = yield* blockSea(sea, look, rows, [street]);
+    if (water) group.add(water);
+    yield;
+  }
   if (isSmooth) {
     group.add(yield* smoothStreetGround(ground, look, rows, [street], false));
     yield;
@@ -713,12 +726,13 @@ export function* fullStreet(street, beside, at, { civ, look, isSmooth }) {
 // Several far streets in simple shapes, each at its offset. `beside`: those round them, for the ground's seams.
 export function* farStreets(streets, beside, { civ, look, isSmooth, seed }) {
   const group = new THREE.Group();
-  const ground = isSmooth ? terrainOf([], [...streets, ...beside], seed) : null;
+  const surface = hasSheet(look, isSmooth) ? terrainOf([], [...streets, ...beside], seed) : null;
+  const [ground, sea] = isSmooth ? [surface, null] : [null, surface];
   const blocks = isSmooth ? joinedBoxes({ windows: windowsOf, outlines: false }) : farBlocks();
   const m = new THREE.Matrix4();
   for (const street of streets) {
     const { dx, dy } = street;
-    addFarStreet(offsetBlocks(blocks, dx, dy), street, ground);
+    addFarStreet(offsetBlocks(blocks, dx, dy), street, ground, sea);
     yield;
     for (const { mat, c, x, y, z, w, h, d } of yield* farBuildings(street))
       blocks.add(mat, c, 0, m.makeScale(w, h, d).setPosition(x + dx * W, y, z + dy * H), true);
@@ -728,6 +742,10 @@ export function* farStreets(streets, beside, { civ, look, isSmooth, seed }) {
   yield;
   if (isSmooth) {
     group.add(yield* smoothStreetGround(ground, look, H, streets, true));
+    yield;
+  } else if (sea) {
+    const water = yield* blockSea(sea, look, H, streets);
+    if (water) group.add(water);
     yield;
   }
   const trees = [];

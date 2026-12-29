@@ -14,7 +14,8 @@ import { swims, flightHeight } from '../game/behaviour.js';
 import { worldTime } from './clock.js';
 import { THEME_EVENT } from './theme.js';
 import { theme, refreshThemeColours } from './mapTheme.js';
-import { drawTiles } from './streetLayers.js';
+import { drawTiles, tideNow } from './streetLayers.js';
+import { isBared } from '../game/shoreline.js';
 import { paintTerritory } from './territoryLayer.js';
 import { drawStreet, drawStreetTerritory } from './streetMap.js';
 import { $ } from './dom.js';
@@ -49,7 +50,9 @@ const WATERLINE = 6; // px below the head where a swimmer's sprite disappears in
 
 // What the character is doing, as 2D cues: up in the air, in the water (swimming or in a boat), a jab in a fight.
 function cuesFor(c, at, now) {
-  const wet = onWater(groundOf(state.view).cell(c.x, c.y));
+  const { cell } = groundOf(state.view);
+  // on sand the tide has left they stand, as in 3D
+  const wet = onWater(cell(c.x, c.y)) && !(state.view.street && isBared(cell, c.x, c.y, tideNow(state.view)));
   const flying = c.act?.kind === 'fly';
   const lift = Math.round(flightHeight(c, now) * FLY_PX);
   const swimming =

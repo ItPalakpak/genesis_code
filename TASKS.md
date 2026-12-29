@@ -15,7 +15,8 @@ project: "[[g_code]]"
   - [x] 3. Boats, swimmers, ships and port work follow tide and waves (2026-12-29)
   - [ ] Rex to check phase 3 (a rower or swimmer close up; a port on a civilized planet at low and high tide), then merge
   - [ ] Found on the way: zoomed all the way in at a low angle, the camera can go under the sea (scene.js zoom; not from the ocean work)
-  - [ ] 4. Blocks style and the 2D map
+  - [x] 4. Blocks style and the 2D map: tide, ripples, foam (2026-12-29)
+  - [ ] Rex to check phase 4 in a normal browser window: Theme panel > Blocks at a beach, and the map zoomed in at noon and dusk
 - [x] Sky islands by the ground's rules (plan approved 2026-12-28, ADR 0025; branch `feat/g-code-sky-island-land`): zones, streets, lots, plants and theme, vehicles, people and herds
   - [ ] Rex to check in a normal browser window: `I` on a few planets, wheel down to street level, smoothness
 - [ ] Streets of 1.13 km² (plan approved 2026-12-28, own land for each; ADR 0024; plan and kickoff prompts in BIG-STREETS.md): 5 phases, one a session

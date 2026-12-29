@@ -211,7 +211,7 @@ function cellsOf(world, land, scenery, changed) {
     walkAt: (x, y, tide) => askGround('walkAt', x, y, tide) ?? null,
     isBared: (x, y, tide) => askGround('isBared', x, y, tide) ?? false,
     floatAt: (x, y, tide) => askGround('floatAt', x, y, tide) ?? 0,
-    // How high the waves stand there; 0 far off, where no cell is drawn in full.
+    // How high the waves stand there; 0 far off, where no cell is drawn in full, and in blocks, whose sea does not roll.
     waveAt(x, y) {
       const [dx, dy] = [Math.floor(x / W), Math.floor(y / H)];
       const ground = full.get(dx + ',' + dy)?.ground;
@@ -255,8 +255,7 @@ export function* streetSteps(view, _key, { landOf, civ, artStyle, changed }) {
   const islands = yield* skyIslandGroup(seed, look, civ, terrainHeightAt(seed), isSmooth);
   yield;
   const light = daylight();
-  // Blocks keep their sea still for now: its tide comes with phase 4 of the ocean plan (TASKS.md).
-  const range = isSmooth ? tideRange(plainBase(streetFrame(seed).base), look.liquid) : 0;
+  const range = tideRange(plainBase(streetFrame(seed).base), look.liquid);
   let tide = 0;
   const washes = range ? SHORE.runUp * wavePace(look.liquid).high : 0; // the waves wet the sand above the tide's line
   const moveSea = (camera) => {
@@ -277,8 +276,7 @@ export function* streetSteps(view, _key, { landOf, civ, artStyle, changed }) {
   const folk = folkGroup(middleOf, walkAtOf, isSmooth);
   world.add(light, islands.group, vehicleGroup(ORIGIN, style), skyGroup(ORIGIN, style), folk);
   world.add(airTrafficGroup(seed, civ, H, style)); // planes landing, taxiing, parked and taking off
-  const sea = isSmooth ? { tide: () => tide, waveAt: cells.waveAt } : null;
-  world.add(shipTrafficGroup(seed, civ, H, style, sea)); // ships coming in, alongside and going out, with their tugs
+  world.add(shipTrafficGroup(seed, civ, H, style, { tide: () => tide, waveAt: cells.waveAt })); // ships coming in, alongside and going out, with their tugs
   yield;
   world.add(cabinGroup(seed, civ, H, GROUND, style));
   yield;

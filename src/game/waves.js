@@ -55,6 +55,14 @@ const shorePhase = (x, y, far, time) =>
   1.3 * Math.sin(x * 0.21 + y * 0.13) +
   0.9 * Math.sin(y * 0.27 - x * 0.11);
 
+// Where in its wave a crest is, for whoever draws foam.
+export const CREST = 1.2;
+// How far from land the next wave to break there has its crest: the nearest one, 0 to SHORE.long tiles out.
+export function crestFrom(x, y, time) {
+  const waves = (CREST - shorePhase(x, y, 0, time)) / TURN;
+  return SHORE.long * (waves - Math.floor(waves));
+}
+
 // The sea's height at one spot. `far`: tiles to the nearest land; `open`: see openness.
 export function waveAt(x, y, { far, open }, time) {
   if (!open) return 0;
