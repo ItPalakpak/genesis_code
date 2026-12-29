@@ -401,7 +401,7 @@ export function dressStreet(g, seed, look, sea = null) {
         const u = mid(ry, ROAD_EVERY_Y);
         const xFrom = roadStart(rx, ROAD_EVERY_X, u) + roadWidth(rx, ROAD_EVERY_X, u);
         const xTo = roadStart(rx + 1, ROAD_EVERY_X, u);
-        let ok = true;
+        let ok = rh > 0; // no road where it has a gap
         for (let gy = y0; gy < y0 + rh && ok; gy++)
           for (let gx = xFrom; gx < xTo && ok; gx++) if (!isDryRoadTile(gx, gy)) ok = false;
         dryH.set(jKey(rx, ry), ok);
@@ -414,7 +414,7 @@ export function dressStreet(g, seed, look, sea = null) {
         const yTo = roadStart(ry + 1, ROAD_EVERY_Y, u);
         const x0 = roadStart(rx, ROAD_EVERY_X, between(ry, ROAD_EVERY_Y)),
           rw = roadWidth(rx, ROAD_EVERY_X, between(ry, ROAD_EVERY_Y));
-        let ok = true;
+        let ok = rw > 0;
         for (let gy = yFrom; gy < yTo && ok; gy++)
           for (let gx = x0; gx < x0 + rw && ok; gx++) if (!isDryRoadTile(gx, gy)) ok = false;
         dryV.set(jKey(rx, ry), ok);

@@ -121,13 +121,34 @@ export function wake(street, people = street.npcs) {
   }
 }
 const ROOM = 20; // tiles round someone looked at for a place to stand
+const WAY_ON = 60; // tiles someone must be able to walk to from there: among trees by the edge of the ready land are nooks with none
 function freeSpot(ground, x, y, taken) {
+  let nook = null;
   for (let ring = 0; ring <= ROOM; ring++)
     for (let dy = -ring; dy <= ring; dy++)
       for (let dx = -ring; dx <= ring; dx++) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue;
         const [nx, ny] = [x + dx, y + dy];
-        if (!taken.has(ny * ground.w + nx) && ground.cost(nx, ny) < Infinity) return { x: nx, y: ny };
+        if (taken.has(ny * ground.w + nx) || ground.cost(nx, ny) === Infinity) continue;
+        if (leadsOn(ground, nx, ny)) return { x: nx, y: ny };
+        nook ??= { x: nx, y: ny };
       }
-  return null;
+  return nook;
+}
+// Whether someone at (x, y) can walk to WAY_ON tiles.
+function leadsOn(ground, x, y) {
+  const seen = new Set([y * ground.w + x]);
+  for (const i of seen) {
+    if (seen.size >= WAY_ON) return true;
+    const [cx, cy] = [i % ground.w, Math.floor(i / ground.w)];
+    for (const [dx, dy] of AROUND) {
+      const [nx, ny] = [cx + dx, cy + dy];
+      const isIn = nx >= 0 && ny >= 0 && nx < ground.w && ny < ground.h;
+      // not diagonally between two blocked tiles (as paths.js)
+      if (dx && dy && ground.cost(nx, cy) === Infinity && ground.cost(cx, ny) === Infinity) continue;
+      if (isIn && ground.cost(nx, ny) < Infinity && ground.canPass(cx, cy, nx, ny))
+        seen.add(ny * ground.w + nx);
+    }
+  }
+  return false;
 }

@@ -129,7 +129,7 @@ function entranceOf(gx, gy, base, planetG) {
   for (let k = roadFloor(west, 'x'); roadPos(k, 'x') < east; k++) {
     const start = roadStartAt(k, 'x', south - 1, base),
       width = roadWidthAt(k, 'x', south - 1, base);
-    if (start < west || start + width > east) continue;
+    if (!width || start < west || start + width > east) continue; // a gap, or not all of it
     const land = planetTilesUnder(base, start, south, width, row - south + 1).every(
       ({ px, py }) => py < rowCount(base) && BUILDABLE.has(planetG[py * W + px].n),
     );

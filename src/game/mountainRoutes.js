@@ -340,6 +340,7 @@ export function mountainStreet(g, seed, look, natural = false) {
     const [gx, gy] = [frame.gx0 + (i % W), frame.gy0 + Math.floor(i / W)];
     if (climbAt(frame.base, gx, gy) || onFootRoad(frame.base, gx, gy)) return road;
     if (cell.n === NAMES.road) {
+      if (natural && !lift?.[i]) return cell; // a trail runs on over the level, to the foot road
       if (natural || lift?.[i] > URBAN_MAX) return wild(i);
       return { n: NAMES.grass, ...STAIRS, noPlant: true, noFeature: true };
     }

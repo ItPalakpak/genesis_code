@@ -4,7 +4,7 @@ import { groundHeights } from './solids.js';
 import { streetTerrain, waterlineAt } from './streetTerrain.js';
 import { TIDE_MAX } from './tide.js';
 import { SHORE, crestFrom, waveAt } from './waves.js';
-import { glintsOf, isBared, shoresOf } from './shoreline.js';
+import { contour, glintsOf, isBared, shoresOf } from './shoreline.js';
 
 const SEA = { n: NAMES.water, c: '#3668a8', label: 'open sea' };
 const SAND = { n: NAMES.sand, c: '#e0cc90', label: 'beach' };
@@ -56,6 +56,18 @@ describe('the shoreline on the map', () => {
       const at = (d) => waveAt(4, 7, { far: d, open: 1 }, time);
       if (far < SHORE.turned) expect(at(far)).toBeGreaterThan(0.8 * SHORE.runUp);
     }
+  });
+
+  it('draws lines of equal distance from the land, joined from tile to tile', () => {
+    const straight = contour((x) => x - 3, 1.25);
+    expect(straight).toHaveLength(H);
+    for (const [x0, y0, x1, y1] of straight) expect([x0, x1, Math.abs(y1 - y0)]).toEqual([4.25, 4.25, 1]);
+    const ring = contour((x, y) => Math.hypot(x - 20, y - 13), 5.3);
+    const ends = new Map();
+    for (const [x0, y0, x1, y1] of ring)
+      for (const end of [[x0, y0], [x1, y1]].map((p) => p.map((v) => v.toFixed(6)).join())) ends.set(end, (ends.get(end) ?? 0) + 1); // prettier-ignore
+    expect(ring.length).toBeGreaterThan(20);
+    expect([...ends.values()].every((n) => n === 2)).toBe(true); // closed
   });
 
   it('lets ripples glint on water only, always in the same places', () => {

@@ -22,3 +22,5 @@ Plan approved by Rex 2026-12-29. Branch `feat/g-code-ocean`, worktree `.claude/w
 4. **Blocks and the 2D map (done 2026-12-29).** `three/blockSea.js`, `game/shoreline.js`, `drawSea`. Notes: "The sea in Blocks and on the map" in CLAUDE.md.
 
 All phases are done. Left: Rex's check in a normal window, then the merge into `feat/g-code` when Rex says so.
+
+`feat/g-code` (smooth 2D maps, roads with gaps and bends, highway access) was merged into this branch on 2026-12-29 and the sea fitted to the smooth street map (`ui/smoothSea.js`).

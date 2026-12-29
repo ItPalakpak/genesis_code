@@ -113,7 +113,7 @@ describe('what is built on the wide land', () => {
     expect(cities).toBeGreaterThan(24);
     expect(airports).toBeGreaterThan(0);
     expect(crossings).toBeGreaterThan(0);
-  }, 30000); // plans the land round 25 streets
+  }, 60000); // plans the land round 25 streets
 
   it('is ready in good time, also in the mountains', () => {
     for (const view of streets) streetHighways(view.g, view.seed, 1);

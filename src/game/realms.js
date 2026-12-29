@@ -23,6 +23,7 @@ import { interchangeLand, clearUnderHighways, HIGHWAY_FROM } from './highways.js
 import { airportLand } from './airports.js';
 import { portLand, isPortBasin, hasPorts } from './ports.js';
 import { trimRoadStubs } from './roads.js';
+import { widenCorners } from './corners.js';
 import { addCarParks } from './parking.js';
 import { addFields } from './fields.js';
 import { clearSpot, settle } from './obstacles.js';
@@ -32,7 +33,8 @@ import { cableLand } from './cableCar.js';
 import { getPlanetSea } from './coastalLine.js';
 import { addCamp, addRuin } from './wilds.js';
 import { clearOfTrees } from './treeRoom.js';
-import { streetLook, dressStreet, wildStreet, tagLiquid, blendBiomes } from './streetLook.js';
+import { streetLook, dressStreet, wildStreet, tagLiquid, blendBiomes, TRAIL } from './streetLook.js';
+import { layTrails, withoutRoads } from './trails.js';
 import { civLevel, isCivSetting } from './civilization.js';
 import { factionsFor, linkParents } from './factions.js';
 import { planetType, tintPlanet, oceanTileMode } from './planetTypes.js';
@@ -223,8 +225,11 @@ function streetGround(world, root, path) {
   const oceanMode = tileN !== NAMES.ocean ? null : basin ? 'open' : seaMode(world, root, home, civ);
   const look = streetLook(lookKey(root, path, col, row), typeName, tileN, oceanMode);
   const sea = basin ? null : coast; // ships need a port's basin clear to its edge
-  let g = tagLiquid(dressStreet(gen(0, seed), seed, look, sea), look);
+  const isWild = civ === null && !world.small; // its own trails, not a grid of roads (trails.js)
+  const layout = gen(0, seed);
+  let g = tagLiquid(dressStreet(isWild ? withoutRoads(layout, seed) : layout, seed, look, sea), look);
   if (civ === null) g = wildStreet(g, look);
+  if (isWild) g = layTrails(g, seed, look, TRAIL);
   else if (civ >= HIGHWAY_FROM) g = interchangeLand(g, seed, look, civ); // no buildings under the ramps
   g = mountainStreet(g, seed, look, civ === null); // roads go round mountains or wind up them; towns stop at 50 blocks
   if (civ === null) g = addRuin(addCamp(g, seed), seed, look);
@@ -298,11 +303,24 @@ export function buildView(world, root, where) {
   if (view.L === 0) {
     const { g, look } = streetGround(world, root, where);
     view.look = look;
-    // no road stops short in a block, even where the cut is in the street next door
-    view.g = trimRoadStubs(g, seed, look, (dx, dy) => groundBeside(world, root, where, dx, dy));
+    const civ = (view.civ = civLevel(root, path, world.realms));
+    // no road stops short in a block, even where the cut is in the street next door (a trail may end at the shore)
+    view.g =
+      civ === null && !world.small
+        ? g
+        : trimRoadStubs(g, seed, look, (dx, dy) => groundBeside(world, root, where, dx, dy));
+    if (civ !== null && !world.small) {
+      const beside = new Map(); // the grounds next door, each asked for once
+      const cellAt = (x, y) => {
+        const [dx, dy] = [Math.floor(x / W), Math.floor(y / H)];
+        const id = dx + ',' + dy;
+        if (!beside.has(id)) beside.set(id, dx || dy ? groundBeside(world, root, where, dx, dy) : g);
+        return beside.get(id)?.[(y - dy * H) * W + x - dx * W] ?? null;
+      };
+      view.g = widenCorners(view.g, seed, look, cellAt);
+    }
     view.g = blendBiomes(view.g, seed, look, (dx, dy) => lookBeside(world, root, where, dx, dy));
     // last, when every road and lawn is where it stays: plants, lamps and crops keep clear of the highways
-    const civ = (view.civ = civLevel(root, path, world.realms));
     view.g = clearUnderHighways(view.g, seed, civ);
     view.g = clearOfTrees(view.g, seed, civ);
   }

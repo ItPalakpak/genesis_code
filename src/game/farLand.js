@@ -15,6 +15,8 @@ import {
   roadStart,
   roadIndexOf,
   roadWidth,
+  roadWidthAt,
+  cityBase,
   plainBase,
   cellRow,
   rowCount,
@@ -130,14 +132,14 @@ export function farLand(seed, look, civ, present, { road = '#45474c', groundAt =
     land.get(`${dx},${dy},${Math.floor((x - dx * W) / CELL.w)},${Math.floor((z - dy * H) / CELL.d)}`);
   // Lays a strip along one road through a far street, over flat dry cells only: `across` is the road's first lane
   // (street-local tiles), `make(from, to)` the box for one run.
-  const along = (dx, dy, axis, across, width, ok, make) => {
+  const along = (dx, dy, axis, across, width, ok, make, isOpen = () => true) => {
     const [start, end, step] = axis === 'ns' ? [dy * H, dy * H + H, CELL.d] : [dx * W, dx * W + W, CELL.w];
     let from = null;
     for (let a = start; a <= end; a += step) {
       const c =
         a < end &&
         (axis === 'ns' ? cellOf(dx, dy, across + width / 2, a) : cellOf(dx, dy, a, across + width / 2));
-      const good = c && ok(c);
+      const good = c && ok(c) && isOpen(a + step / 2);
       if (good && from === null) from = a;
       if (!good && from !== null) {
         boxes.push(...make(from, a));
@@ -160,37 +162,56 @@ export function farLand(seed, look, civ, present, { road = '#45474c', groundAt =
     const gxs = frame.gx0 + dx * W,
       gys = frame.gy0 + dy * H;
     if (gys < groundTop(frame.base) || gys >= groundEnd(frame.base)) continue; // past the poles: no roads
+    const isOpen = (r, axis, first) => (at) => roadWidthAt(r.index, axis, first + at, cityBase(frame)) > 0;
     for (const r of roadsIn(gxs, 'x')) {
       const x = r.start - frame.gx0;
-      along(dx, dy, 'ns', x, r.width, flatLand, (a, b) => [
-        {
-          x: x + r.width / 2,
-          z: (a + b) / 2,
-          y: GROUND,
-          w: r.width,
-          d: b - a,
-          h: STRIP,
-          kind: 'farroad',
-          c: road,
-        },
-      ]);
+      along(
+        dx,
+        dy,
+        'ns',
+        x,
+        r.width,
+        flatLand,
+        (a, b) => [
+          {
+            x: x + r.width / 2,
+            z: (a + b) / 2,
+            y: GROUND,
+            w: r.width,
+            d: b - a,
+            h: STRIP,
+            kind: 'farroad',
+            c: road,
+          },
+        ],
+        isOpen(r, 'x', frame.gy0),
+      );
       if (civ >= 1 && mod(r.index, ELEVATED_EVERY) === ELEVATED_AT.ns)
         along(dx, dy, 'ns', x, r.width, dryLand, (a, b) => beam(x + r.width / 2, a, b, 'ns', 'monorail'));
     }
     for (const r of roadsIn(gys, 'y')) {
       const z = r.start - frame.gy0;
-      along(dx, dy, 'ew', z, r.width, flatLand, (a, b) => [
-        {
-          x: (a + b) / 2,
-          z: z + r.width / 2,
-          y: GROUND,
-          w: b - a,
-          d: r.width,
-          h: STRIP,
-          kind: 'farroad',
-          c: road,
-        },
-      ]);
+      along(
+        dx,
+        dy,
+        'ew',
+        z,
+        r.width,
+        flatLand,
+        (a, b) => [
+          {
+            x: (a + b) / 2,
+            z: z + r.width / 2,
+            y: GROUND,
+            w: b - a,
+            d: r.width,
+            h: STRIP,
+            kind: 'farroad',
+            c: road,
+          },
+        ],
+        isOpen(r, 'y', frame.gx0),
+      );
       if (civ >= 1 && mod(r.index, ELEVATED_EVERY) === ELEVATED_AT.ew)
         along(dx, dy, 'ew', z, r.width, dryLand, (a, b) => beam(z + r.width / 2, a, b, 'ew', 'hanging'));
     }
@@ -217,17 +238,35 @@ function beam(c, a, b, axis, kind) {
 
 // The planet's highways (game/highways.js coastal network: where each highway runs, coast to coast) through the far
 // streets, as decks on pylons at their own levels, with their detours round mountains (each side run on to the corner).
+const BEND_PIECE = 6; // points of a bend's line to a piece
 function farHighways(frame, civ, streets) {
   const isOcean = planetType(frame.base.replace(/@[^/:]+/g, '')) === 'ocean';
-  const { stems, detours } = planetCoastalNetwork(frame.base, civ, isOcean);
+  const { stems, detours, bends } = planetCoastalNetwork(frame.base, civ, isOcean);
+  const cornerOf = (T) => (T.isBend ? 0 : TURN_R); // a long bend is drawn whole, below
   const runs = stems.map((s) => ({
     axis: s.axis,
     centreGlobal: s.centreGlobal,
     fullRing: s.fullRing,
-    gStart: s.startTerm?.mode === 'detour' ? s.stemStart - TURN_R : s.gStart,
-    gEnd: s.endTerm?.mode === 'detour' ? s.stemEnd + TURN_R : s.gEnd,
+    gStart: s.startTerm?.mode === 'detour' ? s.stemStart - cornerOf(s.startTerm) : s.gStart,
+    gEnd: s.endTerm?.mode === 'detour' ? s.stemEnd + cornerOf(s.endTerm) : s.gEnd,
     level: LEVEL[s.axis],
   }));
+  // a long bend in short pieces along the highway's way, each a little further aside
+  for (const b of bends) {
+    const ns = b.from.axis === 'ns';
+    const line = b.pieces.flatMap(({ samples }) => samples);
+    for (let i = 0; i < line.length - 1; i += BEND_PIECE) {
+      const [p, q] = [line[i], line[Math.min(i + BEND_PIECE, line.length - 1)]];
+      const [from, to] = ns ? [p.gy, q.gy] : [p.gx, q.gx];
+      runs.push({
+        axis: b.from.axis,
+        centreGlobal: ns ? (p.gx + q.gx) / 2 : (p.gy + q.gy) / 2,
+        gStart: from,
+        gEnd: to,
+        level: LEVEL[b.from.axis],
+      });
+    }
+  }
   for (const d of detours)
     for (const { kind, u, samples } of d.pieces) {
       if (kind === 'curve') continue;

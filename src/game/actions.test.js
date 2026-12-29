@@ -422,11 +422,11 @@ describe('going to a neighbouring street', () => {
   it('walks to other land of the same street, and lands on the tile that was double-clicked', () => {
     onStreet(10, 5);
     const name = state.view.name;
-    goToStreet(1, -1, 3, 7);
+    goToStreet(1, -1, 5, 9);
     expect(state.path[4]).toMatchObject({ x: 10, y: 5, i: MIDDLE + 1, j: MIDDLE - 1 });
     expect(state.view.name).toBe(name);
-    expect([hero.x, hero.y]).toEqual([(MIDDLE + 1) * W + 3, (MIDDLE - 1) * H + 7]); // its place on the whole street
-    goToStreet(-1, 1, 3, 7); // and back to the middle, where the street's people are
+    expect([hero.x, hero.y]).toEqual([(MIDDLE + 1) * W + 5, (MIDDLE - 1) * H + 9]); // its place on the whole street
+    goToStreet(-1, 1, 5, 9); // and back to the middle, where the street's people are
     expect(state.path[4]).toEqual({ x: 10, y: 5 });
   });
 

@@ -6,7 +6,10 @@ import { STREET, gather } from '../game/street.js';
 import { cellsInView } from '../game/mapCamera.js';
 import { streetTerritoryAt } from '../game/territory.js';
 import { liveTraffic } from './traffic.js';
-import { paintTerritory } from './territoryLayer.js';
+import { paintTerritory, softCellSteps, softStreetSteps } from './territoryLayer.js';
+import { runSteps } from '../game/steps.js';
+import { artStyle } from './artStyle.js';
+import { drawSmoothLand } from './smoothStreet.js';
 import {
   paintCell,
   drawSea,
@@ -119,15 +122,17 @@ export function drawStreet(ctx, view, camera) {
       y + oy < camera.y + camera.h + reach;
   const { dark, share } = nightNow(civ);
 
-  ctx.drawImage(wholePicture(street), 0, 0, STREET.w * T, STREET.h * T);
+  const isSmooth = artStyle() === 'smooth';
+  if (isSmooth) drawSmoothLand(ctx, street, camera, isNear);
+  else ctx.drawImage(wholePicture(street), 0, 0, STREET.w * T, STREET.h * T);
   const cells = isNear
     ? cellsInView(camera)
         .filter(({ i, j }) => street.isMade(i, j))
         .map(({ i, j }) => street.cellAt(i, j))
     : [];
   const eachCell = (draw) => cells.forEach((cell) => within(ctx, cell.origin, () => draw(cell)));
-  eachCell((cell) => ctx.drawImage(cellPicture(cell), 0, 0));
-  eachCell((cell) => drawSeaOf(ctx, street, cell));
+  if (!isSmooth) eachCell((cell) => ctx.drawImage(cellPicture(cell), 0, 0));
+  if (!isSmooth) eachCell((cell) => drawSeaOf(ctx, street, cell));
   if (live) within(ctx, live.origin, () => drawTraffic(ctx, live, isIn(live.origin), !isNear));
   if (live && isNear)
     for (const folk of live.folk.values())
@@ -164,6 +169,7 @@ const WASH = 0.22; // faint, so the map still reads under it
 const LINE = 0.9;
 let held = { street: null };
 export function drawStreetTerritory(ctx, street, camera) {
+  if (artStyle() === 'smooth') return drawSoftTerritory(ctx, street, camera);
   if (camera.scale >= DETAIL) return drawHeldCells(ctx, street, camera);
   if (held.street !== street) {
     const [across, down] = [STREET.w / SQUARE, Math.ceil(STREET.h / SQUARE)];
@@ -213,4 +219,32 @@ function paintRow(ctx, { fac }, rows, y) {
     if (at(x - 1, y) !== f) ctx.fillRect(px, py, 2, size);
     if (at(x + 1, y) !== f) ctx.fillRect(px + size - 2, py, 2, size);
   });
+}
+
+// The same in the smooth style, painted a few ms a frame: the whole street in one picture, and close by the cells in sight.
+const SOFT_SCALE = 2; // pixels a tile in the picture of the whole street
+const SOFT_MS = 4; // of a frame
+const softCells = new WeakMap(); // a cell's map → { canvas, steps }
+let softWhole = { street: null };
+const paintOn = (layer) => {
+  if (!layer.steps) return true;
+  const { done, value } = runSteps(layer.steps, SOFT_MS);
+  if (done) Object.assign(layer, { canvas: value, steps: null });
+  return done;
+};
+function drawSoftTerritory(ctx, street, camera) {
+  if (softWhole.street !== street) softWhole = { street, steps: softStreetSteps(street, SOFT_SCALE) };
+  let isFree = paintOn(softWhole); // one picture at a time
+  if (camera.scale < DETAIL) {
+    if (softWhole.canvas) ctx.drawImage(softWhole.canvas, 0, 0, STREET.w * T, STREET.h * T);
+    return;
+  }
+  for (const { i, j } of cellsInView(camera)) {
+    if (!street.isMade(i, j)) continue;
+    const view = street.cellAt(i, j);
+    if (!softCells.has(view.g)) softCells.set(view.g, { steps: softCellSteps(view) });
+    const layer = softCells.get(view.g);
+    if (isFree) isFree = paintOn(layer);
+    if (layer.canvas) within(ctx, view.origin, () => ctx.drawImage(layer.canvas, 0, 0));
+  }
 }

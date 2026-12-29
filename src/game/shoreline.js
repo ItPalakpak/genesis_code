@@ -42,6 +42,25 @@ export const isBared = (cellAt, x, y, tide) =>
   isTidal(cellAt(x, y)) &&
   SIDES.some(([dx, dy]) => isBeach(cellAt(x + dx, y + dy)));
 
+// The line where a value given at the corners of a w × h block of tiles is `level`, tile by tile, as [x0, y0, x1, y1] each.
+export function contour(valueAt, level, w = W, h = H) {
+  const lines = [];
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const round = [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]]; // prettier-ignore
+      const values = round.map(([i, j]) => valueAt(i, j) - level);
+      const cuts = [];
+      for (let k = 0; k < 4; k++) {
+        const [a, b] = [values[k], values[(k + 1) % 4]];
+        if (a < 0 === b < 0) continue;
+        const [[ax, ay], [bx, by]] = [round[k], round[(k + 1) % 4]];
+        cuts.push([ax + ((bx - ax) * a) / (a - b), ay + ((by - ay) * a) / (a - b)]);
+      }
+      for (let k = 0; k + 1 < cuts.length; k += 2) lines.push([...cuts[k], ...cuts[k + 1]]);
+    }
+  return lines;
+}
+
 // Where ripples catch the light: [{ x, y, beat }], a spot each and when in its turn (0 to 1) it shows.
 export function glintsOf(cellAt, seed, w = W, h = H) {
   const glints = [];

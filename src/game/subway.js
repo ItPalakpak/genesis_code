@@ -37,6 +37,7 @@ const SKYLIGHTS = 2; // per platform side
 export const STAIR_ANGLE = 30;
 const SLOPE = Math.tan((STAIR_ANGLE * Math.PI) / 180);
 export const HALL = { floor: 0.1, height: 1.3, slab: 0.1 }; // 3.9 m high, its floor on the bottom of the ground
+const STAIR_ROOM = 2; // blocks: no way down under a highway ramp that hangs lower than this
 const ENTRANCE_LEN = 4; // opened tiles: a 1.9-block drop at 30° runs 3.3
 const HALL_LEN = 6; // the hall reaches 2 tiles past the entrance, over the top of the lower flight
 const LANDING = 0.3; // flat at the top of the street stairs
@@ -96,7 +97,8 @@ const tileAt = (centre, dir, t) => (dir > 0 ? centre + t : centre - t - 1);
 function openingsFor(g, rows, axis, road, width, centre, floor) {
   const at = (along, across) => {
     const [x, y] = axis === 'ns' ? [across, along] : [along, across];
-    return x < 0 || y < 0 || x >= W || y >= rows ? null : g[y * W + x];
+    const cell = x < 0 || y < 0 || x >= W || y >= rows ? null : g[y * W + x];
+    return cell?.headroom < STAIR_ROOM || cell?.corner ? null : cell; // nor in a street corner's curve
   };
   const run = entranceFlights(floor, 2, 0)[1].t1 - ENTRANCE_LEN; // the lower flight's length
   const length = axis === 'ns' ? rows : W; // tiles along the line on this street
@@ -220,23 +222,36 @@ export function streetSubway(g, seed, civ) {
   const nsHalls = new Set(nsBoxes.flatMap((l) => l.stations.flatMap((s) => hallTiles(l, s))));
   const underNs = (x, y) => nsBoxes.some((ns) => inSection(ns, y, x));
   for (const line of lines)
-    if (line.axis === 'ew')
-      for (const s of line.stations) {
-        const clashes = (e) =>
-          e.below.some((k) => underNs(k, e.across)) ||
-          hallTiles(line, { entrances: [e] }).some((key) => nsHalls.has(key));
-        const dropped = new Set(s.entrances.filter(clashes).map((e) => e.side));
-        s.entrances = s.entrances.filter((e) => !dropped.has(e.side));
-        s.openings = s.openings.filter(
-          (o) => !(o.kind === 'stairs' && dropped.has(o.side)) && !underNs(o.x, o.y),
+    for (const s of line.stations) {
+      const isDeep = line.axis === 'ew';
+      const clashes = (e) => {
+        const tiles = hallTiles(line, { entrances: [e] });
+        return (
+          !isUnderRoad(g, tiles) ||
+          (isDeep && (e.below.some((k) => underNs(k, e.across)) || tiles.some((key) => nsHalls.has(key))))
         );
-      }
+      };
+      const dropped = new Set(s.entrances.filter(clashes).map((e) => e.side));
+      s.entrances = s.entrances.filter((e) => !dropped.has(e.side));
+      s.openings = s.openings.filter(
+        (o) => !(o.kind === 'stairs' && dropped.has(o.side)) && !(isDeep && underNs(o.x, o.y)),
+      );
+    }
   const openings = new Set();
   for (const line of lines)
     for (const s of line.stations) for (const o of s.openings) openings.add(o.y * W + o.x);
   return { lines, openings };
 }
 
+// Whether a ticket hall ('x,y' tiles) lies beside a road that is there: where the road has a gap nobody would come by, and in a pond,
+// whose bed is lower than the street, the hall would stick out.
+function isUnderRoad(g, tiles) {
+  const cells = tiles.flatMap((key) => {
+    const [x, y] = key.split(',').map(Number);
+    return x >= 0 && x < W && y >= 0 && g[y * W + x] ? [g[y * W + x]] : [];
+  });
+  return cells.some((c) => c.n === NAMES.road) && cells.every((c) => c.n !== NAMES.water);
+}
 const stationAt = (line, along) => line.stations.find((s) => Math.abs(along - s.centre) < STATION.half);
 // The map tiles ('x,y') a station's ticket halls take: the entrance's row and the road beside it, HALL tiles long.
 function hallTiles(line, s) {

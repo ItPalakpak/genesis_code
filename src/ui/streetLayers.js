@@ -17,7 +17,7 @@ import { ANIMALS } from '../game/animals.js';
 import { animalSpot } from '../game/wildlife.js';
 import { BIRDS } from '../game/birds.js';
 import { streetSubway, trainsAt, trackAt, TRAIN, TRAIN_LEN, STATION } from '../game/subway.js';
-import { streetHighways, HIGHWAY_COLOURS, LEVEL, REACH } from '../game/highways.js';
+import { streetHighways, pathPoint, HIGHWAY_COLOURS, LEVEL, REACH } from '../game/highways.js';
 import { MAIN_HALF, RAMP_W } from '../game/interchange.js';
 import { highwaySpot } from '../game/highwayTraffic.js';
 import { SKY_PARTS, SKY_COLOURS, skyStreetSpot } from '../game/skyTraffic.js';
@@ -32,12 +32,13 @@ import {
 } from '../game/elevated.js';
 import { undergroundShown } from './underground.js';
 import { stepDayTime, clockDays } from './daytime.js';
-import { tideAt, tideRange } from '../game/tide.js';
+import { tideAt, tideRange, wetLine } from '../game/tide.js';
 import { SHORE, crestFrom, hasWaves, wavePace } from '../game/waves.js';
 import { shoresOf, glintsOf } from '../game/shoreline.js';
 import { waterlineAt } from '../game/streetTerrain.js';
 import { DAY_SECONDS, lightAt, litShare, windowRank } from '../game/dayNight.js';
 import { theme } from './mapTheme.js';
+import { artStyle } from './artStyle.js';
 
 const kept = (make) => {
   const known = new WeakMap(); // a cell's map → what was made for it
@@ -96,9 +97,18 @@ function paintRoads(ctx, view) {
   }
 }
 
-// How high the sea stands at a street now, over its middle level (game/tide.js).
-export const tideNow = ({ seed, look }) =>
-  look ? tideAt(clockDays(), tideRange(plainBase(streetFrame(seed).base), look.liquid)) : 0;
+// The sea of a street now: how high it stands over its middle level (`tide`) and up to where the sand is wet (`wet`), in blocks
+// (game/tide.js), how much of a beach is `bare`, in tiles, and the `seconds` its waves go by.
+export function seaNow({ seed, look }) {
+  const range = look ? tideRange(plainBase(streetFrame(seed).base), look.liquid) : 0;
+  const tide = tideAt(clockDays(), range);
+  return {
+    tide,
+    wet: wetLine(clockDays(), range),
+    bare: waterlineAt(tide),
+    seconds: clockDays() * DAY_SECONDS * wavePace(look?.liquid).speed,
+  };
+}
 
 const FOAM = { lava: '#ffd24a' }; // as in three/toon.js; white elsewhere
 const WET = 0.72; // how dark sand is that the sea has just left
@@ -117,9 +127,8 @@ export function drawSea(ctx, view, cellAt, made) {
     seas.set(view.g, sea);
   }
   if (!sea.glints.length && !sea.shores.length) return;
-  const seconds = clockDays() * DAY_SECONDS * wavePace(liquid).speed;
-  const bare = waterlineAt(tideNow(view));
-  const paths = { sand: new Path2D(), foam: new Path2D(), breakers: new Path2D(), glints: new Path2D() };
+  const { seconds, bare } = seaNow(view);
+  const paths = { sand: new Path2D(), foam: new Path2D(), breakers: new Path2D() };
   // a strip of a shore's tile, from `far` tiles off the land on, `wide` px deep
   const strip = (path, { x, y, dx, dy }, far, wide) => {
     const from = Math.round(far * T);
@@ -137,11 +146,9 @@ export function drawSea(ctx, view, cellAt, made) {
     if (crest > dry + 0.2 && crest < shore.out - 0.1)
       strip(paths.breakers, shore, crest, crest < 1.2 ? 2 : 1);
   }
-  for (const { x, y, beat } of sea.glints)
-    if ((seconds / GLINT.s + beat) % 1 < GLINT.shows) paths.glints.rect(Math.round(x * T), Math.round(y * T), 4, 1); // prettier-ignore
   const foam = FOAM[liquid] ?? '#ffffff';
+  drawGlints(ctx, sea.glints, foam, seconds);
   for (const [name, colour, alpha] of [
-    ['glints', foam, 0.35],
     ['breakers', foam, 0.75],
     ['foam', foam, 0.9],
     ['sand', shade(sand, WET), 1], // over the foam of the shore round the corner
@@ -150,6 +157,17 @@ export function drawSea(ctx, view, cellAt, made) {
     ctx.globalAlpha = alpha;
     ctx.fill(paths[name]);
   }
+  ctx.globalAlpha = 1;
+}
+
+// `glints`: game/shoreline.js glintsOf.
+export function drawGlints(ctx, glints, colour, seconds) {
+  const path = new Path2D();
+  for (const { x, y, beat } of glints)
+    if ((seconds / GLINT.s + beat) % 1 < GLINT.shows) path.rect(Math.round(x * T), Math.round(y * T), 4, 1);
+  ctx.fillStyle = colour;
+  ctx.globalAlpha = 0.35;
+  ctx.fill(path);
   ctx.globalAlpha = 1;
 }
 
@@ -215,6 +233,16 @@ export function drawWildlife(ctx, { wildlife, birds }) {
 }
 const BULB_PX = 3;
 
+// One part of a vehicle seen from above, `along` it from its middle, in tiles; its corners are round in the smooth style.
+const CORNER = 0.12; // tiles
+function fillPart(ctx, along, len, width) {
+  const place = [(along - len / 2) * T, (-width / 2) * T, len * T, width * T];
+  if (artStyle() === 'blocks') return ctx.fillRect(...place);
+  ctx.beginPath();
+  ctx.roundRect(...place, Math.min(CORNER, len / 3, width / 3) * T);
+  ctx.fill();
+}
+
 // Seen from above: each vehicle's parts as rectangles turned to its heading (roofs over bodies). `isIn(x, y)`: whether
 // that place is on the map now. `plain`: just the body, for a map too small to show more.
 export function drawTraffic(ctx, { traffic }, isIn, plain = false) {
@@ -232,7 +260,7 @@ export function drawTraffic(ctx, { traffic }, isIn, plain = false) {
       for (const [forward, , len, , width, look] of VEHICLE_PARTS[v.type]) {
         if (look === 'tyre') continue; // under the body
         ctx.fillStyle = look === 'body' ? v.colour : PART_COLOURS[look];
-        ctx.fillRect((forward - len / 2) * T, (-width / 2) * T, len * T, width * T);
+        fillPart(ctx, forward, len, width);
       }
     ctx.restore();
   }
@@ -442,6 +470,23 @@ export function drawElevated(ctx, view, t) {
 
 // Highways from above: the lower north-south decks, then the ramps (lowest first), then the east-west decks on
 // top, each with its vehicles (`sim`: its live traffic, if any), so whatever is higher is drawn over what passes under it.
+// Arrows on a ramp, the way its traffic drives.
+function rampArrows(ctx, ramp) {
+  ctx.strokeStyle = HIGHWAY_COLOURS.line;
+  ctx.lineWidth = 0.12 * T;
+  ctx.beginPath();
+  for (const share of [0.3, 0.5, 0.7]) {
+    const { x, y, yaw } = pathPoint(ramp, ramp.length * share);
+    const at = (along, side) => [
+      (x + Math.cos(yaw) * along - Math.sin(yaw) * side) * T,
+      (y + Math.sin(yaw) * along + Math.cos(yaw) * side) * T,
+    ];
+    ctx.moveTo(...at(-0.3, -0.35));
+    ctx.lineTo(...at(0.2, 0));
+    ctx.lineTo(...at(-0.3, 0.35));
+  }
+  ctx.stroke();
+}
 const highwaysOf = kept((view) => streetHighways(view.g, view.seed, view.civ));
 export function drawHighways(ctx, view, sim = null) {
   const hw = sim?.hw ?? highwaysOf(view);
@@ -450,8 +495,19 @@ export function drawHighways(ctx, view, sim = null) {
     ...hw.roads.map((road) => ({ road, h: LEVEL[road.axis], coastal: false })),
     ...(hw.coastalRoads ?? []).map((road) => ({ road, h: road.level ?? LEVEL[road.axis], coastal: true })),
     ...hw.ramps.map((ramp) => ({ ramp, h: ramp.pts.reduce((sum, p) => sum + p.h, 0) / ramp.pts.length })),
+    // the barrier down the middle of a curve, over its four lanes
+    ...(hw.coastalCurves ?? []).map(({ pts, level }) => ({ middle: pts, h: level + 0.001 })),
+    ...hw.ramps.filter((r) => r.divider).map((r) => ({ middle: r.divider, h: LEVEL.ew + 0.001 })), // and of an end ramp
   ].sort((a, b) => a.h - b.h);
   for (const layer of layers) {
+    if (layer.middle) {
+      ctx.strokeStyle = HIGHWAY_COLOURS.barrier;
+      ctx.lineWidth = 0.12 * T;
+      ctx.beginPath();
+      layer.middle.forEach((p, i) => (i ? ctx.lineTo(p.x * T, p.y * T) : ctx.moveTo(p.x * T, p.y * T)));
+      ctx.stroke();
+      continue;
+    }
     ctx.fillStyle = ctx.strokeStyle = HIGHWAY_COLOURS.asphalt;
     if (layer.road) {
       const { axis, road, centre } = layer.road;
@@ -484,6 +540,7 @@ export function drawHighways(ctx, view, sim = null) {
       ctx.beginPath();
       layer.ramp.pts.forEach((p, i) => (i ? ctx.lineTo(p.x * T, p.y * T) : ctx.moveTo(p.x * T, p.y * T)));
       ctx.stroke();
+      if (layer.ramp.part === 'access') rampArrows(ctx, layer.ramp);
     }
     for (const v of vehicles) {
       if (v.off) continue;
@@ -500,7 +557,7 @@ export function drawHighways(ctx, view, sim = null) {
       for (const [forward, , len, , width, look] of VEHICLE_PARTS[v.type]) {
         if (look === 'tyre') continue;
         ctx.fillStyle = look === 'body' ? v.colour : PART_COLOURS[look];
-        ctx.fillRect((forward - len / 2) * T, (-width / 2) * T, len * T, width * T);
+        fillPart(ctx, forward, len, width);
       }
       ctx.restore();
     }
@@ -524,7 +581,7 @@ export function drawSky(ctx, sky) {
     ctx.globalAlpha = 1;
     for (const [forward, , len, , width, look] of SKY_PARTS[v.type]) {
       ctx.fillStyle = look === 'body' ? v.colour : SKY_COLOURS[look];
-      ctx.fillRect((forward - len / 2) * T, (-width / 2) * T, len * T, width * T);
+      fillPart(ctx, forward, len, width);
     }
     ctx.restore();
   }

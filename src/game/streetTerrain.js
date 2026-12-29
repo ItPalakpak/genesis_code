@@ -25,6 +25,7 @@ export const waterlineAt = (tide) =>
 const WOBBLE = 0.22; // tiles: how far the edge between two kinds of land wanders
 const REACH = 1.2; // tiles: how far a tile's colour is felt
 const SPREAD = 4; // how fast it fades on the way
+const TRAIL_EDGE = 0.16; // of its share (trailAt) over which a trail gives way to grass
 const STEEP = [2, 3.2]; // rise per tile: grass gives way to bare rock between these
 
 const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
@@ -33,7 +34,9 @@ const LEVEL = [0, 0];
 const NEAR = [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => [dx, dy]));
 
 // Whether a tile is part of the smooth ground: natural land or water, not paved.
-export const isSoft = (cell) => SOFT.has(cell.n) && !cell.tex && cell.label !== 'stairs';
+// A trail is trodden ground, so its edges blend into the grass; one up a mountain has a height of its own.
+const isTrodden = (cell) => cell.n === NAMES.road && cell.label === 'trail' && !cell.endsRoad;
+export const isSoft = (cell) => (SOFT.has(cell.n) || isTrodden(cell)) && !cell.tex && cell.label !== 'stairs';
 
 // Smooth noise (0 to 1), `perTile` waves a tile, by planet-wide place: a shore or border looks the same from every
 // street. `frame`: where the street lies (world.js streetFrame).
@@ -268,9 +271,26 @@ export function streetTerrain(streets, seed) {
     return [along(STEP, 0), along(0, STEP)];
   }
 
+  // How much of a trail a spot is on, 0 to 1. Every tile has its say over the tiles beside it (a quadratic B-spline), so the
+  // edge of a winding trail is a curve, not the corners of its tiles.
+  const says = (d) => [(0.5 - d) ** 2 / 2, 0.75 - d * d, (0.5 + d) ** 2 / 2];
+  function trailAt(x, y) {
+    const [tx, ty] = [Math.floor(x), Math.floor(y)];
+    const [across, down] = [says(x - tx - 0.5), says(y - ty - 0.5)];
+    let share = 0;
+    for (let j = 0; j < 3; j++)
+      for (let i = 0; i < 3; i++) {
+        const t = tileAt(tx + i - 1, ty + j - 1);
+        if (t && isTrodden(t.cell)) share += across[i] * down[j];
+      }
+    return ease(clamp((share - 0.5) / TRAIL_EDGE + 0.5, 0, 1));
+  }
+  const hasTrail = (t) => (t.trodden ??= near9(t).some((near) => isTrodden(near.cell)));
+
   // Returns colourIn(t, x, y, slope, h), h the height there: the ground's colour as [r, g, b] in the units of `rgb(c)`. Kinds of land meet in
-  // a soft, wandering border; banks are sand and steep faces bare rock.
-  function painter({ sand, rock }, rgb) {
+  // a soft, wandering border; banks are sand and steep faces bare rock. `trails` false: without them, for a view that draws
+  // them itself (trailAt).
+  function painter({ sand, rock, trails = true }, rgb) {
     const [sandy, rocky] = [rgb(sand), rgb(rock)];
     const kinds = new Map();
     const kindOf = ({ cell }) => {
@@ -284,13 +304,18 @@ export function streetTerrain(streets, seed) {
         py = y + (borderY(x, y) - 0.5) * 2 * WOBBLE;
       let found = false;
       for (const near of near9(t)) {
-        if (!near.land) continue;
+        if (!near.land || isTrodden(near.cell)) continue;
         const far = (near.x + 0.5 - px) ** 2 + (near.y + 0.5 - py) ** 2;
         if (far > REACH * REACH && near !== t) continue;
         mixer.add(kindOf(near), rgb(near.cell.c), Math.exp(-SPREAD * far));
         found = true;
       }
       const out = found ? mixer.mix() : [...sandy];
+      const trodden = (trails || !found) && hasTrail(t) ? trailAt(x, y) : 0;
+      if (trodden) {
+        const trail = rgb(near9(t).find((near) => isTrodden(near.cell)).cell.c);
+        for (let k = 0; k < 3; k++) out[k] += (trail[k] - out[k]) * trodden;
+      }
       const steep = hasWater(t) ? 0 : Math.hypot(east, south); // a bank is steep too, but no rock face
       const bare = ease(clamp((steep - STEEP[0]) / (STEEP[1] - STEEP[0]), 0, 1));
       const beach = t.water ? ease(clamp((t.top + BANK_TOP - h) / 0.3, 0, 1)) : 0;
@@ -327,6 +352,8 @@ export function streetTerrain(streets, seed) {
     isLevel,
     slopeAt,
     painter,
+    trailAt,
+    hasTrail,
     softTiles,
     hasShore,
   };
