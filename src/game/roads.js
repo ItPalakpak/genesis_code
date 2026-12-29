@@ -8,7 +8,7 @@
 // Output is boxes { x, y, z, w, h, d, mat, c }: centre in map-grid units (tile (x, y) spans x…x+1 and y…y+1 in z),
 // bottom level y above the street ground, size w × h × d in blocks (1 block = 3 m), plus the set of pier tiles.
 // With `live`, traffic light bulbs are left out of the boxes and listed in `lights` instead, so a view can switch
-// them on and off with the signal cycle (game/traffic.js).
+// them on and off with the signal cycle (game/traffic.js). `past`: as for windingBoxes.
 import {
   hs,
   NAMES,
@@ -28,6 +28,7 @@ import {
   roadPos,
 } from './world.js';
 import { LAMP_GLASS } from './pixelPatterns.js';
+import { windingBoxes } from './windingBoxes.js';
 import { BIG_CROSS, BIG_R, CORNER_R, WIDE_R, SETBACK, depthAt } from './cornerShape.js';
 
 export { CORNER_R, WIDE_R, BIG_R };
@@ -139,7 +140,7 @@ export function roadCorners(g, seed) {
 // Whether that is a junction where roads meet, with crossings and lights, not one road's bend.
 const isMeeting = (kind) => kind?.dir === 'junction' && !kind.bend;
 
-export function streetRoads(g, seed, { live = false } = {}) {
+export function streetRoads(g, seed, { live = false, past = 0 } = {}) {
   if (isTrail(g)) return { boxes: [], piers: new Set(), lights: [], parts: [] }; // trails: no markings
   const frame = streetFrame(seed);
   const city = cityBase(frame);
@@ -154,6 +155,7 @@ export function streetRoads(g, seed, { live = false } = {}) {
   const part = (name, x, y, also = 'road') => parts.push({ name, also, x, y });
   const corners = roadCorners(g, seed);
   const lawn = g.find((cell) => cell.n === NAMES.grass && !cell.tex && !cell.crop)?.c ?? LAWN;
+  boxes.push(...windingBoxes(g, seed, { past }));
 
   g.forEach((cell, i) => {
     const x = i % W,
@@ -179,6 +181,7 @@ export function streetRoads(g, seed, { live = false } = {}) {
         box(boxes, CONCRETE, x + 0.5, -1, y + 0.5, 0.3, 1 - DECK_THICK, 0.3);
       }
       const kind = roadKind(gx, gy, city);
+      if (cell.winding) part('Winding road', x, y, 'country road curve');
       if (kind?.dir === 'junction') {
         if (!kind.bend) part('Junction', x, y, 'road crossroads');
         const turn = outerCorner(kindAt, x, y);

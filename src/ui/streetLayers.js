@@ -76,7 +76,7 @@ export function drawTiles(ctx, g) {
 // Lamps and lights are left out: from above they are dots.
 function paintRoads(ctx, view) {
   const key = view.seed;
-  const { boxes } = streetRoads(view.g, key);
+  const { boxes } = streetRoads(view.g, key, { past: 2 }); // a winding road's strips reach in from the next cell
   boxes.push(...parkingBoxes(view.g, key)); // car park bay lines
   // runway and taxiway paint (only civilized streets have airport tiles)
   boxes.push(...airportBoxes(key, view.g.some((c) => c.airport) ? 0 : null));

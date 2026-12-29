@@ -17,7 +17,7 @@ const streetAt = (x, y) => {
 };
 
 describe('car parks', () => {
-  const view = streetAt(33, 18);
+  const view = streetAt(33, 17);
   const frame = streetFrame(view.seed);
   const parks = carParks(view.g, W, frame);
 
@@ -38,7 +38,7 @@ describe('car parks', () => {
   });
 
   it('are the same on every visit, and a natural world has none', () => {
-    expect(carParks(streetAt(33, 18).g, W, frame)).toEqual(parks);
+    expect(carParks(streetAt(33, 17).g, W, frame)).toEqual(parks);
     const natural = view.g.map((c) => (c.label === CAR_PARK ? { n: NAMES.bld, c: '#888888' } : c));
     expect(addCarParks(natural, view.seed, null)).toBe(natural);
   });
@@ -52,7 +52,7 @@ describe('car parks', () => {
 });
 
 describe('bays', () => {
-  const view = streetAt(33, 18);
+  const view = streetAt(33, 17);
   const parks = carParks(view.g, W, streetFrame(view.seed));
 
   it('take two car park tiles each, with the car set back clear of the sidewalk', () => {

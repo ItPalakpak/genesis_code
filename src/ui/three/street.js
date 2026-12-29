@@ -15,6 +15,7 @@ import {
 import { streetStructures, parkFeatures, featureCubes } from '../../game/structures.js';
 import { fieldTile } from '../../game/fields.js';
 import { streetRoads, BRIDGE_DECK } from '../../game/roads.js';
+import { windingBoxes } from '../../game/windingBoxes.js';
 import { crownFit, groundHeights, grownPlants, plantPlacer, plantStand, setBack } from '../../game/solids.js';
 import { skyIslands, dressSkyIsland, describeSkyIsland, groundNear } from '../../game/skyIslands.js';
 import { SOIL, tileVariant } from '../../game/pixelPatterns.js';
@@ -477,7 +478,9 @@ function addFarStreet(blocks, { view, seed, dx, dy, gone, lift }, terrain, sea) 
     const colour = !isLot ? cell.c : gone.has(i) ? bare : PLAZA[1];
     blocks.add('plain', colour, 0, m.makeScale(1, h, 1).setPosition(p.x, h / 2, p.z), { x, y });
   });
+  addRoadBoxes(blocks, windingBoxes(view.g, seed, { isPainted: false, rise: FAR_ROAD }), H);
 }
+const FAR_ROAD = 0.1; // blocks a far winding road lies above the lawn: less would flicker
 
 // The buildings of a far street: the parts of them that show from afar, in their own materials and colours. Worked out
 // once, in steps, as [{ mat, c, x, y, z (middle), w, h, d }] in the street's tiles.

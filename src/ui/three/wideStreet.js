@@ -238,7 +238,7 @@ export function* streetSteps(view, _key, { landOf, civ, artStyle, changed }) {
   const { look, seed } = middle;
   const isSmooth = artStyle === 'smooth';
   const style = { smooth: isSmooth, outlines: true };
-  const road = middle.g.find((c) => c.n === NAMES.road)?.c;
+  const road = middle.g.find((c) => c.n === NAMES.road && !c.winding)?.c;
   const scenery = { seed, look, civ, road, isSmooth, groundAt: isSmooth ? farGround(seed) : null };
   const world = new THREE.Group();
   const cells = cellsOf(world, land, scenery, changed);

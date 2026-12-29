@@ -1,7 +1,8 @@
 // Pure world generation: seeded hashing, noise, maps, names and view contents. No DOM, no shared state.
 import { factionsFor, joinFactions } from './factions.js';
 import { planetTypeOfSeed, floodedKind } from './planetKinds.js';
-import { planSquare, SQUARE } from './roadPlan.js';
+import { PART, planSquare, SQUARE } from './roadPlan.js';
+import { STUB, eachTileBy, winder } from './countryRoads.js';
 // Tier index t is what the game compares; codes follow the VS Battles style, names are what players see.
 export const TIERS = [
   ['11-C', 'Microscopic'],
@@ -319,7 +320,8 @@ function isCityStretch(base, axis, index, m) {
 const stretchWidth = (base, axis, index, m) =>
   modOf(index, MAIN_EVERY) === 0 && isWindow(base)
     ? mainWidth(base, axis, index, m)
-    : roadWidth(index) + (cityStretch(base, axis, index, m) ? CITY_EXTRA : 0);
+    : roadWidth(index) +
+      (cityStretch(base, axis, index, m) || partOf(base, axis, index, m) & PART.wide ? CITY_EXTRA : 0);
 const boxWidth = (base, axis, index, c) =>
   Math.max(stretchWidth(base, axis, index, c - 1), stretchWidth(base, axis, index, c));
 
@@ -366,7 +368,7 @@ function wantedWidth(base, axis, index, m) {
 // Whether main road `index` has a crossing road on both sides at c. Only there it may change its width: whoever is on a lane that
 // ends has to turn off, to the left or the right.
 const isFullCrossing = (base, axis, index, c) =>
-  isRoadOpen(base, otherAxis(axis), c, index - 1) && isRoadOpen(base, otherAxis(axis), c, index);
+  hasArm(base, otherAxis(axis), c, index, -1) && hasArm(base, otherAxis(axis), c, index, 1);
 const mainWidths = new Map(); // a window → axis,index → { runs by their first crossing, the width of each }
 function mainWidth(base, axis, index, m) {
   let known = mainWidths.get(base);
@@ -399,10 +401,54 @@ function mainWidth(base, axis, index, m) {
   return width;
 }
 // Roads leave gaps in the grid (2026-12-28): between the main roads, side roads are open on some stretches only
-// (roadPlan.js), few of them in the country and most in towns. A small planet of the old kind keeps its whole grid.
+// (roadPlan.js), few of them in the country and most in towns; out of town winding roads take their place (countryRoads.js). A small planet
+// of the old kind keeps its whole grid.
 // Main roads carry the highways and monorails and stay open, as do the side roads under the suspended trains
 // (subway.js ELEVATED_AT), whose pylons stand on them.
 const HAS_TRAINS = { every: 16, at: 4 };
+// Sea and mountains near planet-wide tile (gx, gy) of a window, `pad` tiles round it: a road out of town keeps off both. The coast wanders
+// some way into the land.
+const OFF_SEA = 18;
+const OFF_ROCK = 8;
+function isDryLand(base, gx, gy) {
+  if (isInland(base, gx, gy)) return true;
+  const cellAt = (dx, dy) => landUnder(base, gx + dx, gy + dy);
+  for (const dy of [-1, 0, 1])
+    for (const dx of [-1, 0, 1])
+      if (cellAt(dx * OFF_SEA, dy * OFF_SEA) === 'ocean' || cellAt(dx * OFF_ROCK, dy * OFF_ROCK) === 'mtn')
+        return false;
+  return true;
+}
+const inland = new Map(); // a window → planet-wide cell → whether it and the eight round it are dry land
+function isInland(base, gx, gy) {
+  if (!inland.has(base)) inland.set(base, new Map());
+  const known = inland.get(base);
+  const [col, row] = [Math.floor(gx / W), Math.floor(gy / H)];
+  const id = row * ROAD_IDS + modOf(col, W);
+  let isDry = known.get(id);
+  if (isDry === undefined) {
+    const isRough = (dx, dy) => ['ocean', 'mtn'].includes(landUnder(base, (col + dx) * W, (row + dy) * H));
+    isDry = [-1, 0, 1].every((dy) => [-1, 0, 1].every((dx) => !isRough(dx, dy)));
+    known.set(id, isDry);
+  }
+  return isDry;
+}
+const landsUnder = new Map(); // a window → planet-wide cell → the kind of its land, the sea in
+function landUnder(base, gx, gy) {
+  if (!landsUnder.has(base)) landsUnder.set(base, new Map());
+  const known = landsUnder.get(base);
+  // the cell of the planet's own, also past the window's last row
+  const { col } = landCell(base, modOf(Math.floor(gx / W), W));
+  const row = Math.floor(gy / H);
+  const id = row * ROAD_IDS + col;
+  if (!known.has(id)) {
+    const { plain: key, made: tiles } = windowOf(base);
+    const isPastPole = row < 0 || row >= LAND_ROWS;
+    const { kind, made } = isPastPole ? { kind: 'ocean' } : landKind(key, tiles, col, row);
+    known.set(id, made ? kind : KEY_OF[floodedKind(planetTypeOfSeed(key), NAMES[kind])]);
+  }
+  return known.get(id);
+}
 const plans = new Map(); // a window (its seed) → its squares between main roads, as they are asked for
 let lastPlans = { base: null, known: null };
 function planOf(base, across, down) {
@@ -425,10 +471,51 @@ function planOf(base, across, down) {
       return isTown(modOf(c, W * SPAN), Math.floor(y / H));
     };
     const first = down * SQUARE;
+    const seed = `${key}:roads:${col},${down}`;
+    const nodes = Array.from({ length: SQUARE + 1 }, (_, k) => k);
+    const [x0, y0] = [centreOf(west, ROAD_EVERY_X), centreOf(first, ROAD_EVERY_Y)];
+    const xs = nodes.map((k) => centreOf(west + k, ROAD_EVERY_X) - x0);
+    const ys = nodes.map((k) => centreOf(first + k, ROAD_EVERY_Y) - y0);
+    const isDry = (x, y) => isDryLand(base, x0 + x, y0 + y);
+    const wet = new Map(); // curves are tried over the same tiles again and again
+    const isWetTile = (x, y) => {
+      const at = Math.floor(y) * ROAD_IDS + Math.floor(x);
+      if (!wet.has(at)) wet.set(at, isWetAt(base, x0 + Math.floor(x), y0 + Math.floor(y)));
+      return wet.get(at);
+    };
+    const isDryAlong = (axis, road, m) => {
+      const [at, along] = axis === ROAD_EVERY_X ? [xs, ys] : [ys, xs];
+      for (let u = along[m]; ; u = Math.min(u + OFF_ROCK, along[m + 1])) {
+        if (!(axis === ROAD_EVERY_X ? isDry(at[road], u) : isDry(u, at[road]))) return false;
+        if (u === along[m + 1]) return true;
+      }
+    };
+    const isStack = (i, j) =>
+      modOf(west + i, HIGHWAY_EVERY.ns) === 0 && modOf(first + j, HIGHWAY_EVERY.ew) === 0;
+    const corners = [0, SQUARE].flatMap((i) => [0, SQUARE].map((j) => [i, j]));
+    const wind = winder({
+      seed,
+      xs,
+      ys,
+      stacks: corners.filter(([i, j]) => isStack(i, j)).map(([i, j]) => [xs[i], ys[j]]),
+      isLand: (x, y, half) =>
+        isDry(x, y) &&
+        [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].every(([dx, dy]) => !isWetTile(x + dx * (half + 2), y + dy * (half + 2))),
+    }); // prettier-ignore
     known.set(
       id,
       planSquare({
-        seed: `${key}:roads:${col},${down}`,
+        seed,
+        wind,
+        isShut: (axis, road, m) => !isDryAlong(axis, road, m),
+        // the main road there goes on, one way or the other
+        isRim: (i, j) =>
+          (i % SQUARE === 0 &&
+            ((j > 0 && isDryAlong(ROAD_EVERY_X, i, j - 1)) ||
+              (j < SQUARE && isDryAlong(ROAD_EVERY_X, i, j)))) ||
+          (j % SQUARE === 0 &&
+            ((i > 0 && isDryAlong(ROAD_EVERY_Y, j, i - 1)) ||
+              (i < SQUARE && isDryAlong(ROAD_EVERY_Y, j, i)))),
         inTown: (axis, road, m) =>
           axis === ROAD_EVERY_X
             ? isTownAt(centreOf(west + road, axis), middle(first + m, ROAD_EVERY_Y))
@@ -440,21 +527,64 @@ function planOf(base, across, down) {
   }
   return known.get(id);
 }
-// Whether road `index` (axis) is there between crossing roads m and m + 1 (the other axis).
-export function isRoadOpen(base, axis, index, m) {
+// What there is of road `index` (axis) between crossing roads m and m + 1 (the other axis): PART (roadPlan.js).
+function partOf(base, axis, index, m) {
   const road = modOf(index, SQUARE);
-  if (!road || !isWindow(base)) return true;
+  if (!road || !isWindow(base)) return PART.whole;
   const [i, j] = [Math.floor(index / SQUARE), Math.floor(m / SQUARE)];
   const plan = axis === ROAD_EVERY_X ? planOf(base, i, j) : planOf(base, j, i);
-  return plan[axis][road * SQUARE + modOf(m, SQUARE)] === 1;
+  return plan[axis][road * SQUARE + modOf(m, SQUARE)];
+}
+// Whether it is there all the way.
+export const isRoadOpen = (base, axis, index, m) => partOf(base, axis, index, m) === PART.whole;
+// Whether it leads away from crossing road c, onward (`way` 1) or back (-1): to the next crossing, or as the start of a winding road.
+export const hasArm = (base, axis, index, c, way) =>
+  (partOf(base, axis, index, way > 0 ? c : c - 1) & (PART.whole | (way > 0 ? PART.start : PART.end))) > 0;
+
+// The winding roads in or near a rectangle of a window's tiles: [{ id, points [[gx, gy]], width }], `points` a tile apart along the middle.
+export function windingRoads(base, gx0, gy0, cols, rows) {
+  if (!isWindow(base)) return [];
+  const squareOf = (v, axis) => Math.floor(roadFloor(v, axis) / SQUARE);
+  const out = [];
+  for (let j = squareOf(gy0, ROAD_EVERY_Y); j <= squareOf(gy0 + rows, ROAD_EVERY_Y); j++)
+    for (let i = squareOf(gx0, ROAD_EVERY_X); i <= squareOf(gx0 + cols, ROAD_EVERY_X); i++) {
+      const [x0, y0] = [centreOf(i * SQUARE, ROAD_EVERY_X), centreOf(j * SQUARE, ROAD_EVERY_Y)];
+      planOf(base, i, j).curves.forEach(
+        ({ points, width, ends }, k) =>
+        out.push({ id: `${modOf(i, ROAD_PERIOD / SQUARE)},${j}:${k}`, square: [i, j], k, points: points.map(([x, y]) => [x0 + x, y0 + y]), width, ends }), // prettier-ignore
+      );
+    }
+  return out;
+}
+// The winding road by planet-wide tile (gx, gy): { k, far, width }, which of its square's and how far its middle line is, or null past BY_ROAD tiles.
+const BY_ROAD = 9; // as ALONG_ROAD
+export function windingAt(base, gx, gy) {
+  if (!isWindow(base)) return null;
+  const [i, j] = [roadFloor(gx, ROAD_EVERY_X), roadFloor(gy, ROAD_EVERY_Y)].map((r) =>
+    Math.floor(r / SQUARE),
+  );
+  const plan = planOf(base, i, j);
+  if (!plan.curves.length) return null;
+  if (!plan.tiles) {
+    plan.tiles = new Map();
+    plan.curves.forEach(({ points, width }, k) =>
+      eachTileBy(points, BY_ROAD, (x, y, far) => {
+        const id = y * ROAD_IDS + x;
+        if (!(plan.tiles.get(id)?.far <= far)) plan.tiles.set(id, { k, far, width });
+      }),
+    );
+  }
+  const x = gx - centreOf(i * SQUARE, ROAD_EVERY_X);
+  const y = gy - centreOf(j * SQUARE, ROAD_EVERY_Y);
+  return plan.tiles.get(y * ROAD_IDS + x) ?? null;
 }
 
 // Which arms the crossing of north-south road i and east-west road j has: { n, s, w, e }.
 export const armsAt = (base, i, j) => ({
-  n: isRoadOpen(base, ROAD_EVERY_X, i, j - 1),
-  s: isRoadOpen(base, ROAD_EVERY_X, i, j),
-  w: isRoadOpen(base, ROAD_EVERY_Y, j, i - 1),
-  e: isRoadOpen(base, ROAD_EVERY_Y, j, i),
+  n: hasArm(base, ROAD_EVERY_X, i, j, -1),
+  s: hasArm(base, ROAD_EVERY_X, i, j, 1),
+  w: hasArm(base, ROAD_EVERY_Y, j, i, -1),
+  e: hasArm(base, ROAD_EVERY_Y, j, i, 1),
 });
 // Whether one road only turns there (an L), into the other: nobody meets, so it has no lights and no crossings.
 export function isBendAt(base, i, j) {
@@ -478,12 +608,19 @@ export function roadWidthAt(index, axis, u, base) {
   }
   const m = roadFloor(u, otherAxis(axis)); // past crossing m's box
   const id = index * ROAD_IDS + m;
-  let width = known.stretches.get(id);
-  if (width === undefined) {
-    width = isRoadOpen(base, axis, index, m) ? stretchWidth(base, axis, index, m) : 0;
-    known.stretches.set(id, width);
-  }
-  return width;
+  let stretch = known.stretches.get(id);
+  if (!stretch) known.stretches.set(id, (stretch = stretchAt(base, axis, index, m)));
+  return u < stretch.until || u >= stretch.from ? stretch.width : 0;
+}
+// How wide road `index` is between crossing roads m and m + 1, and where: before `until` and from `from` on.
+function stretchAt(base, axis, index, m) {
+  const part = partOf(base, axis, index, m);
+  const other = otherAxis(axis);
+  return {
+    width: part ? stretchWidth(base, axis, index, m) : 0,
+    until: part === PART.whole ? Infinity : part & PART.start ? centreOf(m, other) + STUB : -Infinity,
+    from: part & PART.end ? centreOf(m + 1, other) - STUB : Infinity,
+  };
 }
 // The junction box of road `index` with crossing road c along `index`: { start, middle, end } and how wide `index` is in either half.
 function boxAt(base, axis, index, c) {
@@ -492,7 +629,7 @@ function boxAt(base, axis, index, c) {
   const across = boxWidth(base, other, c, index);
   const start = roadPos(c, other) - (across - SIDE_WIDTH) / 2;
   const at = { start, middle: centreOf(c, other), end: start + across };
-  const [isBefore, isAfter] = [isRoadOpen(base, axis, index, c - 1), isRoadOpen(base, axis, index, c)];
+  const [isBefore, isAfter] = [-1, 1].map((way) => hasArm(base, axis, index, c, way));
   if (!isBefore && !isAfter) return { ...at, before: 0, after: 0 };
   if (!isFullCrossing(base, axis, index, c)) {
     const width = boxWidth(base, axis, index, c);
@@ -571,16 +708,20 @@ export function planetCityClusters(g, key, civ = 1) {
 }
 
 // What the planet's street layout has at planet-wide tile (gx, gy), before a street is dressed for its place: 'road',
-// 'water', 'bld' or 'grass'.
+// 'water', 'bld' or 'grass'; 'winding': road that no grid knows of (windingAt).
 export function streetLayout({ base, wrap }, gx, gy) {
   const city = cityBase({ base, wrap });
   if (roadLane(gx, ROAD_EVERY_X, gy, city) >= 0 || roadLane(gy, ROAD_EVERY_Y, gx, city) >= 0) return 'road';
+  const winding = city && windingAt(base, gx, gy);
+  if (winding && winding.far <= winding.width / 2) return 'winding';
   const kind = wildLayout({ base, wrap }, gx, gy);
-  return kind === 'bld' && isWindow(base) && !isBuildable(base, gx, gy) ? 'grass' : kind;
+  return kind === 'bld' && isWindow(base) && !isBuildable(base, gx, gy, winding) ? 'grass' : kind;
 }
 // Whether a building may stand there: anywhere in a town, but in the country only along a road.
 const ALONG_ROAD = 9; // tiles from the road's middle: a house deep
-function isBuildable(base, gx, gy) {
+const VERGE = 1.6; // tiles beside a winding road where nothing is built
+function isBuildable(base, gx, gy, winding) {
+  if (winding) return winding.far > winding.width / 2 + VERGE;
   if (isInTown(base, gx, gy)) return true;
   const isBeside = (v, axis, u) => {
     const near = roadFloor(v, axis);
@@ -612,6 +753,8 @@ function isWet(base, gx, gy, wrap, v) {
 // The hollows that are no ponds are meadows: open ground among the woods, which would otherwise close in on whoever is there.
 const isMeadow = ({ base, wrap }, gx, gy) =>
   isWindow(base) && noise(plainBase(base) + ':streets', gx, gy, STREET_NOISE, wrap) < OLD_PONDS;
+const isWetAt = (base, gx, gy) =>
+  isWet(base, gx, gy, W * W, noise(plainBase(base) + ':streets', gx, gy, STREET_NOISE, W * W));
 // …and what it would have there without any road.
 export function wildLayout({ base, wrap }, gx, gy) {
   const v = noise(plainBase(base) + ':streets', gx, gy, STREET_NOISE, wrap);
@@ -850,13 +993,14 @@ export function gen(L, seed) {
   if (L === 5) for (const p of multiverseSeeds(seed)) pts.push([p.x, p.y, p.hue]);
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
-      let t, c, n, pv, isOpen;
+      let t, c, n, pv, isOpen, isWinding;
       if (L === 0) {
         const { base, gx0, gy0, wrap } = streetFrame(seed);
         const gx = gx0 + x,
           gy = gy0 + y;
         t = streetLayout({ base, wrap }, gx, gy);
         isOpen = t === 'grass' && isMeadow({ base, wrap }, gx, gy);
+        if (t === 'winding') [t, isWinding] = ['road', true];
         pv = hs(plainBase(base) + 'p' + gx + '_' + gy); // colour variant from the planet-wide position too
       } else if (L === 1) {
         const lat = Math.abs(y - H / 2) / (H / 2),
@@ -915,7 +1059,7 @@ export function gen(L, seed) {
         c = P[t][(pv ?? R(x, y, 'p')) % P[t].length];
         n = NAMES[t];
       }
-      g.push(isOpen ? { c, n, noTree: true } : { c, n });
+      g.push({ c, n, ...(isOpen && { noTree: true }), ...(isWinding && { winding: true }) });
     }
   return g;
 }

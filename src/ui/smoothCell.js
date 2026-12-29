@@ -23,6 +23,7 @@ import { BED, breakersOf, paintBank, shoreColours } from './smoothSea.js';
 export const MARGIN = 2; // tiles that `over` reaches past the cell
 const PLAZA = '#8a8a90'; // the paving under every structure
 const ASPHALT = P.road[0];
+const ROAD_PAST = 2; // tiles past a cell's edge from where a winding road still reaches in
 const FLAT = 0.1; // blocks: lower than this it is painted on the ground
 
 const newCanvas = (width, height) => Object.assign(document.createElement('canvas'), { width, height });
@@ -48,7 +49,9 @@ export function* smoothCellSteps(view, around) {
   yield;
   paintTrails(ctx, terrain, g);
   paintPaved(ctx, terrain, g);
-  const boxes = [...streetRoads(g, seed).boxes, ...parkingBoxes(g, seed)].filter(isPaint);
+  const boxes = [...streetRoads(g, seed, { past: ROAD_PAST }).boxes, ...parkingBoxes(g, seed)].filter(
+    isPaint,
+  );
   const works = [
     ...airportBoxes(seed, g.some((cell) => cell.airport) ? 0 : null),
     ...portBoxes(seed, g.some((cell) => cell.port) ? 0 : null),

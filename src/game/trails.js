@@ -21,6 +21,7 @@ import {
   ROAD_EVERY_X,
   ROAD_EVERY_Y,
 } from './world.js';
+import { SHAPES, curveBetween } from './winding.js';
 
 const AROUND = W * SPAN * W; // tiles round the planet
 const TRAIL_X = 160; // AROUND is a multiple of it
@@ -34,9 +35,9 @@ const HALF = 1.05; // tiles from a trail's middle to its edge
 const STEP = 0.4; // tiles between the spots a line is drawn at
 // How a trail bends on its way, as [share of trails, tiles aside at least, at most, its shape along the way (0 to 1)].
 const WAYS = [
-  [0.4, 18, 34, (t) => Math.sin(2 * Math.PI * t) * Math.sin(Math.PI * t)], // S
-  [0.25, 34, 56, (t) => Math.sin(Math.PI * t) ** 2], // U
-  [0.35, 3, 9, (t) => Math.sin(3 * Math.PI * t) * Math.sin(Math.PI * t)],
+  [0.4, 18, 34, SHAPES.S],
+  [0.25, 34, 56, SHAPES.U],
+  [0.35, 3, 9, SHAPES.wave],
 ];
 const mod = (v, n) => ((v % n) + n) % n;
 
@@ -71,22 +72,13 @@ function trailsFrom(key, a, b) {
 // Calls visit(x, y) for spots all along a trail.
 function follow({ from, to, ways: [out, into], id }, visit) {
   const r = rng(hs(id));
-  const [dx, dy] = [to.x - from.x, to.y - from.y];
-  const long = Math.hypot(dx, dy);
+  const long = Math.hypot(to.x - from.x, to.y - from.y);
   let roll = r();
   const [, least, most, shape] = WAYS.find(([share]) => (roll -= share) < 0) ?? WAYS.at(-1);
   const aside = (least + r() * (most - least)) * (r() < 0.5 ? 1 : -1);
+  const curve = curveBetween({ from, to, out, into, aside, shape });
   const steps = Math.ceil((long * 2) / STEP);
-  for (let k = 0; k <= steps; k++) {
-    const t = k / steps;
-    // a curve that leaves and arrives the way the trail leads at both points…
-    const [h1, h2, h3] = [t * t * (3 - 2 * t), t * (1 - t) ** 2 * long, t * t * (t - 1) * long];
-    const off = aside * shape(t); // …and what it swings out on the way
-    visit(
-      from.x + dx * h1 + out[0] * h2 + into[0] * h3 - (dy / long) * off,
-      from.y + dy * h1 + out[1] * h2 + into[1] * h3 + (dx / long) * off,
-    );
-  }
+  for (let k = 0; k <= steps; k++) visit(...curve(k / steps));
 }
 
 // The tiles of street cell `seed` that a trail runs over: a Set of y * W + x.

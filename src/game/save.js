@@ -92,7 +92,8 @@ import {
 // v40 has the same fields as v39; most street corners grew to 12 m curves and the lots there made room (2026-12-29).
 // v41 has the same fields as v40; lakes lost their sea ports, and some got a small ferry harbour (2026-12-29).
 // v42 has the same fields as v41; main roads grew to 6 to 12 lanes in towns and cities and the lots there made room (2026-12-29).
-export const SAVE_VERSION = 42;
+// v43 has the same fields as v42; winding roads took the place of the right-angled side roads out of town, and the lots there moved (2026-12-29).
+export const SAVE_VERSION = 43;
 const MAX_RECORDS = 5000;
 const MAX_PAGES = 150; // same as game/book.js
 const MAX_STORY_BEATS = 200; // same as game/story.js

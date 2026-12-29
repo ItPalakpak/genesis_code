@@ -44,7 +44,7 @@ function isAtCorner(frame, rect) {
 export function addCarParks(g, seed, civ) {
   if (civ === null || civ === undefined) return g; // a natural world parks nothing
   const frame = streetFrame(seed);
-  const asphalt = g.find((c) => c.n === NAMES.road && c.label !== 'trail')?.c;
+  const asphalt = g.find((c) => c.n === NAMES.road && c.label !== 'trail' && !c.winding)?.c;
   if (!asphalt) return g;
   const out = g.slice();
   for (const rect of lotRects(g)) {

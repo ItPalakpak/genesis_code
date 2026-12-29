@@ -11,7 +11,10 @@ import {
   H,
   roadAt,
   roadPos,
+  roadIndexOf,
   roadStartAt,
+  hasArm,
+  isRoadOpen,
   roadWidthAt,
   roadFloor,
   cityBase,
@@ -426,17 +429,22 @@ export function dressStreet(g, seed, look, sea = null) {
     const hasV = (rx, ry) =>
       Boolean(dryV.get(jKey(rx, ry)) && intact.get(jKey(rx, ry)) && intact.get(jKey(rx, ry + 1)));
 
+    // the straight starts of winding roads (countryRoads.js) at a junction: each goes on somewhere dry
+    const stubsAt = (rx, ry) =>
+      [-1, 1].flatMap((way) => [
+        hasArm(city, ROAD_EVERY_X, rx, ry, way) && !isRoadOpen(city, ROAD_EVERY_X, rx, way > 0 ? ry : ry - 1),
+        hasArm(city, ROAD_EVERY_Y, ry, rx, way) && !isRoadOpen(city, ROAD_EVERY_Y, ry, way > 0 ? rx : rx - 1),
+      ]);
+    // the junction that such a start on road `index` leads from: the nearer one
+    const nearest = (v, axis) => roadIndexOf(v - 1, axis);
+
     for (let pass = 0; pass < 2; pass++) {
       const drop = [];
       for (let ry = ryMin + 1; ry < ryMax; ry++) {
         for (let rx = rxMin + 1; rx < rxMax; rx++) {
           if (!intact.get(jKey(rx, ry))) continue;
-          const deg =
-            (hasH(rx - 1, ry) ? 1 : 0) +
-            (hasH(rx, ry) ? 1 : 0) +
-            (hasV(rx, ry - 1) ? 1 : 0) +
-            (hasV(rx, ry) ? 1 : 0);
-          if (deg < 2) drop.push(jKey(rx, ry));
+          const arms = [hasH(rx - 1, ry), hasH(rx, ry), hasV(rx, ry - 1), hasV(rx, ry), ...stubsAt(rx, ry)];
+          if (arms.filter(Boolean).length < 2) drop.push(jKey(rx, ry));
         }
       }
       for (const k of drop) intact.set(k, false);
@@ -460,7 +468,7 @@ export function dressStreet(g, seed, look, sea = null) {
     for (let y = 0; y < rows; y++) {
       for (let x = 0; x < W; x++) {
         const idx = y * W + x;
-        if (parked[idx].n !== NAMES.road) continue;
+        if (parked[idx].n !== NAMES.road || parked[idx].winding) continue; // winding roads keep well off the sea
         const gx = frame.gx0 + x,
           gy = frame.gy0 + y;
         const rxInfo = roadAt(gx, ROAD_EVERY_X, gy, city),
@@ -469,9 +477,15 @@ export function dressStreet(g, seed, look, sea = null) {
         if (rxInfo && ryInfo) {
           keep = Boolean(intact.get(jKey(rxInfo.index, ryInfo.index)));
         } else if (rxInfo) {
-          keep = hasV(rxInfo.index, roadFloor(gy, ROAD_EVERY_Y));
+          const m = roadFloor(gy, ROAD_EVERY_Y);
+          keep = isRoadOpen(city, ROAD_EVERY_X, rxInfo.index, m)
+            ? hasV(rxInfo.index, m)
+            : Boolean(intact.get(jKey(rxInfo.index, nearest(gy, ROAD_EVERY_Y))));
         } else if (ryInfo) {
-          keep = hasH(roadFloor(gx, ROAD_EVERY_X), ryInfo.index);
+          const m = roadFloor(gx, ROAD_EVERY_X);
+          keep = isRoadOpen(city, ROAD_EVERY_Y, ryInfo.index, m)
+            ? hasH(m, ryInfo.index)
+            : Boolean(intact.get(jKey(nearest(gx, ROAD_EVERY_X), ryInfo.index)));
         }
         if (keep) {
           seaG[idx] = parked[idx];

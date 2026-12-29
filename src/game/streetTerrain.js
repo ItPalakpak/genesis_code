@@ -36,7 +36,8 @@ const NEAR = [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => [dx, dy]));
 // Whether a tile is part of the smooth ground: natural land or water, not paved.
 // A trail is trodden ground, so its edges blend into the grass; one up a mountain has a height of its own.
 const isTrodden = (cell) => cell.n === NAMES.road && cell.label === 'trail' && !cell.endsRoad;
-export const isSoft = (cell) => (SOFT.has(cell.n) || isTrodden(cell)) && !cell.tex && cell.label !== 'stairs';
+export const isSoft = (cell) =>
+  cell.winding || ((SOFT.has(cell.n) || isTrodden(cell)) && !cell.tex && cell.label !== 'stairs'); // a winding road's asphalt lies on the lawn
 
 // Smooth noise (0 to 1), `perTile` waves a tile, by planet-wide place: a shore or border looks the same from every
 // street. `frame`: where the street lies (world.js streetFrame).
@@ -294,7 +295,7 @@ export function streetTerrain(streets, seed) {
     const [sandy, rocky] = [rgb(sand), rgb(rock)];
     const kinds = new Map();
     const kindOf = ({ cell }) => {
-      const name = cell.crop ? 'crop' : cell.n;
+      const name = cell.crop ? 'crop' : cell.winding ? NAMES.grass : cell.n;
       return kinds.get(name) ?? kinds.set(name, kinds.size).get(name);
     };
     const mixer = kindMixer(3); // park, sand, crops

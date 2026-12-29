@@ -23,6 +23,7 @@ import { interchangeLand, clearUnderHighways, HIGHWAY_FROM } from './highways.js
 import { airportLand } from './airports.js';
 import { portLand, isPortBasin, hasPorts } from './ports.js';
 import { trimRoadStubs } from './roads.js';
+import { layCountryRoads } from './countryLand.js';
 import { widenCorners } from './corners.js';
 import { addCarParks } from './parking.js';
 import { addFields } from './fields.js';
@@ -231,6 +232,7 @@ function streetGround(world, root, path) {
   if (civ === null) g = wildStreet(g, look);
   if (isWild) g = layTrails(g, seed, look, TRAIL);
   else if (civ >= HIGHWAY_FROM) g = interchangeLand(g, seed, look, civ); // no buildings under the ramps
+  if (civ !== null) g = layCountryRoads(g, seed, look, civ);
   g = mountainStreet(g, seed, look, civ === null); // roads go round mountains or wind up them; towns stop at 50 blocks
   if (civ === null) g = addRuin(addCamp(g, seed), seed, look);
   if (civ !== null) g = cableLand(g, seed, look); // nothing stands in a cable car's way

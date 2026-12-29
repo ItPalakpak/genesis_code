@@ -126,6 +126,10 @@ describe('accesses along the highways', () => {
       ['dravedra', 12, 10],
       ['thuto', 25, 12],
       ['thuto', 8, 8],
+      ['dravedra', 2, 7],
+      ['thuto', 24, 14],
+      ['dravedra', 26, 10],
+      ['thuto', 12, 5],
     ]) {
       const { base, net } = netOf(planet, x + 1, y);
       const there = new Set(
@@ -143,14 +147,14 @@ describe('accesses along the highways', () => {
     }
     expect(seen).toBeGreaterThan(4);
     expect(same / seen).toBeGreaterThanOrEqual(0.9);
-  }, 20000); // plans sixteen streets' land
+  }, 30000); // plans two dozen streets' land
 });
 
 // A city, a town and the country, with north-south and east-west highways.
 const PLACES = [
-  ['dravedra', 13, 15, 1],
+  ['dravedra', 13, 15, 0],
   ['thuto', 25, 12, 0],
-  ['thuto', 32, 4, 3],
+  ['thuto', 32, 4, 2],
 ];
 
 describe('the land and the decks at an access', () => {
@@ -411,7 +415,7 @@ describe('traffic at an access', () => {
   );
 
   it('runs each highway in one street only, also one along the edge between two', () => {
-    const { net } = drive('thuto', 32, 4, 3);
+    const { net } = drive('thuto', 32, 4, 2);
     const lanes = net.sims.flatMap(({ dx, dy, tr }) =>
       tr.hw.lanes.map((l) => {
         const at = l.dir[0]

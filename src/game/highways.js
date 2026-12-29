@@ -11,6 +11,7 @@
 import {
   W,
   cityBase,
+  hasArm,
   isRoadOpen,
   roadWidthAt,
   cityStreetAt,
@@ -978,6 +979,11 @@ export function planetCoastalNetwork(base, civ, isOcean) {
       }
     return true;
   };
+  // Whether road `index` leaves crossing road c as the start of a winding road, one way or the other.
+  const isWindingOff = (every, index, c) =>
+    [-1, 1].some(
+      (way) => hasArm(base, every, index, c, way) && !isRoadOpen(base, every, index, way > 0 ? c : c - 1),
+    );
   // Whether a ramp that comes down at the crossing of `road` (running as the highway does, by `acrossEvery`) and `cross` meets a road that carries on: with
   // the roads that stop short taken away one after another (as realms.js trimRoadStubs does), some way on is left. `isUnder(road, m)`
   // / `isUnderCross(cross, m)`: stretches the ramp itself takes. What lies past LEADS_FAR crossings counts as carrying on.
@@ -985,6 +991,7 @@ export function planetCoastalNetwork(base, civ, isOcean) {
   const leadsSomewhere = (alongEvery, acrossEvery, road, cross, isUnder, isUnderCross) => {
     const id = (r, c) => r * 65536 + c;
     const arms = new Map();
+    const onward = new Set();
     const join = (a, b) => {
       for (const [n, o] of [
         [a, b],
@@ -996,6 +1003,8 @@ export function planetCoastalNetwork(base, civ, isOcean) {
     };
     for (let r = road - LEADS_FAR; r <= road + LEADS_FAR; r++)
       for (let c = cross - LEADS_FAR; c <= cross + LEADS_FAR; c++) {
+        // a winding road starts there: it leads to another junction (countryRoads.js)
+        if (isWindingOff(acrossEvery, r, c) || isWindingOff(alongEvery, c, r)) onward.add(id(r, c));
         if (c < cross + LEADS_FAR && !isUnder(r, c) && isStretchReal(acrossEvery, r, c))
           join(id(r, c), id(r, c + 1));
         if (r < road + LEADS_FAR && !isUnderCross(c, r) && isStretchReal(alongEvery, c, r))
@@ -1005,7 +1014,7 @@ export function planetCoastalNetwork(base, civ, isOcean) {
     const isEdge = (n) => {
       const c = ((((n - cross + LEADS_FAR) % 65536) + 65536) % 65536) + cross - LEADS_FAR;
       const r = (n - c) / 65536;
-      return Math.abs(r - road) === LEADS_FAR || Math.abs(c - cross) === LEADS_FAR;
+      return Math.abs(r - road) === LEADS_FAR || Math.abs(c - cross) === LEADS_FAR || onward.has(n);
     };
     const ends = [...arms.keys()];
     while (ends.length) {
@@ -1016,6 +1025,7 @@ export function planetCoastalNetwork(base, civ, isOcean) {
       arms.get(next).delete(n);
       ends.push(next);
     }
+    if (isWindingOff(alongEvery, cross, road)) return true;
     return [id(road - 1, cross), id(road + 1, cross)].some((n) => arms.get(foot)?.has(n));
   };
   const boulevardPlan = (T) => {
@@ -1088,6 +1098,8 @@ export function planetCoastalNetwork(base, civ, isOcean) {
             if (nearStack(footGx, footGy, REACH + 10) || nearStack(cornerGx, cornerGy, REACH + 10)) continue;
             // the ramp runs over the cross-road, from the highway's own road to the one it comes down at
             const [near, far] = [Math.min(sIdx, pIdx), Math.max(sIdx, pIdx)];
+            const between = Array.from({ length: far - near - 1 }, (_, n) => near + 1 + n);
+            if (between.some((k) => isWindingOff(acrossEvery, k, idx))) continue; // over a winding road's junction
             const isRampOver = (c, m) => c === idx && m >= near && m < far;
             if (!leadsSomewhere(alongEvery, acrossEvery, pIdx, idx, () => false, isRampOver)) continue;
             const under = Array.from({ length: far - near }, (_, n) => stretchId(alongEvery, idx, near + n));
@@ -1132,8 +1144,13 @@ export function planetCoastalNetwork(base, civ, isOcean) {
         let m = sign > 0 ? c - 1 : c;
         Math.abs(middle(sign > 0 ? m + 1 : m) - middle(c)) < reach;
         m -= sign
-      )
+      ) {
         under.push(stretchId(acrossEvery, sIdx, m));
+        // nor may the ramp take the junction a winding road comes to
+        const next = sign > 0 ? m : m + 1;
+        if (Math.abs(middle(next) - middle(c)) < reach + MAIN_WIDTH && isWindingOff(alongEvery, next, sIdx))
+          return null;
+      }
       return landingAt(alongEvery, sIdx, c, under);
     };
 

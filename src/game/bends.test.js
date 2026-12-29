@@ -12,8 +12,10 @@ const PLANET = [
   { x: 20, y: 13 },
 ];
 const STREETS = [
-  [25, 12, 3, 4],
-  [30, 10, 0, 8],
+  [25, 12, 6, 7],
+  [20, 13, 10, 7],
+  [32, 13, 10, 8],
+  [24, 14, 3, 0],
 ].map(([x, y, i, j]) => {
   const path = PLANET.concat({ x, y, i, j });
   const world = { root: ORIGINAL, multiverses: [ORIGINAL], realms: {}, views: {}, path };

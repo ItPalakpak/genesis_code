@@ -16,6 +16,7 @@ import {
   roadIndexOf,
   roadWidth,
   roadWidthAt,
+  windingRoads,
   cityBase,
   plainBase,
   cellRow,
@@ -33,6 +34,7 @@ import { TURN_R } from './highwayDetours.js';
 import { MAIN_HALF } from './interchange.js';
 import { planetType } from './planetTypes.js';
 import { airportColourAt, hasAirports } from './airports.js';
+import { isCut } from './countryLand.js';
 import { portColourAt, hasPorts } from './ports.js';
 import { OUTER } from './viewRange.js';
 
@@ -215,9 +217,24 @@ export function farLand(seed, look, civ, present, { road = '#45474c', groundAt =
         along(dx, dy, 'ew', z, r.width, dryLand, (a, b) => beam(z + r.width / 2, a, b, 'ew', 'hanging'));
     }
   }
+  for (const { dx, dy } of streets) {
+    const [x0, z0] = [dx * W, dy * H];
+    for (const way of windingRoads(frame.base, frame.gx0 + x0, frame.gy0 + z0, W, H)) {
+      if (isCut(frame.base, civ, way)) continue;
+      for (let k = 0; k < way.points.length - 1; k += WINDING_PIECE) {
+        const [a, b] = [way.points[k], way.points[Math.min(k + WINDING_PIECE, way.points.length - 1)]];
+        const [x, z] = [(a[0] + b[0]) / 2 - frame.gx0, (a[1] + b[1]) / 2 - frame.gy0];
+        if (x < x0 || z < z0 || x >= x0 + W || z >= z0 + H || !flatLand(cellOf(dx, dy, x, z))) continue;
+        const [w, yaw] = [Math.hypot(b[0] - a[0], b[1] - a[1]) + 0.3, Math.atan2(b[1] - a[1], b[0] - a[0])];
+        boxes.push({ x, z, y: GROUND, w, d: way.width, h: STRIP, yaw, kind: 'farroad', c: road });
+      }
+    }
+  }
   if (civ >= HIGHWAY_FROM) boxes.push(...farHighways(frame, civ, streets));
   return boxes;
 }
+
+const WINDING_PIECE = 4; // tiles of a winding road to a strip
 
 // An elevated line's beam from `a` to `b` along its road (centre `c` across), on pylons.
 function beam(c, a, b, axis, kind) {
