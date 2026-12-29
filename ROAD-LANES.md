@@ -1,6 +1,6 @@
 ---
 type: plan
-status: waiting for approval
+status: active
 created: 2026-12-29
 project: "[[g_code]]"
 tags: [project/g_code]
@@ -28,7 +28,7 @@ Country roads bend only at right angles, in curves of up to 9 m. Only highways a
 |---|---|---|---|---|
 | Winding country road (new) | 2, some 4 | - | - | - |
 | Side street | 2 | 2 | 4 | 4 |
-| Main road | 4 | 6 | 8 | 10, and 12 on the busiest |
+| Main road (built) | 4 | 6 | 8 | 10, and 12 on the busiest |
 | Elevated highway | 4 | 6 | 8 | 10-12 |
 
 - A road gains or loses at most one lane each way at a junction, so 12 lanes narrow to 4 over several blocks. A lane that ends there must turn.
@@ -36,7 +36,7 @@ Country roads bend only at right angles, in curves of up to 9 m. Only highways a
 - The shortest block is 16 tiles (48 m). Beside a 12-lane road about 8 tiles are left for buildings, so 12 lanes are kept to few roads.
 
 ## Phases (one a session; Rex checks each before the next)
-1. **Ground roads, 2-12 lanes.** `roadWidthAt` (world.js) gives the width from how built up the land is, in place of the fixed `CITY_EXTRA`. Then what assumes 4 or 6 lanes: lanes and turns
+1. **Ground roads, 2-12 lanes.** Done 2026-12-29; how it works: CLAUDE.md, "Main roads of 4 to 12 lanes". The divider became a 6 m island, as people cannot get over 12 lanes in one green; light times stayed as they were. `roadWidthAt` (world.js) gives the width from how built up the land is, in place of the fixed `CITY_EXTRA`. Then what assumes 4 or 6 lanes: lanes and turns
    (traffic.js), pavement lines and crossing times (crowd.js), dividers and lane lines (roads.js), corners, lots, ramp feet, pylons and piers on the middle line. Tests: streets agree at seams, no jam in five minutes, nobody hit.
 2. **Winding country roads.** Long curves like the natural trails' (trails.js), 2 or 4 lanes, from one main road to another, a few T-junctions and crossings on the way, no dead ends. In open
    country they replace the right-angled side roads. Cars follow the curve as they do on a highway bend, on the ground, and hand over to normal traffic at the junctions.

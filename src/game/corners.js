@@ -26,7 +26,7 @@ const zoneOf = (r) =>
 const ZONES = new Map([WIDE_R, BIG_R].map((r) => [r, zoneOf(r)]));
 
 // `cellAt(x, y)`: the ground there, past the street's edge too. Returns the map with, on the tiles of each wide corner, open ground and `corner`
-// { x, y, dx, dy, r, isMiddle, isRoad }: the point where the roads' edges meet, the way to it, the radius, whether this is the tile right
+// { x, y, dx, dy, r, lag, isMiddle, isRoad }: the point where the roads' edges meet, the way to it, the radius, whether this is the tile right
 // at the junction, and whether its middle is on the road now. Where all corners of a junction have the room they are BIG_R, and the
 // tiles of its roads carry `big`, their distance from it (0 … BIG_R − 1); else each is WIDE_R that can. `flat` { x, y, isVertical }: opposite a big
 // corner, across the road, where there is no road to turn into: people cross there too.
@@ -40,8 +40,13 @@ export function widenCorners(g, seed, look, cellAt) {
     const cell = cellAt(x, y);
     return (OPEN.includes(cell?.n) || isPond(cell)) && !TAKEN.some((key) => cell[key]);
   };
-  const out = g.slice();
   const rows = g.length / W;
+  // the islands down the middle of wide roads, where people can stand and nobody drives
+  const out = g.map((cell, i) => {
+    const kind =
+      cell.n === NAMES.road ? roadKind(frame.gx0 + (i % W), frame.gy0 + Math.floor(i / W), city) : null;
+    return kind?.isMedian ? { ...cell, isMedian: true } : cell;
+  });
   const put = (x, y, fields) => {
     if (x < 0 || y < 0 || x >= W || y >= rows) return;
     out[y * W + x] = { ...out[y * W + x], ...fields };
@@ -49,18 +54,42 @@ export function widenCorners(g, seed, look, cellAt) {
 
   const shape = (i, j) => {
     const [mx, my] = [roadPos(i, ROAD_EVERY_X) + 1, roadPos(j, ROAD_EVERY_Y) + 1];
-    const x0 = roadStartAt(i, ROAD_EVERY_X, my, city) - frame.gx0;
-    const y0 = roadStartAt(j, ROAD_EVERY_Y, mx, city) - frame.gy0;
-    const x1 = x0 + roadWidthAt(i, ROAD_EVERY_X, my, city);
-    const y1 = y0 + roadWidthAt(j, ROAD_EVERY_Y, mx, city);
-    const kind = kindAt(x0, y0);
+    // the arms may differ in width: the sides [low, high] of the north-south road north (-1) and south (1) of the middle, and of the
+    // east-west road west and east of it
+    const sidesOf = (index, axis, u, first) => {
+      const low = roadStartAt(index, axis, u, city) - first;
+      return [low, low + roadWidthAt(index, axis, u, city)];
+    };
+    const across = {
+      [-1]: sidesOf(i, ROAD_EVERY_X, my - 1, frame.gx0),
+      1: sidesOf(i, ROAD_EVERY_X, my, frame.gx0),
+    };
+    const down = {
+      [-1]: sidesOf(j, ROAD_EVERY_Y, mx - 1, frame.gy0),
+      1: sidesOf(j, ROAD_EVERY_Y, mx, frame.gy0),
+    };
+    const kind = kindAt(mx - frame.gx0, my - frame.gy0);
     if (kind?.dir !== 'junction' || kind.bend) return;
     // tile [a, b] of the quarter on the side sx, sy
-    const place = (sx, sy, a, b) => [sx > 0 ? x1 + a : x0 - 1 - a, sy > 0 ? y1 + b : y0 - 1 - b];
+    const edgeOf = (sx, sy) => [across[sy][sx > 0 ? 1 : 0], down[sx][sy > 0 ? 1 : 0]];
+    const place = (sx, sy, a, b) => {
+      const [x, y] = edgeOf(sx, sy);
+      return [sx > 0 ? x + a : x - 1 - a, sy > 0 ? y + b : y - 1 - b];
+    };
+    // How much further back than from this quarter's own corner the crossings lie, over the arm north or south (`v`) and over the one
+    // east or west (`h`): straight over from the outer of the two corners, where the arms across differ in width.
+    const lagOf = (sx, sy) => {
+      const [x, y] = edgeOf(sx, sy);
+      return { v: Math.max(0, (edgeOf(-sx, sy)[1] - y) * sy), h: Math.max(0, (edgeOf(sx, -sy)[0] - x) * sx) };
+    };
+    // tile k of the arm on side sx (or sy), in its road's middle, counted from the box
+    const armTile = (sx, sy, k) => {
+      const [low, high] = sx ? across[1] : down[1];
+      if (sx) return [sx > 0 ? high + k : low - 1 - k, my - frame.gy0];
+      return [mx - frame.gx0, sy > 0 ? high + k : low - 1 - k];
+    };
     const isArm = (sx, sy, long) =>
-      Array.from({ length: long }, (_, k) =>
-        sx ? [sx > 0 ? x1 + k : x0 - 1 - k, y0] : [x0, sy > 0 ? y1 + k : y0 - 1 - k],
-      ) // prettier-ignore
+      Array.from({ length: long }, (_, k) => armTile(sx, sy, k))
         .map(([x, y]) => kindAt(x, y))
         .every((k) => k && k.dir !== 'junction');
     const quarters = [-1, 1].flatMap((sx) => [-1, 1].map((sy) => [sx, sy]));
@@ -87,11 +116,12 @@ export function widenCorners(g, seed, look, cellAt) {
           noPlant: true,
           noFeature: true,
           corner: {
-            x: sx > 0 ? x1 : x0,
-            y: sy > 0 ? y1 : y0,
+            x: edgeOf(sx, sy)[0],
+            y: edgeOf(sx, sy)[1],
             dx: -sx,
             dy: -sy,
             r,
+            lag: lagOf(sx, sy),
             isMiddle: !a && !b,
             isRoad: Math.hypot(r - a - 0.5, r - b - 0.5) > r - 0.25,
           },
@@ -105,15 +135,24 @@ export function widenCorners(g, seed, look, cellAt) {
       [0, -1],
     ]) {
       if (!isArm(sx, sy, 1)) continue;
-      for (let k = 0; k < BIG_R; k++)
-        for (let across = 0; across < (sx ? y1 - y0 : x1 - x0); across++)
-          if (sx) put(sx > 0 ? x1 + k : x0 - 1 - k, y0 + across, { big: k });
-          else put(x0 + across, sy > 0 ? y1 + k : y0 - 1 - k, { big: k });
+      // every lane of the arm, counted from the outer end of the box, so the crossing runs straight over
+      const [low, high] = sx ? down[sx] : across[sy];
+      for (let v = low; v < high; v++) {
+        const half = v < (sx ? my - frame.gy0 : mx - frame.gx0) ? -1 : 1;
+        const { v: lagV, h: lagH } = sx ? lagOf(sx, half) : lagOf(half, sy);
+        const [from, to] = sx ? across[half] : down[half];
+        const lag = sx ? lagH : lagV;
+        for (let k = 0; k < BIG_R + lag; k++) {
+          const u = (sx || sy) > 0 ? to + k : from - 1 - k;
+          if (sx) put(u, v, { big: k - lag });
+          else put(v, u, { big: k - lag });
+        }
+      }
       // either side of this arm: where no corner is, the plain pavement opposite one
       for (const side of [-1, 1]) {
         const quarter = sx ? [sx, side] : [side, sy];
         if (corners.some(([qx, qy]) => qx === quarter[0] && qy === quarter[1])) continue;
-        const [x, y] = [quarter[0] > 0 ? x1 : x0, quarter[1] > 0 ? y1 : y0];
+        const [x, y] = edgeOf(...quarter);
         for (let k = 0; k < BIG_R + 2; k++)
           put(...(sx ? place(...quarter, k, 0) : place(...quarter, 0, k)), {
             flat: { x, y, isVertical: !sx },

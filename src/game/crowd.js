@@ -20,6 +20,7 @@ import {
   ROAD_EVERY_X,
   ROAD_EVERY_Y,
   MAIN_WIDTH,
+  MAX_WIDTH,
   SIDE_WIDTH,
 } from './world.js';
 import { junctionOffset, roadKind, roadCorners, KERB_W } from './roads.js';
@@ -34,7 +35,8 @@ const IN = KERB_W / 2; // a sidewalk line's distance in from the road's edge (mi
 const BY_CIV = [24, 32, 40]; // passers-by for Type 0, Type I, Type II and up
 const IN_TOWN = 1.5; // times as many on built-up land
 const PACE = [0.35, 0.55]; // walking speed range, tiles a second (about 1.0–1.65 m/s)
-const CROSS_NEEDS = 6; // seconds of red still to come before anyone steps off the kerb
+const CROSS_NEEDS = 6; // seconds of red still to come, at least, before anyone steps off the kerb
+const HURRY = 0.6; // tiles a second people walk at least on the road (1.8 m/s)
 const STRAIGHT = 0.5; // chance to keep going straight at a corner when that is possible
 const EDGE = 0.01; // how close to the edge of the map people come before they are over it
 // Ordinary things people stop for, and for how many seconds (poses: game/poses.js). A chat takes two.
@@ -134,7 +136,7 @@ function aroundAt(line, pos) {
 // so it gets a pair of lines for each width it has along the street (`along`: the first tile and length along).
 function sidewalkLines(first, count, every, city, along) {
   const lines = [];
-  for (let k = -MAIN_WIDTH; k <= count; k++) {
+  for (let k = -MAX_WIDTH; k <= count + MAX_WIDTH; k++) {
     const road = roadAt(first + k, every);
     if (road?.lane !== 0) continue;
     const widths = new Set([road.width]);
@@ -148,7 +150,16 @@ function sidewalkLines(first, count, every, city, along) {
         [start - IN, 1],
         [start + width + IN, -1],
       ])
-        if (at > 0 && at < count) lines.push({ at, road: start, side });
+        // `middle`: a tile of the road that is there at any width
+        if (at > 0 && at < count)
+          lines.push({
+            at,
+            road: start,
+            side,
+            index: road.index,
+            width,
+            middle: roadPos(road.index, every) - first,
+          });
     }
   }
   return lines.sort((a, b) => a.at - b.at);
@@ -160,8 +171,13 @@ const isRoad = (cell) => cell?.n === NAMES.road && cell.label !== CAR_PARK;
 const PERSON_HALF = 0.1;
 const touchesVehicle = (at, vehicles) =>
   vehicles.some(
-    (b) => Math.abs(at.x - b.x) < b.hx + PERSON_HALF && Math.abs(at.y - b.y) < b.hy + PERSON_HALF,
+    (b) =>
+      Math.abs(at.x - b.x) < b.hx + PERSON_HALF &&
+      Math.abs(at.y - b.y) < b.hy + PERSON_HALF &&
+      (!b.parts || b.parts.some((part) => isInPart(at.x - b.x - part.dx, at.y - b.y - part.dy, part))),
   );
+const isInPart = (x, y, { hl, hw, cos, sin }) =>
+  Math.abs(x * cos + y * sin) < hl + PERSON_HALF && Math.abs(y * cos - x * sin) < hw + PERSON_HALF;
 
 const isTrail = (g) => g.some((cell) => cell.n === NAMES.road && cell.label === 'trail');
 
@@ -278,7 +294,7 @@ function placeOf(crowd, q) {
 function cornersOf(g, seed) {
   const corners = new Map([...roadCorners(g, seed).values()].map((c) => [`${c.x},${c.y}`, { r: c.r }]));
   for (const { corner, flat } of g) {
-    if (corner) corners.set(`${corner.x},${corner.y}`, { r: corner.r });
+    if (corner) corners.set(`${corner.x},${corner.y}`, { r: corner.r, lag: corner.lag });
     if (flat) corners.set(`${flat.x},${flat.y}`, { isVertical: flat.isVertical });
   }
   return corners;
@@ -288,7 +304,7 @@ function cornersOf(g, seed) {
 // in from the road p is than the lines say, along p's own line and across it.
 const halfWay = (r) => r - (r - IN) / Math.SQRT2;
 const OFF_KERB = 1.2; // tiles over which people on a crossing come back to its line
-function onRing(r, s) {
+function onRing(r, s, lag = 0) {
   const ring = r - IN;
   if (s >= ring) return [0, 0];
   if (s >= 0) {
@@ -300,12 +316,12 @@ function onRing(r, s) {
     return [k, k];
   }
   // a big corner's crossing lies back from the junction: on round the curve to it, then straight over
-  const kerb = r - Math.sqrt(ring ** 2 - (r - SETBACK) ** 2); // where the pavement's middle comes to it
+  const kerb = r - Math.sqrt(ring ** 2 - (r - SETBACK - lag) ** 2); // where the pavement's middle comes to it
   if (s > -IN) {
     const along = halfWay(r) + (s / IN) * (halfWay(r) - kerb);
     return [along - IN - s, r - Math.sqrt(ring ** 2 - (r - along) ** 2) - IN];
   }
-  return [kerb * Math.max(0, 1 + (s + IN) / OFF_KERB), SETBACK - IN];
+  return [kerb * Math.max(0, 1 + (s + IN) / OFF_KERB), SETBACK + lag - IN];
 }
 // The same across the road from a big corner, where the pavement runs straight on: the crossing comes over at SETBACK, so people on the
 // pavement (`isAlong`) get to their turning point that much earlier.
@@ -320,10 +336,12 @@ function roundCorner(crowd, p) {
   if (!crowd.corners.size) return [0, 0];
   const own = lineOf(crowd, p);
   // the nearest line across this one that it meets at a corner: a city road has lines for its other widths too, which run in the road here
-  let [other, corner, off] = [null, null, FADE];
+  // on a crossing the corners at both its ends count all the way over
+  let [other, corner, off] = [null, null, Infinity];
   for (const line of p.vertical ? crowd.ys : crowd.xs) {
     const far = Math.abs(line.at - p.pos);
-    if (far >= off) continue;
+    const isOver = (line.at - p.pos) * line.side < 0;
+    if (far >= Math.min(off, isOver ? MAX_WIDTH / 2 + 1 : FADE)) continue;
     const [v, h] = p.vertical ? [own, line] : [line, own];
     const found = crowd.corners.get(`${v.at + v.side * IN},${h.at + h.side * IN}`);
     if (found) [other, corner, off] = [line, found, far];
@@ -335,7 +353,9 @@ function roundCorner(crowd, p) {
     if (off < ROUND) on = over = CORNER_IN * (1 - off / ROUND);
   } else {
     const s = (other.at - p.pos) * other.side;
-    [on, over] = corner.r ? onRing(corner.r, s) : onFlat(corner.isVertical === p.vertical, s);
+    [on, over] = corner.r
+      ? onRing(corner.r, s, p.vertical ? corner.lag?.h : corner.lag?.v)
+      : onFlat(corner.isVertical === p.vertical, s);
   }
   return p.vertical ? [-v.side * over, -h.side * on] : [-v.side * on, -h.side * over];
 }
@@ -400,7 +420,7 @@ function isPastKerb(cell, { x, y }) {
 const onRoad = (crowd, p, pos) => {
   const s = spotOf(crowd, { ...p, pos });
   const cell = cellAt(crowd, s.x, s.y);
-  return isRoad(cell) || isPastKerb(cell, s);
+  return (isRoad(cell) && !cell.isMedian) || isPastKerb(cell, s);
 };
 
 // Whether p may move on to `pos`: nobody (passer-by or character) would be too close or closer than now, the one
@@ -497,11 +517,43 @@ function isShut(crowd, p, pos) {
   return crowd.shut.get(key);
 }
 
+// How wide the road is that a line runs beside, at `pos` along it: 0 where it has a gap. A line is a pavement only where that is its width.
+function widthThere(crowd, line, vertical, pos) {
+  if (!crowd.city) return line.width;
+  const u = Math.floor(pos) + (vertical ? crowd.gy0 : crowd.gx0);
+  return roadWidthAt(line.index, vertical ? ROAD_EVERY_X : ROAD_EVERY_Y, u, crowd.city);
+}
+// The line of the pavement p is on where it is at `pos`: past a junction their road may go on wider or narrower, and its pavement
+// with it, on a line of its own.
+function lineThere(crowd, p, pos) {
+  const line = lineOf(crowd, p);
+  const width = widthThere(crowd, line, p.vertical, pos);
+  if (!width || width === line.width) return line;
+  const lines = p.vertical ? crowd.xs : crowd.ys;
+  return lines.find((l) => l.index === line.index && l.side === line.side && l.width === width) ?? line;
+}
+// Half-way over a road p changes to the line their pavement has on the other side, on the spot.
+function changeLine(crowd, p) {
+  const { crossing } = p;
+  if (!crossing || (p.pos - crossing.road - 1) * p.dir < 0) return;
+  const line = (p.vertical ? crowd.xs : crowd.ys).indexOf(lineThere(crowd, p, p.to));
+  if (line === p.line) return;
+  const before = spotOf(crowd, p);
+  p.line = line;
+  const after = spotOf(crowd, p);
+  p.side += p.vertical ? before.x - after.x : before.y - after.y;
+}
+
 // The next corner along p's line in its direction, or just past the map's edge if there is none.
 function nextCorner(crowd, p) {
   // where the lines meet out on a road there is no corner (a city road's line for its other width)
-  const { at } = lineOf(crowd, p);
-  const isCorner = (l) => !isRoad(p.vertical ? cellAt(crowd, at, l.at) : cellAt(crowd, l.at, at));
+  const isCorner = (l) => {
+    const { at, middle } = lineThere(crowd, p, l.at);
+    // across from a road that comes from the other side only: as wide as that is
+    const width = widthThere(crowd, l, !p.vertical, at) || widthThere(crowd, l, !p.vertical, middle);
+    if (width && width !== l.width) return false; // that road's pavement lies elsewhere here
+    return !isRoad(p.vertical ? cellAt(crowd, at, l.at) : cellAt(crowd, l.at, at));
+  };
   const stops = p.vertical ? crowd.ys : crowd.xs;
   const ahead =
     p.dir > 0
@@ -520,9 +572,16 @@ const isInRoad = (crowd, line, isVertical, pos) =>
 // map with no way on past it: people turn back there) or null (a road with no way over it, or nowhere to go at all).
 const STUB = 3; // tiles: a shorter one is not worth walking down
 const END_ROOM = 0.6; // people turn back this far before what is in the way
+// The middle of the road between p and `to`, where the line changes.
+const middleBetween = (crowd, p, to) => {
+  const roads = (p.vertical ? crowd.ys : crowd.xs).map((l) => l.middle + 1);
+  return roads.find((m) => (m - p.pos) * p.dir > 0 && (to - m) * p.dir > 0) ?? null;
+};
 function wayAhead(crowd, p) {
   const to = nextCorner(crowd, p);
-  const line = lineOf(crowd, p);
+  const [near, far] = [lineOf(crowd, p), lineThere(crowd, p, to)];
+  const half = near === far ? null : middleBetween(crowd, p, to);
+  let line = near;
   const along = (pos) => {
     const across = line.at - line.side * aroundAt(line, pos)[0];
     return p.vertical ? { x: across, y: pos } : { x: pos, y: across };
@@ -547,6 +606,7 @@ function wayAhead(crowd, p) {
   const samples = Math.ceil(Math.abs(to - p.pos) * 4); // every quarter tile, so no single tile is missed
   for (let k = 1; k <= samples; k++) {
     const pos = p.pos + ((to - p.pos) * k) / samples;
+    if (half !== null && (pos - half) * p.dir > 0) line = far;
     const cell = cellAt(crowd, along(pos).x, along(pos).y);
     if (!cell) {
       if (road || offSidewalk) return none; // nobody walks off the map across a road with no crossing, or through a lot
@@ -586,6 +646,7 @@ const isWorthIt = (crowd, p) => {
 const roomRound = (crowd, p) => lengthAhead(crowd, p) + lengthAhead(crowd, turnedBack(p));
 function turnBack(crowd, p) {
   Object.assign(p, turnedBack(p), { held: 0 });
+  if (p.crossing) p.crossing.ways = null; // the lanes ahead are others now
   aim(crowd, p);
 }
 
@@ -595,11 +656,11 @@ const onSidewalk = (crowd, p) =>
   walkable(crowd, spotOf(crowd, p)) &&
   Boolean(wayAhead(crowd, p).kind);
 
-// The road a crossing from p's corner goes over: its first row/column across p's way, and the signal axis that
+// The road a crossing from p's corner goes over: a middle row/column of it across p's way, and the signal axis that
 // stops its traffic (crossing an east-west road means walking north-south).
 function crossingOf(crowd, p) {
   const corner = (p.vertical ? crowd.ys : crowd.xs).find((l) => Math.abs(l.at - p.pos) < 1e-6);
-  return { road: corner.road, axis: p.vertical ? 'ew' : 'ns', line: lineOf(crowd, p).road };
+  return { road: corner.middle, axis: p.vertical ? 'ew' : 'ns', line: lineOf(crowd, p).middle };
 }
 
 // The signal cycle of the junction p's crossing is at; null at a bend.
@@ -612,10 +673,32 @@ function isBend(crowd, p) {
   return isCorner && offsetOf(crowd, p, crossingOf(crowd, p)) === null;
 }
 
+// Whether p may step out now: the traffic has red for as long as it takes to the far kerb, or to the island in the middle of a wide
+// road, where they wait again.
 function canCross(crowd, p, t) {
   const { axis } = p.crossing;
   const offset = offsetOf(crowd, p, p.crossing);
-  return signalAt(offset, t)[axis] === 'red' && signalAt(offset, t + CROSS_NEEDS)[axis] === 'red';
+  return signalAt(offset, t)[axis] === 'red' && signalAt(offset, t + secondsOver(crowd, p))[axis] === 'red';
+}
+
+// How long p needs for the lanes ahead. Remembered for the way they are on: whoever waits asks at every step.
+function secondsOver(crowd, p) {
+  const { crossing } = p;
+  crossing.ways ??= lanesAhead(crowd, p);
+  const next = crossing.ways.find(([, to]) => (to - p.pos) * p.dir > 0);
+  return Math.max(CROSS_NEEDS, next ? Math.abs(next[1] - next[0]) / HURRY + 1 : 0);
+}
+// The stretches of road [from, to] on p's way to the corner across.
+function lanesAhead(crowd, p) {
+  const ways = [];
+  const STEP = 0.25;
+  for (let pos = p.pos, was = false; (p.to - pos) * p.dir >= -STEP; pos += STEP * p.dir) {
+    const is = onRoad(crowd, p, pos);
+    if (is && !was) ways.push([pos, pos]);
+    if (is) ways.at(-1)[1] = pos + STEP * p.dir;
+    was = is;
+  }
+  return ways;
 }
 
 // The ways on from the corner p stands at: straight on and to either side, as [{ way, kind, straight }].
@@ -856,7 +939,8 @@ export function stepCrowd(crowd, t, dt, others = [], vehicles = []) {
       }
       if (p.waiting && !canCross(crowd, p, t + done)) continue; // still waiting until the first step is taken
       // back towards their usual place on the pavement, or round a pole ahead, once that is clear
-      const wish = freeSide(crowd, p, Math.sign(p.side) * Math.max(0, Math.abs(p.side) - DODGE / 4));
+      const back = Math.abs(p.side) > SIDE_MAX + DODGE ? DODGE : DODGE / 4; // far off it after a road that changes width
+      const wish = freeSide(crowd, p, Math.sign(p.side) * Math.max(0, Math.abs(p.side) - back));
       const side = p.side + Math.max(-DODGE, Math.min(DODGE, wish - p.side));
       const aside = { ...p, side };
       if (side !== p.side && !crowdedAt(crowd, aside, p, others) && !bumps(crowd, spotOf(crowd, aside)))
@@ -864,7 +948,8 @@ export function stepCrowd(crowd, t, dt, others = [], vehicles = []) {
       const isLeaving = isOut(crowd, p);
       const goal = isLeaving ? atEdge(crowd, p) : p.to;
       const left = Math.max(0, (goal - p.pos) * p.dir);
-      const move = Math.min(left, (p.pace * step) / stretch(crowd, p));
+      const pace = p.crossing && onRoad(crowd, p, p.pos) ? Math.max(p.pace, HURRY) : p.pace;
+      const move = Math.min(left, (pace * step) / stretch(crowd, p));
       // reaching a corner turns p onto another line (and so the other side of it): look at where that puts p first
       const atCorner = move >= left && !isLeaving && !p.isEnd;
       const turned = atCorner ? { ...p, pos: p.to } : null;
@@ -903,6 +988,7 @@ export function stepCrowd(crowd, t, dt, others = [], vehicles = []) {
       p.waiting = false;
       p.pos += move * p.dir;
       p.walking = move > 0;
+      changeLine(crowd, p);
       if (isLeaving && move >= left) {
         leaveMap(crowd, p, step, others, vehicles);
         continue;

@@ -11,7 +11,6 @@
 import {
   W,
   cityBase,
-  roadStartAt,
   isRoadOpen,
   roadWidthAt,
   cityStreetAt,
@@ -28,6 +27,8 @@ import {
   ROAD_EVERY_Y,
   ROAD_PERIOD,
   MAIN_WIDTH,
+  HIGHWAY_EVERY,
+  MAX_WIDTH,
   SIDE_WIDTH,
   roadIndexOf,
   roadFloor,
@@ -76,7 +77,7 @@ export const ROAD_CLEAR = 23; // streets other than the two main roads are taken
 export const SPEED = { main: 7, ramp: 3.5 }; // tiles a second: about 75 and 40 km/h
 // In roads: north-south highways every 16th road (3 round the planet), east-west ones every 8th (the planet is only
 // 676 rows tall against 1600 columns, so 3 of them too: rows 147, 339 and 643).
-export const EVERY = { ns: 16, ew: 8 }; // also read by game/airports.js, which keeps clear of every highway
+export const EVERY = HIGHWAY_EVERY; // also read by game/airports.js, which keeps clear of every highway
 const TAPER = 4; // tiles over which the deck widens from four lanes to six
 const PYLON = 0.16;
 // Lamps (2026-12-29): how far apart, how high over the deck, how far their arms reach, and the room they need above.
@@ -1138,8 +1139,11 @@ export function planetCoastalNetwork(base, civ, isOcean) {
 
     // half a tile into the crossing road, on the side the ramp comes from (city roads are wider, world.js)
     const footAt = (road) => {
-      const start = roadStartAt(road, alongEvery, posCoord, base);
-      return sign > 0 ? start + 0.5 : start + roadWidthAt(road, alongEvery, posCoord, base) - 0.5;
+      // that road may be wider on one side of the ramp, or not be there: its lanes come down where it is road on both
+      const sides = [-1, 1].map((side) => Math.floor(posCoord + side));
+      const width = Math.min(...sides.map((u) => roadWidthAt(road, alongEvery, u, base)).filter(Boolean), MAX_WIDTH); // prettier-ignore
+      const middle = roadStart(road, alongEvery) + roadWidth(road) / 2;
+      return middle - sign * (width / 2 - 0.5);
     };
 
     // 2A. Try a straight 4-lane 20° flyover approach connecting directly to the nearest 4-lane cross-road

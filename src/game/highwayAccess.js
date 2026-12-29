@@ -68,15 +68,17 @@ export function accessesOn({ axis, line, from, to, level, base, nameOf, isGround
     const at = roadStart(i, across) + roadWidth(i) / 2;
     const half = Math.max(roadWidth(i), widthOf(i, -1), widthOf(i, 1)) / 2;
     const ramps = [];
+    const widths = new Set();
     for (const way of [1, -1])
       for (const kind of ['down', 'up']) {
         const onward = way * (kind === 'up' ? 1 : -1); // the way along the highway from the crossing to this ramp
         const foot = at + onward * (half + TO_BOX);
         const groundHalf = roadWidthAt(road, own, Math.floor(foot), base) / 2;
+        widths.add(groundHalf);
         const pts = accessRamps({ level, aside: groundHalf + BESIDE, lane: groundHalf - 0.5 })[kind];
         ramps.push({ way, kind, foot, pts, side: ns ? -way : way, onward });
       }
-    return { at, ramps };
+    return { at, ramps, isEven: widths.size === 1 };
   };
   const placeOf = (ramp, p) => {
     const [along, off] = [ramp.foot + ramp.way * p.u, line + ramp.side * p.w];
@@ -90,7 +92,7 @@ export function accessesOn({ axis, line, from, to, level, base, nameOf, isGround
       if (lo < from + 1 || hi > to - 1) return false;
       for (let i = roadIndexOf(Math.floor(lo), across) - 1; roadStart(i, across) - 1 <= hi; i++) {
         const middle = roadStart(i, across) + roadWidth(i) / 2;
-        const reach = (hasLine(i) ? 4 : widthOf(i, ramp.side) / 2) + RAMP_W / 2;
+        const reach = Math.max(hasLine(i) ? 4 : 0, widthOf(i, ramp.side) / 2) + RAMP_W / 2;
         if (middle + reach < lo || middle - reach > hi) continue;
         if (hasLine(i)) return false;
         if (!widthOf(i, ramp.side)) continue; // that road has a gap here
@@ -105,11 +107,13 @@ export function accessesOn({ axis, line, from, to, level, base, nameOf, isGround
   for (let main = first; roadStart(main, across) < to; main += SQUARE) {
     const roll = (i) => hs(`${nameOf(main)}:access:${i - main}`);
     const isCrossed = (i) => widthOf(i, -1) > 0 || widthOf(i, 1) > 0;
-    const access = Array.from({ length: SQUARE - 1 }, (_, k) => main + k + 1)
+    const found = Array.from({ length: SQUARE - 1 }, (_, k) => main + k + 1)
       .filter((i) => !hasLine(i))
       .sort((a, b) => isCrossed(b) - isCrossed(a) || roll(a) - roll(b)) // where a side road leads on, if there is one
-      .map(accessAt)
-      .find(fits);
+      .map(accessAt);
+    // best where the road below is as wide before the crossing as past it: else one way down comes to a lane that soon ends, and
+    // one way up starts from a lane that has only begun
+    const access = found.find((a) => a.isEven && fits(a)) ?? found.find(fits);
     if (!access || !access.ramps.every((r) => r.pts.every((p, n) => n % 3 || isFree(placeOf(r, p)))))
       continue;
     const ends = access.ramps.map((r) => r.foot + r.onward * Math.abs(r.pts[0].u - r.pts.at(-1).u));

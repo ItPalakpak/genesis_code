@@ -300,8 +300,8 @@ export function drawSubway(ctx, view, t) {
           line,
           s.centre - STATION.half,
           s.centre + STATION.half,
-          line.road - 1,
-          line.road + line.width + 1,
+          line.road - 1 - s.out,
+          line.road + line.width + 1 + s.out,
         );
     }
     ctx.globalAlpha = 1;

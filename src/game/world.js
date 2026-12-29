@@ -191,6 +191,13 @@ const ORIGIN = { x: ROAD_AT, y: ROAD_AT + 336 };
 export const MAIN_WIDTH = 4;
 export const SIDE_WIDTH = 2;
 export const MAIN_EVERY = 8;
+// Which main roads have an elevated highway over them (highways.js): every how many roads north-south and east-west.
+export const HIGHWAY_EVERY = { ns: 16, ew: 8 };
+// The widest road: twelve lanes and the island down its middle (medianOf).
+export const MAX_WIDTH = 14;
+// Tiles of a road `width` tiles wide that are a planted island between the two ways, 6 m: from six lanes with one up. People
+// crossing wait there for the next green.
+export const medianOf = (width) => (width >= 8 ? 2 : 0);
 const modOf = (v, n) => ((v % n) + n) % n;
 function roadTable(axis) {
   const pitches = BLOCK_MIX.flatMap(([size, count]) => Array(count).fill(size));
@@ -234,7 +241,8 @@ export function roadIndexOf(v, axis) {
   const i = roadFloor(v, axis);
   return v - roadPos(i, axis) <= roadPos(i + 1, axis) - v ? i : i + 1;
 }
-// The road planet-wide column gx (or row gy) is part of: { index, start, width, lane } (lane 0 = west/north), or null.
+// The road planet-wide column gx (or row gy) is part of: { index, start, width, lane } (lane 0 = west/north, counting the tiles of
+// the island in the middle, `isMedian`, too), or null.
 // With `u` (the planet-wide row for a column, the column for a row) and the planet `base`, city roads are as wide as
 // they are there (roadWidthAt); without, every road has its plain width (what a road's centre line, its index and
 // the highways and railways over it go by).
@@ -246,24 +254,27 @@ export function roadAt(v, axis, u = null, base = null) {
     const lane = v - start;
     return lane >= 0 && lane < width ? { index, start, width, lane } : null;
   }
-  const near = roadFloor(v + 1 + CITY_EXTRA / 2, axis); // a city road starts one tile earlier still
+  const near = roadFloor(v + (MAX_WIDTH - SIDE_WIDTH) / 2, axis); // a wide road starts that many tiles before its place
   for (const index of [near, near - 1]) {
     const width = roadWidthAt(index, axis, u, base);
     const start = roadPos(index, axis) - (width - SIDE_WIDTH) / 2;
     const lane = v - start;
-    if (lane >= 0 && lane < width) return { index, start, width, lane };
+    if (lane < 0 || lane >= width) continue;
+    const road = { index, start, width, lane };
+    if (isMedian(lane, width)) road.isMedian = true;
+    return road;
   }
   return null;
 }
+export const isMedian = (lane, width) => Math.abs(lane + 0.5 - width / 2) < medianOf(width) / 2;
 // Which lane of a road planet-wide column gx (or row gy) is: 0 … width − 1, else -1 (u and base as for roadAt).
 export const roadLane = (v, every, u = null, base = null) => roadAt(v, every, u, base)?.lane ?? -1;
 
-// City roads (2026-11-01): in a city a side street has four lanes and a main road six, one lane more each side, so
-// its centre line stays where it was. A city is one of the planet's city areas at the planetary level
-// (planetCityClusters with civ 1), so the layout depends on the planet alone and every street agrees on it; more
-// advanced civilizations build more cities on top, with plain roads (and the interchanges, always outside a city,
-// keep their plain roads too). A road is a city road along a stretch between two crossing roads when the stretch's
-// middle is in a city street, so its width only ever changes inside a junction box, which takes the wider width.
+// City roads (2026-11-01): in a city a side street has four lanes, one more each side, so its centre line stays where it was. A
+// city is one of the planet's city areas at the planetary level (planetCityClusters with civ 1), so the layout depends on the
+// planet alone and every street agrees on it; more advanced civilizations build more cities on top, with plain roads. A road is a
+// city road along a stretch between two crossing roads when the stretch's middle is in a city street, so its width only ever
+// changes inside a junction box, which takes the wider width. Main roads: mainWidth below; on a small planet of the old kind six lanes in a city.
 export const CITY_EXTRA = 2;
 const otherAxis = (axis) => (axis === ROAD_EVERY_X ? ROAD_EVERY_Y : ROAD_EVERY_X);
 const centreOf = (index, axis) => roadPos(index, axis) + SIDE_WIDTH / 2; // the same at any width
@@ -304,9 +315,89 @@ function isCityStretch(base, axis, index, m) {
   const across = centreOf(index, axis);
   return axis === ROAD_EVERY_X ? cityStreetAt(base, across, along) : cityStreetAt(base, along, across);
 }
-// Whether road `index` (axis) is a city road in its junction box with crossing road c: either stretch beside it is.
-const cityBox = (base, axis, index, c) =>
-  cityStretch(base, axis, index, c - 1) || cityStretch(base, axis, index, c);
+// How many tiles wide road `index` (axis) is between crossing roads m and m + 1, gaps aside; and in its junction box with road c.
+const stretchWidth = (base, axis, index, m) =>
+  modOf(index, MAIN_EVERY) === 0 && isWindow(base)
+    ? mainWidth(base, axis, index, m)
+    : roadWidth(index) + (cityStretch(base, axis, index, m) ? CITY_EXTRA : 0);
+const boxWidth = (base, axis, index, c) =>
+  Math.max(stretchWidth(base, axis, index, c - 1), stretchWidth(base, axis, index, c));
+
+// Main roads grow with the city round them (2026-12-29, ROAD-LANES.md): the least width in tiles, by how many land cells deep in a
+// city they are (cityDepth). 4 in the country, 6 in towns and suburbs, then 8, 10 and 12 lanes with an island between the two ways.
+const BY_DEPTH = [
+  [5, MAX_WIDTH],
+  [4, 12],
+  [2, 10],
+];
+const TOWN_WIDTH = 6;
+const STEP = 2; // tiles a road may gain or lose at a junction: one lane each way, or an island for one
+const STACK_ROOM = 40; // tiles from the crossing of two highways within which its ramps come down on roads of plain width
+const cityDepth = (base, gx, gy) => {
+  const most = BY_DEPTH[0][0];
+  for (let d = 0; d < most; d++)
+    for (let j = -d; j <= d; j++)
+      for (let i = -d; i <= d; i++)
+        if (Math.max(Math.abs(i), Math.abs(j)) === d && !cityStreetAt(base, gx + i * W, gy + j * H)) return d;
+  return most;
+};
+function wantedWidth(base, axis, index, m) {
+  const other = otherAxis(axis);
+  const along = (centreOf(m, other) + centreOf(m + 1, other)) / 2;
+  const across = centreOf(index, axis);
+  const placeAt = (u) => (axis === ROAD_EVERY_X ? [across, u] : [u, across]);
+  // out of the cities two highways may meet in a stack, whose ramps know the roads below at their plain width only
+  const [own, crossing] = axis === ROAD_EVERY_X ? ['ns', 'ew'] : ['ew', 'ns'];
+  if (modOf(index, HIGHWAY_EVERY[own]) === 0) {
+    const every = HIGHWAY_EVERY[crossing];
+    const near = Math.floor(m / every) * every;
+    for (const c of [near, near + every]) {
+      const at = centreOf(c, other);
+      const isNear = at > centreOf(m, other) - STACK_ROOM && at < centreOf(m + 1, other) + STACK_ROOM;
+      if (isNear && !cityStreetAt(base, ...placeAt(at))) return MAIN_WIDTH;
+    }
+  }
+  const place = placeAt(along);
+  const depth = cityDepth(base, ...place);
+  const found = BY_DEPTH.find(([least]) => depth >= least);
+  if (found) return found[1];
+  return depth || isInTown(base, Math.floor(place[0]), Math.floor(place[1])) ? TOWN_WIDTH : MAIN_WIDTH;
+}
+// Whether main road `index` has a crossing road on both sides at c. Only there it may change its width: whoever is on a lane that
+// ends has to turn off, to the left or the right.
+const isFullCrossing = (base, axis, index, c) =>
+  isRoadOpen(base, otherAxis(axis), c, index - 1) && isRoadOpen(base, otherAxis(axis), c, index);
+const mainWidths = new Map(); // a window → axis,index → { runs by their first crossing, the width of each }
+function mainWidth(base, axis, index, m) {
+  let known = mainWidths.get(base);
+  if (!known) mainWidths.set(base, (known = new Map()));
+  const id = axis + index;
+  if (!known.has(id)) known.set(id, { runs: new Map(), widths: new Map() });
+  const road = known.get(id);
+  if (road.widths.has(m)) return road.widths.get(m);
+  // the run of stretches from one full crossing to the next that stretch m is in: { from, to, wanted }, the least any wants
+  const runAt = (at) => {
+    if (road.runs.has(at)) return road.runs.get(at);
+    let [from, to] = [at, at + 1];
+    while (!isFullCrossing(base, axis, index, from)) from--;
+    while (!isFullCrossing(base, axis, index, to)) to++;
+    let wanted = Infinity;
+    for (let k = from; k < to; k++) wanted = Math.min(wanted, wantedWidth(base, axis, index, k));
+    const run = { from, to, wanted };
+    for (let k = from; k < to; k++) road.runs.set(k, run);
+    return run;
+  };
+  const here = runAt(m);
+  let width = here.wanted;
+  // no wider than the runs up and down the road allow, one step a junction
+  for (const step of [-1, 1])
+    for (let run = here, more = STEP; MAIN_WIDTH + more < width; more += STEP) {
+      run = runAt(step < 0 ? run.from - 1 : run.to);
+      width = Math.min(width, run.wanted + more);
+    }
+  for (let k = here.from; k < here.to; k++) road.widths.set(k, width);
+  return width;
+}
 // Roads leave gaps in the grid (2026-12-28): between the main roads, side roads are open on some stretches only
 // (roadPlan.js), few of them in the country and most in towns. A small planet of the old kind keeps its whole grid.
 // Main roads carry the highways and monorails and stay open, as do the side roads under the suspended trains
@@ -372,31 +463,59 @@ export function isBendAt(base, i, j) {
 }
 
 // How wide road `index` (axis) is where it passes planet-wide coordinate u on the other axis, on planet `base`: 0 where it has
-// a gap. In the junction box with a crossing road it is there if it is on either side of it.
+// a gap. In the junction box with a crossing road it is there if it is on either side of it. Where that road goes on both ways,
+// each half of the box is as wide as the arm on its side, so that every arm runs straight into its corners; else all of it is as wide
+// as the wider arm.
 export function roadWidthAt(index, axis, u, base) {
-  const plain = roadWidth(index);
-  if (!base) return plain;
+  if (!base) return roadWidth(index);
+  const known = widthsOf(base)[axis];
+  const near = roadFloor(u + (MAX_WIDTH - SIDE_WIDTH) / 2, otherAxis(axis));
+  for (let c = near; c >= near - 1; c--) {
+    const id = index * ROAD_IDS + c;
+    let box = known.boxes.get(id);
+    if (!box) known.boxes.set(id, (box = boxAt(base, axis, index, c)));
+    if (u >= box.start && u < box.end) return u < box.middle ? box.before : box.after;
+  }
+  const m = roadFloor(u, otherAxis(axis)); // past crossing m's box
+  const id = index * ROAD_IDS + m;
+  let width = known.stretches.get(id);
+  if (width === undefined) {
+    width = isRoadOpen(base, axis, index, m) ? stretchWidth(base, axis, index, m) : 0;
+    known.stretches.set(id, width);
+  }
+  return width;
+}
+// The junction box of road `index` with crossing road c along `index`: { start, middle, end } and how wide `index` is in either half.
+function boxAt(base, axis, index, c) {
   const other = otherAxis(axis);
-  const near = roadFloor(u + 1 + CITY_EXTRA / 2, other);
-  let city = null;
-  let isOpen = false;
-  for (const c of [near, near - 1]) {
-    // the crossing road's box rows, at its width beside this road
-    const width = roadWidth(c) + (cityBox(base, other, c, index) ? CITY_EXTRA : 0);
-    const start = roadPos(c, other) - (width - SIDE_WIDTH) / 2;
-    if (u >= start && u < start + width) {
-      city = cityBox(base, axis, index, c);
-      isOpen = isRoadOpen(base, axis, index, c - 1) || isRoadOpen(base, axis, index, c);
-      break;
+  // the crossing road's box rows, at its width beside this road
+  const across = boxWidth(base, other, c, index);
+  const start = roadPos(c, other) - (across - SIDE_WIDTH) / 2;
+  const at = { start, middle: centreOf(c, other), end: start + across };
+  const [isBefore, isAfter] = [isRoadOpen(base, axis, index, c - 1), isRoadOpen(base, axis, index, c)];
+  if (!isBefore && !isAfter) return { ...at, before: 0, after: 0 };
+  if (!isFullCrossing(base, axis, index, c)) {
+    const width = boxWidth(base, axis, index, c);
+    return { ...at, before: width, after: width };
+  }
+  return {
+    ...at,
+    before: stretchWidth(base, axis, index, isBefore ? c - 1 : c),
+    after: stretchWidth(base, axis, index, isAfter ? c : c - 1),
+  };
+}
+// What roadWidthAt has worked out for a planet or window: every road tile asks, about the same few places.
+const widths = new Map();
+let lastWidths = { base: null, known: null };
+function widthsOf(base) {
+  if (base !== lastWidths.base) {
+    if (!widths.has(base)) {
+      const empty = () => ({ boxes: new Map(), stretches: new Map() });
+      widths.set(base, { [ROAD_EVERY_X]: empty(), [ROAD_EVERY_Y]: empty() });
     }
+    lastWidths = { base, known: widths.get(base) };
   }
-  if (city === null) {
-    const m = roadFloor(u, other); // past crossing m's box
-    city = cityStretch(base, axis, index, m);
-    isOpen = isRoadOpen(base, axis, index, m);
-  }
-  if (!isOpen) return 0;
-  return plain + (city ? CITY_EXTRA : 0);
+  return lastWidths.known;
 }
 // The planet a street frame's city roads come from (streetFrame): null off a planet's street layout.
 export const cityBase = (frame) => (frame.wrap ? frame.base : null);

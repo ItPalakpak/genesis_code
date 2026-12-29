@@ -18,6 +18,8 @@ import {
   MAIN_WIDTH,
   roadIndexOf,
   roadWidth,
+  roadWidthAt,
+  cityBase,
   plainBase,
 } from './world.js';
 
@@ -181,10 +183,17 @@ export function streetSubway(g, seed, civ) {
       crossesPerp: () => false,
     });
     if (!span) return;
-    const stations = span.stations.map((s) => ({
-      ...s,
-      ...openingsFor(g, rows, axis, road, width, s.centre, FLOORS[axis]),
-    }));
+    // where the road is wider than plain its stations are too: the platforms reach the pavements, or nobody could get down to them
+    const widthAt = (k) =>
+      roadWidthAt(index, axis === 'ns' ? ROAD_EVERY_X : ROAD_EVERY_Y, first + Math.floor(k), cityBase(frame));
+    const stations = span.stations.map((s) => {
+      const out = Math.max(0, widthAt(s.centre) - width) / 2;
+      return {
+        ...s,
+        out,
+        ...openingsFor(g, rows, axis, road - out, width + 2 * out, s.centre, FLOORS[axis]),
+      };
+    });
     lines.push({
       axis,
       road,
@@ -266,9 +275,12 @@ function hallTiles(line, s) {
   }
   return keys;
 }
-// The across-tiles a line's box takes at `along`: its two lanes, plus a platform each side at a station.
-const sectionAt = (line, along) =>
-  stationAt(line, along) ? [line.road - 1, line.road + line.width + 1] : [line.road, line.road + line.width];
+// The across-tiles a line's box takes at `along`: its two lanes, plus a platform each side at a station (`out`: tiles wider still).
+function sectionAt(line, along) {
+  const s = stationAt(line, along);
+  const more = s ? 1 + (s.out ?? 0) : 0;
+  return [line.road - more, line.road + line.width + more];
+}
 // Whether tile (along, across) of a line's own axes lies inside its tunnel or station box.
 export function inSection(line, along, across) {
   if (along + 1 <= line.startK || along >= line.endK) return false;
@@ -373,15 +385,19 @@ export function subwayBoxes(subway, ground) {
       put(mid, line.road + line.width / 2, roofAt - 0.03, 0.6, 0.03, 0.15, 'light');
       if (k % 2 === 0) put(mid, line.road + line.width / 2, floorTop, 0.1, TUNNEL.interior, 0.1, 'tiles'); // pillar
       for (const [a, edge, wall] of [
-        [line.road - 1, line.road - 0.06, from + 0.11],
-        [line.road + line.width, line.road + line.width + 0.06, to - 0.11],
+        [from, line.road - 0.06, from + 0.11],
+        [to - 1, line.road + line.width + 0.06, to - 0.11],
       ]) {
-        put(mid, a + 0.5, floorTop, 1, STATION.platformUp, 1, 'platform');
+        const wide = 1 + (station.out ?? 0);
+        const across = a === from ? from + wide / 2 : to - wide / 2;
+        put(mid, across, floorTop, 1, STATION.platformUp, wide, 'platform');
         put(mid, edge, floorTop + STATION.platformUp, 1, 0.01, 0.12, 'edge');
         dressPlatform(put, k, a, wall, platformTop, roofAt, busy(k, a), k - Math.round(station.centre));
         // the platform's ends, where the box narrows back to the tunnel
-        if (!stationAt(line, mid - 1)) put(k + 0.05, a + 0.5, floorTop, 0.1, TUNNEL.interior, 1, 'concrete');
-        if (!stationAt(line, mid + 1)) put(k + 0.95, a + 0.5, floorTop, 0.1, TUNNEL.interior, 1, 'concrete');
+        if (!stationAt(line, mid - 1))
+          put(k + 0.05, across, floorTop, 0.1, TUNNEL.interior, wide, 'concrete');
+        if (!stationAt(line, mid + 1))
+          put(k + 0.95, across, floorTop, 0.1, TUNNEL.interior, wide, 'concrete');
       }
     }
     for (const s of line.stations) {

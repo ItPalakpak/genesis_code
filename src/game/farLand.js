@@ -131,20 +131,18 @@ export function farLand(seed, look, civ, present, { road = '#45474c', groundAt =
   const cellOf = (dx, dy, x, z) =>
     land.get(`${dx},${dy},${Math.floor((x - dx * W) / CELL.w)},${Math.floor((z - dy * H) / CELL.d)}`);
   // Lays a strip along one road through a far street, over flat dry cells only: `across` is the road's first lane
-  // (street-local tiles), `make(from, to)` the box for one run.
-  const along = (dx, dy, axis, across, width, ok, make, isOpen = () => true) => {
+  // (street-local tiles), `make(from, to, wide)` the box for one run of the same width (`widthOf`; 0: no road there).
+  const along = (dx, dy, axis, across, width, ok, make, widthOf = () => width) => {
     const [start, end, step] = axis === 'ns' ? [dy * H, dy * H + H, CELL.d] : [dx * W, dx * W + W, CELL.w];
-    let from = null;
+    let [from, wide] = [null, 0];
     for (let a = start; a <= end; a += step) {
       const c =
         a < end &&
         (axis === 'ns' ? cellOf(dx, dy, across + width / 2, a) : cellOf(dx, dy, a, across + width / 2));
-      const good = c && ok(c) && isOpen(a + step / 2);
-      if (good && from === null) from = a;
-      if (!good && from !== null) {
-        boxes.push(...make(from, a));
-        from = null;
-      }
+      const now = c && ok(c) ? widthOf(a + step / 2) : 0;
+      if (now === wide) continue;
+      if (wide) boxes.push(...make(from, a, wide));
+      [from, wide] = [a, now];
     }
   };
   const roadsIn = (lo, axis) => {
@@ -162,7 +160,8 @@ export function farLand(seed, look, civ, present, { road = '#45474c', groundAt =
     const gxs = frame.gx0 + dx * W,
       gys = frame.gy0 + dy * H;
     if (gys < groundTop(frame.base) || gys >= groundEnd(frame.base)) continue; // past the poles: no roads
-    const isOpen = (r, axis, first) => (at) => roadWidthAt(r.index, axis, first + at, cityBase(frame)) > 0;
+    const widthOf = (r, axis, first) => (at) =>
+      roadWidthAt(r.index, axis, Math.floor(first + at), cityBase(frame));
     for (const r of roadsIn(gxs, 'x')) {
       const x = r.start - frame.gx0;
       along(
@@ -172,19 +171,19 @@ export function farLand(seed, look, civ, present, { road = '#45474c', groundAt =
         x,
         r.width,
         flatLand,
-        (a, b) => [
+        (a, b, wide) => [
           {
             x: x + r.width / 2,
             z: (a + b) / 2,
             y: GROUND,
-            w: r.width,
+            w: wide,
             d: b - a,
             h: STRIP,
             kind: 'farroad',
             c: road,
           },
         ],
-        isOpen(r, 'x', frame.gy0),
+        widthOf(r, 'x', frame.gy0),
       );
       if (civ >= 1 && mod(r.index, ELEVATED_EVERY) === ELEVATED_AT.ns)
         along(dx, dy, 'ns', x, r.width, dryLand, (a, b) => beam(x + r.width / 2, a, b, 'ns', 'monorail'));
@@ -198,19 +197,19 @@ export function farLand(seed, look, civ, present, { road = '#45474c', groundAt =
         z,
         r.width,
         flatLand,
-        (a, b) => [
+        (a, b, wide) => [
           {
             x: (a + b) / 2,
             z: z + r.width / 2,
             y: GROUND,
             w: b - a,
-            d: r.width,
+            d: wide,
             h: STRIP,
             kind: 'farroad',
             c: road,
           },
         ],
-        isOpen(r, 'y', frame.gx0),
+        widthOf(r, 'y', frame.gx0),
       );
       if (civ >= 1 && mod(r.index, ELEVATED_EVERY) === ELEVATED_AT.ew)
         along(dx, dy, 'ew', z, r.width, dryLand, (a, b) => beam(z + r.width / 2, a, b, 'ew', 'hanging'));

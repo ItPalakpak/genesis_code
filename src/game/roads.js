@@ -24,6 +24,7 @@ import {
   landName,
   armsAt,
   isBendAt,
+  isMedian,
   roadPos,
 } from './world.js';
 import { LAMP_GLASS } from './pixelPatterns.js';
@@ -77,7 +78,7 @@ export function junctionOffset(base, gx, gy, city = null) {
 }
 
 // A road tile's direction, lane and road width: 'ns' (a road running north-south) or 'ew', lane 0 (west/north) to
-// width − 1, or a junction (`bend`: where a road only turns). `city`: the planet whose city roads count (world.js cityBase), or null for plain roads.
+// width − 1 (`isMedian`: the island down the middle of a wide one), or a junction (`bend`: where a road only turns). `city`: the planet whose city roads count (world.js cityBase), or null for plain roads.
 export function roadKind(gx, gy, city = null) {
   const across = roadAt(gx, ROAD_EVERY_X, gy, city),
     down = roadAt(gy, ROAD_EVERY_Y, gx, city);
@@ -85,9 +86,11 @@ export function roadKind(gx, gy, city = null) {
     const junction = { dir: 'junction', lane: -1, width: 0 };
     return city && isBendAt(city, across.index, down.index) ? { ...junction, bend: true } : junction;
   }
-  if (across) return { dir: 'ns', lane: across.lane, width: across.width };
-  if (down) return { dir: 'ew', lane: down.lane, width: down.width };
-  return null;
+  const own = across ?? down;
+  if (!own) return null;
+  const kind = { dir: across ? 'ns' : 'ew', lane: own.lane, width: own.width };
+  if (own.isMedian) kind.isMedian = true;
+  return kind;
 }
 
 const isTrail = (g) =>
@@ -127,6 +130,7 @@ export function roadCorners(g, seed) {
             dx,
             dy,
             r: cell.corner?.isMiddle ? cell.corner.r : CORNER_R,
+            ...(cell.corner?.isMiddle && { lag: cell.corner.lag }),
           });
   });
   return corners;
@@ -149,6 +153,7 @@ export function streetRoads(g, seed, { live = false } = {}) {
   const parts = []; // what stands or is painted where, by name, for search: { name, also, x, y }
   const part = (name, x, y, also = 'road') => parts.push({ name, also, x, y });
   const corners = roadCorners(g, seed);
+  const lawn = g.find((cell) => cell.n === NAMES.grass && !cell.tex && !cell.crop)?.c ?? LAWN;
 
   g.forEach((cell, i) => {
     const x = i % W,
@@ -198,7 +203,17 @@ export function streetRoads(g, seed, { live = false } = {}) {
       const nearJunction = [1, -1].some((s) => isMeeting(kindAt(x + ax * s, y + ay * s)));
       // at a big junction the crossing is further back, and the road before it bare
       const isBig = cell.big !== undefined && cell.big <= BIG_CROSS;
-      if (isBig ? cell.big === BIG_CROSS : nearJunction) {
+      const isCrossing = isBig ? cell.big === BIG_CROSS : nearJunction;
+      if (kind.isMedian) {
+        // people wait here half-way over; between the crossing and the junction it is bare, for those who turn there
+        if (isCrossing) box(boxes, KERB, x + 0.5, 0, y + 0.5, 1, 0.012, 1);
+        else if (!isBig) {
+          addIsland(boxes, x, y, ns, kind, lawn);
+          part('Traffic island', x, y, 'road median refuge');
+        }
+        return;
+      }
+      if (isCrossing) {
         addCrossing(boxes, x, y, ns);
         part('Zebra crossing', x, y, 'crosswalk pedestrian');
       } else if (!isBig && kind.lane < kind.width - 1) addLaneLine(boxes, x, y, ns, kind);
@@ -261,7 +276,7 @@ export function streetRoads(g, seed, { live = false } = {}) {
         const list = live ? { ...signal, list: lights } : null;
         if (isBigCorner) {
           // by the crossing, back along the road
-          const along = SETBACK + 0.55;
+          const along = SETBACK + 0.55 + (dx ? cell.corner.lag.v : cell.corner.lag.h);
           const inFrom = depthAt(BIG_R, along) + 0.1;
           const { corner: c } = cell;
           const at = dx ? [c.x - dx * inFrom, c.y - c.dy * along] : [c.x - c.dx * along, c.y - dy * inFrom];
@@ -277,6 +292,7 @@ export function streetRoads(g, seed, { live = false } = {}) {
 // The line on a lane's east or south edge: two white dashes between lanes, or between the two lanes of a side
 // street; on a main road's middle, a double yellow line traffic may not cross.
 function addLaneLine(out, x, y, ns, { lane, width }) {
+  if (isMedian(lane + 1, width)) return; // the island's kerb is the line
   if (width > 2 && lane === width / 2 - 1) {
     for (const off of [-LINE, LINE])
       if (ns) box(out, PAINT_YELLOW, x + 1 + off, 0, y + 0.5, LINE, 0.01, 1);
@@ -286,6 +302,22 @@ function addLaneLine(out, x, y, ns, { lane, width }) {
   for (const start of [0.1, 0.6])
     if (ns) box(out, PAINT, x + 1, 0, y + start + DASH / 2, LINE, 0.01, DASH);
     else box(out, PAINT, x + start + DASH / 2, 0, y + 1, DASH, 0.01, LINE);
+}
+
+// The island between the two ways of a wide road: grass behind a kerb along either side.
+const LAWN = '#5fae4a';
+const ISLAND_KERB = 0.15;
+function addIsland(out, x, y, ns, { lane, width }, lawn) {
+  const isFirst = !isMedian(lane - 1, width);
+  const [kerb, grass] = isFirst
+    ? [ISLAND_KERB / 2, (1 + ISLAND_KERB) / 2]
+    : [1 - ISLAND_KERB / 2, (1 - ISLAND_KERB) / 2];
+  for (const [mat, off, wide] of [
+    [KERB, kerb, ISLAND_KERB],
+    [[NAMES.grass, lawn], grass, 1 - ISLAND_KERB],
+  ])
+    if (ns) box(out, mat, x + off, 0, y + 0.5, wide, KERB_H, 1);
+    else box(out, mat, x + 0.5, 0, y + off, 1, KERB_H, wide);
 }
 
 // Zebra stripes running along the road, spread across the lane.
@@ -304,7 +336,7 @@ function addSidewalk(out, x, y, dx, dy) {
 
 // A round block corner (roadCorners): the kerbed sidewalk in a quarter ring, joining the straight strips either side,
 // asphalt out to it (`road`: the road tile beside it), and a dashed line for those turning round it.
-function addCorner(out, { x, y, dx, dy, r: size }, road) {
+function addCorner(out, { x, y, dx, dy, r: size, lag }, road) {
   const [cx, cz] = [x - dx * size, y - dy * size]; // the middle of the curve
   const steps = size > WIDE_R ? 2 * CORNER_STEPS : CORNER_STEPS;
   const step = Math.PI / 2 / steps;
@@ -359,8 +391,9 @@ function addCorner(out, { x, y, dx, dy, r: size }, road) {
     const [from, to] = [BIG_CROSS + 0.1, BIG_CROSS + 0.65];
     const [on, long] = [(from + to) / 2, to - from];
     const paint = { y: 0.008, h: 0.004, mat: PAINT[0], c: PAINT[1] };
-    out.push({ ...paint, x: x - dx * on, z: y - dy * 0.14, w: long, d: 0.16 });
-    out.push({ ...paint, x: x - dx * 0.14, z: y - dy * on, w: 0.16, d: long });
+    // where a crossing lies further back the curve is over
+    if (!lag?.h) out.push({ ...paint, x: x - dx * on, z: y - dy * 0.14, w: long, d: 0.16 });
+    if (!lag?.v) out.push({ ...paint, x: x - dx * 0.14, z: y - dy * on, w: 0.16, d: long });
   }
 }
 const ASPHALT = '#4a4a52';

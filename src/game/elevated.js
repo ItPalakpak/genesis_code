@@ -19,6 +19,7 @@ import {
   MAIN_WIDTH,
   roadIndexOf,
   roadWidth,
+  roadWidthAt,
   plainBase,
 } from './world.js';
 import { roadKind } from './roads.js';
@@ -103,6 +104,10 @@ export function elevatedLines(g, seed, civ) {
     const index = roadIndexOf(start, ns ? ROAD_EVERY_X : ROAD_EVERY_Y);
     const width = roadWidth(index);
 
+    // how many tiles the road reaches past its plain width on either side, `k` along this street
+    const outAt = (k) =>
+      Math.max(0, roadWidthAt(index, ns ? ROAD_EVERY_X : ROAD_EVERY_Y, first + Math.floor(k), cityBase(frame)) - width) / 2; // prettier-ignore
+
     const isJunctionGlobal = (gAlong) =>
       (ns ? roadKind(start, gAlong, cityBase(frame)) : roadKind(gAlong, start, cityBase(frame)))?.dir ===
       'junction';
@@ -160,7 +165,8 @@ export function elevatedLines(g, seed, civ) {
       s.wings = [];
       if (k1 - k0 < 2) continue;
       for (const side of [-1, 1]) {
-        const adj = side < 0 ? road - 1 : road + width;
+        const out = outAt(Math.min(k1 - 1, Math.max(k0, s.centre)));
+        const adj = side < 0 ? road - 1 - out : road + width + out;
         if (adj < 0 || adj >= (ns ? W : rows)) continue;
         const canUse = (col, k) => {
           const tx = ns ? col : k;
@@ -201,7 +207,7 @@ export function elevatedLines(g, seed, civ) {
             tiles.push({ x: tx, y: ty, index: ty * W + tx });
           }
         }
-        s.wings.push({ side, adj, depth, from: wBest0, to: wBest1, tiles });
+        s.wings.push({ side, adj, out, depth, from: wBest0, to: wBest1, tiles });
       }
     }
 
@@ -239,6 +245,8 @@ export function elevatedLines(g, seed, civ) {
         }
       }
     }
+    // on a road wider than plain they stand in its middle, on the island or the double yellow line, not in its lanes
+    line.inMiddle = new Set(line.pylons.filter((k) => outAt(k) > 0));
     if (!line.pylons.length && !stations.length) return;
     lines.push(line);
   };
@@ -396,8 +404,11 @@ export function elevatedBoxes(lines, ground) {
       const at = k + 0.5;
       const leftCol = line.road - PYLON / 2 - 0.05;
       const rightCol = line.road + line.width + PYLON / 2 + 0.05;
-      put(at, leftCol, 0, PYLON, ground + lv.head, PYLON, 'concrete');
-      put(at, rightCol, 0, PYLON, ground + lv.head, PYLON, 'concrete');
+      if (line.inMiddle.has(k)) put(at, centre, 0, PYLON, ground + lv.head, PYLON, 'concrete');
+      else {
+        put(at, leftCol, 0, PYLON, ground + lv.head, PYLON, 'concrete');
+        put(at, rightCol, 0, PYLON, ground + lv.head, PYLON, 'concrete');
+      }
       put(at, centre, ground + lv.head - 0.15, 0.3, 0.15, rightCol - leftCol, 'concrete');
       if (stationOf(line, at)) {
         // a second, wider cross-head under the platforms
@@ -488,12 +499,12 @@ export function stationBuildingBoxes(lines, ground) {
     for (const s of line.stations) {
       if (!s.wings?.length) continue;
       for (const wing of s.wings) {
-        const { side, depth, from, to, tiles } = wing;
+        const { side, out = 0, depth, from, to, tiles } = wing;
         const wLen = to - from;
         const wMid = (from + to) / 2;
         const pickTile = tiles[Math.floor(tiles.length / 2)];
         const tile = pickTile ? { x: pickTile.x, y: pickTile.y } : null;
-        const roadEdge = side < 0 ? line.road : line.road + line.width;
+        const roadEdge = side < 0 ? line.road - out : line.road + line.width + out;
 
         // Keep ground hall set back 0.36 behind roadEdge so the 1/3-tile sidewalk remains completely open.
         const frontOff = 0.36;
@@ -582,6 +593,16 @@ export function stationBuildingBoxes(lines, ground) {
         const upperOuter = backOff + 0.02;
         const upperW = upperOuter - upperInner;
         const upperMid = roadEdge + side * ((upperInner + upperOuter) / 2);
+
+        // over the lanes of a wider road a footbridge leads from the platform to the concourse
+        if (out) {
+          const bridge = roadEdge + side * (upperInner - out / 2);
+          const wide = Math.min(1.6, wLen - 0.4);
+          put(wMid, bridge, concourseY, wide, PLATFORM.deck, out, 'deck');
+          for (const end of [-1, 1])
+            put(wMid + (end * wide) / 2, bridge, ground + lv.floor, 0.04, PLATFORM.rail, out, 'metal');
+          put(wMid, bridge, roofY, wide + 0.2, 0.06, out, 'roof');
+        }
 
         // Concourse floor slab & cantilever soffit beam
         put(wMid, upperMid, concourseY, wLen - 0.04, PLATFORM.deck, upperW, 'deck', tile);

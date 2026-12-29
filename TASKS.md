@@ -24,7 +24,12 @@ project: "[[g_code]]"
   - [x] Sea ports only on the sea; a small ferry harbour at most on lakes; saves v41
   - [x] Sky island roads: the ground's round corners, crossings set back, wider turns
   - [ ] Rex to check both in a normal browser window
-  - [ ] Rex to approve ROAD-LANES.md (2-12 lanes, winding country roads), then 3 phases, one a session
+  - [x] ROAD-LANES.md approved (2026-12-29): 3 phases, one a session
+  - [x] 1. Ground roads of 4 to 12 lanes: islands, crossings in two goes, lane changes, fewer jams; saves v42
+  - [ ] Rex to check phase 1 in a normal browser window: Dravedra Terra, street 3,9 (Siex Quarter), where two 12-lane roads cross
+  - [ ] 2. Winding country roads, 2-4 lanes
+  - [ ] 3. Elevated highways of 6 to 12 lanes
+  - [ ] Found on the way: people cannot cross a road at a junction that a map cell's edge runs through
 - [ ] Smooth 2D maps and irregular roads (plan approved 2026-12-28; plan and kickoff prompts in SMOOTH-MAPS-ROADS.md): 4 phases, one a session
   - [x] 1. Maps of Planet to Multiverse: smooth, from the 3D views' data; smooth territory; branch `feat/g-code-smooth-maps`
   - [ ] Rex to check phase 1 in a normal browser window: the minimap on every layer, clicks on it, Territory on and off

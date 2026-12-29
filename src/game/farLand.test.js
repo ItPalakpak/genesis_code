@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { W, H, NAMES, streetFrame, roadStart, roadIndexOf } from './world.js';
+import { W, H, NAMES, streetFrame, roadPos, MAX_WIDTH, roadIndexOf } from './world.js';
 import { getPlanetSea } from './coastalLine.js';
 import { GROUND } from './space.js';
 import { streetLook } from './streetLook.js';
@@ -51,18 +51,15 @@ describe('farLand', () => {
     const { gx0, gy0 } = streetFrame(KEY);
     for (const r of roads) {
       expect(r.y).toBe(GROUND);
-      const ns = r.d > r.w || r.w <= 4;
+      // along x or along z: whichever way its middle lies on that of a road of the grid (main roads are wider in towns)
+      const isMiddle = (v, axis) => roadPos(roadIndexOf(v - 1, axis), axis) + 1 === v;
+      const ns = isMiddle(gx0 + r.x, 'x') && (r.d > r.w || !isMiddle(gy0 + r.z, 'y'));
       for (const t of [0.05, 0.5, 0.95]) {
         const [x, z] = ns ? [r.x, r.z - r.d / 2 + t * r.d] : [r.x - r.w / 2 + t * r.w, r.z];
         expect(groundAt(x, z).h).toBe(GROUND);
       }
-      if (ns && r.d > 4) {
-        const start = gx0 + r.x - r.w / 2;
-        expect(roadStart(roadIndexOf(start, 'x'), 'x')).toBe(start);
-      } else if (!ns) {
-        const start = gy0 + r.z - r.d / 2;
-        expect(roadStart(roadIndexOf(start, 'y'), 'y')).toBe(start);
-      }
+      if (!ns) expect(isMiddle(gy0 + r.z, 'y')).toBe(true);
+      expect(ns ? r.w : r.d).toBeLessThanOrEqual(MAX_WIDTH);
     }
   });
 
