@@ -20,6 +20,11 @@ project: "[[g_code]]"
   - [ ] Rex to check phase 4 in a normal browser window: Theme panel > Blocks at a beach, and the map zoomed in at noon and dusk, in both styles
 - [x] Passers-by never vanish: they walk on from cell to cell, turn back where the pavement ends, or stop for a phone, a look round, a stretch or a chat; Aren walks out of sight before he leaves (asked by Rex, 2026-12-29)
   - [ ] Rex to check in a normal browser window: follow one passer-by for a minute in a city; smoothness
+- [ ] Seas, lanes and country roads (asked by Rex, 2026-12-29; branch `feat/g-code-seas-and-lanes`)
+  - [x] Sea ports only on the sea; a small ferry harbour at most on lakes; saves v41
+  - [x] Sky island roads: the ground's round corners, crossings set back, wider turns
+  - [ ] Rex to check both in a normal browser window
+  - [ ] Rex to approve ROAD-LANES.md (2-12 lanes, winding country roads), then 3 phases, one a session
 - [ ] Smooth 2D maps and irregular roads (plan approved 2026-12-28; plan and kickoff prompts in SMOOTH-MAPS-ROADS.md): 4 phases, one a session
   - [x] 1. Maps of Planet to Multiverse: smooth, from the 3D views' data; smooth territory; branch `feat/g-code-smooth-maps`
   - [ ] Rex to check phase 1 in a normal browser window: the minimap on every layer, clicks on it, Territory on and off
