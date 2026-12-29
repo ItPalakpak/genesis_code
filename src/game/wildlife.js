@@ -13,6 +13,7 @@ const GRAZE = [2, 9]; // seconds between two steps
 const CALM = 2.5; // seconds an animal keeps running after the last fright
 const TURN = { walk: 3, run: 11 }; // radians a second
 const FACING = 0.3; // radians off its way at which it sets off, still turning
+const ON_THE_WAY = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]; // of a step, where a body must fit too
 const LOOK = 5; // steps ahead it looks for a way out
 const STEPS = [1, -1, W, -W, W + 1, W - 1, 1 - W, -W - 1];
 const between = (r, [lo, hi]) => lo + r() * (hi - lo);
@@ -56,7 +57,7 @@ function landFor(kind, g, solids, blocked) {
     if (!from || !to || solids.groundOf[i] !== solids.groundOf[j]) return false;
     const [dx, dz] = [to[0] - from[0], to[1] - from[1]];
     const far = Math.hypot(dx, dz);
-    return [0.2, 0.4, 0.6, 0.8].every((k) =>
+    return ON_THE_WAY.every((k) =>
       hasRoom(from[0] + dx * k, from[1] + dz * k, dx / far, dz / far, solids.groundOf[i]),
     );
   };

@@ -31,12 +31,25 @@ function placeSeats(view, r, count, w = W, h = H) {
   return seats;
 }
 
+// Each faction's seat and reach (in tiles) on a map, and scoreAt(f, x, y): how far a point is from its seat, 1 being the
+// end of its reach. The lowest score of 1 or less holds the point. Also between the tiles' middles, for smooth borders.
+export const claims = (view) => claimsOver(view.seed, view.fac.length, view, W, H, 1);
+// …on a map of w × h tiles, or on a street, where everything is `span` times as wide. `view`: whose tiles a seat must fit.
+function claimsOver(name, count, view, w, h, span) {
+  const seed = name + 'tr';
+  const r = rng(hs(seed));
+  const seats = placeSeats(view, r, count, w, h);
+  const reach = seats.map(() => (MIN_REACH + r() * REACH_SPREAD) * span);
+  const scoreAt = (f, x, y) => {
+    const wobble = (noise(seed + f, x, y, 4 * span) - 0.5) * BORDER_WOBBLE * span;
+    return (Math.hypot(seats[f].x - x, seats[f].y - y) + wobble) / reach[f];
+  };
+  return { seats, reach, scoreAt };
+}
+
 // owner[y * W + x] is a faction index or -1 (unclaimed); share[i] is the fraction of the map faction i holds.
 export function territory(view) {
-  const seed = view.seed + 'tr',
-    r = rng(hs(seed)),
-    seats = placeSeats(view, r, view.fac.length),
-    reach = seats.map(() => MIN_REACH + r() * REACH_SPREAD),
+  const { seats, scoreAt } = claims(view),
     owner = new Int8Array(W * H).fill(-1),
     held = seats.map(() => 0);
   for (let y = 0; y < H; y++)
@@ -45,9 +58,8 @@ export function territory(view) {
       if (!claimable(view.g[i])) continue;
       let best = -1,
         bestScore = 1;
-      seats.forEach((s, f) => {
-        const wobble = (noise(seed + f, x, y, 4) - 0.5) * BORDER_WOBBLE;
-        const score = (Math.hypot(s.x - x, s.y - y) + wobble) / reach[f];
+      seats.forEach((_, f) => {
+        const score = scoreAt(f, x, y);
         if (score <= bestScore) {
           best = f;
           bestScore = score;
@@ -73,17 +85,14 @@ const streets = new WeakMap();
 function streetTerritory(street) {
   if (streets.has(street)) return streets.get(street);
   const { w, h, fac } = street;
-  const seed = street.seed + 'tr';
-  const r = rng(hs(seed));
-  const seats = placeSeats(null, r, fac.length, w, h);
-  const reach = seats.map(() => (MIN_REACH + r() * REACH_SPREAD) * SPAN);
+  const claimed = claimsOver(street.seed, fac.length, null, w, h, SPAN);
+  const { seats, scoreAt } = claimed;
   const holder = (x, y) => {
     let best = -1,
       bestScore = 1;
     seats.forEach((s, f) => {
       if (s.x === x && s.y === y) [best, bestScore] = [f, -Infinity]; // a seat is always its own faction's
-      const wobble = (noise(seed + f, x, y, 4 * SPAN) - 0.5) * BORDER_WOBBLE * SPAN;
-      const score = (Math.hypot(s.x - x, s.y - y) + wobble) / reach[f];
+      const score = scoreAt(f, x, y);
       if (score <= bestScore) [best, bestScore] = [f, score];
     });
     return best;
@@ -96,7 +105,7 @@ function streetTerritory(street) {
       const f = holder(x, y);
       if (f >= 0) held[f]++;
     }
-  const made = { seats, holder, share: held.map((n) => n / asked) };
+  const made = { claimed, seats, holder, share: held.map((n) => n / asked) };
   streets.set(street, made);
   return made;
 }
@@ -115,6 +124,8 @@ function cellTerritory({ street, origin: [ox, oy] }) {
   const owner = Int8Array.from({ length: W * H }, (_, i) => holder(ox + (i % W), oy + Math.floor(i / W)));
   return { owner, share, seats: seats.map((s) => ({ x: s.x - ox, y: s.y - oy })) };
 }
+// The claims on a whole street, in street tiles (as `claims`).
+export const streetClaims = (street) => streetTerritory(street).claimed;
 export const streetTerritoryAt = (street, x, y) => streetTerritory(street).holder(x, y);
 // Where on a street each of its factions has its seat, in street tiles.
 export const seatsOf = (street) => streetTerritory(street).seats;

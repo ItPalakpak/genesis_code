@@ -15,7 +15,21 @@
 // anywhere ahead turns off at the next crossing onto a lane that can take it on, so the traffic goes round the
 // mountain. Never saved.
 // Units: map tiles along, blocks (3 m) above the street's ground for heights.
-import { hs, rng, W, H, NAMES, streetFrame, roadAt, cityStreetAt, ROAD_EVERY_X, ROAD_EVERY_Y, MAIN_WIDTH } from './world.js'; // prettier-ignore
+import {
+  hs,
+  rng,
+  W,
+  H,
+  NAMES,
+  streetFrame,
+  cityBase,
+  roadAt,
+  cityStreetAt,
+  roadWidthAt,
+  ROAD_EVERY_X,
+  ROAD_EVERY_Y,
+  MAIN_WIDTH,
+} from './world.js';
 import { isByCranes, portAt, CRANE } from './ports.js';
 import { groundLift } from './mountains.js';
 import { cableCarsNear, onLine, ropeAt } from './cableCar.js';
@@ -86,17 +100,26 @@ const placeOn = (lane, p) =>
 const headingOf = ({ axis, dir }) => (axis === 'ns' ? (dir * Math.PI) / 2 : dir > 0 ? 0 : Math.PI);
 const isOver = (lane, coord) => coord > lane.from && coord < lane.from + lane.length; // whether it runs over a crossing road
 
+// Whether road `index` is there all the way along a stretch: where it has a gap, buildings stand under the lane.
+const runsThrough = (index, axis, first, length, base) => {
+  for (let u = 0; u < length; u += 4) if (!roadWidthAt(index, axis, first + u, base)) return false;
+  return true;
+};
+
 // `isTown(x, y)`: whether a point of the area is in a city; lanes cover only the stretches that are.
 function buildLanes(rows, frame, tiers, cols, isTown) {
   const lanes = [];
-  const add = (axis, middle, tier) => {
+  const city = cityBase(frame);
+  const add = (axis, middle, tier, index) => {
     const total = axis === 'ns' ? rows : cols;
+    const [every, start] = axis === 'ns' ? [ROAD_EVERY_X, frame.gy0] : [ROAD_EVERY_Y, frame.gx0];
     const inTown = (k) => (axis === 'ns' ? isTown(middle, k + 0.5) : isTown(k + 0.5, middle));
     for (let from = 0; from < total; from++) {
       if (!inTown(from)) continue;
       let to = from + 1;
       while (to < total && inTown(to)) to++;
-      for (const dir of [1, -1]) {
+      const isWhole = runsThrough(index, every, start + from, to - from, city);
+      for (const dir of isWhole ? [1, -1] : []) {
         const [first, last] = dir > 0 ? [from === 0, to === total] : [to === total, from === 0];
         lanes.push({
           axis,
@@ -121,7 +144,8 @@ function buildLanes(rows, frame, tiers, cols, isTown) {
     ])
       for (let c = 1 - MAIN_WIDTH; c < size; c++) {
         const road = roadAt(start + c, every);
-        if (road?.lane === 0 && road.index % LANE_EVERY === 0) add(axis, c + road.width / 2, tier);
+        if (road?.lane === 0 && road.index % LANE_EVERY === 0)
+          add(axis, c + road.width / 2, tier, road.index);
       }
   return lanes.filter((l) => l.across > 0 && l.across < (l.axis === 'ns' ? cols : rows));
 }

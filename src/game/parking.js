@@ -2,7 +2,8 @@
 // Their tiles are road tiles (asphalt, walkable) labelled CAR_PARK; they are never on the planet-wide road grid, so
 // lanes, junctions and stub trimming (roads.js) leave them alone. Traffic (game/traffic.js) parks cars in the bays
 // and sends them out on trips from one car park to another. No DOM; nothing here is saved.
-import { hs, W, NAMES, streetFrame, cityBase, landName } from './world.js';
+import { hs, W, NAMES, streetFrame, cityBase, isWindow, landName } from './world.js';
+import { BIG_R } from './cornerShape.js';
 import { roadKind } from './roads.js';
 import { lotRects } from './structures.js';
 
@@ -25,6 +26,20 @@ const SIDES = [
   [0, -1],
 ];
 
+// Whether a lot reaches into a street corner, where the kerb needs the room for its curve (corners.js).
+function isAtCorner(frame, rect) {
+  const city = cityBase(frame);
+  const isRoad = (x, y) => Boolean(roadKind(frame.gx0 + x, frame.gy0 + y, city));
+  const nearRoad = (x, y, dx, dy) =>
+    [1, -1].some((s) =>
+      Array.from({ length: BIG_R }, (_, k) => k + 1).some((k) => isRoad(x + dx * s * k, y + dy * s * k)),
+    );
+  for (let y = rect.y; y < rect.y + rect.h; y++)
+    for (let x = rect.x; x < rect.x + rect.w; x++)
+      if (nearRoad(x, y, 1, 0) && nearRoad(x, y, 0, 1)) return true;
+  return false;
+}
+
 // Paves some of a street's lots as car parks (the same ones on every visit). `g` is the street's dressed ground.
 export function addCarParks(g, seed, civ) {
   if (civ === null || civ === undefined) return g; // a natural world parks nothing
@@ -40,7 +55,7 @@ export function addCarParks(g, seed, civ) {
     for (let y = rect.y; y < rect.y + rect.h && !facesRoad; y++)
       for (let x = rect.x; x < rect.x + rect.w && !facesRoad; x++)
         facesRoad = SIDES.some(([dx, dy]) => isLaneRoad(g, W, frame, x + dx, y + dy));
-    if (!facesRoad) continue;
+    if (!facesRoad || (isWindow(frame.base) && isAtCorner(frame, rect))) continue;
     for (let y = rect.y; y < rect.y + rect.h; y++)
       for (let x = rect.x; x < rect.x + rect.w; x++)
         out[y * W + x] = { n: NAMES.road, c: asphalt, label: CAR_PARK };

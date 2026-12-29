@@ -6,6 +6,7 @@
 // Trains keep the same kind of planet-wide timetable as the subway (game/subway.js trainsAt), so neighbouring
 // streets see the same trains. Units as in subway.js: tiles along the street, blocks up from the bottom of the
 // ground (the street's surface is `ground`). Nothing here is saved.
+import { BIG_CROSS } from './cornerShape.js';
 import {
   hs,
   W,
@@ -68,7 +69,7 @@ const kindFor = (axis, start) => {
 };
 
 // Where a pylon may stand along a line: every few tiles, never in a junction or on the crossing next to one.
-function pylonSpots(line, frame) {
+function pylonSpots(line, frame, g) {
   const spots = [];
   const kindAt = (k) =>
     line.axis === 'ns'
@@ -77,6 +78,8 @@ function pylonSpots(line, frame) {
   for (let k = 0; k < line.length; k++) {
     if (mod(line.first + k, PYLON_EVERY) !== 2) continue;
     if ([k - 1, k, k + 1].some((j) => kindAt(j) === 'junction')) continue;
+    const [x, y] = line.axis === 'ns' ? [line.road, k] : [k, line.road];
+    if (g[y * W + x]?.big <= BIG_CROSS) continue; // a big junction's crossings lie further back (corners.js)
     spots.push(k);
   }
   return spots;
@@ -225,7 +228,7 @@ export function elevatedLines(g, seed, civ) {
       trainLen: ELEVATED_TRAIN_LEN,
       stations,
     };
-    line.pylons = pylonSpots(line, frame).filter((k) => k >= fromK && k < toK);
+    line.pylons = pylonSpots(line, frame, g).filter((k) => k >= fromK && k < toK);
     if (!line.pylons.length) {
       const k0 = Math.max(0, Math.ceil(fromK));
       const k1 = Math.min(length - 1, Math.floor(toK) - 1);

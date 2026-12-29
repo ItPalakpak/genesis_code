@@ -17,7 +17,7 @@ import { ANIMALS } from '../game/animals.js';
 import { animalSpot } from '../game/wildlife.js';
 import { BIRDS } from '../game/birds.js';
 import { streetSubway, trainsAt, trackAt, TRAIN, TRAIN_LEN, STATION } from '../game/subway.js';
-import { streetHighways, HIGHWAY_COLOURS, LEVEL, REACH } from '../game/highways.js';
+import { streetHighways, pathPoint, HIGHWAY_COLOURS, LEVEL, REACH } from '../game/highways.js';
 import { MAIN_HALF, RAMP_W } from '../game/interchange.js';
 import { highwaySpot } from '../game/highwayTraffic.js';
 import { SKY_PARTS, SKY_COLOURS, skyStreetSpot } from '../game/skyTraffic.js';
@@ -34,6 +34,7 @@ import { undergroundShown } from './underground.js';
 import { stepDayTime } from './daytime.js';
 import { lightAt, litShare, windowRank } from '../game/dayNight.js';
 import { theme } from './mapTheme.js';
+import { artStyle } from './artStyle.js';
 
 const kept = (make) => {
   const known = new WeakMap(); // a cell's map → what was made for it
@@ -154,6 +155,16 @@ export function drawWildlife(ctx, { wildlife, birds }) {
 }
 const BULB_PX = 3;
 
+// One part of a vehicle seen from above, `along` it from its middle, in tiles; its corners are round in the smooth style.
+const CORNER = 0.12; // tiles
+function fillPart(ctx, along, len, width) {
+  const place = [(along - len / 2) * T, (-width / 2) * T, len * T, width * T];
+  if (artStyle() === 'blocks') return ctx.fillRect(...place);
+  ctx.beginPath();
+  ctx.roundRect(...place, Math.min(CORNER, len / 3, width / 3) * T);
+  ctx.fill();
+}
+
 // Seen from above: each vehicle's parts as rectangles turned to its heading (roofs over bodies). `isIn(x, y)`: whether
 // that place is on the map now. `plain`: just the body, for a map too small to show more.
 export function drawTraffic(ctx, { traffic }, isIn, plain = false) {
@@ -171,7 +182,7 @@ export function drawTraffic(ctx, { traffic }, isIn, plain = false) {
       for (const [forward, , len, , width, look] of VEHICLE_PARTS[v.type]) {
         if (look === 'tyre') continue; // under the body
         ctx.fillStyle = look === 'body' ? v.colour : PART_COLOURS[look];
-        ctx.fillRect((forward - len / 2) * T, (-width / 2) * T, len * T, width * T);
+        fillPart(ctx, forward, len, width);
       }
     ctx.restore();
   }
@@ -381,6 +392,23 @@ export function drawElevated(ctx, view, t) {
 
 // Highways from above: the lower north-south decks, then the ramps (lowest first), then the east-west decks on
 // top, each with its vehicles (`sim`: its live traffic, if any), so whatever is higher is drawn over what passes under it.
+// Arrows on a ramp, the way its traffic drives.
+function rampArrows(ctx, ramp) {
+  ctx.strokeStyle = HIGHWAY_COLOURS.line;
+  ctx.lineWidth = 0.12 * T;
+  ctx.beginPath();
+  for (const share of [0.3, 0.5, 0.7]) {
+    const { x, y, yaw } = pathPoint(ramp, ramp.length * share);
+    const at = (along, side) => [
+      (x + Math.cos(yaw) * along - Math.sin(yaw) * side) * T,
+      (y + Math.sin(yaw) * along + Math.cos(yaw) * side) * T,
+    ];
+    ctx.moveTo(...at(-0.3, -0.35));
+    ctx.lineTo(...at(0.2, 0));
+    ctx.lineTo(...at(-0.3, 0.35));
+  }
+  ctx.stroke();
+}
 const highwaysOf = kept((view) => streetHighways(view.g, view.seed, view.civ));
 export function drawHighways(ctx, view, sim = null) {
   const hw = sim?.hw ?? highwaysOf(view);
@@ -389,8 +417,19 @@ export function drawHighways(ctx, view, sim = null) {
     ...hw.roads.map((road) => ({ road, h: LEVEL[road.axis], coastal: false })),
     ...(hw.coastalRoads ?? []).map((road) => ({ road, h: road.level ?? LEVEL[road.axis], coastal: true })),
     ...hw.ramps.map((ramp) => ({ ramp, h: ramp.pts.reduce((sum, p) => sum + p.h, 0) / ramp.pts.length })),
+    // the barrier down the middle of a curve, over its four lanes
+    ...(hw.coastalCurves ?? []).map(({ pts, level }) => ({ middle: pts, h: level + 0.001 })),
+    ...hw.ramps.filter((r) => r.divider).map((r) => ({ middle: r.divider, h: LEVEL.ew + 0.001 })), // and of an end ramp
   ].sort((a, b) => a.h - b.h);
   for (const layer of layers) {
+    if (layer.middle) {
+      ctx.strokeStyle = HIGHWAY_COLOURS.barrier;
+      ctx.lineWidth = 0.12 * T;
+      ctx.beginPath();
+      layer.middle.forEach((p, i) => (i ? ctx.lineTo(p.x * T, p.y * T) : ctx.moveTo(p.x * T, p.y * T)));
+      ctx.stroke();
+      continue;
+    }
     ctx.fillStyle = ctx.strokeStyle = HIGHWAY_COLOURS.asphalt;
     if (layer.road) {
       const { axis, road, centre } = layer.road;
@@ -423,6 +462,7 @@ export function drawHighways(ctx, view, sim = null) {
       ctx.beginPath();
       layer.ramp.pts.forEach((p, i) => (i ? ctx.lineTo(p.x * T, p.y * T) : ctx.moveTo(p.x * T, p.y * T)));
       ctx.stroke();
+      if (layer.ramp.part === 'access') rampArrows(ctx, layer.ramp);
     }
     for (const v of vehicles) {
       if (v.off) continue;
@@ -439,7 +479,7 @@ export function drawHighways(ctx, view, sim = null) {
       for (const [forward, , len, , width, look] of VEHICLE_PARTS[v.type]) {
         if (look === 'tyre') continue;
         ctx.fillStyle = look === 'body' ? v.colour : PART_COLOURS[look];
-        ctx.fillRect((forward - len / 2) * T, (-width / 2) * T, len * T, width * T);
+        fillPart(ctx, forward, len, width);
       }
       ctx.restore();
     }
@@ -463,7 +503,7 @@ export function drawSky(ctx, sky) {
     ctx.globalAlpha = 1;
     for (const [forward, , len, , width, look] of SKY_PARTS[v.type]) {
       ctx.fillStyle = look === 'body' ? v.colour : SKY_COLOURS[look];
-      ctx.fillRect((forward - len / 2) * T, (-width / 2) * T, len * T, width * T);
+      fillPart(ctx, forward, len, width);
     }
     ctx.restore();
   }

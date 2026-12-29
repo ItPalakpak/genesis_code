@@ -5,6 +5,7 @@ import { W } from '../../game/world.js';
 import { trainsAt, trackAt } from '../../game/subway.js';
 import { fleet } from './fleet.js';
 import { joinedBoxes } from './joinedBoxes.js';
+import { lampLight } from './windows.js';
 import { elevatedTrackPose, STATION_HALF } from '../../game/elevated.js';
 
 const SEE_THROUGH = { glass: 0.35, noise: 0.55 }; // skylights; highway noise barrier panels
@@ -32,7 +33,7 @@ function smoothBoxMeshes(group, boxes, rows, outlines) {
   }
 }
 
-// Boxes { x, y, z, w, h, d, kind, c, tile?, yaw?, pitch? } (y = bottom, from the bottom of the ground). `light` glows, `glass` is
+// Boxes { x, y, z, w, h, d, kind, c, tile?, yaw?, pitch? } (y = bottom, from the bottom of the ground). `light` glows, `lamp` after dark, `glass` is
 // see-through, `roof` meshes are marked so the underground view can lift them, and boxes with a tile pick it.
 // `style`: { smooth, outlines } for the smooth style, where they are joined and drawn by joinedBoxes.js.
 export function boxMeshes(group, boxes, rows, { smooth = false, outlines = false } = {}) {
@@ -54,6 +55,7 @@ export function boxMeshes(group, boxes, rows, { smooth = false, outlines = false
             transparent: SEE_THROUGH[kind] !== undefined,
             opacity: SEE_THROUGH[kind] ?? 1,
           });
+    if (kind === 'lamp') lampLight(material);
     const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), material, list.length);
     list.forEach((b, i) => {
       mesh.setMatrixAt(i, placeBox(m, b, rows));

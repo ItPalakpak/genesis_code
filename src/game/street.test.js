@@ -9,7 +9,7 @@ import { move, possess, release, enter } from './actions.js';
 import { findPath } from './paths.js';
 import { groundOf } from './ground.js';
 import { PEOPLE, STREET, makeStreet, readyAround, gather } from './street.js';
-import { holderAt, territoryOf, seatsOf } from './territory.js';
+import { holderAt, territoryOf, seatsOf, streetClaims } from './territory.js';
 import { search, indexPlaces } from './search.js';
 import { newChronicle } from './story.js';
 
@@ -292,6 +292,17 @@ describe('what the whole street shares', () => {
     expect(same).toBeGreaterThan(H * 0.8); // borders run on
     const { share } = territoryOf(a);
     expect(share).toEqual(territoryOf(b).share);
+    // the smooth map draws the borders from the claims: the lowest holds the land, if within reach
+    const { scoreAt } = streetClaims(street);
+    for (let i = 0; i < W * H; i += 7) {
+      const [x, y] = [a.origin[0] + (i % W), a.origin[1] + Math.floor(i / W)];
+      if (seats.some((s) => s.x === x && s.y === y)) continue;
+      const scores = seats.map((_, f) => scoreAt(f, x, y));
+      const least = Math.min(...scores);
+      const owner = territoryOf(a).owner[i];
+      if (owner < 0) expect(least).toBeGreaterThan(1);
+      else expect(scores[owner]).toBe(least);
+    }
     for (const s of share) expect(s).toBeGreaterThan(0.02);
   });
 

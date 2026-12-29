@@ -15,7 +15,10 @@ import { worldTime } from './clock.js';
 import { THEME_EVENT } from './theme.js';
 import { theme, refreshThemeColours } from './mapTheme.js';
 import { drawTiles } from './streetLayers.js';
-import { paintTerritory } from './territoryLayer.js';
+import { paintTerritory, softTerritorySteps } from './territoryLayer.js';
+import { drawRealm } from './realmMap.js';
+import { runSteps } from '../game/steps.js';
+import { artStyle, STYLE_EVENT } from './artStyle.js';
 import { drawStreet, drawStreetTerritory } from './streetMap.js';
 import { $ } from './dom.js';
 
@@ -23,7 +26,10 @@ const MAX_RING = 6;
 const SPRITE_RISE = SPRITE_H - T;
 const LABEL_FONT = '600 10px "IBM Plex Mono", monospace';
 let showTerritory = true;
-let territoryLayer = { g: null, canvas: null };
+let territoryLayer = { g: null, canvas: null }; // with `steps` while it is still being painted
+const TERRITORY_MS = 6; // of a frame, for painting it
+// Planets and realms in space in the smooth style: no tiles to see, and people are marked with dots, as with pins in 3D.
+const isSmooth = (view) => !view.street && artStyle() === 'smooth';
 
 // F key: show or hide faction territory on the 2D map.
 export function toggleTerritory() {
@@ -130,7 +136,15 @@ function drawLabel(ctx, c, x, y) {
 }
 
 function drawTerritory(ctx, view) {
-  if (territoryLayer.g !== view.g) territoryLayer = { g: view.g, canvas: paintTerritory(view) };
+  if (territoryLayer.g !== view.g)
+    territoryLayer = isSmooth(view)
+      ? { g: view.g, canvas: null, steps: softTerritorySteps(view) }
+      : { g: view.g, canvas: paintTerritory(view) };
+  if (territoryLayer.steps) {
+    const { done, value } = runSteps(territoryLayer.steps, TERRITORY_MS);
+    if (!done) return;
+    territoryLayer = { g: view.g, canvas: value };
+  }
   ctx.drawImage(territoryLayer.canvas, 0, 0);
 }
 
@@ -182,11 +196,12 @@ function drawFrame(ctx) {
   ctx.setTransform(k, 0, 0, k, -camera.x * camera.scale, -camera.y * camera.scale);
   ctx.imageSmoothingEnabled = k < 1; // shrunk art is blended, or single pixels of it would flicker
   if (v.street) drawStreet(ctx, v, camera);
+  else if (isSmooth(v)) drawRealm(ctx, v);
   else drawTiles(ctx, v.g);
   if (showTerritory)
     (v.street ? () => drawStreetTerritory(ctx, v.street, camera) : () => drawTerritory(ctx, v))();
   ctx.imageSmoothingEnabled = false;
-  const isClose = camera.scale >= SPRITES;
+  const isClose = camera.scale >= SPRITES && !isSmooth(v);
   const seen = characters().filter(isUp);
   if (isClose) for (const c of seen) drawCharacter(ctx, c, v.L);
 
@@ -202,7 +217,10 @@ function drawFrame(ctx) {
     ctx.setLineDash(dash);
     ctx.strokeStyle = colour;
     ctx.lineWidth = width;
-    ctx.strokeRect(px - size / 2 + width / 2, py - size / 2 + width / 2, size - width, size - width);
+    ctx.beginPath();
+    if (isSmooth(v)) ctx.arc(px, py, size / 2, 0, 2 * Math.PI);
+    else ctx.rect(px - size / 2 + width / 2, py - size / 2 + width / 2, size - width, size - width);
+    ctx.stroke();
     ctx.setLineDash([]);
   };
   if (state.picked) boxed(state.picked, theme.accent, 2, [3, 2]);
@@ -242,6 +260,7 @@ export function startDrawing(canvas) {
   };
   recolour();
   document.addEventListener(THEME_EVENT, recolour);
+  document.addEventListener(STYLE_EVENT, recolour);
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', recolour);
   new ResizeObserver(() => (perPixel = canvas.width / (canvas.clientWidth || canvas.width))).observe(canvas);
   zoomMap(0);

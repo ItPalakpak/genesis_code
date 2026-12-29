@@ -7,6 +7,26 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
+- [ ] Smooth 2D maps and irregular roads (plan approved 2026-12-28; plan and kickoff prompts in SMOOTH-MAPS-ROADS.md): 4 phases, one a session
+  - [x] 1. Maps of Planet to Multiverse: smooth, from the 3D views' data; smooth territory; branch `feat/g-code-smooth-maps`
+  - [ ] Rex to check phase 1 in a normal browser window: the minimap on every layer, clicks on it, Territory on and off
+  - [x] 2. Street map: smooth shores, roofs, tree crowns, rounded corners, smooth territory; same branch
+  - [ ] Rex to check phase 2 in a normal browser window: the map zoomed out and in, on a city, a coast and a wild street; smoothness while it fills in
+  - [x] 3. Ground roads and natural trails: gaps in the grid, long lone roads, bends (T, cross, L, U and S); winding trails; saves v36
+  - [x] Ponds and lakes from 16% to about 4-5% of the land, as fewer lakes with natural shores (asked by Rex, 2026-12-28); 1-2% since 2026-12-29
+  - [x] Towns full again: suburbs, bigger towns and more of them, more roads and passers-by there; saves v37 (2026-12-29)
+  - [x] Rex: curves are wide enough (2026-12-29)
+  - [x] Highway access: on and off ramps to the ground roads in towns and in the country (HIGHWAY-ACCESS.md); saves v38 (2026-12-29)
+  - [x] Four ramps at every access, on the right and to the lane of the same way; highway ends only on real roads, with a divider; lamps along the highways, lit at night (asked by Rex, 2026-12-29)
+  - [x] Arrows and EXIT / ENTRANCE signs on the ramps; no wall across a ramp's mouth any more (2026-12-29)
+  - [x] People go round behind the ramps; cars stop 1 m before the crossing; wide corners with smooth turns for buses and trucks; saves v39 (2026-12-29)
+  - [x] 12 m corners at most junctions, crossings set back to match, slow sweeping turns for buses and trucks; saves v40 (2026-12-29)
+  - [ ] One highway end in 149 still leads nowhere (Thuto Prime, street 29,18): find out why
+  - [ ] Rex to check the ramps in a normal browser window: a city, the country, the 2D map close by, smoothness
+  - [ ] Rex to check phase 3 in a normal browser window: a city, the country and a wild planet; traffic at bends; are the ground roads' curves wide enough?
+  - [x] 4. Elevated highways: long bends in open country (`game/highwayBends.js`)
+  - [ ] Rex to check phase 4 in a normal browser window: a highway in the country from above and close by
+  - [x] Merged `feat/g-code-smooth-maps` into `feat/g-code` at Rex's word (2026-12-29)
 - [x] Sky islands by the ground's rules (plan approved 2026-12-28, ADR 0025; branch `feat/g-code-sky-island-land`): zones, streets, lots, plants and theme, vehicles, people and herds
   - [ ] Rex to check in a normal browser window: `I` on a few planets, wheel down to street level, smoothness
 - [ ] Streets of 1.13 km² (plan approved 2026-12-28, own land for each; ADR 0024; plan and kickoff prompts in BIG-STREETS.md): 5 phases, one a session
