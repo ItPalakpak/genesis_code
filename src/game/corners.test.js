@@ -127,7 +127,6 @@ describe('street corners', () => {
           }
           if (n % 5) continue;
           for (const p of crowd.people) {
-            if (p.off) continue;
             const { x, y } = spotOf(crowd, p);
             people++;
             inside += traffic.vehicles.some((v) => {
@@ -182,10 +181,6 @@ describe('people at a big junction', () => {
       for (let t = 0; t < 60; t += 0.1) {
         stepCrowd(crowd, t, 0.1);
         for (const p of crowd.people) {
-          if (p.off) {
-            last.delete(p);
-            continue;
-          }
           const at = spotOf(crowd, p);
           const was = last.get(p);
           if (was) expect(Math.hypot(at.x - was.x, at.y - was.y)).toBeLessThan(0.6);

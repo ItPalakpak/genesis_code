@@ -112,6 +112,12 @@ export function poseFor({ act, motion, k = 1, share = 0, t = 0, walk = 0 }) {
     if (act.phase === 'look') return { ...still(), twist: 0.6 * Math.sin(2 * Math.PI * share) }; // left, then right
     if (act.phase === 'stretch')
       return { ...still(), arms: [-Math.PI * bump(share), -Math.PI * bump(share)] };
+    // what passers-by stop for (crowd.js): reading a phone held up in front, or talking with one hand, then the other
+    if (act.phase === 'phone') return { ...still(), pitch: 0.06, arms: [0, -1.1] };
+    if (act.phase === 'chat') {
+      const s = Math.sin(t * 2.2);
+      return { ...still(), arms: [-0.7 * Math.max(0, s), -0.7 * Math.max(0, -s)] };
+    }
     if (act.phase === 'breath') return { ...still(), pitch: 0.5, arms: [-0.6, -0.6], legs: [-0.2, 0.2] };
   }
   return { ...stride(t, walk, false), ...(walk < 0.05 ? still() : {}) };

@@ -2,7 +2,7 @@
 // here is the rest: he stays a while in each realm, then moves on, up or down a layer or to the street next door, also
 // while nobody watches. He keeps to the multiverse he is in.
 import { W, H, NAMES } from './world.js';
-import { state, hero, here, isHeroHere, tell, tileTaken } from './state.js';
+import { state, hero, here, gaze, isHeroHere, tell, tileTaken } from './state.js';
 import { CLIFF } from './paths.js';
 import { clearSpot, standingAt } from './obstacles.js';
 import { STREET, wake } from './street.js';
@@ -72,11 +72,21 @@ function findRoom(ground) {
   if (best.room) Object.assign(hero, { x: best.x, y: best.y, spot: ground.place(best.x, best.y) });
 }
 
+// Nobody vanishes from a street before the player's eyes: due to move on, he first walks out of sight (sim.js pickGoal).
+const IN_SIGHT = 36; // tiles: from anywhere in a cell he can get that far on the cells round it, which are ready to walk on
+const isWatched = () => {
+  const { x, y } = gaze();
+  return (
+    Boolean(state.view.street) && isHeroHere() && hero.awake && Math.hypot(hero.x - x, hero.y - y) < IN_SIGHT
+  );
+};
+export const isOnHisWayOut = (c) => c === hero && hero.stay <= 0 && isWatched();
+
 // A tick of his travels.
 export function liveOn() {
   if (state.controlled === hero) return;
   hero.stay ??= between(STAY);
-  if (--hero.stay > 0 || (isHeroHere() && BUSY.has(hero.act?.kind))) return;
+  if (--hero.stay > 0 || (isHeroHere() && BUSY.has(hero.act?.kind)) || isWatched()) return;
   hero.stay = between(STAY);
   const ways = [wayUp(), hero.at.path.length < TOP ? wayDown() : wayBeside()].filter(Boolean);
   if (ways.length) travel(ways[Math.floor(Math.random() * ways.length)]);

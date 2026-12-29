@@ -78,6 +78,15 @@ describe('poses', () => {
     expect(Math.abs(run.legs[0])).toBeGreaterThan(Math.abs(walk.legs[0]) * 0.5);
   });
 
+  it('holds up a phone, and talks with one hand then the other, standing', () => {
+    const pose = (phase, t) => poseFor({ act: { kind: 'idle', phase }, t });
+    expect(pose('phone', 1).arms[1]).toBeLessThan(-1);
+    expect(pose('phone', 1).legs).toEqual([0, 0]);
+    const [a, b] = [pose('chat', 0.7), pose('chat', 2.1)];
+    expect(a.arms[0]).toBeLessThan(-0.5);
+    expect(b.arms[1]).toBeLessThan(-0.5);
+  });
+
   it('looks one way then the other, and stretches up then back down, over an idle', () => {
     const look = (share) => poseFor({ act: { kind: 'idle', phase: 'look' }, share }).twist;
     expect(look(0.25)).toBeGreaterThan(0);

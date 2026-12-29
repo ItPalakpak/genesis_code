@@ -120,6 +120,21 @@ describe('Aren, free', () => {
     expect(text).not.toMatch(/undefined|null|NaN/);
   });
 
+  it('walks out of sight before he leaves a street the player looks at', () => {
+    go(STREET);
+    const { street } = state.view;
+    for (const j of [4, 5, 6]) for (const i of [4, 5, 6]) street.ground.need(i, j); // as the 3D view makes ready
+    run(5);
+    hero.stay = 1;
+    let was = null;
+    for (let i = 0; i < 1500 && isHeroHere(); i++) {
+      was = Math.hypot(hero.x - state.eye.x, hero.y - state.eye.y);
+      tick(1);
+    }
+    expect(isHeroHere()).toBe(false);
+    expect(was).toBeGreaterThan(34);
+  });
+
   it('is hunted by nobody while nobody is possessed', () => {
     go(PLANET);
     const [a] = state.view.npcs;

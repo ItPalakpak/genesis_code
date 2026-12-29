@@ -399,7 +399,6 @@ describe('traffic at an access', () => {
         stepHighways(net, 0.1, traffic);
         if (step % 4) continue;
         for (const p of crowd.people) {
-          if (p.off) continue;
           const at = spotOf(crowd, p);
           for (const q of low) expect(Math.hypot(q.x - at.x, q.y - at.y)).toBeGreaterThan(0.6); // half a ramp
           const line = (p.vertical ? crowd.xs : crowd.ys)[p.line];

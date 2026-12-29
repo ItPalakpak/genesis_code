@@ -120,7 +120,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider or keys `0`–`3` (0 = paused), `Esc` pauses and `Esc` again carries on at the last tempo (`game/tempo.js`; Esc first closes an open panel, dialog or the island viewer) · 3D view (drag rotate, wheel zooms to the cursor and on into the next layer (or out of this one), right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map) · `T` or the clock button skips to the next part of the day (streets only)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 1112 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 1119 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM; only the shapes in three/smoothNature.js, smoothGiants.js and smoothPark.js have some); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -373,7 +373,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   - Clicks: `userData.pick` answers in the tiles of the cell or batch hit; `layer.pick` turns that into tiles of the cell in sight. People are drawn from street tiles through `layer.people`.
   - The camera goes along with who you control (`follow`, scene.js), keeping angle and distance; after a jump (possess, far double-click) it moves there unless they are in sight.
   - Live traffic (`ui/traffic.js`) goes by the tiles of `live.view` (`live.origin`), which lags `state.view` for some frames after an edge while the next cell's area is made in steps (`areaSteps`); the cars
-    carry over. Passers-by, animals and birds are kept per cell (`live.folk`), from 14 tiles before you reach a cell until you are 34 past it; `three/folk.js` draws them.
+    carry over. Passers-by, animals and birds are kept per cell (`live.folk`): the cell in sight and the 8 round it, until you are `BEHIND` 90 tiles past; `three/folk.js` draws them.
     It steps once a FRAME (`frameTime`), not once in some ms: in a slow frame the callers used to make it step several times, which made slow frames slower.
   - Blocks: a block mesh has two draw groups, sides and top (`blockShape`), not BoxGeometry's six.
   - Going to another STREET is still a build: its picture stays up while it is made (`goAcross`), `SLICE_MS` 40 a frame.
@@ -558,6 +558,13 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   walkers); landing/take-off flyers keep their tile; walkers keep right (`KEEP`), keep 0.15 / 0.22 (characters) / 0.3
   following, step aside (`dodge`), use corners one at a time (`ZONE`), wait to cross 0.4 back; turning vehicles wait while
   anyone is on the stretch their body will cover (`peopleAlong`). Stress-tested: 0 overlaps / 0 contacts.
+  **Passers-by never vanish (2026-12-29, Rex; before, 355 of 432 did within a minute, at the edges of cells):** there is no `off` any more.
+  - `joinCrowds([{ crowd, origin }])` links the cells that are out; at an edge `wayOver` finds the very same spot on the next cell's pavement and the person moves to its `people` (`p.crowd` = where they are, `p.home` = where
+    they began, whose figures draw them). With no way on they turn back. Ask `wayAhead` what lies ahead: 'stub' = pavement that ends at water, a bush or a fence, where they turn round (`isEnd`).
+  - `PAUSES` / `CHAT`: about 1 in 12 stands about at any time (phone, look round, stretch, two talking), beside the lots, never near a corner, crossing, gate, ramp or edge (`standAside`). Poses: poses.js.
+  - ui/traffic.js: cells over `CLOSE` 14 tiles away step every 0.1 s; those left behind rest in `resting` and carry on when you come back. All still go when you leave the street.
+  - Aren walks out of sight (`IN_SIGHT` 36 tiles) before he leaves a street you are looking at.
+  - crowdStays.test.js counts everyone at every step over nine cells.
   Crowd (`game/crowd.js`, 24/32/40 for Type 0/I/II+): walks sidewalk lines 1/6 tile in from each road, picks a way at block corners,
   waits at the kerb until the crossed road has red with 6 s to spare, never walks on water or off the map across a road. Drivers stop for it.
   No gridlock (2026-12-27): nobody enters a junction box without room past it, straight on or turning (`exitFull`); after a whole signal

@@ -99,7 +99,6 @@ const SHOWN = { red: 0, amber: 1, green: 2 };
 // show a step while they walk.
 export function drawCrowd(ctx, crowd, t) {
   for (const p of crowd.people) {
-    if (p.off) continue;
     const { x, y } = spotOf(crowd, p);
     const px = Math.round(x * T) - 1,
       py = Math.round(y * T) - 5;

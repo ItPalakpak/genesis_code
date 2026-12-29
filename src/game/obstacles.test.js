@@ -143,7 +143,6 @@ describe('passers-by', () => {
     for (let t = 0; t < 120; t += 0.1) {
       stepCrowd(crowd, t, 0.1);
       for (const p of crowd.people) {
-        if (p.off) continue;
         const { x, y } = spotOf(crowd, p);
         expect(low.has(Math.floor(y) * W + Math.floor(x))).toBe(false);
       }
