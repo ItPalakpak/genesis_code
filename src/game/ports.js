@@ -168,33 +168,50 @@ export function fromPort(p, a, d) {
 // The port's plan along its quay (tiles from the start) and out from it: three berths, each with its own yard
 // behind the 12-tile quay apron: containers with their cranes, a tank farm for the tanker, a ferry and cruise
 // terminal. A rock breakwater closes each end of the basin.
-// Each berth lists the vessels it takes in turn (game/shipTraffic.js), all short enough for it. A short port has a
+// Each berth lists the three vessels it takes in turn (game/berths.js), all short enough for it. A short port has a
 // cargo berth with two cranes for barges and small ferries, and a ferry berth by its terminal; no tank farm.
 export function portLayout(p) {
   const L = p.length;
   const common = { apron: 12, breakwater: 2, breakwaterLength: 20 }; // breakwaters 2 tiles thick, 60 m out
-  if (p.size === 'short')
+  // cranes stand round the middle of their berth, each over a hold or bay it can reach (game/portWork.js)
+  const cranesAt = ([a0, a1], offsets) => offsets.map((o) => (a0 + a1) / 2 + o);
+  if (p.size === 'short') {
+    const cargo = [5, L / 2 - 1];
     return {
       ...common,
       berths: [
         // 5 tiles in from each end, so a turning hull's corner keeps off the breakwater tips
-        { kind: 'cargo', a: [5, L / 2 - 1], visitors: ['barge', 'ferry', 'barge'] },
+        { kind: 'cargo', a: cargo, visitors: ['barge', 'ferry', 'barge'] },
         { kind: 'ferry', a: [L / 2 + 1, L - 5], visitors: ['ferry', 'ferry', 'barge'] },
       ],
-      cranes: [12, 28],
+      cranes: cranesAt(cargo, [-6, 6]),
       yard: { container: [0, L / 2], tanks: null, terminal: [L / 2, L] },
     };
+  }
   return {
     ...common,
     berths: [
       { kind: 'container', a: [4, 54], visitors: ['container', 'container', 'barge'] },
-      { kind: 'tanker', a: [57, 101], visitors: ['tanker', 'barge', 'tanker'] },
+      { kind: 'tanker', a: [57, 101], visitors: ['tanker', 'tankbarge', 'tanker'] },
       { kind: 'cruise', a: [104, L - 4], visitors: ['cruise', 'ferry', 'ferry'] },
     ],
-    cranes: [12, 28, 44],
+    cranes: cranesAt([4, 54], [-7.2, 0, 7.2]),
     yard: { container: [0, 55], tanks: [55, 104], terminal: [104, L] },
   };
 }
+
+// Where the port's working gear stands (drawn here, moved by game/portWork.js). A crane's boom, its underside and top,
+// in blocks up; the loading arms on the tanker berth, at the middle of the ship, and the height they turn at; the gangway from the
+// ferry terminal, and the height people walk along it; the warehouse, from end to end.
+export const CRANE = { boom: 13, top: 13.9 };
+export const ARM_Y = 3.4;
+export const GANGWAY_Y = 2.8;
+export function armsAt(p) {
+  const berth = portLayout(p).berths.find((b) => b.kind === 'tanker');
+  return berth ? [-1.7, 0, 1.7].map((o) => (berth.a[0] + berth.a[1]) / 2 + o) : [];
+}
+export const gangwayAt = (p) => portLayout(p).yard.terminal[0] + 20.7;
+export const warehouse = (p) => [7, portLayout(p).yard.container[1] - 7];
 
 // The port's waters in its own frame, where ships come, turn and go: straight out from the quay SEA_OUT depths
 // (d1), and a street past each end of it (a0, a1) out to NEAR_OUT depths (near), where the turns reach. Kept open:
@@ -325,7 +342,7 @@ const CONTAINERS = ['#c0392b', '#2e6fb5', '#2f8a4c', '#e8b030', '#7a4a9a', '#d98
 // Everything standing in a port, as boxes in its own frame: { a, d, la, ld, y, h, mat, c } (middle a, d; la along
 // the quay, ld out from it; y up from the ground, in blocks). Cached per port.
 const fittingsCache = new Map();
-function portFittings(p, base) {
+export function portFittings(p, base) {
   const key = `${base}#port${p.id}`;
   if (fittingsCache.has(key)) return fittingsCache.get(key);
   const plan = portLayout(p);
@@ -340,30 +357,34 @@ function portFittings(p, base) {
     box(a - 0.15, a + 0.15, -0.6, -0.3, 0, 0.25, 'metal', COLOURS.bollard);
   for (const d of [-2, -11])
     box(0, plan.yard.container[1], d - 0.05, d + 0.05, 0, 0.03, 'metal', COLOURS.pipe);
-  // ship-to-shore cranes over the container berth: four legs on the rails, the boom out over the water
+  // ship-to-shore cranes over the container berth: four legs on the rails carry two cross beams, and the boom hangs
+  // under those, out over the water; the trolley and its load (portWork.js) run below it, between the legs
   for (const a of plan.cranes) {
-    for (const [da, dd] of [
-      [-3, -2],
-      [3, -2],
-      [-3, -11],
-      [3, -11],
-    ])
-      box(a + da - 0.3, a + da + 0.3, dd - 0.3, dd + 0.3, 0, 11, 'metal', COLOURS.crane);
-    box(a - 3.3, a + 3.3, -11.3, -1.7, 10, 1, 'metal', COLOURS.crane); // the portal beam
-    box(a - 0.8, a + 0.8, -15, 16, 13, 0.9, 'metal', COLOURS.craneWhite); // boom and back-reach
-    box(a - 1.6, a + 1.6, -14, -10, 13.9, 1.4, 'metal', COLOURS.crane); // machinery house
-    box(a - 0.5, a + 0.5, 6, 7.2, 12.2, 0.8, 'metal', COLOURS.bollard); // the trolley
+    for (const d of [-2, -11]) {
+      for (const side of [-3, 3])
+        box(a + side - 0.3, a + side + 0.3, d - 0.3, d + 0.3, 0, CRANE.top, 'metal', COLOURS.crane);
+      box(a - 3.3, a + 3.3, d - 0.35, d + 0.35, CRANE.top, 1, 'metal', COLOURS.crane);
+    }
+    for (const side of [-3, 3])
+      box(a + side - 0.25, a + side + 0.25, -10.7, -2.3, 9.5, 0.7, 'metal', COLOURS.crane); // braces between the legs
+    box(a - 0.8, a + 0.8, -15, 16, CRANE.boom, CRANE.top - CRANE.boom, 'metal', COLOURS.craneWhite); // boom and back-reach
+    box(a - 1.6, a + 1.6, -15, -11.6, CRANE.top, 1.4, 'metal', COLOURS.crane); // machinery house
   }
-  // container stacks: 20-foot boxes (2 tiles by 0.8), one to four high, in rows behind the cranes
-  for (let a = 2; a + 2 <= plan.yard.container[1] - 2; a += 2.3)
-    for (let row = 0; row < 7; row++) {
+  // container stacks: 20-foot boxes (2 tiles by 0.8), one to four high, in rows behind the cranes, with a lane for the
+  // trucks past each end (portWork.js) and the warehouse behind
+  const yardEnd = plan.yard.container[1];
+  const rows = Math.min(7, Math.floor((D - 6.5 - 14) / 0.95 + 0.15));
+  for (let a = 4; a + 2 <= yardEnd - 4; a += 2.3)
+    for (let row = 0; row < rows; row++) {
       const d = -14 - row * 0.95;
       const tiers = 1 + (hs(`${key}:stack${a.toFixed(1)},${row}`) % 4);
       for (let t = 0; t < tiers; t++)
         box(a, a + 2, d - 0.8, d, t * 0.87, 0.85, 'metal', pick(`:c${a.toFixed(1)},${row},${t}`, CONTAINERS));
     }
-  box(3, plan.yard.container[1] - 3, -D + 1, -D + 6, 0, 4, 'metal', COLOURS.shed); // the warehouse at the back
-  box(2.6, plan.yard.container[1] - 2.6, -D + 0.6, -D + 6.4, 4, 0.3, 'metal', COLOURS.roof);
+  const [w0, w1] = warehouse(p);
+  box(w0, w1, -D + 1, -D + 6, 0, 4, 'metal', COLOURS.shed); // the warehouse at the back
+  box(w0 - 0.4, w1 + 0.4, -D + 0.6, -D + 6.4, 4, 0.3, 'metal', COLOURS.roof);
+  for (const end of [w0, w1]) box(end - 0.05, end + 0.05, -D + 2.2, -D + 4.8, 0, 2, 'metal', COLOURS.bollard); // its doors
   // tank farm: four tanks in a bund, a pipe rack to the tanker's berth with its loading arms
   if (plan.yard.tanks) {
     const [t0, t1] = plan.yard.tanks;
@@ -374,16 +395,15 @@ function portFittings(p, base) {
     }
     box(t0 + 1, t1 - 1, back - 5, back - 4.7, 0, 0.5, 'stone', '#9c968a');
     box(t0 + 2, t1 - 2, -8.5, -7.5, 1, 0.3, 'metal', COLOURS.pipe);
-    for (const a of [t0 + 15, t0 + 23, t0 + 31])
-      box(a - 0.2, a + 0.2, -1.5, -0.8, 0, 2.5, 'metal', COLOURS.pipe);
+    for (const a of armsAt(p)) box(a - 0.2, a + 0.2, -1.5, -0.8, 0, ARM_Y, 'metal', COLOURS.pipe);
   }
   // ferry and cruise terminal: glass hall, roof, a raised gangway out to the quay
   const [c0, c1] = plan.yard.terminal;
   box(c0 + 4, c1 - 6, -20, -13, 0, 4, 'glass', COLOURS.glass);
   box(c0 + 3.5, c1 - 5.5, -20.5, -12.5, 4, 0.3, 'metal', COLOURS.roof);
-  box(c0 + 20, c0 + 21.4, -13, -1, 2, 0.8, 'metal', COLOURS.shed);
+  box(gangwayAt(p) - 0.7, gangwayAt(p) + 0.7, -13, -1, 2, GANGWAY_Y - 2, 'metal', COLOURS.shed);
   // a lighthouse on one breakwater's tip, a green light on the other's
-  const tip = D - 1;
+  const tip = plan.breakwaterLength - 1;
   const lightA = p.length - 1;
   box(lightA - 0.6, lightA + 0.6, tip - 0.6, tip + 0.6, 0, 6, 'plaster', COLOURS.lighthouse);
   box(lightA - 0.62, lightA + 0.62, tip - 0.62, tip + 0.62, 3, 0.8, 'plaster', COLOURS.band);

@@ -3,8 +3,9 @@
 import { parkingBoxes } from '../game/parking.js';
 import { airportBoxes, planetAirports, hasAirports, PLANET_W } from '../game/airports.js';
 import { airportTraffic, vehicleParts, LIVERIES } from '../game/airTraffic.js';
-import { planetShips, shipParts } from '../game/shipTraffic.js';
-import { portBoxes, hasPorts } from '../game/ports.js';
+import { onPlanet, planetShips, shipParts } from '../game/shipTraffic.js';
+import { portWork, workParts, TRUCK_PAINT } from '../game/portWork.js';
+import { planetPorts, portBoxes, hasPorts } from '../game/ports.js';
 import { W, H, T, NAMES, streetFrame } from '../game/world.js';
 import { hasPattern, tileVariant, lookOf, GLASS_LIT } from '../game/pixelPatterns.js';
 import { tileCanvas } from './pixelArt.js';
@@ -470,7 +471,7 @@ export function drawSky(ctx, sky) {
 
 const mod = (v, n) => ((v % n) + n) % n;
 // Planes at the airports and ships at the ports seen from above, their model parts lowest first (the same
-// timetables and models as the 3D view: game/airTraffic.js, game/shipTraffic.js). Planes high up are left out.
+// timetables and models as the 3D view: game/airTraffic.js, game/shipTraffic.js, game/portWork.js). Planes high up are left out.
 const partsOf = new Map();
 const topParts = (kind, make) => {
   if (!partsOf.has(kind))
@@ -509,11 +510,24 @@ export function drawAirAndSea(ctx, view, t, isIn) {
             c === 'livery' ? LIVERIES[p.livery ?? 0] : c,
           );
       }
-  if (hasPorts(civ))
+  if (hasPorts(civ)) {
     for (const v of planetShips(frame.base, t)) {
       const at = near(v.gx, v.gy, 40);
       if (at) draw(at, v.mapHeading, topParts(v.kind, shipParts), (c) => (c === 'hull' ? v.hull : c));
     }
+    for (const p of planetPorts(frame.base)) {
+      if (!near(p.gx + p.w / 2, p.gy + p.h / 2, Math.max(p.w, p.h))) continue;
+      const work = portWork(p, frame.base, t).filter((g) => !(g.pitch > 0.7)); // upright arms: nothing to see from above
+      for (const g of work.sort((a, b) => a.y - b.y)) {
+        const v = onPlanet(p, g);
+        const at = near(v.gx, v.gy, 4);
+        if (at)
+          draw(at, v.mapHeading, topParts(g.kind, workParts), (c) =>
+            c === 'own' ? (g.c ?? TRUCK_PAINT) : c,
+          );
+      }
+    }
+  }
 }
 
 const NIGHT_SHADE = '#0b1230';

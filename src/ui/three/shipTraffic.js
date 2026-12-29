@@ -1,16 +1,18 @@
-// Ships and tugs at the ports round a street (game/shipTraffic.js), drawn from the shared timetable on the
+// Ships and tugs at the ports round a street (game/shipTraffic.js) and the work on the quays (game/portWork.js), drawn from the shared timetable on the
 // street's live clock (ui/traffic.js), so every street shows the same ship in the same place. One fleet
 // (fleet.js) per model; each vessel follows its heading. Hulls sit in the water, keel below its surface.
 import * as THREE from 'three';
 import { W, streetFrame } from '../../game/world.js';
 import { PLANET_W } from '../../game/airports.js';
 import { planetPorts, hasPorts, portWaters, fromPort } from '../../game/ports.js';
-import { planetShips, shipParts, SHIP_KINDS } from '../../game/shipTraffic.js';
+import { GROUND } from '../../game/space.js';
+import { onPlanet, planetShips, shipParts, SHIP_KINDS } from '../../game/shipTraffic.js';
+import { portWork, workParts, SEA, TRUCK_PAINT, WORK_KINDS } from '../../game/portWork.js';
 import { liveTraffic } from '../traffic.js';
 import { fleet } from './fleet.js';
 
-const MAX = 6; // of each kind at once (three berths, two tugs each)
-const WATER = 1; // the water's surface, in blocks from the bottom of the ground (space.js CANAL)
+const SHIP_ROOM = 8; // of each kind at once: two full ports' tugs
+const WORK_ROOM = 128; // … and of each thing at work, the boxes on two ships' decks and more
 const REACH = 500; // tiles from the street: ports further off are not drawn
 const mod = (v, n) => ((v % n) + n) % n;
 
@@ -33,25 +35,39 @@ export function shipTrafficGroup(seed, civ, rows, style) {
     );
   });
   if (!ports.length) return group;
-  const fleets = Object.fromEntries(
-    SHIP_KINDS.map((kind) => [kind, fleet(group, shipParts(kind), MAX, { own: 'hull', style })]),
-  );
+  const fleets = new Map([
+    ...SHIP_KINDS.map((k) => [
+      k,
+      { drawn: fleet(group, shipParts(k), SHIP_ROOM, { own: 'hull', style }), room: SHIP_ROOM },
+    ]),
+    ...WORK_KINDS.map((k) => [
+      k,
+      { drawn: fleet(group, workParts(k), WORK_ROOM, { own: 'own', style }), room: WORK_ROOM },
+    ]),
+  ]);
   const at = new THREE.Matrix4(),
-    turn = new THREE.Matrix4();
+    turn = new THREE.Matrix4(),
+    tilt = new THREE.Matrix4(),
+    tall = new THREE.Vector3(1, 1, 1);
+  // `y`: blocks up from the quay.
+  const put = (v, y, colour) => {
+    const f = fleets.get(v.kind);
+    if (f.used >= f.room) return;
+    at.makeTranslation(offsetX(v.gx) - W / 2, GROUND + y, v.gy - frame.gy0 - rows / 2);
+    at.multiply(turn.makeRotationY(-v.mapHeading));
+    if (v.pitch) at.multiply(tilt.makeRotationZ(v.pitch));
+    if (v.stretch !== undefined) at.scale(tall.setY(v.stretch));
+    f.drawn.place(f.used, at);
+    f.drawn.paint(f.used++, colour);
+  };
   const update = (t) => {
-    const used = Object.fromEntries(SHIP_KINDS.map((k) => [k, 0]));
-    for (const v of planetShips(frame.base, t, ports)) {
-      const i = used[v.kind]++;
-      if (i >= MAX) continue;
-      at.makeTranslation(offsetX(v.gx) - W / 2, WATER, v.gy - frame.gy0 - rows / 2).multiply(
-        turn.makeRotationY(-v.mapHeading),
-      );
-      fleets[v.kind].place(i, at);
-      fleets[v.kind].paint(i, v.hull);
-    }
-    for (const kind of SHIP_KINDS) {
-      fleets[kind].show(Math.min(used[kind], MAX));
-      fleets[kind].moved();
+    for (const f of fleets.values()) f.used = 0;
+    for (const v of planetShips(frame.base, t, ports)) put(v, SEA, v.hull);
+    for (const p of ports)
+      for (const g of portWork(p, frame.base, t)) put(onPlanet(p, g), g.y, g.c ?? TRUCK_PAINT);
+    for (const { drawn, used } of fleets.values()) {
+      drawn.show(used);
+      drawn.moved();
     }
   };
   update(liveTraffic()?.t ?? 0);

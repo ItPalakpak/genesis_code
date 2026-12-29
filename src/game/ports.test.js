@@ -16,7 +16,7 @@ import {
 import { streetLook } from './streetLook.js';
 import { streetSubway } from './subway.js';
 import { elevatedLines } from './elevated.js';
-import { SHIPS } from './shipTraffic.js';
+import { SHIPS } from './berths.js';
 
 const START = '12,8/25,14/19,9/23,12';
 const PORTS = planetPorts(START);

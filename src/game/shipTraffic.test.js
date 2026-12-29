@@ -3,12 +3,15 @@ import { W, H, NAMES } from './world.js';
 import { getPlanetSea } from './coastalLine.js';
 import { PLANET_W } from './airports.js';
 import { planetPorts, portLayout, portWaters, inWaters, fromPort } from './ports.js';
-import { portTraffic, planetShips, shipParts, SHIP_KINDS, SHIPS, CYCLE } from './shipTraffic.js';
+import { portTraffic, planetShips, shipParts, SHIP_KINDS } from './shipTraffic.js';
+import { SHIPS, CYCLE } from './berths.js';
 
 const START = '12,8/25,14/19,9/23,12';
 const cases = [START, ...Array.from({ length: 30 }, (_, i) => 'p' + i)].flatMap((k) =>
   planetPorts(k).map((p) => [k, p]),
 );
+// what moves in a port goes by its size and lie alone: one of each will do for that
+const shapes = [...new Map(cases.map(([k, p]) => [p.size + p.along, [k, p]])).values()];
 const mod = (v, n) => ((v % n) + n) % n;
 const sample = (base, p, step = 1) => {
   const frames = [];
@@ -29,8 +32,8 @@ const corners = (v, margin = 0) => {
     v.d + (s * (len + margin) * i + c * (beam + margin) * j) / 2,
   ]);
 };
-const touching = (p, q) => {
-  const [A, B] = [corners(p, 0.5), corners(q, 0.5)];
+const touching = (p, q, margin = 0.5) => {
+  const [A, B] = [corners(p, margin), corners(q, margin)];
   for (const poly of [A, B])
     for (let i = 0; i < 4; i++) {
       const [[x1, y1], [x2, y2]] = [poly[i], poly[(i + 1) % 4]];
@@ -45,11 +48,12 @@ const touching = (p, q) => {
 describe('portTraffic', { timeout: 60_000 }, () => {
   it('tests full and short ports', () => {
     expect(new Set(cases.map(([, p]) => p.size))).toEqual(new Set(['full', 'short']));
+    expect(shapes).toHaveLength(4);
   });
 
   it('brings the vessels of each berth in, moors them, and sends them out again', () => {
     expect(cases.length).toBeGreaterThan(0);
-    for (const [base, p] of cases) {
+    for (const [base, p] of shapes) {
       const phases = new Set(),
         kinds = new Set();
       for (const { all } of sample(base, p, 2))
@@ -57,24 +61,35 @@ describe('portTraffic', { timeout: 60_000 }, () => {
           phases.add(v.phase);
           kinds.add(v.kind);
         }
-      expect([...phases].sort()).toEqual(['arriving', 'berthing', 'leaving', 'moored', 'unberthing']);
+      expect([...phases].sort()).toEqual([
+        'arriving',
+        'berthing',
+        'leaving',
+        'moored',
+        'standing by',
+        'unberthing',
+        'under way',
+      ]);
       const visitors = portLayout(p).berths.flatMap((b) => b.visitors);
       expect([...kinds].sort()).toEqual([...new Set([...visitors, 'tug'])].sort()); // each berth's own, and the tugs
     }
   });
 
   it('never lets two vessels touch', () => {
-    for (const [base, p] of cases)
+    for (const [base, p] of shapes)
       for (const { t, all } of sample(base, p, 0.5))
         for (let i = 0; i < all.length; i++)
           for (let j = i + 1; j < all.length; j++) {
-            if (all[i].berth === all[j].berth && (all[i].kind === 'tug' || all[j].kind === 'tug')) continue; // its own tugs
-            expect(touching(all[i], all[j]), `t=${t}: ${all[i].kind}/${all[j].kind}`).toBe(false);
+            // a tug noses right up to its ship, but never into it
+            const isTug = all[i].kind === 'tug' || all[j].kind === 'tug';
+            expect(touching(all[i], all[j], isTug ? 0 : 0.5), `t=${t}: ${all[i].kind}/${all[j].kind}`).toBe(
+              false,
+            );
           }
   });
 
   it('keeps every hull on the water: clear of the quay and breakwaters, inside the port waters', () => {
-    for (const [base, p] of cases) {
+    for (const [base, p] of shapes) {
       const { breakwater, breakwaterLength } = portLayout(p);
       for (const { t, all } of sample(base, p, 2))
         for (const v of all)
@@ -82,6 +97,7 @@ describe('portTraffic', { timeout: 60_000 }, () => {
             const where = `t=${t} ${v.kind} ${v.phase}`;
             expect(inWaters(p, a, d), where).toBe(true); // seaward of the quay, inside the port waters
             if (d < breakwaterLength) {
+              if (v.kind === 'tug' && (a < 0 || a > p.length)) continue; // at home on a breakwater's outer side
               expect(a, where).toBeGreaterThan(breakwater);
               expect(a, where).toBeLessThan(p.length - breakwater);
             }
@@ -103,17 +119,17 @@ describe('portTraffic', { timeout: 60_000 }, () => {
   });
 
   it('lies alongside for minutes, then frees the berth for the next', () => {
-    for (const [base, p] of cases) {
+    for (const [base, p] of shapes) {
       const moored = new Map();
       for (const { all } of sample(base, p, 1))
-        for (const v of all.filter((q) => q.phase === 'moored'))
+        for (const v of all.filter((q) => q.phase === 'moored' && q.kind !== 'tug'))
           moored.set(v.berth, (moored.get(v.berth) ?? 0) + 1);
       for (const seconds of moored.values()) expect(seconds / 3).toBeGreaterThan(240); // per 18-minute cycle
     }
   });
 
   it('moves smoothly from one moment to the next', () => {
-    for (const [base, p] of cases) {
+    for (const [base, p] of shapes) {
       const frames = sample(base, p, 0.25);
       for (let i = 1; i < frames.length; i++)
         for (const v of frames[i].all.filter((q) => q.kind !== 'tug')) {
@@ -122,6 +138,41 @@ describe('portTraffic', { timeout: 60_000 }, () => {
           if (!prev || (v.phase === 'arriving' && prev.phase === 'leaving')) continue;
           expect(Math.hypot(prev.a - v.a, prev.d - v.d)).toBeLessThan(2.4 * 0.25 + 1e-6);
         }
+    }
+  });
+
+  it('turns ships and tugs smoothly, and never makes a tug jump', () => {
+    for (const [base, p] of shapes) {
+      const frames = sample(base, p, 0.5);
+      for (let i = 1; i < frames.length; i++)
+        for (const v of frames[i].all) {
+          const prev = frames[i - 1].all.find(
+            (q) => q.tug === v.tug && q.berth === v.berth && q.kind === v.kind,
+          );
+          if (!prev || (v.phase === 'arriving' && prev.phase === 'leaving')) continue;
+          const by = Math.abs(
+            Math.atan2(Math.sin(v.heading - prev.heading), Math.cos(v.heading - prev.heading)),
+          );
+          const where = `t=${frames[i].t} ${v.kind} ${v.tug ?? v.berth} ${prev.phase} > ${v.phase}`;
+          if (v.kind !== 'tug') expect(by, where).toBeLessThan(0.05);
+          expect(Math.hypot(prev.a - v.a, prev.d - v.d), where).toBeLessThan(1.6);
+        }
+    }
+  });
+
+  it('sends the tugs home between jobs, and each ship its two', () => {
+    for (const [base, p] of shapes) {
+      const phases = new Set();
+      for (const { all } of sample(base, p, 2)) {
+        const tugs = all.filter((v) => v.kind === 'tug');
+        expect(tugs).toHaveLength(4);
+        for (const v of tugs) phases.add(v.phase);
+        for (const phase of ['berthing', 'unberthing']) {
+          const ships = all.filter((v) => v.kind !== 'tug' && v.phase === phase);
+          expect(tugs.filter((v) => v.phase === phase)).toHaveLength(2 * ships.length);
+        }
+      }
+      expect(phases.has('moored')).toBe(true);
     }
   });
 

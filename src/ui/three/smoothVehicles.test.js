@@ -4,6 +4,7 @@ import { PART_COLOURS, VEHICLE_PARTS } from '../../game/traffic.js';
 import { SKY_COLOURS, SKY_PARTS } from '../../game/skyTraffic.js';
 import { VEHICLE_KINDS, vehicleParts } from '../../game/airTraffic.js';
 import { SHIP_KINDS, shipParts } from '../../game/shipTraffic.js';
+import { WORK_KINDS, workParts } from '../../game/portWork.js';
 import { CABIN_PARTS } from '../../game/cableCar.js';
 import { GLOW, LAMP, SHAPE_NAMES, smoothModel } from './smoothVehicles.js';
 import { boxesOf, fleet } from './fleet.js';
@@ -13,6 +14,7 @@ const MODELS = [
   ...Object.entries(SKY_PARTS).map(([k, p]) => [k, boxesOf(p, { glass: SKY_COLOURS.glass }), 'body']),
   ...VEHICLE_KINDS.map((k) => [k, vehicleParts(k), 'livery']),
   ...SHIP_KINDS.map((k) => ['ship ' + k, shipParts(k), 'hull']),
+  ...WORK_KINDS.map((k) => ['port ' + k, workParts(k), 'own']),
   ['cabin', boxesOf(CABIN_PARTS), 'stripe'],
 ];
 const roomOfBoxes = (boxes) => {
