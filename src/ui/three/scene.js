@@ -27,7 +27,7 @@ import { closeUp, backOff, arrival, createPicture } from './crossing.js';
 import { veilFor, createVeil } from './veil.js';
 
 // One builder per layer (L counts down: 0 = Street … 5 = Multiverse). A builder returns { world, stand(x, y) → { at, up }, size (character scale), look (sky, camera, spin),
-// later? (steps that go on once the player is there), update(seconds, the middle of what is in front of the camera, how far it looks)?, people? (how characters stand, if not by `stand`), pick(hit, pick)?, air()? (the sky's colour now), focus(x, y)? (where a moving thing on the tile is now) } and gives every clickable object `userData.pick(hit) → tile`.
+// later? (steps that go on once the player is there), update(seconds, the middle of what is in front of the camera, how far it looks, where it is)?, people? (how characters stand, if not by `stand`), pick(hit, pick)?, air()? (the sky's colour now), focus(x, y)? (where a moving thing on the tile is now) } and gives every clickable object `userData.pick(hit) → tile`.
 // The street's builder works in steps (game/steps.js); the others are quick enough to build at once.
 const BUILDERS = [streetSteps, buildPlanet, buildSystem, buildGalaxy, buildUniverse, buildMultiverse];
 const POINT_PICK = 0.35; // how near (world units) a click must be to a glowing point to count as hitting it
@@ -539,7 +539,7 @@ function frame() {
   if (step !== null) goToSight(step);
   if (fly && !unveil) stepFlight(dt); // the flight in starts as the picture fades, not behind it
   if (turn) stepTurn(dt);
-  layer.update?.(dt, inFront.lerpVectors(controls.target, camera.position, 0.5), controls.getDistance());
+  layer.update?.(dt, inFront.lerpVectors(controls.target, camera.position, 0.5), controls.getDistance(), camera.position); // prettier-ignore
   addLater(dt);
   if (layer.air) paintAir(layer.air());
   pullBack(layer.look);

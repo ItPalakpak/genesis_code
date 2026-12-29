@@ -9,7 +9,7 @@ import { portLayout, portDepth, warehouse, armsAt, gangwayAt, CRANE, ARM_Y, GANG
 import { SHIPS, berthVisit, turnAt } from './berths.js';
 import { portShips, BAYS, BOXES, HOLD, TIER } from './shipTraffic.js';
 
-export const SEA = -1; // the water's surface below the quay's paving, blocks (space.js CANAL, GROUND)
+export const SEA = -1; // the water's middle level below the quay's paving, blocks (space.js CANAL, GROUND); `tide` comes on top
 const BOX = { l: 3.2, h: 0.85, w: 0.75 };
 const ROWS = 8; // boxes across a ship
 const ROW = 0.8;
@@ -90,12 +90,12 @@ const driven = (t) => {
 };
 
 // What the cranes, trucks and boxes of one visit to the cargo berth do `since` seconds into it.
-function cargoWork(p, base, i, turn, since) {
+function cargoWork(p, base, i, turn, since, tide) {
   const out = [];
   const v = berthVisit(p, i, turn);
   const plan = portLayout(p);
   const { n, total, isBulk, starts } = liftsOf(v);
-  const deck = SEA + SHIPS[v.kind].hull;
+  const deck = SEA + tide + SHIPS[v.kind].hull;
   const slotY = deck + 0.05 + 2 * TIER; // the top of a box on a worked bay's upper tier
   const bed = { d: LANE_D, y: BED + (isBulk ? 1.3 : BOX.h) };
   const colour = (bay, row, isNew) =>
@@ -164,12 +164,18 @@ function cargoWork(p, base, i, turn, since) {
   return out;
 }
 
-// What a ship carries that is worked: the upper boxes of a container ship's worked bays, or a barge's load.
-function deckLoad(p, base, ship) {
+// What a ship carries that is worked: the upper boxes of a container ship's worked bays, or a barge's load. `berth`: whose ship it
+// is aboard, as it moves with it.
+function deckLoad(p, base, ship, tide) {
   const { visit: v, since, turn } = ship;
   const [c, s] = [Math.cos(ship.heading), Math.sin(ship.heading)];
-  const on = (x, z) => ({ a: ship.a + c * x - s * z, d: ship.d + s * x + c * z, heading: ship.heading });
-  const deck = SEA + SHIPS[ship.kind].hull;
+  const on = (x, z) => ({
+    a: ship.a + c * x - s * z,
+    d: ship.d + s * x + c * z,
+    heading: ship.heading,
+    berth: ship.berth,
+  });
+  const deck = SEA + tide + SHIPS[ship.kind].hull;
   const { n, total, starts } = liftsOf(v);
   if (ship.kind === 'barge') {
     const isWorked = portLayout(p).berths[ship.berth].kind !== 'ferry'; // only where there are cranes
@@ -191,26 +197,38 @@ function deckLoad(p, base, ship) {
   return out;
 }
 
-// The tanker's loading arms: upright, or down over the manifold while it lies there.
+// The tanker's loading arms: upright, or down over the manifold while it lies there, rising and falling with it.
 const ARM_TIME = 12;
+const ARM_L = 3.9;
 const lowered = (since, v) => ease(Math.min(since - v.mooredAt - 4, v.castsOff - 4 - since) / ARM_TIME);
-function armWork(p, i, turn, since) {
+function armWork(p, i, turn, since, tide) {
   const v = berthVisit(p, i, turn);
+  const pitch = between(1.45, Math.asin(tide / ARM_L), lowered(since, v));
   return armsAt(p).map((a) => ({
-    kind: 'arm', a, d: -1.15, y: ARM_Y, heading: Math.PI / 2, pitch: (1 - lowered(since, v)) * 1.45,
+    kind: 'arm', a, d: -1.15, y: ARM_Y, heading: Math.PI / 2, pitch,
   })); // prettier-ignore
 }
 
-// The terminal's gangway: its end section comes down to the ship, and people walk off for the first half, then on.
+// The terminal's gangway: its end section comes down to the ship, whatever the tide, and people walk off for the first half, then on.
 const PACE = 0.42; // tiles a second
 const WALK = 13.2; // tiles from the terminal's wall into the ship
 const APART = 1.3; // tiles between two people
-function ferryWork(p, base, i, turn, since) {
+const BRIDGE = { d: -1, l: 1.44 }; // the end section: where it hangs, and its length
+function ferryWork(p, base, i, turn, since, tide) {
   const v = berthVisit(p, i, turn);
   const a = gangwayAt(p);
   const isServed = SHIPS[v.kind].decks !== undefined;
   const down = isServed ? lowered(since, v) : 0;
-  const out = [{ kind: 'bridge', a, d: -1, y: GANGWAY_Y, heading: Math.PI / 2, pitch: (1 - down) * 1.2 }];
+  const out = [
+    {
+      kind: 'bridge',
+      a,
+      d: BRIDGE.d,
+      y: GANGWAY_Y,
+      heading: Math.PI / 2,
+      pitch: (1 - down) * 1.2 + down * Math.asin(tide / BRIDGE.l),
+    },
+  ];
   if (!isServed) return out;
   const [from, to] = [v.mooredAt + ARM_TIME + 6, v.castsOff - ARM_TIME - 6];
   const half = (from + to) / 2;
@@ -224,11 +242,12 @@ function ferryWork(p, base, i, turn, since) {
       const walked = (since - starts) * PACE - k * APART;
       if (walked <= 0 || walked >= WALK) continue;
       const seed = hs(`${base}#port${p.id}:walk${turn}:${isOff}:${k}`);
+      const d = isOff ? 0.4 - walked : 0.4 - WALK + walked;
       out.push({
         kind: 'passenger',
         a: a + (k % 2 ? 0.3 : -0.3) + ((seed % 10) - 5) / 50,
-        d: isOff ? 0.4 - walked : 0.4 - WALK + walked,
-        y: GANGWAY_Y,
+        d,
+        y: GANGWAY_Y + tide * clamp((d - BRIDGE.d) / BRIDGE.l),
         heading: isOff ? -Math.PI / 2 : Math.PI / 2,
         c: CLOTHES[seed % CLOTHES.length],
       });
@@ -238,15 +257,16 @@ function ferryWork(p, base, i, turn, since) {
 }
 
 // Everything at work at port p at time t, in its frame: [{ kind, a, d, y, heading, pitch?, stretch?, c? }]. `pitch`
-// raises its front, `stretch` is how tall a model one block high is, `c` its own colour.
-export function portWork(p, base, t) {
-  const out = portShips(p, base, t).flatMap((ship) => deckLoad(p, base, ship));
+// raises its front, `stretch` is how tall a model one block high is, `c` its own colour, `berth` whose ship it is aboard.
+// `tide`: how high the sea stands over its middle level (tide.js); ships at the quay rise with it, and the work follows them.
+export function portWork(p, base, t, tide = 0) {
+  const out = portShips(p, base, t).flatMap((ship) => deckLoad(p, base, ship, tide));
   portLayout(p).berths.forEach((b, i) => {
     const turn = turnAt(p, i, t);
     const since = t - berthVisit(p, i, turn).start;
-    if (i === 0) out.push(...cargoWork(p, base, i, turn, since));
-    if (b.kind === 'tanker') out.push(...armWork(p, i, turn, since));
-    if (b.kind === 'cruise' || b.kind === 'ferry') out.push(...ferryWork(p, base, i, turn, since));
+    if (i === 0) out.push(...cargoWork(p, base, i, turn, since, tide));
+    if (b.kind === 'tanker') out.push(...armWork(p, i, turn, since, tide));
+    if (b.kind === 'cruise' || b.kind === 'ferry') out.push(...ferryWork(p, base, i, turn, since, tide));
   });
   return out;
 }
@@ -274,8 +294,8 @@ const WORK_PARTS = {
     box(-0.45, -0.7, 0, 0.5, 0.75, 1, DARK),
     box(0.45, -0.7, 0, 0.5, 0.75, 1, DARK),
   ],
-  arm: [box(2, -0.1, 0, 4, 0.22, 0.22, METAL), box(3.9, -0.75, 0, 0.25, 0.75, 0.25, YELLOW)],
-  bridge: [box(0.72, -0.15, 0, 1.44, 0.15, 1.3, METAL)],
+  arm: [box(2, -0.1, 0, 4, 0.22, 0.22, METAL), box(ARM_L, -0.75, 0, 0.25, 0.75, 0.25, YELLOW)],
+  bridge: [box(BRIDGE.l / 2, -0.15, 0, BRIDGE.l, 0.15, 1.3, METAL)],
   passenger: [
     box(0, 0, 0, 0.14, 0.3, 0.2, '#2a3040'),
     box(0, 0.3, 0, 0.18, 0.22, 0.28, 'own'),

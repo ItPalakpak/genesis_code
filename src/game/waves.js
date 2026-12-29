@@ -67,9 +67,33 @@ export function waveAt(x, y, { far, open }, time) {
 
 // The height as it is drawn, at (u, v) of the tile whose corner is (x, y): worked out at the tile's four corners and blended
 // between them. Meshes of any fineness so agree along a tile's edges, and no cracks open. `corners`: far and open at each.
-export function waveIn(x, y, u, v, corners, time) {
+// `isSquare`: a tile of open water, drawn as two flat triangles (three/smoothStreet.js).
+export function waveIn(x, y, u, v, corners, time, isSquare = false) {
   const [a, b, c, d] = corners.map((coast, k) => waveAt(x + (k % 2), y + (k >> 1), coast, time));
+  if (isSquare) return u + v < 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v);
   return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
+}
+
+// How something afloat lies on the waves: { rise, east, south }, blocks up and the slopes of its deck. A hull rests on all the
+// water under it, so a long ship hardly feels what tosses a boat. `heightAt(x, y)`: the waves; `heading`: 0 = east, π/2 = south.
+const APART = 4; // tiles between the spots asked along a hull
+export function rideOn(heightAt, { x, y, heading = 0, len, beam }) {
+  const [c, s] = [Math.cos(heading), Math.sin(heading)];
+  const spots = Math.max(2, Math.ceil(len / APART) + 1);
+  let rise = 0,
+    lever = 0,
+    turn = 0;
+  for (let k = 0; k < spots; k++) {
+    const along = len * (k / (spots - 1) - 0.5);
+    const h = heightAt(x + c * along, y + s * along);
+    rise += h / spots;
+    turn += h * along;
+    lever += along * along;
+  }
+  const ahead = turn / lever;
+  const side = beam / 2;
+  const aside = (heightAt(x - s * side, y + c * side) - heightAt(x + s * side, y - c * side)) / beam;
+  return { rise, east: ahead * c - aside * s, south: ahead * s + aside * c };
 }
 
 // How far from land every corner of a w × h block of tiles is, in tiles, SHORE.reach at most. `isLand(x, y)` is asked for the

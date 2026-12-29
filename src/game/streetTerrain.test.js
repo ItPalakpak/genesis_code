@@ -53,7 +53,7 @@ describe('smooth street ground', () => {
 
   it('has a gentle beach where sand meets the sea, which the tide covers and bares', () => {
     const SAND = { n: NAMES.sand, c: '#e0cc90', label: 'beach' };
-    const { heightAt, walkAt, isBared } = terrainOf(
+    const { heightAt, walkAt, isBared, floatAt } = terrainOf(
       flat((x) => (x < 10 ? SAND : { ...SEA, label: 'open sea' })),
     );
     for (let y = 1; y < 20; y += 0.37) {
@@ -67,6 +67,9 @@ describe('smooth street ground', () => {
         expect(heightAt(x + 0.05, y)).toBeLessThanOrEqual(heightAt(x, y) + 1e-9);
       expect(isBared(10.5, y, -TIDE_MAX)).toBe(true);
       expect(isBared(10.5, y, 0)).toBe(false);
+      expect([floatAt(9.5, y, 0), floatAt(10.5, y, -TIDE_MAX), floatAt(12.5, y, -TIDE_MAX)]).toEqual([
+        0, 0, 1,
+      ]);
       expect(walkAt(10.5, y, TIDE_MAX)).toBeCloseTo(1 + TIDE_MAX, 8);
       expect(walkAt(12.5, y, -TIDE_MAX)).toBeCloseTo(1 - TIDE_MAX, 8);
     }

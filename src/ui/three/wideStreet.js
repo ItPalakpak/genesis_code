@@ -9,7 +9,7 @@ import { gaze } from '../../game/state.js';
 import { groundInSight } from '../../game/ground.js';
 import { readyAround } from '../../game/street.js';
 import { farLand } from '../../game/farLand.js';
-import { SHORE, wavePace } from '../../game/waves.js';
+import { SHORE, rideOn, wavePace } from '../../game/waves.js';
 import { farGround } from '../../game/farGround.js';
 import { horizonTerrain, terrainHeightAt } from '../../game/mountains.js';
 import { DAY_SECONDS, airColour, lightAt, litShare, sunDirection } from '../../game/dayNight.js';
@@ -28,7 +28,7 @@ import { skyGroup } from './sky.js';
 import { farLandGroup, farStreets, fullStreet, horizonMesh, layFarStreet, layStreet, seeThrough, skyIslandGroup } from './street.js'; // prettier-ignore
 import { vehicleGroup } from './traffic.js';
 import { setTide } from './tide.js';
-import { setWaves } from './waves.js';
+import { setWaves, waveHeight } from './waves.js';
 import { setWindowLight } from './windows.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -36,6 +36,7 @@ const WARM_MS = 4; // of each frame, until everyone's ways about the street are 
 const LOOK_EVERY = 200; // ms between looks for land made meanwhile
 const CLOSE = 130; // tiles the camera looks: from further off full detail does not show, so it stays where it is
 const ORIGIN = [MIDDLE * W, MIDDLE * H]; // the corner of the middle cell, in street tiles
+const BOAT = { len: 0.6, beam: 0.4 }; // tiles of water a rowboat or a swimmer rests on
 
 const idOf = ({ dx, dy }) => dx + ',' + dy;
 
@@ -209,6 +210,18 @@ function cellsOf(world, land, scenery, changed) {
     // Where feet are at a spot of the smooth ground (tiles of the middle cell); null on anything built and far off.
     walkAt: (x, y, tide) => askGround('walkAt', x, y, tide) ?? null,
     isBared: (x, y, tide) => askGround('isBared', x, y, tide) ?? false,
+    floatAt: (x, y, tide) => askGround('floatAt', x, y, tide) ?? 0,
+    // How high the waves stand there; 0 far off, where no cell is drawn in full.
+    waveAt(x, y) {
+      const [dx, dy] = [Math.floor(x / W), Math.floor(y / H)];
+      const ground = full.get(dx + ',' + dy)?.ground;
+      if (!ground) return 0;
+      const [i, j] = [Math.floor(x) - dx * W, Math.floor(y) - dy * H];
+      const t = ground.tileAt(i, j);
+      if (!t.water) return 0;
+      const corners = [0, 1, 2, 3].map((k) => ground.coastAt(i + (k % 2), j + (k >> 1)));
+      return waveHeight(x - W / 2, y - H / 2, corners, !ground.hasShore(t));
+    },
     ids: new Set(cells.map(idOf)),
   };
 }
@@ -246,18 +259,26 @@ export function* streetSteps(view, _key, { landOf, civ, artStyle, changed }) {
   const range = isSmooth ? tideRange(plainBase(streetFrame(seed).base), look.liquid) : 0;
   let tide = 0;
   const washes = range ? SHORE.runUp * wavePace(look.liquid).high : 0; // the waves wet the sand above the tide's line
-  const moveSea = () => {
+  const moveSea = (camera) => {
     setTide((tide = tideAt(clockDays(), range)), wetLine(clockDays(), range) + washes);
-    setWaves(clockDays() * DAY_SECONDS, look.liquid);
+    setWaves(clockDays() * DAY_SECONDS, look.liquid, camera);
   };
   moveSea();
   const walkAt = (x, y) => cells.walkAt(x, y, tide);
+  // How the waves carry someone in the water at a spot: rideOn's answer, or null where they stand on something.
+  const ride = (x, y) => {
+    const free = cells.floatAt(x, y, tide);
+    if (!free) return null;
+    const { rise, east, south } = rideOn(cells.waveAt, { x, y, ...BOAT });
+    return { rise: rise * free, east: east * free, south: south * free };
+  };
   const middleOf = ({ origin: [ox, oy] }) => new THREE.Vector3(ox - ORIGIN[0], 0, oy - ORIGIN[1]);
   const walkAtOf = ({ origin: [ox, oy] }) => (x, y) => walkAt(x + ox - ORIGIN[0], y + oy - ORIGIN[1]); // prettier-ignore
   const folk = folkGroup(middleOf, walkAtOf, isSmooth);
   world.add(light, islands.group, vehicleGroup(ORIGIN, style), skyGroup(ORIGIN, style), folk);
   world.add(airTrafficGroup(seed, civ, H, style)); // planes landing, taxiing, parked and taking off
-  world.add(shipTrafficGroup(seed, civ, H, style)); // ships coming in, alongside and going out, with their tugs
+  const sea = isSmooth ? { tide: () => tide, waveAt: cells.waveAt } : null;
+  world.add(shipTrafficGroup(seed, civ, H, style, sea)); // ships coming in, alongside and going out, with their tugs
   yield;
   world.add(cabinGroup(seed, civ, H, GROUND, style));
   yield;
@@ -279,14 +300,14 @@ export function* streetSteps(view, _key, { landOf, civ, artStyle, changed }) {
   return {
     world,
     later: cells.keepUp(), // full detail and the land still missing, a little a frame (scene.js)
-    // Day and night (game/dayNight.js): the sun, the sky light and the windows. `eye`: the middle of what is in front of the camera, which looks `away` tiles far.
-    update(_dt, eye, away) {
+    // Day and night (game/dayNight.js): the sun, the sky light and the windows. `eye`: the middle of what is in front of the camera, which looks `away` tiles far from `camera`.
+    update(_dt, eye, away, camera) {
       if (away < CLOSE) cells.lookFrom(drawnCellAt(eye.x + W / 2, eye.z + H / 2));
       const { i, j } = street.sight;
       if (street.ground.need(i, j).solids.warm(WARM_MS)) readyAround(street, WARM_MS, gaze());
       folk.update();
       const time = stepDayTime();
-      moveSea();
+      moveSea(camera);
       const now = lightAt(time);
       light.userData.setLight(now, sunDirection(time));
       setWindowLight(1 - now, litShare(time, civ));
@@ -300,7 +321,13 @@ export function* streetSteps(view, _key, { landOf, civ, artStyle, changed }) {
       return stand(x + dx * W, y + dy * H);
     },
     // What people need to be drawn: they stand on street tiles, `origin` being the scene's.
-    people: { origin: ORIGIN, stand, solids: footing, walkAt: isSmooth ? walkAt : null },
+    people: {
+      origin: ORIGIN,
+      stand,
+      solids: footing,
+      walkAt: isSmooth ? walkAt : null,
+      ride: isSmooth ? ride : null,
+    },
     // The tile a click gives, as seen from the cell in sight: `pick` answers in the tiles of the cell or batch hit.
     pick(hit, pick) {
       let unit = hit.object;

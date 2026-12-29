@@ -12,7 +12,9 @@ project: "[[g_code]]"
   - [ ] Rex to check phase 1 in a normal browser window: a beach at noon (low) and dusk (high), smoothness
   - [x] 2. Waves: swell, foam, run-up (Smooth), speed check (2026-12-29)
   - [ ] Rex to check phase 2 in a normal browser window: breakers on a beach, open sea from low down, smoothness
-  - [ ] 3. Boats, swimmers, ships and port work follow tide and waves; then merge
+  - [x] 3. Boats, swimmers, ships and port work follow tide and waves (2026-12-29)
+  - [ ] Rex to check phase 3 (a rower or swimmer close up; a port on a civilized planet at low and high tide), then merge
+  - [ ] Found on the way: zoomed all the way in at a low angle, the camera can go under the sea (scene.js zoom; not from the ocean work)
   - [ ] 4. Blocks style and the 2D map
 - [x] Sky islands by the ground's rules (plan approved 2026-12-28, ADR 0025; branch `feat/g-code-sky-island-land`): zones, streets, lots, plants and theme, vehicles, people and herds
   - [ ] Rex to check in a normal browser window: `I` on a few planets, wheel down to street level, smoothness

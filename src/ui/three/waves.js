@@ -1,17 +1,39 @@
 // The waves of a street's sea on the graphics card, for toon.js seaMaterial: game/waves.js's sums written as shader code from the
-// same numbers, so what floats can ask there how high the water stands. The meshes never change.
-import { LOOP, SHORE, SWELLS, WAVE_MAX, wavePace } from '../../game/waves.js';
+// same numbers. The meshes never change. `waveHeight` gives the same height here, for what floats.
+import * as THREE from 'three';
+import { LOOP, SHORE, SWELLS, WAVE_MAX, waveIn, wavePace } from '../../game/waves.js';
 import { OUTER_HALF } from '../../game/viewRange.js';
 import { seaLevel } from './tide.js';
 
+// The waves lie down with distance, and before the edge of the drawn land, whose far water is a still sheet.
+const LIE_DOWN = [70, 130]; // tiles from the camera
+const RIM = 12; // tiles
 const waves = { uTime: { value: 0 }, uHigh: { value: 1 } };
+const seenFrom = new THREE.Vector3();
 
-// `seconds` on the street's clock; `liquid`: lava rolls slowly.
-export function setWaves(seconds, liquid) {
+// `seconds` on the street's clock; `liquid`: lava rolls slowly; `camera`: where it is.
+export function setWaves(seconds, liquid, camera) {
   const { speed, high } = wavePace(liquid);
   waves.uTime.value = (seconds * speed) % LOOP;
   waves.uHigh.value = high;
+  if (camera) seenFrom.copy(camera);
 }
+
+const { smoothstep } = THREE.MathUtils;
+// How high the waves stand at (x, z) of the scene, as drawn. `corners`, `isSquare`: see waveIn (game/waves.js).
+export function waveHeight(x, z, corners, isSquare) {
+  const away = Math.hypot(x - seenFrom.x, 1 - seenFrom.y, z - seenFrom.z);
+  const edge = Math.min(OUTER_HALF.x - Math.abs(x), OUTER_HALF.z - Math.abs(z));
+  const stands = (1 - smoothstep(away, ...LIE_DOWN)) * smoothstep(edge, 0, RIM) * waves.uHigh.value;
+  if (!stands) return 0;
+  const [i, j] = [Math.floor(x), Math.floor(z)];
+  return stands * waveIn(i, j, x - i, z - j, corners, waves.uTime.value, isSquare);
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+// Which way is up on a deck that lies as rideOn (game/waves.js) says.
+export const deckUp = ({ east, south }) =>
+  east || south ? new THREE.Vector3(-east, 1, -south).normalize() : UP;
 
 const f = (n) => n.toFixed(5);
 const TURN = Math.PI * 2;
@@ -41,9 +63,7 @@ float waveAt(vec2 at, float land, float open) {
 `;
 
 // Attributes, all bytes standing for 0 to 1: `coast` (tiles to land over SHORE.reach) and `open` at the four corners of the
-// vertex's tile, and where `inTile` it is. The waves lie down with distance, and before the edge of the drawn land, whose far
-// water is a still sheet.
-const LIE_DOWN = [70, 130]; // tiles from the camera
+// vertex's tile, and where `inTile` it is.
 export const WAVES = {
   uniforms: { ...waves, ...seaLevel },
   vertexDeclare: `attribute vec4 coast;
@@ -55,7 +75,7 @@ float cornerHeight(vec2 at, float land, float open) {
   if (open == 0.0) return 0.0;
   float away = distance(vec3(at.x, 1.0, at.y), cameraPosition);
   vec2 edge = vec2(${f(OUTER_HALF.x)}, ${f(OUTER_HALF.z)}) - abs(at);
-  float stands = smoothstep(${f(LIE_DOWN[1])}, ${f(LIE_DOWN[0])}, away) * smoothstep(0.0, 12.0, min(edge.x, edge.y));
+  float stands = smoothstep(${f(LIE_DOWN[1])}, ${f(LIE_DOWN[0])}, away) * smoothstep(0.0, ${f(RIM)}, min(edge.x, edge.y));
   return stands > 0.0 ? stands * waveAt(at, land * ${f(SHORE.reach)}, open) : 0.0;
 }
 `,

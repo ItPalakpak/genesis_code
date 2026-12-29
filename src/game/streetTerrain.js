@@ -18,6 +18,7 @@ const DEEP = -0.6; // the bed under open water
 const DEEP_AT = 0.95; // tiles from the shore where it gets there; under 1, as only the tiles next door are asked
 // A sandy shore by the sea: the tiles from the land where the highest and the lowest tide end. Steeper at the top, as beaches are.
 const BEACH = { high: 0.06, low: 0.7, curve: 0.6 };
+const AFLOAT = 0.3; // blocks of water that lift a swimmer or a boat as high as the waves go
 const WOBBLE = 0.22; // tiles: how far the edge between two kinds of land wanders
 const REACH = 1.2; // tiles: how far a tile's colour is felt
 const SPREAD = 4; // how fast it fades on the way
@@ -244,6 +245,13 @@ export function streetTerrain(streets, seed) {
     return Boolean(t?.water) && bedIn(t, x, y) >= levelIn(t, x, y, tide);
   }
 
+  // How freely something floats at a spot, 0 (on land, or on sand the tide has left) to 1 (deep enough for the waves to lift it).
+  function floatAt(x, y, tide) {
+    const t = tileAt(Math.floor(x), Math.floor(y));
+    if (!t?.water || t.deck) return 0;
+    return clamp((levelIn(t, x, y, tide) - bedIn(t, x, y)) / AFLOAT, 0, 1);
+  }
+
   // Which way the ground rises at a spot of height `here`, as rise per tile [east, south]; only across the surface itself.
   const STEP = 0.06;
   function slopeAt(t, x, y, here) {
@@ -310,6 +318,7 @@ export function streetTerrain(streets, seed) {
     heightAt,
     walkAt,
     isBared,
+    floatAt,
     tidalIn,
     coastAt,
     isLevel,

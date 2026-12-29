@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { NAMES } from './world.js';
 import { TIDE_MAX } from './tide.js';
-import { LOOP, SHORE, WAVE_MAX, hasWaves, landDistance, openness, waveAt, waveIn } from './waves.js';
+import { LOOP, SHORE, WAVE_MAX, hasWaves, landDistance, openness, rideOn, waveAt, waveIn } from './waves.js';
 
 const SEA = { n: NAMES.water, label: 'open sea' };
 const OPEN = { far: SHORE.reach, open: 1 };
@@ -59,6 +59,42 @@ describe('waves', () => {
       }
     }
     expect(waveIn(5, 9, 0.5, 0.5, [OPEN, OPEN, OPEN, OPEN], 3)).not.toBe(0);
+  });
+
+  it('gives the height on the two triangles an open tile is drawn as', () => {
+    const corners = [OPEN, OPEN, OPEN, OPEN];
+    const at = (u, v) => waveIn(5, 9, u, v, corners, 3, true);
+    const [a, b, c, d] = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)];
+    expect([a, b, c, d]).toEqual([waveAt(5, 9, OPEN, 3), waveAt(6, 9, OPEN, 3), waveAt(5, 10, OPEN, 3), waveAt(6, 10, OPEN, 3)]); // prettier-ignore
+    expect(at(0.5, 0.5)).toBeCloseTo((b + c) / 2, 10);
+    expect(at(0.25, 0.25)).toBeCloseTo((2 * a + b + c) / 4, 10);
+    expect(at(0.75, 0.75)).toBeCloseTo((2 * d + b + c) / 4, 10);
+  });
+
+  it('tilts what floats along the water, whichever way it points', () => {
+    const slope = (x, y) => 0.3 + 0.1 * x - 0.05 * y;
+    for (const heading of [0, 1, 2.5, 4])
+      for (const [len, beam] of [
+        [0.6, 0.3],
+        [48, 7.5],
+      ]) {
+        // prettier-ignore
+        const ride = rideOn(slope, { x: 2, y: 3, heading, len, beam });
+        expect(ride.rise).toBeCloseTo(slope(2, 3), 8);
+        expect(ride.east).toBeCloseTo(0.1, 8);
+        expect(ride.south).toBeCloseTo(-0.05, 8);
+      }
+  });
+
+  it('tosses a small boat more than a long ship', () => {
+    const most = (len, beam) =>
+      Math.max(
+        ...times.map((t) =>
+          Math.abs(rideOn((x, y) => waveAt(x, y, OPEN, t), { x: 40, y: 9, len, beam }).rise),
+        ),
+      );
+    expect(most(0.6, 0.3)).toBeGreaterThan(0.12);
+    expect(most(48, 7.5)).toBeLessThan(most(0.6, 0.3) / 2);
   });
 
   it('measures how far land is, the same from two blocks side by side', () => {

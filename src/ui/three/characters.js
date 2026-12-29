@@ -31,6 +31,7 @@ import { swims, flightHeight } from '../../game/behaviour.js';
 import { poseFor, flatShift } from '../../game/poses.js';
 import { tileToWorld } from '../../game/space.js';
 import { worldTime } from '../clock.js';
+import { deckUp } from './waves.js';
 
 const MAX_RING = 6;
 const LABEL_HEIGHT = 0.045; // share of the view's height: labels keep one size at any zoom
@@ -208,7 +209,7 @@ export function createCharacters(scene) {
   document.addEventListener(THEME_EVENT, refreshTheme);
   const group = new THREE.Group();
   scene.add(group);
-  const entries = new Map(); // character → { figure, ring, at, up, face, walk }
+  const entries = new Map(); // character → { figure, ring, at (on still water), drawn (on the waves), up, face, walk }
   const selectedRing = flatRing(0.5, 0.62, theme.accent, 1);
   const marker = new THREE.Mesh(new THREE.OctahedronGeometry(0.12), new THREE.MeshBasicMaterial());
   const labels = new Map(); // character → label sprite
@@ -245,7 +246,7 @@ export function createCharacters(scene) {
     const start = at.moving ? layer.stand(at.fromX, at.fromY) : target;
     const fresh = !e.at;
     const before = e.at;
-    const up = (e.up = target.up);
+    const up = target.up;
     if (layer.solids) e.at = onStreet(c, e, layer, at, start.at.y, target.at.y, now);
     else {
       e.at = start.at.clone().lerp(target.at, at.k);
@@ -274,12 +275,17 @@ export function createCharacters(scene) {
     // the water's surface under the figure, in its own (scaled) units, for the boat and the ripples
     const waterAt = target.water ? target.at : start.water ? start.at : null;
     const waterline = waterAt ? waterAt.clone().sub(e.at).dot(up) / size : 0;
+    // the waves carry whoever is in the water, and the boat; only what is drawn, or the camera would bob with them
+    const waves = flying ? null : layer.ride?.(at.x + 0.5, at.y + 0.5);
+    const tilted = (e.up = waves ? deckUp(waves) : up);
+    e.drawn = waves ? e.at.clone().addScaledVector(up, waves.rise) : e.at;
     const root = e.figure.root;
-    basis.makeBasis(new THREE.Vector3().crossVectors(up, e.face), up, e.face);
+    const ahead = e.face.clone().addScaledVector(tilted, -e.face.dot(tilted)).normalize();
+    basis.makeBasis(new THREE.Vector3().crossVectors(tilted, ahead), tilted, ahead);
     turn.setFromRotationMatrix(basis);
     if (fresh) root.quaternion.copy(turn);
     else root.quaternion.slerp(turn, TURN_EASE);
-    root.position.copy(e.at);
+    root.position.copy(e.drawn);
     root.scale.setScalar(size);
     // the boat stays out on the water while its rower steps in or out of it
     const moored = boarding ? c.spot : leaving ? c.step.path?.[0] : null;
@@ -287,8 +293,8 @@ export function createCharacters(scene) {
     if (moored) {
       const spot = tileToWorld(moored[0] - 0.5, moored[1] - 0.5);
       e.figure.boat.position
-        .set(spot.x, waterAt.y, spot.z)
-        .sub(e.at)
+        .set(spot.x, waterAt.y + (layer.ride?.(...moored)?.rise ?? 0), spot.z)
+        .sub(e.drawn)
         .applyQuaternion(turn.copy(root.quaternion).invert())
         .divideScalar(size);
     }
@@ -416,7 +422,7 @@ export function createCharacters(scene) {
       labels.set(c, label);
       group.add(label);
     }
-    label.position.copy(e.at).addScaledVector(e.up, 1.75 * size);
+    label.position.copy(e.drawn).addScaledVector(e.up, 1.75 * size);
   }
 
   // `c` as the layer sees them: a street's scene has its own origin, `[ox, oy]` in the street tiles people stand on.
@@ -459,18 +465,18 @@ export function createCharacters(scene) {
       const colour = colourOf(c);
       paint(e, lookOf(c.name, colour, c.hurt));
       const ring = clamp(c.t - BASE[view.L], 0, MAX_RING); // bigger ring = stronger than this layer's base tier
-      lay(e.ring, e.at, e.up, 0.02, size * (1 + ring * 0.18));
+      lay(e.ring, e.drawn, e.up, 0.02, size * (1 + ring * 0.18));
       e.ring.material.color.set(colour);
 
       if (c === state.selected) {
         selectedRing.visible = true;
         selectedRing.material.color.set(theme.accent);
-        lay(selectedRing, e.at, e.up, 0.03, size);
+        lay(selectedRing, e.drawn, e.up, 0.03, size);
       }
       if (c === state.controlled) {
         marker.visible = true;
         marker.material.color.set(theme.paper);
-        marker.position.copy(e.at).addScaledVector(e.up, (1.7 + (state.frame % 2) * 0.06) * size);
+        marker.position.copy(e.drawn).addScaledVector(e.up, (1.7 + (state.frame % 2) * 0.06) * size);
         marker.scale.setScalar(size);
       }
       syncLabel(c, c === state.selected || c === state.controlled, e, size);
@@ -492,7 +498,7 @@ export function createCharacters(scene) {
           : e.figure.meshes,
     );
 
-  // Where a character is drawn, or null.
+  // Where a character is, or null; on still water, for the camera.
   const placeOf = (c) => entries.get(c)?.at ?? null;
 
   return { sync, clear, bodies, placeOf };

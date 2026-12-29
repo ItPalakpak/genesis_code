@@ -8,7 +8,7 @@ tags: [project/g_code]
 
 # Ocean: tides and waves
 
-Plan approved by Rex 2026-12-29. Branch `feat/g-code-ocean`, worktree `.claude/worktrees/g-code-ocean`. One phase a session. Merge into `feat/g-code` only after phase 3: until then ships don't follow the water.
+Plan approved by Rex 2026-12-29. Branch `feat/g-code-ocean`, worktree `.claude/worktrees/g-code-ocean`. One phase a session. Merge into `feat/g-code` only after phase 3 (done).
 
 ## Rules for all phases
 - For show only: walking routes, rules and saves stay the same; nobody is stranded or drowned.
@@ -18,11 +18,11 @@ Plan approved by Rex 2026-12-29. Branch `feat/g-code-ocean`, worktree `.claude/w
 ## Phases
 1. **Tides and beaches (done 2026-12-29).** `game/tide.js`, `three/tide.js`, beaches in `streetTerrain.js`, wet sand, the tide by the clock. Notes: "Tides" in CLAUDE.md.
 2. **Waves (Smooth) (done 2026-12-29).** `game/waves.js`, `three/waves.js`, `coastAt` in `streetTerrain.js`. Notes: "Waves" in CLAUDE.md. Rex still to check how smooth it runs in a normal window.
-3. **Things on the water.** Rowboats, swimmers and ships rise and tilt with the waves; ships, tugs, cranes and gangway follow the tide (`SEA` in portWork.js is fixed today).
+3. **Things on the water (done 2026-12-29).** `rideOn`, `floatAt`, `swayOf`, `portWork`'s `tide`. Notes: "Afloat" in CLAUDE.md. The branch may now go into `feat/g-code` when Rex says so.
 4. **Blocks and the 2D map.** Tide, ripples and foam; no rolling swell in Blocks.
 
-## Kickoff prompt: phase 3
-> Work in `.claude/worktrees/g-code-ocean` (branch `feat/g-code-ocean`). Read `01-Projects/g_code/CLAUDE.md` ("Tides", "Waves", "Ports at work") and `OCEAN.md`, then build phase 3: things on the water.
-> Rowboats, swimmers and ships rise and tilt with the waves: ask `waveIn` (game/waves.js) with `coastAt` of the cell's terrain, in the scene's tiles, faded as the shader does (`LIE_DOWN`, three/waves.js).
-> Ships, tugs, cranes' loads and the gangway follow the tide too (`SEA` in portWork.js is fixed today). A long hull takes the mean under it, so big ships barely move. The harbour tests must still pass.
-> Smooth only: Blocks keeps a still sea until phase 4. Done = tests, lint, format, build, screenshots of a rower, a swimmer and a port at high and low tide. Then ask Rex about merging into `feat/g-code`.
+## Kickoff prompt: phase 4
+> Work in `.claude/worktrees/g-code-ocean` (branch `feat/g-code-ocean`; if it has been merged, a new branch from `feat/g-code`). Read `01-Projects/g_code/CLAUDE.md` ("Tides", "Waves", "Afloat") and `OCEAN.md`, then build phase 4: the sea in Blocks and on the 2D map.
+> Tide, ripples and foam, no rolling swell in Blocks. The tide range is 0 there today (`range`, wideStreet.js) and `sea` is null for ships: people, boats, ships and port work must follow the tide there too.
+> The 2D map shows the tide at the shore (wet sand, foam); painted blocks are cached (`cellPicture`), so draw what moves over them. Keep its cost under ~1 ms a frame.
+> Done = tests, lint, format, build, screenshots of both at high and low tide.

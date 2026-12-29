@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { planetPorts, portLayout, portFittings, warehouse, portDepth, CRANE } from './ports.js';
 import { berthVisit, turnAt, SHIPS, CYCLE, PERIOD } from './berths.js';
+import { TIDE_MAX } from './tide.js';
 import { portWork, workParts, WORK_KINDS, liftsOf, SEA } from './portWork.js';
 
 // one port of every size and lie
@@ -85,13 +86,20 @@ describe('portWork', { timeout: 60_000 }, () => {
     }
   });
 
-  it('swings no load, hook or trolley through a crane, a stack or the cargo aboard', () => {
-    for (const [base, p] of cases) {
+  it.each([
+    ['middle', 0, 0.5],
+    ['highest', TIDE_MAX, 1.5],
+    ['lowest', -TIDE_MAX, 1.5],
+  ])(
+    'swings no load, hook or trolley through a crane, a stack or the cargo aboard: %s tide',
+    (_, tide, step) => {
+      // prettier-ignore
+      for (const [base, p] of cases) {
       const standing = portFittings(p, base).map((b) => ({
         a0: b.a - b.la / 2, a1: b.a + b.la / 2, d0: b.d - b.ld / 2, d1: b.d + b.ld / 2, y0: b.y, y1: b.y + b.h,
       })); // prettier-ignore
-      for (const t of times(0.5)) {
-        const all = portWork(p, base, t);
+      for (const t of times(step)) {
+        const all = portWork(p, base, t, tide);
         const crates = all
           .filter((g) => g.kind === 'crate' && Math.abs(Math.sin(2 * g.heading)) < 1e-6)
           .map(roomOf); // not on a bend: its room is only its bounds there
@@ -107,7 +115,8 @@ describe('portWork', { timeout: 60_000 }, () => {
         }
       }
     }
-  });
+    },
+  );
 
   it('keeps each box moving smoothly: the hook never jumps', () => {
     for (const [base, p] of cases) {
@@ -136,13 +145,42 @@ describe('portWork', { timeout: 60_000 }, () => {
     }
   });
 
+  it('follows a ship up and down with the tide: its load, the hook that takes it, the arms and the gangway', () => {
+    for (const [base, p] of cases) {
+      const v = berthVisit(p, 0, 0);
+      const { starts } = liftsOf(v);
+      const pick = v.start + starts(0) + 4.5; // the hook has hold of the first load
+      const at = (tide, kind, t = pick) => portWork(p, base, t, tide).filter((g) => g.kind === kind);
+      const [low, high] = [-TIDE_MAX, TIDE_MAX];
+      for (const kind of ['crate', 'heap'])
+        at(low, kind).forEach((g, k) => {
+          if (g.berth === 0) expect(at(high, kind)[k].y - g.y).toBeCloseTo(high - low, 8);
+        });
+      const hook = v.kind === 'barge' ? 'grab' : 'spreader';
+      expect(at(high, hook)[0].y - at(low, hook)[0].y).toBeCloseTo(high - low, 8);
+      expect(at(high, 'truck').map((g) => g.y)).toEqual(at(low, 'truck').map((g) => g.y));
+
+      const last = portLayout(p).berths.length - 1;
+      const visit = [0, 1, 2].map((turn) => berthVisit(p, last, turn)).find((q) => SHIPS[q.kind].decks);
+      const busy = visit.start + visit.mooredAt + 60;
+      for (const tide of [low, high]) {
+        const [bridge] = at(tide, 'bridge', busy);
+        expect(bridge.y + Math.sin(bridge.pitch) * 1.44).toBeCloseTo(at(0, 'bridge', busy)[0].y + tide, 8);
+        for (const g of at(tide, 'passenger', busy)) if (g.d < -1) expect(g.y).toBe(bridge.y);
+        if (last === 2)
+          for (const arm of at(tide, 'arm', berthVisit(p, 1, 0).start + berthVisit(p, 1, 0).mooredAt + 60))
+            expect(Math.sin(arm.pitch) * 3.9).toBeCloseTo(tide, 8);
+      }
+    }
+  });
+
   it('gives every thing at work a model, and reaches over the ship from under the boom', () => {
     const kinds = new Set(
       cases.flatMap(([base, p]) => times(20).flatMap((t) => portWork(p, base, t).map((g) => g.kind))),
     );
     expect([...kinds].sort()).toEqual([...WORK_KINDS].sort());
     for (const { hull, decks = 0 } of Object.values(SHIPS))
-      expect(SEA + hull + decks + 1.6).toBeLessThan(CRANE.boom);
+      expect(SEA + TIDE_MAX + hull + decks + 1.6).toBeLessThan(CRANE.boom);
     expect(PERIOD % CYCLE).toBe(0);
   });
 });
