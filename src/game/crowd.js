@@ -336,12 +336,12 @@ function roundCorner(crowd, p) {
   if (!crowd.corners.size) return [0, 0];
   const own = lineOf(crowd, p);
   // the nearest line across this one that it meets at a corner: a city road has lines for its other widths too, which run in the road here
-  // on a crossing the corners at both its ends count all the way over
+  // on a crossing the corners at both its ends count all the way over, but no further: past a narrow road that is pavement again
   let [other, corner, off] = [null, null, Infinity];
   for (const line of p.vertical ? crowd.ys : crowd.xs) {
     const far = Math.abs(line.at - p.pos);
     const isOver = (line.at - p.pos) * line.side < 0;
-    if (far >= Math.min(off, isOver ? MAX_WIDTH / 2 + 1 : FADE)) continue;
+    if (far >= Math.min(off, isOver ? Math.min(line.width + 2 * IN, MAX_WIDTH / 2 + 1) : FADE)) continue;
     const [v, h] = p.vertical ? [own, line] : [line, own];
     const found = crowd.corners.get(`${v.at + v.side * IN},${h.at + h.side * IN}`);
     if (found) [other, corner, off] = [line, found, far];

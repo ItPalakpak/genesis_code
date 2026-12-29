@@ -172,7 +172,7 @@ describe('piers', () => {
 describe('people at a big junction', () => {
   it('cross on the stripes only, never through its middle, and never jump', () => {
     let crossed = 0;
-    for (const step of [CITY, TOWN, { x: 32, y: 4, i: 9, j: 9 }]) {
+    for (const step of [CITY, TOWN, { x: 32, y: 4, i: 5, j: 0 }, { x: 32, y: 4, i: 9, j: 9 }]) {
       const { view } = cellAt(step);
       streetSolids(view, 1);
       const crowd = makeCrowd(view.g, view.seed, 1, lowObstacles(view));
@@ -194,5 +194,5 @@ describe('people at a big junction', () => {
       }
     }
     expect(crossed).toBeGreaterThan(500);
-  });
+  }, 20_000); // four cells' land
 });

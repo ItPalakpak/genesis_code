@@ -125,7 +125,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider or keys `0`–`3` (0 = paused), `Esc` pauses and `Esc` again carries on at the last tempo (`game/tempo.js`; Esc first closes an open panel, dialog or the island viewer) · 3D view (drag rotate, wheel zooms to the cursor and on into the next layer (or out of this one), right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map) · `T` or the clock button skips to the next part of the day (streets only)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 1179 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 1181 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM; only the shapes in three/smoothNature.js, smoothGiants.js and smoothPark.js have some); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -194,7 +194,8 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   - Where the arms differ each half of the junction is as wide as its own arm (`roadWidthAt`), so kerbs and corners fit. Drivers see one box, the widest (`wholeBox`, traffic.js). The crossing runs straight over from the outer
     corner (`corner.lag`, `big` below 0 next to the box); people change to the pavement's other line half-way (`lineThere`, `changeLine`).
   - Turns: kerb lane into kerb lane, middle into middle (`turnRank`); into the next lane where theirs is full (`nextLane`) or a ramp comes down soon (`isJoinedSoon`). Ask `turnFor`: it looks at every lane that leads on.
-  - `changeLane`: with three lanes a way or more, between junctions, only with a gap in both lanes. The rules move it at once; `v.aside` is how far off it is still drawn.
+  - `changeLane`: with three lanes a way or more, between junctions, only with a gap in both lanes. The rules move it at once; `v.aside` is how far off it is still drawn, and until that is 0 it
+    also counts in the lane it `leaves`, for those there and for itself.
   - People need `secondsOver` (at `HURRY` 0.6 tiles/s) of red to set off, to the far kerb or the island. A turning vehicle's box has `parts`, its real outline: people and a bus waited for each other's square for good.
   - Two long left-turners: only one side is held for (`lettingIn`, the longest waiting first), and nobody holds the others while their own way is full. Car parks are pavement to drivers (`isOnRoad`).
   - Railways: pylons stand in the middle of wider roads (`inMiddle`), stations have a footbridge to the kerb (`wing.out`), subway platforms reach the pavements (`s.out`). Ramps prefer crossings where the road keeps its width (`isEven`).

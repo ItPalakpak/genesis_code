@@ -31,7 +31,9 @@ project: "[[g_code]]"
   - [ ] Rex to check phase 2 in a normal browser window: Dravedra Terra, street 17,4 (Zellun Row), one long bend; Thuto Prime, street 25,13 (Orthu Ward), Ts, a crossing and four lanes; the 2D map in both styles; smoothness
   - [ ] 3. Elevated highways of 6 to 12 lanes
   - [ ] Found on the way: people cannot cross a road at a junction that a map cell's edge runs through
-  - [ ] Found on the way (older than phase 2): at some big junctions a passer-by jumps 2.25 tiles (Dravedra Terra, street 32,4, cell 5,0); now and then a driver changing lane touches another (street 3,9, cell 7,7)
+  - [x] Phase 2 brought two faults of phase 1 to more places; both fixed: a passer-by jumping 2.25 tiles by a 2-lane road at a big junction (`roundCorner`), and a driver changing lane touching someone standing in the lane they leave (`leaves`, traffic.js)
+  - [ ] Found on the way: a passer-by still jumps now and then where a map cell's edge runs through a junction whose arms differ in width (Dravedra Terra, street 13,15, cell 2,6)
+  - [ ] Found on the way: nobody takes a highway's way down that starts within 4 tiles past a map cell's edge, as drivers plan 4 tiles ahead (about 7% of them, before phase 2 too; Dravedra Terra, street 13,15, cell 7,2)
 - [ ] Smooth 2D maps and irregular roads (plan approved 2026-12-28; plan and kickoff prompts in SMOOTH-MAPS-ROADS.md): 4 phases, one a session
   - [x] 1. Maps of Planet to Multiverse: smooth, from the 3D views' data; smooth territory; branch `feat/g-code-smooth-maps`
   - [ ] Rex to check phase 1 in a normal browser window: the minimap on every layer, clicks on it, Territory on and off

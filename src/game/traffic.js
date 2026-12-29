@@ -1046,6 +1046,14 @@ function room(traffic, v, t, people) {
     const gap = o.p - v.p - (v.len + o.len) / 2 - GAP;
     limit = Math.min(limit, gap);
   }
+  // changing lane, it is still partly in the lane it leaves: it keeps behind those there, and they behind it
+  if (v.aside)
+    for (const o of onLane(traffic, v.leaves))
+      if (o !== v && onRoad(o) && o.lane === v.leaves && o.p > v.p)
+        limit = Math.min(limit, o.p - v.p - (v.len + o.len) / 2 - GAP);
+  for (const o of traffic.leaving ?? [])
+    if (o !== v && onRoad(o) && o.leaves === v.lane && o.p > v.p)
+      limit = Math.min(limit, o.p - v.p - (v.len + o.len) / 2 - GAP);
   for (const { o, at } of onNext(traffic, v.lane, v.p))
     if (at > v.p) limit = Math.min(limit, at - v.p - (v.len + o.len) / 2 - GAP);
   limit = Math.min(limit, personAhead(lane, front, people) - GAP, clearAhead(traffic, v));
@@ -1506,6 +1514,7 @@ export function landFromRamp(traffic, foot, type, speed = 0, from = null) {
     plan: null,
     trip: null,
     turned: null,
+    aside: 0,
   });
   if (foot.j) v.plan = rampPlan(traffic, v, foot.j);
   v.drawn = curveSpot(traffic, { ...v, plan: null }); // where it came down: it steers into its turn from there
@@ -1568,7 +1577,8 @@ function turnsUp(v, foot) {
 
 // Where three lanes or more go the same way drivers change lane between junctions: to the one beside the kerb for a ramp they mean to
 // take, now and then for no reason one can see, so that all lanes are used. Only with a clear gap in both lanes, as for that while
-// they are in both. The rules move them at once; `aside` is how far off they are still drawn, to their right.
+// they are in both. The rules move them at once; `aside` is how far off they are still drawn, to their right, and `leaves` the lane they are
+// still partly in.
 const CHANGES = 0.04; // chances a second
 const FOR_RAMP = [6, 34]; // tiles before a ramp
 const CLEAR_OF_BOX = 6; // tiles from a junction
@@ -1592,7 +1602,11 @@ function changeLane(traffic, v, step) {
   if (!goesOn(traffic, li, v.p, v.type)) return;
   const others = { ...traffic, byLane: null, vehicles: traffic.vehicles.filter((o) => o !== v) };
   if (!isGap(others, li, v.p, v.len + GAP) || !isGap(others, v.lane, v.p, v.len + GAP)) return;
+  // nor with someone slower ahead that it would come up to before it is out of their lane
+  const isSoonAt = (o) => o.p > v.p && o.p - v.p - (v.len + o.len) / 2 - GAP < (v.v - o.v) / DRIFT;
+  if (onLane(traffic, v.lane).some((o) => o !== v && onRoad(o) && o.lane === v.lane && isSoonAt(o))) return;
   const [dx, dy] = headingOf(lane);
+  v.leaves = v.lane;
   v.lane = li;
   v.aside = -by * (lane.axis === 'ns' ? -dy : dx);
   v.trip = v.trip && PARKS.has(v.type) ? v.trip : null;
@@ -1634,6 +1648,7 @@ export function stepTraffic(traffic, t, dt, streetPeople = []) {
     traffic.byLane = traffic.lanes.map(() => []);
     for (const v of traffic.vehicles) if (onRoad(v)) traffic.byLane[v.lane].push(v);
     traffic.letIn = lettingIn(traffic);
+    traffic.leaving = traffic.vehicles.filter((v) => v.aside);
     for (const v of traffic.vehicles) {
       const was = onRoad(v) ? v.lane : null;
       stepVehicle(traffic, v, t + done, step, people);
@@ -1646,7 +1661,10 @@ export function stepTraffic(traffic, t, dt, streetPeople = []) {
   }
 }
 function stepVehicle(traffic, v, t, step, people) {
-  if (v.off) return comeBack(traffic, v, step);
+  if (v.off) {
+    v.aside = 0; // it comes back in a lane of its own
+    return comeBack(traffic, v, step);
+  }
   if (v.parked) return leave(traffic, v, t);
   decide(traffic, v);
   if (v.aside) v.aside = Math.sign(v.aside) * Math.max(0, Math.abs(v.aside) - DRIFT * step);
@@ -1839,13 +1857,14 @@ export function carryOver(from, to, wrap = W * W) {
       continue;
     }
     const [across, along] = lane.axis === 'ns' ? [at.x, at.y] : [at.y, at.x];
-    const li = to.lanes.findIndex(
-      (l) => l.axis === lane.axis && l.dir === lane.dir && l.tile === Math.floor(across),
-    );
+    const laneAt = (tile) =>
+      to.lanes.findIndex((l) => l.axis === lane.axis && l.dir === lane.dir && l.tile === tile);
+    const li = laneAt(Math.floor(across));
     if (li < 0) continue;
+    const leaves = v.aside ? laneAt(Math.floor(across) + from.lanes[v.leaves].tile - lane.tile) : null;
     const p = travel(to.lanes[li], along);
     if (fits(result, li, p, v.len, null))
-      result.vehicles.push({ ...v, lane: li, p, plan: null, turned: null, trip: tripTo(v.trip) });
+      result.vehicles.push({ ...v, lane: li, leaves, p, plan: null, turned: null, trip: tripTo(v.trip) });
   }
   return result;
 }

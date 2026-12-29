@@ -105,7 +105,7 @@ describe('highways in open country', () => {
       }
     }
     expect(bends).toBeGreaterThan(12);
-  });
+  }, 20_000); // plans many streets' land
 
   it('bend in the same places from the street next door', () => {
     let [same, seen] = [0, 0];

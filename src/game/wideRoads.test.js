@@ -31,8 +31,9 @@ const STAR = [
 const PLANET = '12,8/25,14/19,9/25,0'; // Type I, with cities a whole street large and two of them side by side
 const CITY = [3, 9];
 const AVENUE = { x: 4, y: 10, i: 1, j: 6 }; // one of twelve lanes, its crossings whole on the map
-const QUARTER = { x: 4, y: 9, i: 1, j: 7 }; // beside it
 const HEART = { x: 3, y: 9, i: 7, j: 7 }; // where two roads of twelve lanes cross
+const QUARTER = { x: 4, y: 9, i: 1, j: 7 }; // beside it
+const EDGE = { x: 4, y: 10, i: 2, j: 10 }; // where drivers leave the map in the middle of a lane change
 const cellAt = (step) => {
   const path = STAR.concat({ x: 25, y: 0 }, step);
   const world = { root: ORIGINAL, multiverses: [ORIGINAL], realms: {}, views: {}, path };
@@ -132,8 +133,12 @@ describe('a street with roads of twelve lanes', { timeout: 30_000 }, () => {
       });
   });
 
-  it('lets drivers change lane without touching anyone or jumping', () => {
-    const { view, near } = cellAt(QUARTER);
+  it.each([
+    [HEART, 10],
+    [QUARTER, 10],
+    [EDGE, 2],
+  ])('lets drivers change lane without touching anyone or jumping (%o)', (step, least) => {
+    const { view, near } = cellAt(step);
     const traffic = makeTraffic(view.g, view.seed, 1, regionOf(view, near(), 2));
     const last = new Map();
     let changes = 0;
@@ -160,7 +165,7 @@ describe('a street with roads of twelve lanes', { timeout: 30_000 }, () => {
         }
       }
     }
-    expect(changes).toBeGreaterThan(10);
+    expect(changes).toBeGreaterThan(least);
   });
 
   it('is crossed in two goes: people get over, wait on the island, and stay on the stripes', () => {
