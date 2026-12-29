@@ -185,7 +185,8 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   - Traffic: each lane of a curve is a lane of its own (`axis: 'curve'`, a line of points, no junctions). `lane.on` = where a lane goes on into the next; ask `goingOn`. `onNext` sees those past the joint, `runAhead`, `leadsOn`, `nextJunction` and `route`
     know of it; `isFed` = nobody comes in there from off the map. A heading is no longer always along an axis: take `halfSizes(dir, len, width)`.
   - A highway's end never comes down over a junction a winding road starts at (`isWindingOff`, highways.js), and such a road counts as leading somewhere.
-  - Numbers: see ROAD-LANES.md. Out of town 119 right-angled bends became 34 on sixteen streets.
+  - `detour` (all streets): a driver whose turn stays full drives straight on where that is free, and where the road ends turns off from any lane. Without it a ring of full streets locked for good.
+  - Before and after in numbers: ROAD-LANES.md. A first visit to a street takes ~0.2 s longer (the curves are fitted once per square, ~50 ms a street, more for the highways' plan, which asks for roads far round).
 - **Main roads of 4 to 12 lanes (2026-12-29, phase 1 of ROAD-LANES.md, saves v42):** real land only; small planets keep 4, and 6 in a city. `mainWidth` (world.js): 4 lanes in the country, 6 in towns and suburbs, 8, 10 and 12 by how
   many cells deep in a city (`BY_DEPTH`), one step a junction, never wider than the place wants. Side streets are as before.
   - Widths in tiles: 4, 6, 8, 10, 12, 14. From 8 up the two middle tiles are an island (`medianOf`, `isMedian` on roads, kinds and cells): 6 (no island) and 8 both have six lanes. Nobody drives there; people wait there.

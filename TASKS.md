@@ -27,9 +27,11 @@ project: "[[g_code]]"
   - [x] ROAD-LANES.md approved (2026-12-29): 3 phases, one a session
   - [x] 1. Ground roads of 4 to 12 lanes: islands, crossings in two goes, lane changes, fewer jams; saves v42
   - [ ] Rex to check phase 1 in a normal browser window: Dravedra Terra, street 3,9 (Siex Quarter), where two 12-lane roads cross
-  - [ ] 2. Winding country roads, 2-4 lanes
+  - [x] 2. Winding country roads, 2-4 lanes: long curves from junction to junction, fewer rings of full streets; saves v43
+  - [ ] Rex to check phase 2 in a normal browser window: Dravedra Terra, street 17,4 (Zellun Row), one long bend; Thuto Prime, street 25,13 (Orthu Ward), Ts, a crossing and four lanes; the 2D map in both styles; smoothness
   - [ ] 3. Elevated highways of 6 to 12 lanes
   - [ ] Found on the way: people cannot cross a road at a junction that a map cell's edge runs through
+  - [ ] Found on the way (older than phase 2): at some big junctions a passer-by jumps 2.25 tiles (Dravedra Terra, street 32,4, cell 5,0); now and then a driver changing lane touches another (street 3,9, cell 7,7)
 - [ ] Smooth 2D maps and irregular roads (plan approved 2026-12-28; plan and kickoff prompts in SMOOTH-MAPS-ROADS.md): 4 phases, one a session
   - [x] 1. Maps of Planet to Multiverse: smooth, from the 3D views' data; smooth territory; branch `feat/g-code-smooth-maps`
   - [ ] Rex to check phase 1 in a normal browser window: the minimap on every layer, clicks on it, Territory on and off

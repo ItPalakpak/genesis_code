@@ -21,12 +21,12 @@ Already done from the same request: sea ports only on the sea, small ferry harbo
 | Main road | 4 | 4 | 6 |
 | Elevated highway | 4 | 4 | 6 on some stretches |
 
-Country roads bend only at right angles, in curves of up to 9 m. Only highways and natural trails sweep.
+Country roads bend only at right angles, in curves of up to 9 m. Only highways and natural trails sweep. (Before phase 2.)
 
 ## Proposed
 | Road | Country | Suburb and small town | City | Heart of a large city |
 |---|---|---|---|---|
-| Winding country road (new) | 2, some 4 | - | - | - |
+| Winding country road (built) | 2, some 4 | - | - | - |
 | Side street | 2 | 2 | 4 | 4 |
 | Main road (built) | 4 | 6 | 8 | 10, and 12 on the busiest |
 | Elevated highway | 4 | 6 | 8 | 10-12 |
@@ -40,6 +40,9 @@ Country roads bend only at right angles, in curves of up to 9 m. Only highways a
    (traffic.js), pavement lines and crossing times (crowd.js), dividers and lane lines (roads.js), corners, lots, ramp feet, pylons and piers on the middle line. Tests: streets agree at seams, no jam in five minutes, nobody hit.
 2. **Winding country roads.** Long curves like the natural trails' (trails.js), 2 or 4 lanes, from one main road to another, a few T-junctions and crossings on the way, no dead ends. In open
    country they replace the right-angled side roads. Cars follow the curve as they do on a highway bend, on the ground, and hand over to normal traffic at the junctions.
+   Done 2026-12-29; how it works: CLAUDE.md, "Winding country roads". The road plan still says which junctions are joined; each way between two of them became one curve, straight for the first 14 tiles at both ends.
+   Before → after: right-angled bends out of town on 16 streets 119 → 34; vehicles standing over a minute at 24 country places, ten minutes, two seeds: 379 → 377; standing over 200 s at the end 2 → 4 (of about 4,600); mean speed
+   1.24 → 1.20 tiles/s; the first 25 cells of a street 0.75 → 0.96 s; a step of traffic 0.99 → 1.15 ms with 8% more vehicles.
 3. **Elevated highways, 6-12 lanes.** The third-lane connectors (`citySpans`) made general: a lane is added or dropped one at a time. Interchanges and access ramps stay as they are, off the outer lane, so
    highways narrow to 4-6 lanes there, as they do today.
 
