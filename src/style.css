@@ -136,6 +136,92 @@
   bottom: calc(var(--hud-bottom, 77px) + var(--minimap-w) * 0.65 + 12px);
 }
 
+/* The HUD starts hidden (hud.js): only the realm view shows until the corner button, H or a tap on the map brings
+   it up. visibility, not display, so the panels keep their size and --hud-top/--hud-bottom stay right. */
+.hud,
+.compass,
+.mapzoom,
+.hud-page[data-minimap] #c {
+  transition:
+    opacity 0.15s,
+    visibility 0.15s;
+}
+.hud-page[data-hud-hidden] .hud,
+.hud-page[data-hud-hidden] .compass,
+.hud-page[data-hud-hidden] .mapzoom,
+.hud-page[data-hud-hidden][data-minimap] #c {
+  opacity: 0;
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hud,
+  .compass,
+  .mapzoom,
+  .hud-page[data-minimap] #c {
+    transition: none;
+  }
+}
+/* The corner button that shows and hides the HUD; with the HUD shown the top bar makes room for it */
+.hudbtn {
+  position: fixed;
+  z-index: 30;
+  top: 12px;
+  left: 12px;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  font: 600 1.05rem/1 var(--mono);
+  color: var(--ink);
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
+  cursor: pointer;
+}
+.hudbtn:hover {
+  background: var(--ink);
+  color: var(--paper);
+}
+.hudbtn:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.hud-page:not([data-hud-hidden]) .hud.hud--top {
+  left: 62px;
+}
+/* Shown once, on the first visit, beside the corner button */
+.hudhint {
+  position: fixed;
+  z-index: 30;
+  top: 18px;
+  left: 62px;
+  max-width: calc(100vw - 80px);
+  margin: 0;
+  padding: 5px 9px;
+  font-size: 0.62rem;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
+  cursor: pointer;
+}
+.hudhint[hidden] {
+  display: none;
+}
+@media (pointer: coarse) {
+  .hudbtn {
+    width: 44px;
+    height: 44px;
+  }
+  .hud-page:not([data-hud-hidden]) .hud.hud--top {
+    left: 66px;
+  }
+  .hudhint {
+    top: 20px;
+    left: 66px;
+  }
+}
+
 /* Floating panels */
 .hud {
   position: fixed;
@@ -439,6 +525,17 @@
     top: 8px;
     left: 8px;
     right: 8px;
+  }
+  .hudbtn {
+    top: 8px;
+    left: 8px;
+  }
+  .hud-page:not([data-hud-hidden]) .hud.hud--top {
+    left: 58px;
+  }
+  .hudhint {
+    top: 14px;
+    left: 58px;
   }
   /* left of the minimap, which sits top-right on phones */
   .compass {
