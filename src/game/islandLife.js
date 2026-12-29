@@ -167,7 +167,10 @@ function onRound({ round, place }, t) {
 // tail of a bus would swing out into the next one in a bend.
 export function carAt(car, t) {
   const ahead = (AXLE * VEHICLES[car.type].size[0]) / PACE;
-  const [front, back] = [onRound(car, t + ahead), onRound(car, t - ahead)];
+  const [front, back] = [t + ahead, t - ahead].map((at) => {
+    const p = onRound(car, at);
+    return car.bend(p.x, p.z); // on a winding road it follows the curve
+  });
   return {
     x: (front.x + back.x) / 2,
     z: (front.z + back.z) / 2,
@@ -175,7 +178,7 @@ export function carAt(car, t) {
   };
 }
 
-function carsOn(seed, nodes) {
+function carsOn(seed, nodes, bend) {
   const all = rounds(nodes, (node, from) => wayOn(seed, node, from)).map(timed);
   const places = all.flatMap((round) =>
     Array.from({ length: Math.round(round.total / BEAT) }, (_, place) => ({ round, place })),
@@ -187,7 +190,7 @@ function carsOn(seed, nodes) {
     .map((car) => {
       const type = pickWeighted(car.round.isWide ? FLEET : FLEET.filter((k) => !LONG.has(k)), VEHICLES, r()); // prettier-ignore
       const { colours } = VEHICLES[type];
-      return { ...car, type, colour: colours[Math.floor(r() * colours.length)] };
+      return { ...car, type, colour: colours[Math.floor(r() * colours.length)], bend };
     });
 }
 
@@ -227,7 +230,7 @@ function pavement(legs) {
 }
 
 // The blocks people walk round: { corners, long, box: [x0, x1, z0, z1], people: [{ id, way (1 clockwise, -1), from, shirt }] }.
-function walksOn(seed, nodes) {
+function walksOn(seed, nodes, bend) {
   // always to the right: that goes round one block, and no road is ever crossed
   return rounds(nodes, firstRight).map((legs, n) => {
     const walk = pavement(legs);
@@ -241,12 +244,12 @@ function walksOn(seed, nodes) {
       from: ((i + r() * 0.8) / count) * walk.long,
       shirt: SHIRTS[Math.floor(r() * SHIRTS.length)],
     }));
-    return { ...walk, people };
+    return { ...walk, people, bend };
   });
 }
 
 // Where a walker is at time t: { x, z, face (a map angle) }.
-export function walkerAt({ corners, long }, { way, from }, t) {
+export function walkerAt({ corners, long, bend }, { way, from }, t) {
   const s = mod(from + way * WALK[way > 0 ? 0 : 1] * t, long);
   const i = lastBefore(corners, s);
   const [a, b] = [corners[i], corners[(i + 1) % corners.length]];
@@ -254,11 +257,11 @@ export function walkerAt({ corners, long }, { way, from }, t) {
   const dir = [(b.x - a.x) / side, (b.z - a.z) / side];
   const [rx, rz] = right(dir);
   const far = s - a.at;
-  return {
-    x: a.x + dir[0] * far + rx * KEEP * way,
-    z: a.z + dir[1] * far + rz * KEEP * way,
-    face: Math.atan2(dir[1] * way, dir[0] * way),
-  };
+  const [x, z] = [a.x + dir[0] * far + rx * KEEP * way, a.z + dir[1] * far + rz * KEEP * way];
+  if (!bend) return { x, z, face: Math.atan2(dir[1] * way, dir[0] * way) };
+  // along a winding road the pavement follows its curve, and so do they
+  const [here, on] = [bend(x, z), bend(x + dir[0] * way * 0.1, z + dir[1] * way * 0.1)];
+  return { x: here.x, z: here.z, face: Math.atan2(on.z - here.z, on.x - here.x) };
 }
 
 // Flying cars go round over the city, each loop at a height of its own above every roof.
@@ -349,8 +352,8 @@ export function animalAt({ kind, middle, ring, from, isGrazing }, t) {
 export function islandLife(seed, { land, herds }, look, civ) {
   const isCivil = civ !== null;
   return {
-    cars: isCivil ? carsOn(seed, land.nodes) : [],
-    walks: isCivil ? walksOn(seed, land.nodes) : [],
+    cars: isCivil ? carsOn(seed, land.nodes, land.bend) : [],
+    walks: isCivil ? walksOn(seed, land.nodes, land.bend) : [],
     flyers: skyOver(seed, land.towns, civ),
     animals: herdsOn(herds, look.biome || 'temperate'),
   };

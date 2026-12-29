@@ -50,6 +50,8 @@ project: "[[g_code]]"
   - [x] People go round behind the ramps; cars stop 1 m before the crossing; wide corners with smooth turns for buses and trucks; saves v39 (2026-12-29)
   - [x] 12 m corners at most junctions, crossings set back to match, slow sweeping turns for buses and trucks; saves v40 (2026-12-29)
   - [x] L bends of roads and highways follow the 12 m curve too (inner kerb, outer kerb and lanes round one middle; sky islands as well); saves v45 (2026-12-29)
+  - [x] Sky island roads by the ground's road plan: side streets taken out way by way (most in the country, ~15% in towns), and roads out of town wind (S, U, wave; 16-tile bends at least, straight stubs at junctions); cars and people follow the curves (`islandWinding.js`, 2026-12-29)
+  - [ ] Rex to check sky island roads from above: winding country roads, fewer grid squares
   - [ ] One highway end in 149 still leads nowhere (Thuto Prime, street 29,18): find out why
   - [ ] Rex to check the ramps in a normal browser window: a city, the country, the 2D map close by, smoothness
   - [ ] Rex to check phase 3 in a normal browser window: a city, the country and a wild planet; traffic at bends; are the ground roads' curves wide enough?

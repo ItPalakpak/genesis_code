@@ -7,13 +7,13 @@ import { SHAPES, curveBetween, pointsAlong } from './winding.js';
 export const STUB = 14; // tiles of straight road from the middle of a junction: room to stop, to queue and to turn off
 const WIDTHS = { narrow: 2, wide: 4 };
 const WIDE_SHARE = 0.5; // of the winding roads that may have four lanes
-const TRIES = 40; // curves looked at for a way, the wildest first
-const LEAST_WAY = 30; // tiles from stub to stub: a shorter one just runs straight
-const MIN_RADIUS = 16; // two buses that meet there keep clear of each other
-const SWING = [0.14, 0.32]; // of the way's length: how far it swings aside at least and at most…
-const MOST_SWING = 70; // …and in tiles
+export const TRIES = 40; // curves looked at for a way, the wildest first
+export const LEAST_WAY = 30; // tiles from stub to stub: a shorter one just runs straight
+export const MIN_RADIUS = 16; // two buses that meet there keep clear of each other
+export const SWING = [0.14, 0.32]; // of the way's length: how far it swings aside at least and at most…
+export const MOST_SWING = 70; // …and in tiles
 const PULLS = [0.7, 1.3];
-const CLEAR = { road: 9, main: 12, stack: 32 }; // tiles between its middle line and that of any other road, and from where two highways cross
+export const CLEAR = { road: 9, main: 12, stack: 32 }; // tiles between its middle line and that of any other road, and from where two highways cross
 const APART = 30; // tiles along it from where it must keep clear of itself
 const KINDS = Object.values(SHAPES);
 

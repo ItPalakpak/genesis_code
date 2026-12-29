@@ -7,6 +7,7 @@
 import { hs, rng, noise, roadPos, roadWidth, CITY_EXTRA, ROAD_PERIOD } from './world.js';
 import { CROPS_BY_BIOME } from './fields.js';
 import { BIG_R, WIDE_R, CORNER_R } from './cornerShape.js';
+import { CLEAR, bender, onWinding, windRun } from './islandWinding.js';
 
 export const CELL = 16; // blocks (tiles): the shortest block between two roads, so every road falls on a cell's edge
 export const DIRS = [
@@ -39,6 +40,7 @@ const WOODS = {
   desert: 0.08,
   volcanic: 0,
 };
+const GAPS = { country: 0.6, town: 0.15 }; // share of the side streets' ways taken out, as the ground's road plan does (roadPlan.js)
 const URBAN = new Set(['city', 'town', 'suburb', 'park']);
 export const isUrban = (cell) => URBAN.has(cell?.use);
 
@@ -187,14 +189,163 @@ function waysBetween(nodes, from, towns) {
   return ways;
 }
 
+// The straight runs of road: { from, to (nodes), dir (1 east or 2 south), pieces }, each from a node where the road does not just go
+// straight on to the next such node.
+function runsOf(nodes) {
+  const isOn = (node, dir) => armsOf(node).length === 2 && node.arms[dir] && node.arms[(dir + 2) % 4];
+  const runs = [];
+  for (const node of nodes.values())
+    for (const dir of [1, 2]) {
+      if (!node.arms[dir] || isOn(node, dir)) continue;
+      const pieces = [];
+      let at = node;
+      do {
+        pieces.push(at.arms[dir]);
+        at = nodes.get(key(at.a + DIRS[dir][0], at.b + DIRS[dir][1]));
+      } while (isOn(at, dir));
+      runs.push({ from: node, to: at, dir, pieces });
+    }
+  return runs;
+}
+
+// The ground's gaps (roadPlan.js): side streets are taken out way by way, from one junction to the next, most of them in the
+// country and a few in towns, so the grid no longer shows. Main roads and the ways between towns stay; nothing is left that
+// ends short or is cut off, and every built-up cell keeps a street.
+function withGaps(seed, roads, ways) {
+  const left = new Set(roads);
+  const nodes = nodesOf(roads);
+  const arms = new Map([...nodes].map(([at, node]) => [at, armsOf(node).length]));
+  const streets = new Map(); // a built-up cell → how many pieces of road run along it
+  for (const road of roads)
+    for (const c of road.cells) if (isUrban(c)) streets.set(c, (streets.get(c) ?? 0) + 1);
+  // whether `from` still reaches `to` without the pieces of `without`: if so, nothing is cut off
+  const isJoined = (without, from, to) => {
+    const goal = key(to.a, to.b);
+    const seen = new Set([key(from.a, from.b)]);
+    const open = [from];
+    for (let n = 0; n < open.length; n++) {
+      const { a, b, arms: by } = open[n];
+      for (const dir of armsOf({ arms: by })) {
+        if (!left.has(by[dir]) || without.has(by[dir])) continue;
+        const next = key(a + DIRS[dir][0], b + DIRS[dir][1]);
+        if (next === goal) return true;
+        if (seen.has(next)) continue;
+        seen.add(next);
+        open.push(nodes.get(next));
+      }
+    }
+    return false;
+  };
+  const ranked = runsOf(nodes)
+    .map((run) => ({
+      ...run,
+      roll: (hs(`${seed}:gap:${run.from.a},${run.from.b},${run.dir}`) % 1000) / 1000,
+    }))
+    .sort((p, q) => p.roll - q.roll || p.from.a - q.from.a || p.from.b - q.from.b || p.dir - q.dir);
+  for (const run of ranked) {
+    const { from, to, pieces } = run;
+    const inTown = pieces.some((road) => road.cells.some(isUrban));
+    if (pieces.some((road) => ways.has(road) || road.width > roadWidth(1))) continue;
+    if (
+      (hs(`${seed}:keep:${from.a},${from.b},${run.dir}`) % 1000) / 1000 >=
+      GAPS[inTown ? 'town' : 'country']
+    )
+      continue;
+    const ends = [from, to].map((node) => key(node.a, node.b));
+    if (ends.some((at) => arms.get(at) < 3)) continue;
+    const beside = pieces.flatMap((road) => road.cells.filter(isUrban));
+    const lost = Map.groupBy(beside, (c) => c);
+    if ([...lost].some(([c, list]) => streets.get(c) <= list.length)) continue;
+    const without = new Set(pieces);
+    if (!isJoined(without, from, to)) continue;
+    for (const road of pieces) left.delete(road);
+    for (const at of ends) arms.set(at, arms.get(at) - 1);
+    for (const [c, list] of lost) streets.set(c, streets.get(c) - list.length);
+  }
+  return roads.filter((road) => left.has(road));
+}
+
+// The winding roads of the open country (islandWinding.js): every straight run out of town that has the room. Marks the cells' edges
+// whose road winds (`bent`, north, east, south, west) and gives each piece of such a run its curve (`wind`).
+function windRoads(seed, roads, nodes, cellAt) {
+  const byCell = new Map(); // squares of CELL blocks → the pieces of road near them
+  const ends = (road) => [
+    nodeAt(road.a, road.b),
+    nodeAt(road.a + DIRS[road.dir][0], road.b + DIRS[road.dir][1]),
+  ];
+  for (const road of roads) {
+    const [p, q] = ends(road);
+    for (
+      let i = Math.floor(Math.min(p.x, q.x) / CELL) - 1;
+      i <= Math.floor(Math.max(p.x, q.x) / CELL) + 1;
+      i++
+    )
+      for (
+        let j = Math.floor(Math.min(p.z, q.z) / CELL) - 1;
+        j <= Math.floor(Math.max(p.z, q.z) / CELL) + 1;
+        j++
+      )
+        byCell.set(key(i, j), [...(byCell.get(key(i, j)) ?? []), road]);
+  }
+  const apart = (x, z, road) => {
+    const [p, q] = ends(road);
+    const [cx, cz] = [Math.min(Math.max(x, Math.min(p.x, q.x)), Math.max(p.x, q.x)), Math.min(Math.max(z, Math.min(p.z, q.z)), Math.max(p.z, q.z))]; // prettier-ignore
+    return Math.hypot(x - cx, z - cz);
+  };
+  const isLand = (x, z) => {
+    const c = cellAt(Math.round(x / CELL), Math.round(z / CELL));
+    return Boolean(c?.isLevel) && c.use !== 'pond' && !isUrban(c);
+  };
+  const winds = [];
+  const placed = new Map(); // squares of CELL blocks → the middle-line points of the curves laid so far
+  const near = (x, z) =>
+    [-1, 0, 1].flatMap((i) => [-1, 0, 1].flatMap((j) => placed.get(key(Math.floor(x / CELL) + i, Math.floor(z / CELL) + j)) ?? [])); // prettier-ignore
+  // a run may start or end in town: only its curve, past the straight stubs, must keep to open land (isLand)
+  const runs = runsOf(nodes)
+    .map((run) => {
+      const [from, to] = [nodeAt(run.from.a, run.from.b), nodeAt(run.to.a, run.to.b)];
+      const axis = run.dir === 1 ? 'x' : 'z';
+      const id = `${run.from.a},${run.from.b},${run.dir}`;
+      const width = Math.max(...run.pieces.map((road) => road.width));
+      return { ...run, wind: { id, axis, width, at: axis === 'x' ? from.z : from.x, u0: axis === 'x' ? from.x : from.z, u1: axis === 'x' ? to.x : to.z } }; // prettier-ignore
+    })
+    .map((run) => ({ ...run, rank: hs(seed + ':run:' + run.wind.id) }))
+    .sort((p, q) => p.rank - q.rank || p.from.a - q.from.a || p.from.b - q.from.b || p.dir - q.dir);
+  for (const run of runs) {
+    const own = new Set(run.pieces);
+    const widen = (w) => Math.max(0, (w - roadWidth(1)) / 2);
+    const isOff = (x, z) =>
+      (byCell.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) ?? []).every(
+        (road) =>
+          own.has(road) || apart(x, z, road) >= CLEAR.road + widen(road.width) + widen(run.wind.width),
+      ) && near(x, z).every(([px, pz]) => Math.hypot(px - x, pz - z) >= CLEAR.road);
+    const wind = windRun(seed, run.wind, isLand, isOff);
+    if (!wind) continue;
+    winds.push(wind);
+    for (const p of wind.points) {
+      const at = key(Math.floor(p[0] / CELL), Math.floor(p[1] / CELL));
+      placed.set(at, [...(placed.get(at) ?? []), p]);
+    }
+    for (const road of run.pieces) {
+      const u = (wind.axis === 'x' ? nodeAt(road.a, road.b).x : nodeAt(road.a, road.b).z) - wind.u0;
+      if (u + CELL <= wind.a0 - wind.u0 || u >= wind.a1 - wind.u0) continue; // on a straight stub
+      road.wind = wind;
+      const [before, after] = road.cells;
+      before.bent[road.dir === 1 ? 2 : 1] = true;
+      after.bent[road.dir === 1 ? 0 : 3] = true;
+    }
+  }
+  return winds;
+}
+
 // The land of one island: { cells, cellAt(i, j), roads, nodes, towns }. Each cell is the shape's { i, j, top, bottom } with `isLevel` (flat, away from
 // the rim and any hill), `isRim`, `use` ('city', 'town', 'suburb', 'park', 'field', 'woods', 'meadow' or 'pond'), `centre` (1 in the
 // middle of the city, 0 at its edge), `crop`, and `sides`: how wide the road on its north, east, south and west is (0 = none), and `corners` (roundCorners).
-export function islandLand(seed, shape, look, civ) {
+export function islandLand(seed, shape, look, civ, { gaps = true } = {}) {
   const biome = look.biome || 'temperate';
   const wet = look.lakes || biome === 'volcanic';
   const crops = civ === null ? [] : (CROPS_BY_BIOME[biome] ?? []);
-  const cells = new Map(shape.cells.map((c) => [key(c.i, c.j), { ...c, use: null, centre: 0, crop: null, sides: [0, 0, 0, 0], corners: [0, 0, 0, 0] }])); // prettier-ignore
+  const cells = new Map(shape.cells.map((c) => [key(c.i, c.j), { ...c, use: null, centre: 0, crop: null, sides: [0, 0, 0, 0], corners: [0, 0, 0, 0], bent: [false, false, false, false] }])); // prettier-ignore
   const R = Math.max(...shape.cells.map((c) => Math.hypot(c.i, c.j)));
   for (const c of cells.values()) {
     const round = [-1, 0, 1].flatMap((dj) => [-1, 0, 1].map((di) => cells.get(key(c.i + di, c.j + dj))));
@@ -249,7 +400,8 @@ export function islandLand(seed, shape, look, civ) {
     if (civ === null) return Boolean(road.isTrail);
     return !infill && (width > roadWidth(1) || beside.some(isFarmed));
   };
-  const roads = network(every.filter(isWanted));
+  const wanted = network(every.filter(isWanted));
+  const roads = civ === null || !gaps ? wanted : withGaps(seed, wanted, ways);
   for (const road of roads) {
     if (civ >= 1 && road.cells.some((c) => c.use === 'city')) road.width += CITY_EXTRA;
     const [before, after] = road.cells; // north and south of it, or west and east
@@ -270,11 +422,16 @@ export function islandLand(seed, shape, look, civ) {
       c.crop = crops[Math.floor(noise(seed + ':crop', c.i, c.j, 3) * crops.length)];
     } else c.use = noise(seed + ':woods', c.i, c.j, 7) < woods ? 'woods' : 'meadow';
   }
+  const cellAt = (i, j) => cells.get(key(i, j));
+  const winds = windRoads(seed, roads, nodes, cellAt);
   return {
     cells: [...cells.values()],
-    cellAt: (i, j) => cells.get(key(i, j)),
+    cellAt,
     roads,
     nodes,
     towns: spots,
+    winds,
+    bend: bender(winds, CELL),
+    isOnWinding: onWinding(winds, CELL),
   };
 }

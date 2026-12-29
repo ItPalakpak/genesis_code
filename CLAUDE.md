@@ -62,7 +62,7 @@ g_code/
 │  │  ├─ mountains.js      # horizon mountains: the planet's real ranges round a street as real 3D terrain out to the horizon under exponential haze
 │  │  ├─ mountainRoutes.js # level foot roads round mountains, winding climbs to summits (planned per range), streetLift, roadHeightAt, mountainStreet
 │  │  ├─ cableCar.js       # cable cars over summits no road reaches (civilized planets): lines, stations, towers, ropes, cabins' timetable, boxes; ui/three/cableCar.js draws them
-│  │  ├─ islands.js        # floating island shapes over planets (islandVoxels, planetIslands); skyIslands.js = the wide street-sky islands: shape, ring placement, dressing, describeSkyIsland; islandLand.js = their roads and zones, islandLots.js = lots and buildings, islandLife.js = cars, people, herds by timetable
+│  │  ├─ islands.js        # floating island shapes over planets (islandVoxels, planetIslands); skyIslands.js = the wide street-sky islands: shape, ring placement, dressing, describeSkyIsland; islandLand.js = their roads and zones, islandWinding.js = their winding country roads, islandLots.js = lots and buildings, islandLife.js = cars, people, herds by timetable
 │  │  ├─ airports.js       # planet-wide airport sites (fence, runway, 5° approach corridor), airportLand, LAYOUT, airportBoxes (terminal, tower, paint, lights); airTraffic.js = planes' timetable, gate scheduler, plane models
 │  │  ├─ ports.js          # planet-wide sea port sites (quay, yard, basin, port waters), portLand, portBoxes (cranes, containers, tanks); berths.js = ships' timetable, tugs.js = the tugs' planned day, portWork.js = cargo, trucks, arms, gangway; shipTraffic.js = all of it afloat + ship models
 │  │  ├─ seas.js          # which of a planet's water is the sea and which a lake
@@ -532,6 +532,11 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   - Corners (Rex, 2026-12-29): the ground's sizes (cornerShape.js). `roundCorners` gives a junction `BIG_R` at all corners, `WIDE_R` where a built-up block would have less than `ROW_LEAST` left for buildings, a bend `CORNER_R`.
     Radii are on nodes (`corners[dir]` = the quarter right of arm dir) and cells (north-west first). Lots, farms, fields, lamps and walkers keep off the curve (`isOffCorners`, tested); a flat with `points` is a fan from its first point.
     A turning car's curve is as wide as the kerb's, up to `REACH`; raise it or `READY` and cars roll back to keep their beat (tested).
+  - Irregular roads (Rex, 2026-12-29), the ground's rules: `withGaps` takes side streets out a straight run at a time (`GAPS`: 60% in the country, 15% in towns), never main roads or the ways between towns,
+    never leaving a dead end, a cut-off part or a built-up cell without a street. Then `windRoads`: a straight run (junction to junction) swings aside in one curve (`windRun`, islandWinding.js: S, U or wave,
+    countryRoads.js's `STUB` straight at both ends, `MIN_RADIUS`, `CLEAR.road` from other roads, only over level dry open land where it has left the line). Pieces keep their cells and nodes; `road.wind` and
+    `land.bend(x, z)` move whatever lies on the old line onto the curve (asphalt and paint in 1-block pieces, cars in `carAt`, walkers in `walkerAt`), so the timetable stays as it was (a car on a curve just goes
+    a little faster). `cell.bent[n]`: that edge's road has left it (no inset there); trees, woods, farms and crop rows keep off (`isOnWinding`). Islands take ~1.5-2× as long to plan (~40-190 ms).
   - `flats` (three/islandFlats.js): fields, pavement, asphalt, paint at the SAME height, one mesh per level, kept apart by polygonOffset. Raising them instead flickers from afar.
   - `islandLife.js`: a timetable, nothing is stepped. A car takes one `BEAT` a cell, east-west on the beat, north-south half a beat later; `wayOn` gives every lane one lane to go on into and no left turn across
     traffic. People walk round their own block and never cross. Tests check: no two vehicles touch, nobody on a road or in a wall. Change a pace, lane or bend and re-run them.
