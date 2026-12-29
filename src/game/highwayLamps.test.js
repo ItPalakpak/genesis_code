@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { W, H, SPAN, NAMES, cellRow, landCell, windowBase } from './world.js';
 import { ORIGINAL, buildView, neighbourStreets, seedKey } from './realms.js';
-import { highwayBoxes, planetCoastalNetwork, streetHighways } from './highways.js';
+import { highwayBoxes, pathPoint, planetCoastalNetwork, streetHighways } from './highways.js';
 import { footLeadsOn, makeTraffic, rampFoot, regionOf } from './traffic.js';
 import { LAMP_GLASS } from './pixelPatterns.js';
 
@@ -77,6 +77,47 @@ describe("a highway's end", () => {
           );
         }
     }
+  });
+});
+
+describe('an access ramp', () => {
+  it('shows which way it goes: arrows along it, EXIT where it leaves the highway, ENTRANCE where it leaves the road', () => {
+    let ways = 0;
+    const texts = [];
+    for (const step of [
+      { x: 32, y: 4, i: 5, j: 0 },
+      { x: 31, y: 15, i: 5, j: 7 },
+      { x: 20, y: 13, i: 10, j: 4 },
+    ]) {
+      const path = PLANET.concat(step);
+      const world = { root: ORIGINAL, multiverses: [ORIGINAL], realms: {}, views: {}, path };
+      const { g, seed } = buildView(world, ORIGINAL, path);
+      const hw = streetHighways(g, seed, 1);
+      const { boxes, signs } = highwayBoxes(hw, g, seed, 0, { past: 0 });
+      const { signs: far } = highwayBoxes(hw, g, seed, 0, { past: 0, detail: false });
+      expect(far).toEqual([]);
+      for (const ramp of hw.ramps.filter((r) => r.part === 'access')) {
+        ways++;
+        const near = (b, p, d) => Math.hypot(b.x - p.x, b.z - p.y) < d;
+        for (const share of [0.3, 0.5, 0.7]) {
+          const p = pathPoint(ramp, ramp.length * share);
+          const strokes = boxes.filter((b) => b.kind === 'line' && b.d === 0.08 && near(b, p, 0.6));
+          expect(strokes.length).toBe(3);
+          // the head's strokes lie ahead of the arrow's middle, on the way the traffic drives
+          for (const b of strokes.filter((s) => s.w < 0.5))
+            expect((b.x - p.x) * Math.cos(p.yaw) + (b.z - p.y) * Math.sin(p.yaw)).toBeGreaterThan(0.1);
+        }
+        const sign = signs.find(
+          (s) => near(s, pathPoint(ramp, ramp.length * 0.2), 1.2) && /EXIT|ENTRANCE/.test(s.text.join()),
+        );
+        expect(sign.text.join(' ')).toMatch(ramp.ground ? /EXIT/ : /ENTRANCE/);
+        // it faces those who drive toward it
+        expect(Math.cos(sign.yaw - pathPoint(ramp, ramp.length * 0.2).yaw)).toBeCloseTo(-1);
+        texts.push(sign.text[0]);
+      }
+    }
+    expect(ways).toBeGreaterThan(5);
+    expect(new Set(texts).size).toBe(2);
   });
 });
 

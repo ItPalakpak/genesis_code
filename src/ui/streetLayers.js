@@ -16,7 +16,7 @@ import { ANIMALS } from '../game/animals.js';
 import { animalSpot } from '../game/wildlife.js';
 import { BIRDS } from '../game/birds.js';
 import { streetSubway, trainsAt, trackAt, TRAIN, TRAIN_LEN, STATION } from '../game/subway.js';
-import { streetHighways, HIGHWAY_COLOURS, LEVEL, REACH } from '../game/highways.js';
+import { streetHighways, pathPoint, HIGHWAY_COLOURS, LEVEL, REACH } from '../game/highways.js';
 import { MAIN_HALF, RAMP_W } from '../game/interchange.js';
 import { highwaySpot } from '../game/highwayTraffic.js';
 import { SKY_PARTS, SKY_COLOURS, skyStreetSpot } from '../game/skyTraffic.js';
@@ -391,6 +391,23 @@ export function drawElevated(ctx, view, t) {
 
 // Highways from above: the lower north-south decks, then the ramps (lowest first), then the east-west decks on
 // top, each with its vehicles (`sim`: its live traffic, if any), so whatever is higher is drawn over what passes under it.
+// Arrows on a ramp, the way its traffic drives.
+function rampArrows(ctx, ramp) {
+  ctx.strokeStyle = HIGHWAY_COLOURS.line;
+  ctx.lineWidth = 0.12 * T;
+  ctx.beginPath();
+  for (const share of [0.3, 0.5, 0.7]) {
+    const { x, y, yaw } = pathPoint(ramp, ramp.length * share);
+    const at = (along, side) => [
+      (x + Math.cos(yaw) * along - Math.sin(yaw) * side) * T,
+      (y + Math.sin(yaw) * along + Math.cos(yaw) * side) * T,
+    ];
+    ctx.moveTo(...at(-0.3, -0.35));
+    ctx.lineTo(...at(0.2, 0));
+    ctx.lineTo(...at(-0.3, 0.35));
+  }
+  ctx.stroke();
+}
 const highwaysOf = kept((view) => streetHighways(view.g, view.seed, view.civ));
 export function drawHighways(ctx, view, sim = null) {
   const hw = sim?.hw ?? highwaysOf(view);
@@ -444,6 +461,7 @@ export function drawHighways(ctx, view, sim = null) {
       ctx.beginPath();
       layer.ramp.pts.forEach((p, i) => (i ? ctx.lineTo(p.x * T, p.y * T) : ctx.moveTo(p.x * T, p.y * T)));
       ctx.stroke();
+      if (layer.ramp.part === 'access') rampArrows(ctx, layer.ramp);
     }
     for (const v of vehicles) {
       if (v.off) continue;

@@ -4,7 +4,7 @@ import { W, H, SPAN, NAMES, cellRow, isInTown, landCell, rng, windowBase } from 
 import { ORIGINAL, buildView, neighbourStreets, seedKey } from './realms.js';
 import { accessRamps } from './highwayAccess.js';
 import { LANE, RAMP_ANGLE } from './interchange.js';
-import { LEVEL, highwayBoxes, planetCoastalNetwork, streetHighways } from './highways.js';
+import { LEVEL, crossingKey, highwayBoxes, planetCoastalNetwork, streetHighways } from './highways.js';
 import {
   highwaySpot,
   linkHighways,
@@ -178,6 +178,63 @@ describe('the land and the decks at an access', () => {
       expect(decks).toBeGreaterThan(100);
     },
     30000,
+  );
+});
+
+// Ways where the highway runs along the edge between two cells: each draws its deck (Rex, 2026-12-29: a wall across the ramp's mouth).
+describe('a ramp joins up', () => {
+  it.each([...PLACES, ['dravedra', 32, 4, 3], ['dravedra', 32, 4, 2], ['thuto', 32, 4, 0]])(
+    'with an open way all along it, from the road to the deck (%s %i,%i #%i)',
+    (planet, x, y, n) => {
+      const place = accessesIn(planet, x, y)[n];
+      const { view, path, world } = viewAt(planet, x, y, place);
+      const cells = [
+        { dx: 0, dy: 0, view },
+        ...[1, 2].flatMap((r) => neighbourStreets(world, ORIGINAL, path, r)),
+      ];
+      const ramps = new Map();
+      const drawn = cells.flatMap(({ dx, dy, view: v }) => {
+        const hw = streetHighways(v.g, v.seed, 1);
+        for (const r of hw.ramps.filter((o) => isAccess(o) && o.id.includes(`:access:${place.access.at}:`)))
+          ramps.set(r.id, r.pts.map((p) => ({ x: p.x + dx * W, y: p.y + dy * H, h: p.h }))); // prettier-ignore
+        // as the game does: each ramp by the cell its foot is on
+        const isOthers = (c) => c.x < 0 || c.y < 0 || c.x >= W || c.y >= H;
+        const skip = new Set(
+          [...hw.crossings, ...hw.coastalNodes].filter(isOthers).map((c) => crossingKey(v.seed, c)),
+        );
+        const { boxes } = highwayBoxes(hw, v.g, v.seed, 0, { past: 0, skip });
+        return boxes.map((b) => ({ ...b, x: b.x + dx * W, z: b.z + dy * H }));
+      });
+      expect(ramps.size).toBe(4);
+      const covers = (b, px, py) => {
+        const [cos, sin] = [Math.cos(b.yaw ?? 0), Math.sin(b.yaw ?? 0)];
+        const [u, v] = [(px - b.x) * cos + (py - b.z) * sin, (py - b.z) * cos - (px - b.x) * sin];
+        return Math.abs(u) <= b.w / 2 + 0.03 && Math.abs(v) <= b.d / 2;
+      };
+      const SOLID = new Set(['parapet', 'barrier', 'wall', 'pole', 'gantry', 'noise', 'pylon']);
+      for (const [id, pts] of ramps)
+        for (let i = 1; i < pts.length; i++) {
+          const [a, b] = [pts[i - 1], pts[i]];
+          const long = Math.hypot(b.x - a.x, b.y - a.y);
+          const near = drawn.filter((o) => Math.abs(o.x - b.x) < 4 && Math.abs(o.z - b.y) < 4);
+          for (const share of [0, 0.2, 0.4, 0.6, 0.8])
+            // a wall is thin: step closer than one is thick
+            for (const off of [-0.4, -0.2, 0, 0.2, 0.4]) {
+              const h = a.h + (b.h - a.h) * share;
+              const px = a.x + (b.x - a.x) * share - ((b.y - a.y) / long) * off;
+              const py = a.y + (b.y - a.y) * share + ((b.x - a.x) / long) * off;
+              const wall = near.find(
+                (o) => SOLID.has(o.kind) && o.y + o.h > h + 0.12 && o.y < h + 1.15 && covers(o, px, py),
+              );
+              expect(wall?.kind, `${id} at ${i} of ${pts.length}`).toBeUndefined();
+              const isPaved =
+                b.h < 0.1 ||
+                near.some((o) => o.kind === 'asphalt' && Math.abs(o.y + o.h - h) < 0.25 && covers(o, px, py));
+              expect(isPaved, `${id} at ${i} of ${pts.length}`).toBe(true);
+            }
+        }
+    },
+    20000,
   );
 });
 

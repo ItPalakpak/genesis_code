@@ -83,6 +83,9 @@ const LAMP_EVERY = 8;
 const LAMP_H = 1.6;
 const LAMP_ARM = 0.6;
 const LAMP_AIR = LAMP_H + 0.4;
+// An access ramp's arrows (tiles; `at`: where along it) and its sign: higher than a truck, as it hangs over the lane.
+const ARROW = { at: [0.3, 0.5, 0.7], long: 0.9, head: 0.4, wide: 0.08, turn: 0.6, up: 0.004 };
+const SIGN = { at: 0.2, post: 0.12, w: 0.9, h: 0.45, y: 1.3 };
 const PYLON_EVERY = 3;
 const MEDIAN_PIER = 0.14; // tiles across: slim enough for a truck in the lane on either side
 const DRAWN_PAST = 20; // main decks are drawn this far past the street's edges, over its neighbours
@@ -1516,6 +1519,7 @@ function getCoastalNetForGrid(g, frame, rows, civ, look = null) {
 }
 
 // The access ramps (highwayAccess.js) that reach a street, in its tiles: [{ id, stem, kind, dir, node, pts }], `node` the ramp's foot.
+const BY_DECK = 2 * MAIN_HALF.zone; // tiles: a deck's whole width
 function accessRampsIn(net, frame, rows) {
   const out = [];
   for (const { stem, at, ramps } of net.accesses) {
@@ -1537,7 +1541,9 @@ function accessRampsIn(net, frame, rows) {
         y: node.y + p.u * dir[1] + p.w * r[1],
         h: p.h,
       }));
-      if (!local.some((p) => p.x >= -2 && p.x <= W + 2 && p.y >= -2 && p.y <= rows + 2)) continue;
+      // also just past the edge: the street may draw the deck they leave, and must open its wall for them
+      const isNear = (p) => p.x >= -BY_DECK && p.x <= W + BY_DECK && p.y >= -BY_DECK && p.y <= rows + BY_DECK;
+      if (!local.some(isNear)) continue;
       out.push({
         id: `${stem.id}:access:${at}:${way}:${kind}`,
         stem,
@@ -3553,6 +3559,54 @@ export function highwayBoxes(
         pitch: Math.atan2(b.h - a.h, long),
       });
     }
+  }
+  // Which way an access ramp goes (Rex took a way up for a way down that faces back): arrows on it, and a sign where it begins.
+  const pushArrow = ({ x, y, h, yaw, pitch }) => {
+    const slope = Math.tan(pitch);
+    const stroke = (from, side, turn, long) => {
+      const dir = yaw + turn;
+      const middle = from + (Math.cos(turn) * long) / 2; // along the ramp from the arrow's middle
+      const off = side + (Math.sin(turn) * long) / 2; // and to the right of its line
+      push({
+        x: x + Math.cos(yaw) * middle - Math.sin(yaw) * off,
+        z: y + Math.sin(yaw) * middle + Math.cos(yaw) * off,
+        y: ground + h + slope * middle + ARROW.up,
+        w: long,
+        h: 0.006,
+        d: ARROW.wide,
+        kind: 'line',
+        yaw: dir,
+        pitch: Math.atan(slope * Math.cos(turn)),
+      });
+    };
+    stroke(-ARROW.long / 2, 0, 0, ARROW.long);
+    for (const side of [-1, 1])
+      stroke(
+        ARROW.long / 2 - Math.cos(ARROW.turn) * ARROW.head,
+        side * Math.sin(ARROW.turn) * ARROW.head,
+        -side * ARROW.turn,
+        ARROW.head,
+      );
+  };
+  for (const ramp of detail ? ramps : []) {
+    if (ramp.part !== 'access') continue;
+    for (const share of ARROW.at) pushArrow(pathPoint(ramp, ramp.length * share));
+    // a way down: between it and the highway, where they part; a way up: on its right, where it leaves the road
+    const isDown = Boolean(ramp.ground);
+    const p = pathPoint(ramp, ramp.length * SIGN.at);
+    if (isDown && isUnderDeck(p.x, p.y, p.h)) continue;
+    const off = (RAMP_W / 2 + SIGN.post) * (isDown ? -1 : 1);
+    const spot = (far) => ({ x: p.x - Math.sin(p.yaw) * far, z: p.y + Math.cos(p.yaw) * far });
+    push({ ...spot(off), y: ground + p.h, w: 0.07, h: SIGN.y + SIGN.h / 2, d: 0.07, kind: 'gantry' });
+    signs.push({
+      ...spot(off),
+      y: ground + p.h + SIGN.y,
+      w: SIGN.w,
+      h: SIGN.h,
+      yaw: p.yaw + Math.PI,
+      text: isDown ? ['EXIT', '↗'] : ['SKYWAY ↑', 'ENTRANCE'],
+      bg: isDown ? '#1f6b3a' : '#1d4f91',
+    });
   }
   for (const ramp of ramps)
     if (ramp.part === 'access')

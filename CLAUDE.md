@@ -120,7 +120,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider or keys `0`–`3` (0 = paused), `Esc` pauses and `Esc` again carries on at the last tempo (`game/tempo.js`; Esc first closes an open panel, dialog or the island viewer) · 3D view (drag rotate, wheel zooms to the cursor and on into the next layer (or out of this one), right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map) · `T` or the clock button skips to the next part of the day (streets only)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 1070 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 1077 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM; only the shapes in three/smoothNature.js, smoothGiants.js and smoothPark.js have some); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -192,6 +192,8 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   - A highway along the edge between two cells is on both cells' lists. `shareOut` (linkHighways) lets only the cell its middle line is on run it: with both, a driver leaving waited for ever for a gap beside the queue
     behind them, on the other copy (166-186 s seen, also before there were accesses).
   - Rex's rule: always four ramps, two on each side, each on the right of the way it is for, leading the way its traffic drives, from that way's outer lane to the ground lane of the same way (a test checks all of it).
+  - One way down and one up a side stays (Rex, 2026-12-29, after taking a way up for one facing back): arrows on each ramp (`pushArrow`, `rampArrows` on the 2D map), EXIT where one leaves the deck, SKYWAY ENTRANCE at the ground.
+  - A cell must know of every ramp at a deck it draws, also one just past its edge (`BY_DECK`), or it closes the deck's wall over the ramp's mouth (6 of 72 ramps had that). 'a ramp joins up' tests it.
 - **Highway ends come down on real roads (2026-12-29, Rex's photo of one on a stub by the sea):** 71 of 196 ends landed on a road that led nowhere, many on one paved just for them. `boulevardPlan` now takes a crossing only
   where the cross-road goes on (`leadsSomewhere`: roads that stop short taken away, as `trimRoadStubs` does), one end a crossing (`landings`). An end that finds none looks along the whole highway (`lookOn`), then the highway
   ends one stretch sooner, before its bend or detour; an interchange that leaves no room for a landing goes, and all is planned again (so ask `planetInterchanges`, never `pickInterchanges`, outside the planning). 1 of 149 still
