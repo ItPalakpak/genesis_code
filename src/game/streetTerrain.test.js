@@ -81,6 +81,21 @@ describe('smooth street ground', () => {
       expect(Math.abs(walkAt(x + 0.05, 5.5, 0.4) - walkAt(x, 5.5, 0.4))).toBeLessThan(0.03);
   });
 
+  it('tells the waves how far land is and where the sea is sheltered, the same from either street', () => {
+    const sea = { ...SEA, label: 'open sea' };
+    const { coastAt } = terrainOf(flat((x) => (x < 10 ? PARK : x < 30 ? sea : { ...sea, label: 'canal' })));
+    expect(coastAt(10, 5)).toEqual({ far: 0, open: 1 });
+    expect(coastAt(13, 5)).toEqual({ far: 3, open: 1 });
+    expect(coastAt(30, 5).open).toBe(0.5); // where a canal meets the sea
+    expect(coastAt(35, 5).open).toBe(0);
+    const [g, east] = [flat(() => sea), flat((x) => (x < 2 ? sea : PARK))];
+    const groundOf = groundHeights({ g, seed: 's' });
+    const [a, b] = [[{ dx: 0, dy: 0, g }, { dx: 1, dy: 0, g: east }], [{ dx: -1, dy: 0, g }, { dx: 0, dy: 0, g: east }]] // prettier-ignore
+      .map((streets) => streetTerrain(streets.map((s) => ({ ...s, groundOf })), 'p1/planet/3,4')); // prettier-ignore
+    for (const x of [-3, -1, 0, 1]) expect(a.coastAt(W + x, 9)).toEqual(b.coastAt(x, 9));
+    expect(b.coastAt(0, 9).far).toBe(2);
+  });
+
   it('has no wider seams between water tiles on a beach than on a bank', () => {
     const shore = (label, land) =>
       terrainOf(flat((x, y) => (hs(`t${x},${y}`) % 3 ? { ...SEA, label } : { ...PARK, n: land })));

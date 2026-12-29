@@ -17,12 +17,12 @@ Plan approved by Rex 2026-12-29. Branch `feat/g-code-ocean`, worktree `.claude/w
 
 ## Phases
 1. **Tides and beaches (done 2026-12-29).** `game/tide.js`, `three/tide.js`, beaches in `streetTerrain.js`, wet sand, the tide by the clock. Notes: "Tides" in CLAUDE.md.
-2. **Waves (Smooth).** Several swells of different size and direction; near land they turn to the shore, rise, break into foam, run up the sand and slide back. Then a speed check.
+2. **Waves (Smooth) (done 2026-12-29).** `game/waves.js`, `three/waves.js`, `coastAt` in `streetTerrain.js`. Notes: "Waves" in CLAUDE.md. Rex still to check how smooth it runs in a normal window.
 3. **Things on the water.** Rowboats, swimmers and ships rise and tilt with the waves; ships, tugs, cranes and gangway follow the tide (`SEA` in portWork.js is fixed today).
 4. **Blocks and the 2D map.** Tide, ripples and foam; no rolling swell in Blocks.
 
-## Kickoff prompt: phase 2
-> Work in `.claude/worktrees/g-code-ocean` (branch `feat/g-code-ocean`). Read `01-Projects/g_code/CLAUDE.md` ("Tides") and `OCEAN.md`, then build phase 2: waves in the Smooth style.
-> Put the wave formula in `src/game/waves.js` with tests (phase 3 needs the same heights for boats), and mirror it in `waterMaterial` (toon.js).
-> Test first for cracks: open water is one square a tile, shores are 4 × 4, far cells coarser, so moving corners may not meet. Fade waves with distance.
-> Keep the mesh; draw small ripples in the shader. Stop waves at tempo 0. Done = tests, lint, format, build, screenshots at high and low tide, and frame times against phase 1 in a visible window.
+## Kickoff prompt: phase 3
+> Work in `.claude/worktrees/g-code-ocean` (branch `feat/g-code-ocean`). Read `01-Projects/g_code/CLAUDE.md` ("Tides", "Waves", "Ports at work") and `OCEAN.md`, then build phase 3: things on the water.
+> Rowboats, swimmers and ships rise and tilt with the waves: ask `waveIn` (game/waves.js) with `coastAt` of the cell's terrain, in the scene's tiles, faded as the shader does (`LIE_DOWN`, three/waves.js).
+> Ships, tugs, cranes' loads and the gangway follow the tide too (`SEA` in portWork.js is fixed today). A long hull takes the mean under it, so big ships barely move. The harbour tests must still pass.
+> Smooth only: Blocks keeps a still sea until phase 4. Done = tests, lint, format, build, screenshots of a rower, a swimmer and a port at high and low tide. Then ask Rex about merging into `feat/g-code`.

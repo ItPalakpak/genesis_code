@@ -36,6 +36,7 @@ g_code/
 │  │  ├─ globeTerrain.js   # smooth planet ground: heightAt, painter (colours), globeGrid (mesh corners), globeTile (point → tile)
 │  │  ├─ dayNight.js       # time of day → light, air colour, share of lit windows, clock text
 │  │  ├─ tide.js           # the tide by the street's clock: height, wet sand line, name; which tiles feel it
+│  │  ├─ waves.js          # the sea's waves: swells, breakers, run-up, how far land is; three/waves.js = the same sums as shader code
 │  │  ├─ streetLook.js     # a street's look from its planet type + planet tile: biome, colours, sea/shore, boats
 │  │  ├─ structures.js     # building lots → rectangles → 28 structure types (34 from Type II) as cubes; park fountains/lamps/benches
 │  │  ├─ wilds.js          # camps on natural streets, written into the ground's tiles (`cell.camp`)
@@ -120,7 +121,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider or keys `0`–`3` (0 = paused), `Esc` pauses and `Esc` again carries on at the last tempo (`game/tempo.js`; Esc first closes an open panel, dialog or the island viewer) · 3D view (drag rotate, wheel zooms to the cursor and on into the next layer (or out of this one), right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map) · `T` or the clock button skips to the next part of the day (streets only)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 1067 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 1074 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM; only the shapes in three/smoothNature.js, smoothGiants.js and smoothPark.js have some); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -579,6 +580,14 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   - Beaches: where sand meets the sea, `beachBed` (streetTerrain.js) is gentle between `TIDE_MAX` above and below the middle, all inside the water's tile. Raise `TIDE_MAX` and `BEACH` together. Other shores keep their steep banks.
   - In 3D ask `walkAt(x, y, tide)`; `stand()` says `water: false` on sand the tide has left, so people stand and walk there instead of rowing or swimming (the rules still call it water).
   - Not yet: ships and port work keep the middle level (phase 3); Blocks and the 2D map have a still sea (phase 4). Building a beach cell's ground takes ~15% longer (41 → 47 ms, in steps).
+- **Waves (2026-12-29, `game/waves.js`; phase 2 of OCEAN.md, Smooth only):** four swells out at sea; from `SHORE.reach` 6 tiles off land they turn to it, rise, break and run up the beach. For show only.
+  - `three/waves.js` writes the shader from the numbers in game/waves.js; the sums themselves stand in both, so change them together. Time is `clockDays()`, so tempo 0 stops the sea; `LOOP` 240 s repeats without a jump.
+  - No cracks: a height is worked out at a tile's four corners and blended (`waveIn`), so fine and coarse tiles share their edge. Never move the water by a sum at the vertex itself. Inside an open tile, drawn as two
+    triangles, the picture may differ from `waveIn` by up to ~0.1 blocks; at shores and tile edges by ~0.01.
+  - The mesh carries `coast`, `open` (at the four corners) and `inTile` in bytes, from `terrain.coastAt`. Bridges count as land there (far streets know of none), which keeps waves under decks: 1 + `TIDE_MAX` + the highest wave stays below 1.8.
+  - `openness`: sea 1, port waters 0.5, harbour 0.15, canals and ice 0 (glints only). Lava: a quarter of the speed, lower (`PACE`). The waves lie down 70-130 tiles from the camera and at the edge of the drawn land.
+  - Foam, bands and glints are painted per dot in the shader and fade before they get finer than the screen. Drawing costs ~1 ms more at 1920×1080 with sea all over; preparing a cell's ground 12-23% longer, steps under 10 ms.
+  - Not yet: boats, swimmers and ships keep the tide's level, so waves pass through them (phase 3).
 - **Coasts and biomes across streets (2026-12-26):** `addCoast` follows the planet's coastline on sea streets, `blendBiomes` mixes park/sand colours
   9 tiles in from a different biome. Both work in planet-wide tiles; terrain.test.js checks real neighbouring streets.
 - **Highways (2026-10-26):** `game/highways.js`, Type I+. Over every 8th north-south road (deck top 6.6 = 19.8 m) and every 6th

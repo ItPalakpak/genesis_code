@@ -7,6 +7,7 @@
 import { W, H, NAMES, hs, streetFrame, plainBase } from './world.js';
 import { kindMixer } from './globeTerrain.js';
 import { TIDE_MAX, isTidal } from './tide.js';
+import { landDistance, openness } from './waves.js';
 
 const SOFT = new Set([NAMES.grass, NAMES.sand, NAMES.water]);
 const PAD = 0.36; // a tile that carries a fountain or a crop is level this far out from its middle
@@ -151,6 +152,45 @@ export function streetTerrain(streets, seed) {
     return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
   }
 
+  // What the waves need at a corner (x, y) of the tiles: { far, open } (waves.js); kept, as four tiles ask.
+  const coasts = new Map();
+  function coastAt(x, y) {
+    const k = key(x, y);
+    if (!coasts.has(k)) coasts.set(k, { far: landFrom(x, y), open: openAt(x, y) });
+    return coasts.get(k);
+  }
+  function openAt(x, y) {
+    let sum = 0,
+      all = 0;
+    for (let j = y - 1; j <= y; j++)
+      for (let i = x - 1; i <= x; i++) {
+        const t = tileAt(i, j);
+        if (!t?.water || t.deck) continue;
+        sum += openness(t.cell);
+        all++;
+      }
+    return all ? sum / all : 0;
+  }
+  // Tiles from a corner to the nearest land, worked out a street at a time. Land is anything that is not water, bridges too: far
+  // streets know of none, and it keeps the waves low under them. Streets not made yet count as water.
+  const distances = new Map();
+  function landFrom(x, y) {
+    const [dx, dy] = [Math.floor(x / W), Math.floor(y / H)];
+    const id = dx + ',' + dy;
+    if (!distances.has(id)) {
+      const round = NEAR.map(([i, j]) => at.get(dx + i + ',' + (dy + j)));
+      const isLand = (i, j) => {
+        const [sx, sy] = [i < 0 ? 0 : i < W ? 1 : 2, j < 0 ? 0 : j < H ? 1 : 2];
+        const street = round[sy * 3 + sx];
+        if (!street) return false;
+        const n = (j - (sy - 1) * H) * W + i - (sx - 1) * W;
+        return street.g[n].n !== NAMES.water || Boolean(street.shut?.has(n) || street.built?.has(n));
+      };
+      distances.set(id, landDistance(W, H, isLand));
+    }
+    return distances.get(id)(x - dx * W, y - dy * H);
+  }
+
   // How sandy the land next to a spot of a water tile is, 0 to 1; a tile away it has no say, so tiles agree at their edges.
   function sandNear(t, x, y) {
     let sand = 0,
@@ -271,6 +311,7 @@ export function streetTerrain(streets, seed) {
     walkAt,
     isBared,
     tidalIn,
+    coastAt,
     isLevel,
     slopeAt,
     painter,

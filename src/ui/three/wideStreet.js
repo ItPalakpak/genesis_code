@@ -9,9 +9,10 @@ import { gaze } from '../../game/state.js';
 import { groundInSight } from '../../game/ground.js';
 import { readyAround } from '../../game/street.js';
 import { farLand } from '../../game/farLand.js';
+import { SHORE, wavePace } from '../../game/waves.js';
 import { farGround } from '../../game/farGround.js';
 import { horizonTerrain, terrainHeightAt } from '../../game/mountains.js';
-import { airColour, lightAt, litShare, sunDirection } from '../../game/dayNight.js';
+import { DAY_SECONDS, airColour, lightAt, litShare, sunDirection } from '../../game/dayNight.js';
 import { NEAR_RINGS, FULL_RINGS, OUTER_HALF, batchOf, cellsRound, drawnCellAt, drawnCells, fullCells } from '../../game/viewRange.js'; // prettier-ignore
 import { WAIT } from '../../game/steps.js';
 import { isTidal, tideAt, tideRange, wetLine } from '../../game/tide.js';
@@ -27,6 +28,7 @@ import { skyGroup } from './sky.js';
 import { farLandGroup, farStreets, fullStreet, horizonMesh, layFarStreet, layStreet, seeThrough, skyIslandGroup } from './street.js'; // prettier-ignore
 import { vehicleGroup } from './traffic.js';
 import { setTide } from './tide.js';
+import { setWaves } from './waves.js';
 import { setWindowLight } from './windows.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -243,7 +245,11 @@ export function* streetSteps(view, _key, { landOf, civ, artStyle, changed }) {
   // Blocks keep their sea still for now: its tide comes with phase 4 of the ocean plan (TASKS.md).
   const range = isSmooth ? tideRange(plainBase(streetFrame(seed).base), look.liquid) : 0;
   let tide = 0;
-  const moveSea = () => setTide((tide = tideAt(clockDays(), range)), wetLine(clockDays(), range));
+  const washes = range ? SHORE.runUp * wavePace(look.liquid).high : 0; // the waves wet the sand above the tide's line
+  const moveSea = () => {
+    setTide((tide = tideAt(clockDays(), range)), wetLine(clockDays(), range) + washes);
+    setWaves(clockDays() * DAY_SECONDS, look.liquid);
+  };
   moveSea();
   const walkAt = (x, y) => cells.walkAt(x, y, tide);
   const middleOf = ({ origin: [ox, oy] }) => new THREE.Vector3(ox - ORIGIN[0], 0, oy - ORIGIN[1]);

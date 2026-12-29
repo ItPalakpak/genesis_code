@@ -2,6 +2,7 @@
 // brighter, cleaner colours than the pixel art's.
 import * as THREE from 'three';
 import { seaLevel } from './tide.js';
+import { WAVES } from './waves.js';
 import { windowLight } from './windows.js';
 
 const BANDS = [0.38, 0.72, 1]; // how bright shade, half light and full light are
@@ -104,25 +105,40 @@ export const groundMaterial = () =>
 // along the land. `turn`: how far round the colour wheel the shallows go.
 // The `bed` attribute: how high the seabed reaches (in layers, the water's middle level being 1) and how much of the tide
 // is felt (0 to 1; planets leave it out: none).
-export const waterMaterial = (air, deep, { foam, turn }) =>
+export const waterMaterial = (air, deep, edge) => liquid(air, deep, edge);
+// The same with waves (waves.js), whose attributes the mesh needs too.
+export const seaMaterial = (air, deep, edge) => liquid(air, deep, edge, WAVES);
+
+const liquid = (air, deep, { foam, turn }, waves = null) =>
   toonMaterial(
     air,
     { color: deep },
     {
-      name: 'water',
+      name: waves ? 'sea' : 'water',
       uniforms: {
+        ...waves?.uniforms,
         uTide: seaLevel.uTide,
         uFoam: { value: new THREE.Color(foam) },
         uShallows: { value: new THREE.Color(deep).offsetHSL(turn, 0, SHALLOWS) },
       },
-      vertexDeclare: 'attribute vec2 bed;\nuniform float uTide;\nvarying float vBed;\nvarying float vEdge;\n',
-      vertex: `transformed.y += uTide * bed.y;
+      vertexDeclare: `attribute vec2 bed;
+uniform float uTide;
+varying float vBed;
+varying float vEdge;
+${waves?.vertexDeclare ?? ''}`,
+      vertex: `${waves?.vertex ?? 'float wave = 0.0;'}
+  float level = uTide * bed.y + wave;
+  transformed.y += level;
   vBed = bed.x;
-  vEdge = bed.x - uTide * bed.y;`,
-      fragmentDeclare:
-        'uniform vec3 uFoam;\nuniform vec3 uShallows;\nvarying float vBed;\nvarying float vEdge;\n',
+  vEdge = bed.x - level;`,
+      fragmentDeclare: `uniform vec3 uFoam;
+uniform vec3 uShallows;
+varying float vBed;
+varying float vEdge;
+${waves?.fragmentDeclare ?? ''}`,
       fragment: `float bedSoft = fwidth(vBed) + 0.01;
   diffuseColor.rgb = mix(diffuseColor.rgb, uShallows, smoothstep(-bedSoft, bedSoft, vBed + 0.3));
+  ${waves?.fragment ?? ''}
   diffuseColor.rgb = mix(diffuseColor.rgb, uFoam, 0.85 * smoothstep(-bedSoft, bedSoft, vEdge - 0.72));`,
     },
   );

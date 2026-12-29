@@ -10,7 +10,8 @@ project: "[[g_code]]"
 - [ ] Ocean: tides and waves (plan approved 2026-12-29; branch `feat/g-code-ocean`; plan and kickoff prompts in OCEAN.md): 4 phases, one a session
   - [x] 1. Tides, gentler beaches, wet sand, the tide by the clock (Smooth style)
   - [ ] Rex to check phase 1 in a normal browser window: a beach at noon (low) and dusk (high), smoothness
-  - [ ] 2. Waves: swell, foam, run-up (Smooth), speed check
+  - [x] 2. Waves: swell, foam, run-up (Smooth), speed check (2026-12-29)
+  - [ ] Rex to check phase 2 in a normal browser window: breakers on a beach, open sea from low down, smoothness
   - [ ] 3. Boats, swimmers, ships and port work follow tide and waves; then merge
   - [ ] 4. Blocks style and the 2D map
 - [x] Sky islands by the ground's rules (plan approved 2026-12-28, ADR 0025; branch `feat/g-code-sky-island-land`): zones, streets, lots, plants and theme, vehicles, people and herds

@@ -2,7 +2,8 @@
 // instead of block columns, with a flat sheet of water in the shores. Clicks go to a coarse one, never drawn.
 import * as THREE from 'three';
 import { W } from '../../game/world.js';
-import { ICE_EDGE, LAVA_EDGE, WATER_EDGE, groundTone, groundMaterial, vivid, waterMaterial } from './toon.js';
+import { SHORE, hasWaves } from '../../game/waves.js';
+import { ICE_EDGE, LAVA_EDGE, WATER_EDGE, groundTone, groundMaterial, seaMaterial, vivid, waterMaterial } from './toon.js'; // prettier-ignore
 
 const NEAR_DETAIL = 4; // mesh steps per tile, on the street itself and along every shore
 const FAR_DETAIL = 2; // …on land far off, where level tiles are plain squares; even, so tile middles are corners of the mesh
@@ -66,6 +67,7 @@ export function* smoothStreetGround(terrain, look, rows, streets, isFar) {
   const colourIn = terrain.painter({ sand: look.sand, rock: look.rock }, rgb);
   const earth = [...rgb(EARTH), 0];
   const [land, water, touch] = [sheet(), sheet(), sheet()];
+  const swell = hasWaves(look.liquid) ? swellSheet(terrain) : null;
   const touched = []; // the tile under every two triangles of `touch`
   const place = (into, x, h, y, normal, more = []) => into.corner(x - W / 2, h, y - rows / 2, normal, more);
 
@@ -100,6 +102,7 @@ export function* smoothStreetGround(terrain, look, rows, streets, isFar) {
         corners.map(([x, y, bed]) => place(water, x, t.top, y, UP, [bed, terrain.tidalIn(t, x, y)]))[0],
         n,
       );
+      swell?.add(t, corners);
     }
     if (t.land) addWalls(t, detail);
     if (t.deck) continue; // clicks land on the bridge
@@ -146,7 +149,11 @@ export function* smoothStreetGround(terrain, look, rows, streets, isFar) {
     return mesh;
   };
   group.add(quiet(new THREE.Mesh(land.geometry('color', 4), groundMaterial())));
-  if (water.index.length) group.add(quiet(new THREE.Mesh(water.geometry('bed', 2), liquidMaterial(look))));
+  if (water.index.length) {
+    const geometry = water.geometry('bed', 2);
+    swell?.dress(geometry);
+    group.add(quiet(new THREE.Mesh(geometry, liquidMaterial(look, Boolean(swell)))));
+  }
   const touchMesh = new THREE.Mesh(touch.geometry());
   touchMesh.visible = false; // the raycaster still finds it
   touchMesh.userData.pick = (hit) => touched[hit.faceIndex >> 1];
@@ -154,7 +161,36 @@ export function* smoothStreetGround(terrain, look, rows, streets, isFar) {
   return group;
 }
 
-export function liquidMaterial({ liquid, water, peakColour }) {
+// What three/waves.js needs at every corner of the water's mesh, in bytes: a sea has a million corners.
+function swellSheet(terrain) {
+  const [coast, open, inTile] = [[], [], []];
+  const byte = (share) => Math.round(share * 255);
+  return {
+    add(t, corners) {
+      const [a, b, c, d] = [0, 1, 2, 3].map((k) => terrain.coastAt(t.x + (k % 2), t.y + (k >> 1)));
+      const near = (corner) => byte(corner.far / SHORE.reach);
+      for (const [x, y] of corners) {
+        coast.push(near(a), near(b), near(c), near(d));
+        open.push(byte(a.open), byte(b.open), byte(c.open), byte(d.open));
+        inTile.push(byte(x - t.x), byte(y - t.y));
+      }
+    },
+    dress(geometry) {
+      const put = (name, list, size) =>
+        geometry.setAttribute(name, new THREE.Uint8BufferAttribute(list, size, true));
+      put('coast', coast, 4);
+      put('open', open, 4);
+      put('inTile', inTile, 2);
+    },
+  };
+}
+
+// `isRolling`: the mesh has what the waves need (swellSheet).
+export function liquidMaterial({ liquid, water, peakColour }, isRolling = false) {
   if (liquid === 'ice') return waterMaterial(null, groundTone(peakColour).offsetHSL(0, 0, -0.12), ICE_EDGE); // bluer than the snow round it
-  return waterMaterial(null, vivid(water), liquid === 'lava' ? LAVA_EDGE : WATER_EDGE);
+  return (isRolling ? seaMaterial : waterMaterial)(
+    null,
+    vivid(water),
+    liquid === 'lava' ? LAVA_EDGE : WATER_EDGE,
+  );
 }
