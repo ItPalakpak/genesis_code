@@ -16,7 +16,7 @@ import {
   busyTiles,
   vehicleBoxes,
 } from '../game/traffic.js';
-import { makeCrowd, stepCrowd, spotOf, crowdSpots } from '../game/crowd.js';
+import { joinCrowds, makeCrowd, stepCrowd, spotOf, crowdSpots } from '../game/crowd.js';
 import { lowObstacles, obstacles } from '../game/obstacles.js';
 import { solidsOf } from '../game/solids.js';
 import { makeWildlife, stepWildlife, animalTiles, animalSpot } from '../game/wildlife.js';
@@ -62,20 +62,16 @@ const people = () =>
       return moved(crowdSpots(crowd), [-dx, -dy]);
     }),
   );
-// …and as passers-by and animals see them: only those on their own cell.
+// …and as passers-by and animals see them: only those on their own cell, or a step from it.
 const characterSpots = (view) =>
   spotsOf(view, (c) => !(c.act?.kind === 'fly' && c.act.phase === 'cruise')).filter(
-    ({ x, y }) => x >= 0 && y >= 0 && x < W && y < H,
+    ({ x, y }) => x >= -1 && y >= -1 && x < W + 1 && y < H + 1,
   );
 
 // Ease each drawn heading (`face`, a map angle) toward the way its owner moves, so turns swing round instead of
-// snapping. Someone off the street comes back facing their new way, not swinging round from where they left.
+// snapping.
 function easeHeadings(list, spot, rate, dt) {
   for (const o of list) {
-    if (o.off) {
-      o.face = undefined;
-      continue;
-    }
     const { dir } = spot(o);
     const target = Math.atan2(dir[1], dir[0]);
     if (o.face === undefined) o.face = target;
@@ -134,29 +130,46 @@ function folkOf(view) {
     birds: makeBirds(view, solids),
   });
 }
-// They are out wherever the player is or soon may be: on the cells within AHEAD tiles of them, until they are BEHIND away.
-const AHEAD = 14;
-const BEHIND = 34;
+// They are out on the cell the player is on and those round it, until they are BEHIND tiles away: too small to see go. Those left behind stay
+// as they were (`resting`), so whoever comes back finds the same people.
+const BEHIND = 90;
+// Those more than CLOSE tiles away move on every FAR_STEP seconds instead of every frame, not all in the same one.
+const CLOSE = 14;
+const FAR_STEP = 0.1;
+const resting = new WeakMap(); // cell's view → its folk
+// Tiles from the player to a cell, 0 on it.
+function away([ox, oy]) {
+  const c = gaze();
+  return Math.max(ox - c.x, c.x - (ox + W - 1), oy - c.y, c.y - (oy + H - 1), 0);
+}
 function keepFolk() {
   const { street, origin } = state.view;
-  const c = gaze();
-  const away = ([ox, oy]) => Math.max(ox - c.x, c.x - (ox + W - 1), oy - c.y, c.y - (oy + H - 1), 0); // tiles to the cell, 0 on it
-  for (const [id, { view }] of live.folk)
-    if (view.street !== street || away(view.origin ?? [0, 0]) > BEHIND) live.folk.delete(id);
-  const own = keyOfCell(state.view);
-  if (!live.folk.has(own)) return void live.folk.set(own, folkOf(state.view));
+  for (const [id, folk] of live.folk)
+    if (folk.view.street !== street || away(folk.view.origin ?? [0, 0]) > BEHIND) {
+      resting.set(folk.view, folk);
+      live.folk.delete(id);
+      joinFolk();
+    }
+  if (!live.folk.has(keyOfCell(state.view))) return comeOut(state.view);
   if (!street) return;
   const [i, j] = [origin[0] / W, origin[1] / H];
   for (let dj = -1; dj <= 1; dj++)
     for (let di = -1; di <= 1; di++) {
       const [ox, oy] = [(i + di) * W, (j + dj) * H];
-      if (away([ox, oy]) > AHEAD || !street.ground.isReady(ox, oy)) continue;
+      if (!street.ground.isReady(ox, oy)) continue;
       const view = street.cellAt(i + di, j + dj);
-      if (live.folk.has(keyOfCell(view))) continue;
-      live.folk.set(keyOfCell(view), folkOf(view));
-      return; // one a frame: each takes some ms
+      if (!live.folk.has(keyOfCell(view))) return comeOut(view); // one a frame: each takes some ms
     }
 }
+function comeOut(view) {
+  const folk = resting.get(view) ?? folkOf(view);
+  folk.owed = (FAR_STEP * (live.folk.size % 5)) / 5; // seconds they have not lived through yet
+  live.folk.set(keyOfCell(view), folk);
+  joinFolk();
+}
+// Passers-by walk on from cell to cell where both have people out.
+const joinFolk = () =>
+  joinCrowds([...live.folk.values()].map(({ view, crowd }) => ({ crowd, origin: originOf(view) })));
 const keyOfCell = ({ seed }) => seed;
 
 // From the tiles of the cell the traffic goes by to those of `view`.
@@ -236,7 +249,12 @@ export function liveTraffic() {
   keepFolk();
   if (dt > 0 && tempo() > 0) {
     const boxes = vehicleBoxes(live.traffic);
-    for (const folk of live.folk.values()) stepFolk(folk, dt, boxes);
+    for (const folk of live.folk.values()) {
+      folk.owed += dt;
+      if (folk.owed < FAR_STEP && away(originOf(folk.view)) > CLOSE) continue;
+      stepFolk(folk, folk.owed, boxes);
+      folk.owed = 0;
+    }
     stepTraffic(live.traffic, live.t, dt, people());
     stepHighways(live.highways, dt, live.traffic); // street to street; helix ramps hand vehicles to the roads below
     stepSky(live.sky, dt);

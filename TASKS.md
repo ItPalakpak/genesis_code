@@ -7,17 +7,19 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
-- [ ] Ocean: tides and waves (plan approved 2026-12-29; branch `feat/g-code-ocean`; plan and kickoff prompts in OCEAN.md): 4 phases, one a session
+- [ ] Ocean: tides and waves (plan approved 2026-12-29; branch `feat/g-code-ocean`, merged into `feat/g-code` 2026-12-29; plan and kickoff prompts in OCEAN.md): 4 phases, one a session
   - [x] 1. Tides, gentler beaches, wet sand, the tide by the clock (Smooth style)
   - [ ] Rex to check phase 1 in a normal browser window: a beach at noon (low) and dusk (high), smoothness
   - [x] 2. Waves: swell, foam, run-up (Smooth), speed check (2026-12-29)
   - [ ] Rex to check phase 2 in a normal browser window: breakers on a beach, open sea from low down, smoothness
   - [x] 3. Boats, swimmers, ships and port work follow tide and waves (2026-12-29)
-  - [ ] Rex to check phase 3 (a rower or swimmer close up; a port on a civilized planet at low and high tide), then merge
+  - [ ] Rex to check phase 3 (a rower or swimmer close up; a port on a civilized planet at low and high tide)
   - [ ] Found on the way: zoomed all the way in at a low angle, the camera can go under the sea (scene.js zoom; not from the ocean work)
   - [x] 4. Blocks style and the 2D map: tide, ripples, foam (2026-12-29)
   - [x] `feat/g-code` merged into the ocean branch; tide, breakers and ripples on the smooth 2D map too (2026-12-29)
-  - [ ] Rex to check phase 4 in a normal browser window: Theme panel > Blocks at a beach, and the map zoomed in at noon and dusk, in both styles; then merge into `feat/g-code`
+  - [ ] Rex to check phase 4 in a normal browser window: Theme panel > Blocks at a beach, and the map zoomed in at noon and dusk, in both styles
+- [x] Passers-by never vanish: they walk on from cell to cell, turn back where the pavement ends, or stop for a phone, a look round, a stretch or a chat; Aren walks out of sight before he leaves (asked by Rex, 2026-12-29)
+  - [ ] Rex to check in a normal browser window: follow one passer-by for a minute in a city; smoothness
 - [ ] Smooth 2D maps and irregular roads (plan approved 2026-12-28; plan and kickoff prompts in SMOOTH-MAPS-ROADS.md): 4 phases, one a session
   - [x] 1. Maps of Planet to Multiverse: smooth, from the 3D views' data; smooth territory; branch `feat/g-code-smooth-maps`
   - [ ] Rex to check phase 1 in a normal browser window: the minimap on every layer, clicks on it, Territory on and off

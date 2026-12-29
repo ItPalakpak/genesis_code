@@ -47,7 +47,6 @@ describe('stepCrowd', () => {
       for (let t = 0; t < 120; t += 0.1) {
         stepCrowd(crowd, t, 0.1);
         for (const p of crowd.people) {
-          if (p.off) continue;
           const spot = spotOf(crowd, p);
           if (!onMap(g, spot)) continue;
           const cell = cellAt(g, spot.x, spot.y);
@@ -59,7 +58,6 @@ describe('stepCrowd', () => {
         }
       }
       expect(crossings).toBeGreaterThan(0);
-      expect(crowd.people.filter((p) => !p.off).length).toBeGreaterThan(crowd.people.length / 2);
     }
   });
 
@@ -71,7 +69,7 @@ describe('stepCrowd', () => {
     for (let t = 0; t < 120; t += 0.1) {
       stepCrowd(crowd, t, 0.1);
       for (const p of crowd.people) {
-        if (p.off || !p.crossing) continue;
+        if (!p.crossing) continue;
         const spot = spotOf(crowd, p);
         const onRoad = onMap(g, spot) && cellAt(g, spot.x, spot.y).n === NAMES.road;
         if (onRoad && !wasOnRoad.has(p)) {
@@ -91,7 +89,7 @@ describe('stepCrowd', () => {
   it('lists everyone on the street for the drivers', () => {
     const key = KEYS[0];
     const crowd = makeCrowd(gen(0, key), key, 0);
-    expect(crowdSpots(crowd)).toHaveLength(crowd.people.filter((p) => !p.off).length);
+    expect(crowdSpots(crowd)).toHaveLength(crowd.people.length);
   });
 });
 
@@ -114,7 +112,7 @@ describe('pavement cut off by a canal', () => {
     for (let t = 0; t < 240; t += 0.1) {
       stepCrowd(crowd, t, 0.1);
       for (const p of crowd.people) {
-        if (p.off || !p.crossing) inARow.set(p, 0);
+        if (!p.crossing) inARow.set(p, 0);
         else if (p.crossing !== last.get(p)) inARow.set(p, (inARow.get(p) ?? 0) + 1);
         last.set(p, p.crossing);
         most = Math.max(most, inARow.get(p));
@@ -135,7 +133,7 @@ describe('people keep apart', () => {
       let closest = Infinity;
       for (let t = 0; t < 120; t += 0.1) {
         stepCrowd(crowd, t, 0.1, others);
-        const spots = crowd.people.filter((p) => !p.off).map((p) => spotOf(crowd, p));
+        const spots = crowd.people.map((p) => spotOf(crowd, p));
         for (let i = 0; i < spots.length; i++) {
           for (let j = i + 1; j < spots.length; j++)
             closest = Math.min(closest, Math.hypot(spots[i].x - spots[j].x, spots[i].y - spots[j].y));
@@ -145,7 +143,7 @@ describe('people keep apart', () => {
       }
       expect(closest).toBeGreaterThanOrEqual(0.14);
       // and nobody is kept waiting by others for long: no gridlock at corners or crossings
-      expect(crowd.people.filter((p) => !p.off && p.held > 40)).toEqual([]);
+      expect(crowd.people.filter((p) => p.held > 40)).toEqual([]);
     }
   }, 20000); // three streets, two minutes each, every pair checked
 
@@ -160,7 +158,6 @@ describe('people keep apart', () => {
     for (let t = 0; t < 120; t += 0.1) {
       stepCrowd(crowd, t, 0.1, [], roads);
       for (const p of crowd.people) {
-        if (p.off) continue;
         const s = spotOf(crowd, p);
         if (onMap(g, s)) expect(cellAt(g, s.x, s.y).n).not.toBe(NAMES.road);
       }

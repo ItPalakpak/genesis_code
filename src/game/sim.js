@@ -3,8 +3,8 @@ import { duel, tierLabel, FLAV } from './world.js';
 import { groundOf } from './ground.js';
 import { wake } from './street.js';
 import { onWater } from './figure.js';
-import { state, characters, fullName, tell, tileTaken, isBusy, isUp, lookAt } from './state.js';
-import { liveOn, settleHero } from './wanderer.js';
+import { state, characters, fullName, gaze, tell, tileTaken, isBusy, isUp, lookAt } from './state.js';
+import { isOnHisWayOut, liveOn, settleHero } from './wanderer.js';
 import { advance } from './story.js';
 import { PACE, startStep, stepDone } from './motion.js';
 import { findPath, nearestOpen } from './paths.js';
@@ -147,6 +147,7 @@ export function sendTo(c, x, y) {
 // Somewhere to go: the best of a few open tiles round about, going on rather than back (goalScore), or null.
 const GOAL_TRIES = 10;
 function pickGoal(c) {
+  const away = isOnHisWayOut(c) && gaze(); // from the player's eyes first of all
   const spots = [];
   for (let k = 0; k < GOAL_TRIES; k++) {
     const spot = openNear(
@@ -159,7 +160,7 @@ function pickGoal(c) {
     let best = null,
       bestScore = -Infinity;
     for (const spot of spots) {
-      const score = goalScore(c, spot, strict);
+      const score = goalScore(c, spot, strict) + (away ? Math.hypot(spot.x - away.x, spot.y - away.y) : 0);
       if (score > bestScore) [best, bestScore] = [spot, score];
     }
     if (best) return best;

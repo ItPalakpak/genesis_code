@@ -186,12 +186,12 @@ describe('solid things on a street', { timeout: 20_000 }, () => {
         for (const p of crowd.people) {
           const { x, y } = spotOf(crowd, p);
           const ground = solids.groundOf[Math.floor(y) * W + Math.floor(x)];
-          if (p.off || ground === undefined) continue;
+          if (ground === undefined) continue;
           seen++;
           expect(solids.touches(x, y, ground, ground + BODY.tall, true, 0.09)).toBe(false);
         }
       }
-      stuck += crowd.people.filter((p) => !p.off && p.held > 40).length;
+      stuck += crowd.people.filter((p) => p.held > 40).length;
     }
     expect(seen).toBeGreaterThan(1000);
     expect(stuck).toBeLessThan(10);
