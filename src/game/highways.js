@@ -43,6 +43,7 @@ import {
 } from './world.js';
 import { roadKind, KERB_ROOM } from './roads.js';
 import { LAMP_GLASS } from './pixelPatterns.js';
+import { BIG_CROSS } from './cornerShape.js';
 import {
   stackRamps,
   pen,
@@ -3382,6 +3383,8 @@ export function highwayBoxes(
             ? roadKind(frame.gx0 + road, frame.gy0 + j, cityBase(frame))?.dir
             : roadKind(frame.gx0 + j, frame.gy0 + road, cityBase(frame))?.dir;
         if ([k - 1, k, k + 1].some((j) => kindAt(j) === 'junction')) continue;
+        // nor on a big junction's crossings, or where long vehicles sweep round in front of them (corners.js)
+        if ((ns ? cellAt(centre, mid) : cellAt(mid, centre))?.big <= BIG_CROSS) continue;
       }
 
       // no pier through a deck that passes underneath

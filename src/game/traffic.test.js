@@ -1,7 +1,8 @@
+import { ZEBRA } from './cornerShape.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { gen, NAMES, W, H, rng, streetFrame, roadStart } from './world.js';
 import { streetThrough } from './testStreets.js';
-import { ZEBRA, roadKind, streetRoads } from './roads.js';
+import { roadKind, streetRoads } from './roads.js';
 import { TRAIL } from './streetLook.js';
 import { makeCrowd, stepCrowd, crowdSpots } from './crowd.js';
 import { ORIGINAL, buildView, neighbourStreets } from './realms.js';

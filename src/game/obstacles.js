@@ -48,7 +48,7 @@ function solidOf(view) {
   view.g.forEach((cell, i) => UNSAFE_LIQUIDS.has(liquidOf(cell)) && all.add(i)); // nobody wades into lava or acid
   // airside and port premises: authorized personnel only; where a highway's ramp comes down; and the road inside a wide street corner
   view.g.forEach(
-    (cell, i) => (cell.private || cell.rampArm || cell.rampWay || cell.corner?.isMiddle) && all.add(i),
+    (cell, i) => (cell.private || cell.rampArm || cell.rampWay || cell.corner?.isRoad) && all.add(i),
   );
   const sets = { all, low };
   cache.set(view.g, sets);

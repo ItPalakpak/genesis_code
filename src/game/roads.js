@@ -27,6 +27,9 @@ import {
   roadPos,
 } from './world.js';
 import { LAMP_GLASS } from './pixelPatterns.js';
+import { BIG_CROSS, BIG_R, CORNER_R, WIDE_R, SETBACK, depthAt } from './cornerShape.js';
+
+export { CORNER_R, WIDE_R, BIG_R };
 
 const PAINT = ['plain', '#f2f2ee'];
 const KERB = ['stone', '#b9b6ad'];
@@ -43,9 +46,6 @@ const DASH = 0.3; // 0.9 m dashes, two to a tile
 export const KERB_W = SIDE_WIDTH * 0.25; // 25% of a 2-lane road (0.5 tiles) sidewalk on each side
 export const KERB_H = 0.05; // 15 cm kerb
 const OUTER_R = 2; // tiles: the outer side of a corner the sea or a ramp made of a crossing, clear of who turns there
-export const WIDE_R = 2; // the same where the corner has the land for it (widenCorners): 6 m, so that buses and trucks get round
-export const CORNER_R = 1; // tiles (3 m): the kerb's curve where two roads meet, from the road's edge to its middle
-export const ZEBRA = 0.9; // tiles from a junction's box to the far end of the crossing's stripes (addCrossing)
 const CORNER_STEPS = 10; // straight pieces each curve is made of
 const LAMP_EVERY = 4; // tiles between street lamps (12 m)
 const LAMP_H = 2.5; // 7.5 m lamp post
@@ -106,52 +106,6 @@ function kindOf(g, frame, city, x, y) {
   return roadKind(frame.gx0 + x, frame.gy0 + y, city);
 }
 
-// Gives the block corners of real junctions the land for a wide curve (Rex, 2026-12-29: buses turned awkwardly round the small one): the corner's
-// tile and the one beside it along either road become open ground, `corner` { x, y, dx, dy, isMiddle } on each: the point
-// where the roads' edges meet, the way to it, and whether this is the corner's own tile, most of which is road now. Where one of the three is something else (water, a car
-// park, a ramp) the corner keeps its small curve. `cellAt(x, y)`: the ground there, past the street's edge too.
-export function widenCorners(g, seed, look, cellAt) {
-  if (isTrail(g)) return g;
-  const frame = streetFrame(seed);
-  const city = cityBase(frame);
-  const kindAt = (x, y) =>
-    cellAt(x, y)?.n === NAMES.road ? roadKind(frame.gx0 + x, frame.gy0 + y, city) : null;
-  const isFree = (x, y) => {
-    const cell = cellAt(x, y);
-    return (
-      [NAMES.grass, NAMES.bld, NAMES.sand].includes(cell?.n) &&
-      !['private', 'rampArm', 'rampWay', 'tex', 'camp', 'endsRoad'].some((key) => cell[key])
-    );
-  };
-  const isWide = (x, y, dx, dy) =>
-    isMeeting(kindAt(x + dx, y + dy)) &&
-    [kindAt(x + dx, y), kindAt(x, y + dy)].every((kind) => kind && kind.dir !== 'junction') &&
-    isFree(x, y) &&
-    isFree(x - dx, y) &&
-    isFree(x, y - dy);
-  return g.map((cell, i) => {
-    if (![NAMES.grass, NAMES.bld, NAMES.sand].includes(cell.n)) return cell;
-    const [x, y] = [i % W, Math.floor(i / W)];
-    for (const dx of [-1, 1])
-      for (const dy of [-1, 1])
-        for (const [ox, oy] of [
-          [0, 0],
-          [dx, 0],
-          [0, dy],
-        ]) {
-          const [cx, cy] = [x + ox, y + oy]; // the corner's own tile
-          if (!isWide(cx, cy, dx, dy)) continue;
-          const ground =
-            cell.n === NAMES.bld
-              ? { n: NAMES.grass, c: look.park[i % look.park.length], label: 'street corner' }
-              : { ...cell, crop: undefined };
-          const corner = { x: cx + (dx + 1) / 2, y: cy + (dy + 1) / 2, dx, dy, isMiddle: !ox && !oy };
-          return { ...ground, corner, noTree: true, noPlant: true, noFeature: true };
-        }
-    return cell;
-  });
-}
-
 // The block corners where two roads meet, which are round: Map tile index → { x, y, dx, dy, r }, the point where the two
 // roads' edges meet, the way to it from the tile's middle and the curve's radius.
 export function roadCorners(g, seed) {
@@ -172,7 +126,7 @@ export function roadCorners(g, seed) {
             y: y + (dy + 1) / 2,
             dx,
             dy,
-            r: cell.corner?.isMiddle ? WIDE_R : CORNER_R,
+            r: cell.corner?.isMiddle ? cell.corner.r : CORNER_R,
           });
   });
   return corners;
@@ -242,11 +196,13 @@ export function streetRoads(g, seed, { live = false } = {}) {
       const ns = kind.dir === 'ns';
       const [ax, ay] = ns ? [0, 1] : [1, 0]; // along the road
       const nearJunction = [1, -1].some((s) => isMeeting(kindAt(x + ax * s, y + ay * s)));
-      if (nearJunction) {
+      // at a big junction the crossing is further back, and the road before it bare
+      const isBig = cell.big !== undefined && cell.big <= BIG_CROSS;
+      if (isBig ? cell.big === BIG_CROSS : nearJunction) {
         addCrossing(boxes, x, y, ns);
         part('Zebra crossing', x, y, 'crosswalk pedestrian');
-      } else if (kind.lane < kind.width - 1) addLaneLine(boxes, x, y, ns, kind);
-      if (!nearJunction && hs(landName(seed) + ':manhole:' + i) % MANHOLE === 0) {
+      } else if (!isBig && kind.lane < kind.width - 1) addLaneLine(boxes, x, y, ns, kind);
+      if (!nearJunction && !isBig && hs(landName(seed) + ':manhole:' + i) % MANHOLE === 0) {
         box(boxes, POLE, x + 0.5, 0, y + 0.5, 0.3, 0.01, 0.3);
         part('Manhole', x, y, 'road cover');
       }
@@ -278,12 +234,16 @@ export function streetRoads(g, seed, { live = false } = {}) {
       // on a round corner poles stand further along, or they would be on the road: how far, the way the road runs
       const polesOn = roundsOff ? (dx ? -corner.dy : -corner.dx) : 0;
       const isWide = corner?.r === WIDE_R;
-      const back = isWide ? 0.32 : isInCurve ? 0.08 : 0; // and further in, behind a wide curve
+      // and further in, behind a wide curve
+      const fromCorner = cell.corner && Math.abs(dx ? cell.corner.y - y - 0.5 : cell.corner.x - x - 0.5);
+      const isBigCorner = cell.corner?.r === BIG_R;
+      const back = isWide ? 0.32 : cell.corner ? depthAt(cell.corner.r, fromCorner) : 0;
       const along = dx ? gy : gx;
       const ahead = dx ? [x + dx, y + 1, x + dx, y - 1] : [x + 1, y + dy, x - 1, y + dy];
       const junction = [0, 2].find((k) => isMeeting(kindAt(ahead[k], ahead[k + 1])));
       const hasLight = road.dir !== 'junction' && junction !== undefined;
-      const lampFits = !isLow(cell, LAMP_ROOM) && !isLow(roadCell, LAMP_ROOM) && !(hasLight && roundsOff); // one pole there
+      const lampFits =
+        back < 0.6 && !isLow(cell, LAMP_ROOM) && !isLow(roadCell, LAMP_ROOM) && !(hasLight && roundsOff); // one pole there
       if (lampFits && road.dir !== 'junction' && ((along % LAMP_EVERY) + LAMP_EVERY) % LAMP_EVERY === 0) {
         addLamp(boxes, x, y, dx, dy, polesOn * (isWide ? 0.45 : 0.25), back);
         part('Street lamp', x, y, 'light post');
@@ -298,16 +258,15 @@ export function streetRoads(g, seed, { live = false } = {}) {
             city,
           ),
         };
-        addTrafficLight(
-          boxes,
-          x,
-          y,
-          dx,
-          dy,
-          live ? { ...signal, list: lights } : null,
-          polesOn * (isWide ? 0.45 : 0.25),
-          back,
-        );
+        const list = live ? { ...signal, list: lights } : null;
+        if (isBigCorner) {
+          // by the crossing, back along the road
+          const along = SETBACK + 0.55;
+          const inFrom = depthAt(BIG_R, along) + 0.1;
+          const { corner: c } = cell;
+          const at = dx ? [c.x - dx * inFrom, c.y - c.dy * along] : [c.x - c.dx * along, c.y - dy * inFrom];
+          addTrafficLight(boxes, x, y, dx, dy, list, 0, 0, at);
+        } else addTrafficLight(boxes, x, y, dx, dy, list, polesOn * (isWide ? 0.45 : 0.25), back);
         part('Traffic light', x, y, 'signal');
       }
     }
@@ -347,23 +306,24 @@ function addSidewalk(out, x, y, dx, dy) {
 // asphalt out to it (`road`: the road tile beside it), and a dashed line for those turning round it.
 function addCorner(out, { x, y, dx, dy, r: size }, road) {
   const [cx, cz] = [x - dx * size, y - dy * size]; // the middle of the curve
-  const step = Math.PI / 2 / CORNER_STEPS;
+  const steps = size > WIDE_R ? 2 * CORNER_STEPS : CORNER_STEPS;
+  const step = Math.PI / 2 / steps;
   const onArc = (r, k) => {
     const a = (k + 0.5) * step;
     const [cos, sin] = [Math.cos(a), Math.sin(a)];
     return { x: cx + dx * r * cos, z: cz + dy * r * sin, yaw: Math.atan2(dy * cos, -dx * sin) };
   };
-  for (let k = 0; k < CORNER_STEPS; k++) {
+  for (let k = 0; k < steps; k++) {
     // strips of road, each as long as the curve leaves room for on its longer side; the kerb covers what is over
-    const u = (size * k) / CORNER_STEPS;
+    const u = (size * k) / steps;
     const len = size - Math.sqrt(size ** 2 - (size - u) ** 2);
-    const width = size / CORNER_STEPS;
+    const width = size / steps;
     const [px, pz] = [x - (dx * len) / 2, y - dy * (u + width / 2)];
     box(out, [NAMES.road, road?.c ?? ASPHALT], px, 0, pz, len, 0.008, width);
     const [mat, c] = KERB;
     const w = 2 * size * Math.tan(step / 2);
     out.push({ ...onArc(size - KERB_W / 2, k), y: 0, w, h: KERB_H, d: KERB_W, mat, c });
-    if ([3, 5, 7].includes(k))
+    if (k > 2 && k < steps - 2 && k % 2)
       out.push({ ...onArc(size + 1, k), y: 0, w: 0.18, h: 0.01, d: LINE, mat: PAINT[0], c: PAINT[1] });
   }
   if (size === WIDE_R)
@@ -394,6 +354,14 @@ function addCorner(out, { x, y, dx, dy, r: size }, road) {
         c: PAINT[1],
       });
     }
+  if (size === BIG_R) {
+    // one more stripe on each crossing, over what the curve still adds to the road there
+    const [from, to] = [BIG_CROSS + 0.1, BIG_CROSS + 0.65];
+    const [on, long] = [(from + to) / 2, to - from];
+    const paint = { y: 0.008, h: 0.004, mat: PAINT[0], c: PAINT[1] };
+    out.push({ ...paint, x: x - dx * on, z: y - dy * 0.14, w: long, d: 0.16 });
+    out.push({ ...paint, x: x - dx * 0.14, z: y - dy * on, w: 0.16, d: long });
+  }
 }
 const ASPHALT = '#4a4a52';
 
@@ -471,9 +439,9 @@ function addLamp(out, x, y, dx, dy, shift = 0, back = 0) {
 
 // A traffic light on the corner of the sidewalk by a crossing: pole, dark head, red, amber and green.
 // A live light lists its bulbs ({ x, y, z, s } each, top to bottom) in `live.list` instead of adding them as boxes.
-function addTrafficLight(out, x, y, dx, dy, live, shift = 0, back = 0) {
-  const px = dx ? x + (dx > 0 ? 0.93 - back : 0.07 + back) : x + 0.5 + shift;
-  const pz = dy ? y + (dy > 0 ? 0.93 - back : 0.07 + back) : y + 0.5 + shift;
+function addTrafficLight(out, x, y, dx, dy, live, shift = 0, back = 0, at = null) {
+  const px = at ? at[0] : dx ? x + (dx > 0 ? 0.93 - back : 0.07 + back) : x + 0.5 + shift;
+  const pz = at ? at[1] : dy ? y + (dy > 0 ? 0.93 - back : 0.07 + back) : y + 0.5 + shift;
   box(out, POLE, px, KERB_H, pz, 0.05, LIGHT_H, 0.05);
   box(out, POLE, px, KERB_H + LIGHT_H, pz, 0.1, 0.3, 0.1);
   const bulbs = SIGNALS.map((c, k) => ({

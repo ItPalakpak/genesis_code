@@ -22,7 +22,8 @@ import {
 import { interchangeLand, clearUnderHighways, HIGHWAY_FROM } from './highways.js';
 import { airportLand } from './airports.js';
 import { portLand, isPortBasin, hasPorts } from './ports.js';
-import { widenCorners, trimRoadStubs } from './roads.js';
+import { trimRoadStubs } from './roads.js';
+import { widenCorners } from './corners.js';
 import { addCarParks } from './parking.js';
 import { addFields } from './fields.js';
 import { clearSpot, settle } from './obstacles.js';
