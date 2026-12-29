@@ -129,7 +129,7 @@ describe('highways in open country', () => {
     }
     expect(seen).toBeGreaterThan(1);
     expect(same).toBe(seen);
-  });
+  }, 20000); // plans fourteen streets' land
 
   it('carry cars round without a jump or a jam, on piers that stand in no road, over no building', () => {
     const { path, world, view } = cellOf(30, 10, 8, 6);

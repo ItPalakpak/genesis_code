@@ -16,7 +16,10 @@ project: "[[g_code]]"
   - [x] Ponds and lakes from 16% to about 4-5% of the land, as fewer lakes with natural shores (asked by Rex, 2026-12-28); 1-2% since 2026-12-29
   - [x] Towns full again: suburbs, bigger towns and more of them, more roads and passers-by there; saves v37 (2026-12-29)
   - [x] Rex: curves are wide enough (2026-12-29)
-  - [ ] Highway access: on and off ramps to the ground roads in towns and in the country (asked by Rex, 2026-12-29; plan waits for his OK)
+  - [x] Highway access: on and off ramps to the ground roads in towns and in the country (HIGHWAY-ACCESS.md); saves v38 (2026-12-29)
+  - [x] Four ramps at every access, on the right and to the lane of the same way; highway ends only on real roads, with a divider; lamps along the highways, lit at night (asked by Rex, 2026-12-29)
+  - [ ] One highway end in 149 still leads nowhere (Thuto Prime, street 29,18): find out why
+  - [ ] Rex to check the ramps in a normal browser window: a city, the country, the 2D map close by, smoothness
   - [ ] Rex to check phase 3 in a normal browser window: a city, the country and a wild planet; traffic at bends; are the ground roads' curves wide enough?
   - [x] 4. Elevated highways: long bends in open country (`game/highwayBends.js`)
   - [ ] Rex to check phase 4 in a normal browser window: a highway in the country from above and close by

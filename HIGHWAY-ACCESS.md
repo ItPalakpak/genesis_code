@@ -1,12 +1,14 @@
 ---
 type: plan
-status: proposed
+status: done
 created: 2026-12-29
 project: "[[g_code]]"
 tags: [project/g_code]
 ---
 
 # Highway access: ramps between the elevated highways and the ground roads
+
+Built 2026-12-29. How it works: CLAUDE.md, "Ways on and off the highways". It came to about one access per 1-1.3 km, as it keeps clear of interchanges, bends, coasts and train lines.
 
 Goal (Rex, 2026-12-29): in towns and in the country, access roads let vehicles leave the highway for the ground and the other way round.
 

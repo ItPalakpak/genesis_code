@@ -195,7 +195,8 @@ function addHighways(add, { g, seed }, built) {
     if (inMap(middle)) add('Highway bend', middle, 1, 'detour parkway curve elevated road deck');
   }
   for (const r of hw.ramps)
-    if (r.kind === 'ramp' && inMap(r.pts[0])) add('Highway ramp', r.pts[0], 1, 'interchange flyover helix');
+    if (r.kind === 'ramp' && inMap(r.pts[0]))
+      add('Highway ramp', r.pts[0], 1, 'interchange flyover helix access on off exit entrance');
   if (hw.crossings.length)
     for (const s of highwayBoxes(hw, g, seed, GROUND).signs)
       if (inMap({ x: s.x, y: s.z }))

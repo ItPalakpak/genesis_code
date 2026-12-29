@@ -836,6 +836,10 @@ function room(traffic, v, t, people) {
   ) {
     limit = Math.min(limit, Math.max(0, v.plan.at - v.p));
   }
+  // someone waits to come in off a ramp (highwayTraffic.js letDown): whoever can still stop short of it does
+  const toHold = (traffic.holds?.get(v.lane) ?? -Infinity) - front;
+  if (toHold > -GAP / 2 && toHold >= (v.v * v.v) / (2 * BRAKE) - 2 * v.v * MAX_DT)
+    limit = Math.min(limit, Math.max(0, toHold));
   const next = nextJunction(lane, front);
   if (next) {
     const { j, d } = next;
@@ -1225,9 +1229,19 @@ export function nextUp(traffic, link) {
       o.lane === foot.li &&
       o.p <= foot.p + 0.15 &&
       foot.p - o.p <= TAKE_UP_FROM &&
-      o.type !== 'bicycle',
+      o.type !== 'bicycle' &&
+      (!link.isAside || turnsUp(o, foot)),
   );
   return v ?? null;
+}
+
+// Whether v takes the ramp that leaves its lane at `foot` while the road runs on beside it (`isAside`): some do, never one on its way
+// to a car park. Each driver makes up their mind once, coming to it; where the ramp is full they drive on.
+const ASIDE_SHARE = 0.35;
+function turnsUp(v, foot) {
+  const at = foot.li + ':' + foot.p;
+  if (v.ramp?.at !== at) v.ramp = { at, isTaken: !v.trip && v.r() < ASIDE_SHARE };
+  return v.ramp.isTaken;
 }
 
 // Runs the traffic from time t for dt seconds. `people` are characters on the map ({ x, y } tile centres).

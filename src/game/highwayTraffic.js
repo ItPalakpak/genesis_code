@@ -18,6 +18,7 @@ import {
   streetSpot,
 } from './traffic.js';
 import { pathPoint } from './highways.js';
+import { LANE } from './interchange.js';
 
 const TYPES = Object.keys(VEHICLES).filter((type) => type !== 'bicycle');
 const TOTAL = TYPES.reduce((sum, type) => sum + VEHICLES[type].weight, 0);
@@ -261,8 +262,11 @@ function room(tr, v) {
     const hold = holdOf(v.path, info, v);
     if (v.s <= hold + 0.01) {
       const near = hold - v.s <= (v.v * v.v) / (2 * BRAKE) + 0.5;
-      if (near && mayGoDown(tr.ground, info, v)) v.joining = true;
-      else limit = Math.min(limit, hold - v.s);
+      if (near && mayGoDown(tr.ground, info, v)) Object.assign(v, { joining: true, held: 0 });
+      else {
+        limit = Math.min(limit, hold - v.s);
+        v.held = near && info.mode === 'merge' ? (v.held ?? 0) + 1 : 0; // steps without a gap (letDown)
+      }
     }
   }
   limit = Math.min(limit, clearAhead(v, tr.bodies));
@@ -354,6 +358,20 @@ function mayGoDown(ground, info, v) {
       laneGap(ground, info.foot.li, info.foot.p, v.len)
     );
   return true;
+}
+
+// Where drivers on the ground hold back for someone who has long waited at the foot of a ramp for a gap: lane → place for a front.
+// A queue at the next lights would stand beside the ramp at every red, and stream past it at every green.
+const LET_DOWN_AFTER = 8 / MAX_DT; // steps
+function letDown(network, ground) {
+  const places = new Map();
+  for (const tr of network)
+    for (const v of tr.vehicles) {
+      if (v.off || !(v.held > LET_DOWN_AFTER) || !v.path.ground) continue;
+      const { foot, beside } = footOf(tr, ground, v.path);
+      places.set(foot.li, foot.p - beside - v.len / 2 - 2 * GAP);
+    }
+  return places;
 }
 
 // The ramps this street's simulation runs: all of its own, or in a network those no other street runs (linkHighways).
@@ -870,8 +888,42 @@ function joinDeadEnds(sims, at) {
     }
 }
 
+// A highway that runs along the edge between two streets is on both their lists. Only the street its middle line is on runs its
+// traffic: with two copies of a lane, one on the other, drivers would wait for ever for a gap beside the queue behind them.
+function shareOut(sims, at) {
+  for (const sim of sims) {
+    const { hw } = sim.tr;
+    const isOthers = (lane) => {
+      const [dx, dy] = lane.dir;
+      const { x, y } = lane.pts[0];
+      // the middle line is LANE tiles to the left of the way
+      const [mx, my] = [x + dy * LANE[lane.which], y - dx * LANE[lane.which]];
+      const [ex, ey] = dx ? [0, Math.floor(my / H)] : [Math.floor(mx / W), 0];
+      const next = (ex || ey) && at.get(sim.dx + ex + ',' + (sim.dy + ey));
+      return Boolean(next && next.all.some((o) => isSameLine(o, lane, ex, ey)));
+    };
+    const others = new Set(sim.all.filter(isOthers));
+    if (!others.size) continue;
+    const wayOf = (path) => (path.dir[0] ? 'ew:' : 'ns:') + path.road;
+    const roads = new Set([...others].map(wayOf));
+    sim.tr.hw = {
+      ...hw,
+      lanes: hw.lanes.filter((lane) => !others.has(lane)),
+      links: (hw.links ?? []).filter((link) => !roads.has(wayOf(link))),
+    };
+    sim.tr.vehicles = sim.tr.vehicles.filter((v) => !others.has(v.path));
+    for (const ramp of hw.ramps) if (others.has(ramp.merge?.lane)) ramp.merge = null; // joinDeadEnds finds the other
+  }
+}
+// Whether lane `o` of the street [ex, ey] streets away runs on the same line as `lane`, the same way.
+const isSameLine = (o, lane, ex, ey) =>
+  laneKey(o) === laneKey(lane) &&
+  Math.abs(ex ? o.pts[0].x + ex * W - lane.pts[0].x : o.pts[0].y + ey * H - lane.pts[0].y) < 0.05;
+
 export function linkHighways(sims) {
   const at = new Map(sims.map((s) => [s.dx + ',' + s.dy, s]));
+  for (const sim of sims) sim.all = sim.tr.hw.lanes;
+  shareOut(sims, at);
   for (const sim of sims) {
     sim.tr.linked = true;
     sim.tr.fed = new Set();
@@ -961,7 +1013,10 @@ export function stepHighways(net, dt, ground = null) {
     markDeadEnds(net, ground);
   }
   for (const sim of net.sims) stepHighway(sim.tr, dt, ground, network);
-  if (ground?.lanes?.length) ground.extras = network.flatMap((tr) => lowBodies(tr, ground));
+  if (ground?.lanes?.length) {
+    ground.extras = network.flatMap((tr) => lowBodies(tr, ground));
+    ground.holds = letDown(network, ground);
+  }
   for (const sim of net.sims)
     for (const v of sim.tr.vehicles.slice()) {
       if (!v.atSeam) continue;
@@ -1007,22 +1062,26 @@ export function carryHighways(from, to, shift) {
       const gx = p.x + (sim.dx - shift[0]) * W,
         gy = p.y + (sim.dy - shift[1]) * H;
       const [dx, dy] = [Math.floor(gx / W), Math.floor(gy / H)];
-      const target = to.at.get(dx + ',' + dy);
-      if (!target) continue;
-      const [lx, ly] = [gx - dx * W, gy - dy * H];
-      const lane = target.tr.hw.lanes.find((l) => {
-        if (laneKey(l) !== laneKey(v.path)) return false;
-        const [a, b] = ends(l);
-        const ns = l.id.startsWith('ns');
-        const inside = ns ? (ly - a.y) * (ly - b.y) <= 0 : (lx - a.x) * (lx - b.x) <= 0; // a street may have two third lanes
-        return Math.abs(ns ? a.x - lx : a.y - ly) < 0.05 && inside;
-      });
-      if (!lane) continue;
-      const s = Math.hypot(lx - ends(lane)[0].x, ly - ends(lane)[0].y);
-      if (s > lane.length || !fits(target.tr, lane, s, v.len, null)) continue;
-      put(v, lane, s);
-      Object.assign(v, { atSeam: false, seamTo: null, offset: [dx * W, dy * H] });
-      target.tr.vehicles.push(v);
+      const ns = v.path.id.startsWith('ns');
+      // the lane may be the next street's, whose highway reaches over the edge between them (shareOut)
+      for (const beside of [0, 1, -1]) {
+        const target = to.at.get(ns ? dx + beside + ',' + dy : dx + ',' + (dy + beside));
+        if (!target) continue;
+        const [lx, ly] = [gx - target.dx * W, gy - target.dy * H];
+        const lane = target.tr.hw.lanes.find((l) => {
+          if (laneKey(l) !== laneKey(v.path)) return false;
+          const [a, b] = ends(l);
+          const inside = ns ? (ly - a.y) * (ly - b.y) <= 0 : (lx - a.x) * (lx - b.x) <= 0; // a street may have two third lanes
+          return Math.abs(ns ? a.x - lx : a.y - ly) < 0.05 && inside;
+        });
+        if (!lane) continue;
+        const s = Math.hypot(lx - ends(lane)[0].x, ly - ends(lane)[0].y);
+        if (s > lane.length || !fits(target.tr, lane, s, v.len, null)) break;
+        put(v, lane, s);
+        Object.assign(v, { atSeam: false, seamTo: null, offset: [target.dx * W, target.dy * H] });
+        target.tr.vehicles.push(v);
+        break;
+      }
     }
   for (const sim of to.sims) for (const v of sim.tr.vehicles) v.offset ??= [sim.dx * W, sim.dy * H];
   return to;

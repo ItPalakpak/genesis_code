@@ -401,6 +401,7 @@ export function drawHighways(ctx, view, sim = null) {
     ...hw.ramps.map((ramp) => ({ ramp, h: ramp.pts.reduce((sum, p) => sum + p.h, 0) / ramp.pts.length })),
     // the barrier down the middle of a curve, over its four lanes
     ...(hw.coastalCurves ?? []).map(({ pts, level }) => ({ middle: pts, h: level + 0.001 })),
+    ...hw.ramps.filter((r) => r.divider).map((r) => ({ middle: r.divider, h: LEVEL.ew + 0.001 })), // and of an end ramp
   ].sort((a, b) => a.h - b.h);
   for (const layer of layers) {
     if (layer.middle) {

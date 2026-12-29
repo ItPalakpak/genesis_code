@@ -37,6 +37,7 @@ const SKYLIGHTS = 2; // per platform side
 export const STAIR_ANGLE = 30;
 const SLOPE = Math.tan((STAIR_ANGLE * Math.PI) / 180);
 export const HALL = { floor: 0.1, height: 1.3, slab: 0.1 }; // 3.9 m high, its floor on the bottom of the ground
+const STAIR_ROOM = 2; // blocks: no way down under a highway ramp that hangs lower than this
 const ENTRANCE_LEN = 4; // opened tiles: a 1.9-block drop at 30° runs 3.3
 const HALL_LEN = 6; // the hall reaches 2 tiles past the entrance, over the top of the lower flight
 const LANDING = 0.3; // flat at the top of the street stairs
@@ -96,7 +97,8 @@ const tileAt = (centre, dir, t) => (dir > 0 ? centre + t : centre - t - 1);
 function openingsFor(g, rows, axis, road, width, centre, floor) {
   const at = (along, across) => {
     const [x, y] = axis === 'ns' ? [across, along] : [along, across];
-    return x < 0 || y < 0 || x >= W || y >= rows ? null : g[y * W + x];
+    const cell = x < 0 || y < 0 || x >= W || y >= rows ? null : g[y * W + x];
+    return cell?.headroom < STAIR_ROOM ? null : cell;
   };
   const run = entranceFlights(floor, 2, 0)[1].t1 - ENTRANCE_LEN; // the lower flight's length
   const length = axis === 'ns' ? rows : W; // tiles along the line on this street
