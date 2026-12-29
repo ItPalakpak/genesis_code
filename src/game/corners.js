@@ -69,7 +69,9 @@ export function widenCorners(g, seed, look, cellAt) {
       1: sidesOf(j, ROAD_EVERY_Y, mx, frame.gy0),
     };
     const kind = kindAt(mx - frame.gx0, my - frame.gy0);
-    if (kind?.dir !== 'junction' || kind.bend) return;
+    if (kind?.dir !== 'junction') return;
+    // an L, where a road only turns (Rex, 2026-12-29): its one inner corner has the 12 m curve too, where it has the room
+    const isBend = Boolean(kind.bend);
     // tile [a, b] of the quarter on the side sx, sy
     const edgeOf = (sx, sy) => [across[sy][sx > 0 ? 1 : 0], down[sx][sy > 0 ? 1 : 0]];
     const place = (sx, sy, a, b) => {
@@ -96,7 +98,10 @@ export function widenCorners(g, seed, look, cellAt) {
     const has = ([sx, sy], long) => isArm(sx, 0, long) && isArm(0, sy, long);
     const fits = ([sx, sy], r) => ZONES.get(r).every(([a, b]) => isFree(...place(sx, sy, a, b)));
     const corners = quarters.filter((q) => has(q, 1));
-    const isBig = corners.length > 1 && corners.every((q) => has(q, BIG_R) && fits(q, BIG_R));
+    const isBig =
+      (isBend ? corners.length === 1 : corners.length > 1) &&
+      corners.every((q) => has(q, BIG_R) && fits(q, BIG_R));
+    if (isBend && !isBig) return; // a bend has no crossings for a 6 m corner's stripes: it keeps its small one
     const r = isBig ? BIG_R : WIDE_R;
     for (const [sx, sy] of corners.filter((q) => isBig || fits(q, r)))
       for (const [a, b] of ZONES.get(r)) {
@@ -121,12 +126,20 @@ export function widenCorners(g, seed, look, cellAt) {
             dx: -sx,
             dy: -sy,
             r,
-            lag: lagOf(sx, sy),
+            lag: isBend ? { v: 0, h: 0 } : lagOf(sx, sy),
+            ...(isBend && { isBend: true }),
             isMiddle: !a && !b,
             isRoad: Math.hypot(r - a - 0.5, r - b - 0.5) > r - 0.25,
           },
         });
       }
+    if (isBend) {
+      // the bend's own tiles know its inner curve, so its outer kerb and its lanes can run round the same middle
+      const [x0, x1] = [Math.min(across[-1][0], across[1][0]), Math.max(across[-1][1], across[1][1])];
+      const [y0, y1] = [Math.min(down[-1][0], down[1][0]), Math.max(down[-1][1], down[1][1])];
+      for (let x = x0; x < x1; x++) for (let y = y0; y < y1; y++) put(x, y, { bendR: BIG_R });
+      return;
+    }
     if (!isBig) return;
     for (const [sx, sy] of [
       [1, 0],

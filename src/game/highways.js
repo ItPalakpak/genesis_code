@@ -45,7 +45,7 @@ import {
 } from './world.js';
 import { roadKind, KERB_ROOM } from './roads.js';
 import { LAMP_GLASS } from './pixelPatterns.js';
-import { BIG_CROSS } from './cornerShape.js';
+import { BIG_CROSS, BIG_R } from './cornerShape.js';
 import {
   stackRamps,
   pen,
@@ -355,6 +355,9 @@ const NODE_REACH = 56;
 // A coastal T's left turns: their flyovers pass this far over the deck below (the second over the first), turning on
 // this radius. The stem reach leaves room for the higher one to come down at 20° after it clears the parkway.
 const BEND_R = 12.5; // a highway's corner at the coast: wide enough for two buses to pass each other in it
+// A highway's L elbow (a corner at the coast, or an end that turns onto a cross-road): its middle line's radius at the least, so
+// the deck's inner edge comes round on the ground's 12 m curve (cornerShape.js BIG_R; Rex, 2026-12-29).
+const ELBOW_R = BIG_R + MAIN_HALF.plain;
 const LEVEL_END = 2; // tiles a highway's end ramp runs level before its foot: room for round corners at the junction
 const T_FLY = 1.65;
 const T_TURN = 3.2;
@@ -1063,7 +1066,7 @@ export function planetCoastalNetwork(base, civ, isOcean) {
     const road = stem.roadGlobal;
     const sIdx = roadIndexOf(road, acrossEvery);
     const rSign = T.r[0] + T.r[1];
-    const R_mid = 4.2;
+    const R_mid = ELBOW_R;
     const minArc = (Math.PI / 2) * (R_mid - LANE.outer);
 
     const tryCurvedTo4Lane = (requireFlatCurve) => {
@@ -1272,7 +1275,7 @@ export function planetCoastalNetwork(base, civ, isOcean) {
     } else if (connRight || connLeft) {
       T.mode = 'corner';
       T.turnSign = connRight ? 1 : -1;
-      T.R_mid = Math.min(BEND_R, Math.max(4, availInland - 1.5));
+      T.R_mid = Math.min(BEND_R, Math.max(ELBOW_R, availInland - 1.5));
       T.L_stem = T.R_mid;
     } else {
       // Either curves 90° at elevated height onto the coastal cross-road and descends at 20° as a straight 4-lane
@@ -1613,7 +1616,7 @@ function coastalNodeGeometries(T, Ox, Oy) {
     const cityDir = [-d[0], -d[1]];
     if (T.curvedBoulevard) {
       const turnSign = T.turnSign ?? 1;
-      const R = 4.2;
+      const R = ELBOW_R;
       const uPre = T.uPre ?? 0;
       const wFoot = T.wFoot ?? R + L;
       const wLine = Math.max(2.0, wFoot - R);
@@ -2044,7 +2047,7 @@ export function interchangeLand(g, seed, look, civ = 1) {
           const rSign = T.r[0] + T.r[1];
           const wStep = turnSign * rSign;
           const crossCentre = T.ns ? Ox : Oy;
-          const wFoot = T.wFoot ?? 4.2 + T.rampLen;
+          const wFoot = T.wFoot ?? ELBOW_R + T.rampLen;
           // Clear any existing ground road underneath the sloping ramp (so the ramp is not on top of an existing road
           // and connects into the empty 4th arm of the T-intersection to form a 4-way cross intersection).
           const clearStart = crossCentre + wStep * HALF;

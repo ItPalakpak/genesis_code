@@ -109,7 +109,8 @@ const QUARTERS = [[0, -1], [0, 0], [-1, 0], [-1, -1]]; // prettier-ignore
 const ROW_LEAST = 5; // blocks of a built-up block's side that must be left between two corners, for its buildings
 // Gives every node the round corners the ground's junctions have (corners.js): `corners`, the kerb's radius in each quarter
 // between two arms (0: no corner). A junction has BIG_R at all its corners or, where a built-up block has no room for that,
-// WIDE_R; where a road only turns it is CORNER_R. Each cell gets the radii at its own corners: north-west, north-east, south-east, south-west.
+// WIDE_R; where a road only turns it is BIG_R too where the block has the room (Rex, 2026-12-29), else CORNER_R. Each cell gets the
+// radii at its own corners: north-west, north-east, south-east, south-west.
 function roundCorners(nodes, cells) {
   for (const node of nodes.values()) {
     const { a, b, arms } = node;
@@ -119,7 +120,8 @@ function roundCorners(nodes, cells) {
       !['city', 'town', 'suburb'].includes(use) ||
       [[0, 2], [1, 3]].every(([s, t]) => !sides[s] || !sides[t] || CELL - (sides[s] + sides[t]) / 2 - 2 * BIG_R >= ROW_LEAST); // prettier-ignore
     const isBig = quarters.every((dir) => hasRoom(cellOf(dir)));
-    const r = armsOf(node).length < 3 ? CORNER_R : isBig ? BIG_R : WIDE_R;
+    const isBend = armsOf(node).length < 3;
+    const r = isBig ? BIG_R : isBend ? CORNER_R : WIDE_R;
     node.corners = [0, 0, 0, 0];
     for (const dir of quarters) {
       node.corners[dir] = r;
