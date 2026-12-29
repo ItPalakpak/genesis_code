@@ -1183,11 +1183,23 @@ const UP_SHARE = 0.5;
 const DETOUR_STEPS = CYCLE / MAX_DT; // a whole signal cycle
 const TOO_LONG = 15 / MAX_DT; // steps at a green light
 
-// The way v means to go at junction j has been full for a whole signal cycle: turn off another way there, where there
-// is room, so a long queue spreads over the streets round it. A driver with a trip finds the way again from there (route).
+// The way v means to go at junction j has been full for a whole signal cycle: straight on or off another way there, where there
+// is room, so a long queue spreads over the streets round it, and no ring of streets stays full with everyone waiting to turn into the
+// next. A driver with a trip finds the way again from there (route).
 function detour(traffic, v, j) {
+  const { turn: wanted, mustTurn } = v.plan;
+  if (
+    wanted !== 'straight' &&
+    !mustTurn &&
+    straightFor(traffic, v, j) &&
+    !exitFull(traffic, v, v.lane, (j.start + j.end) / 2)
+  ) {
+    v.plan = { j, turn: 'straight' };
+    return;
+  }
+  // where the road ends, from any lane: who is by the kerb may have no other way
   const target = ['right', 'left']
-    .map((turn) => turnFor(traffic, v, j, turn))
+    .map((turn) => turnFor(traffic, v, j, turn, !mustTurn))
     .find((t) => t && !exitFull(traffic, v, t.to, t.entry));
   if (target) v.plan = { ...v.plan, wait: 0, ...target };
 }

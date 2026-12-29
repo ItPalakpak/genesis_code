@@ -437,6 +437,33 @@ describe('car parks and trips', () => {
   });
 });
 
+describe('a driver whose turn stays full', () => {
+  it('drives straight on after a while, so a ring of full streets comes loose', () => {
+    const key = KEYS[0];
+    const traffic = makeTraffic(gen(0, key), key, 0);
+    // a lane with a crossing far enough in, and the turn right there
+    const [li, turn] = traffic.lanes
+      .map((lane, k) => [k, traffic.turns[k].find((t) => t.turn === 'right' && t.j.start >= 7)])
+      .find(([k, t]) => t && traffic.lanes[k].open.every(Boolean));
+    const other = traffic.turns[li].find((t) => t.turn === 'left' && t.j === turn.j);
+    const [car, ...rest] = traffic.vehicles.filter((v) => v.type === 'car');
+    const { j } = turn;
+    Object.assign(car, { lane: li, p: j.start - 5, v: 0, trip: null, plan: { ...turn, wait: 0 } });
+    // someone stands for good just past the crossing on either street it could turn into
+    const stood = [turn, other].filter(Boolean).map((t, k) => {
+      const box = traffic.lanes[t.to].junctions.find((o) => t.entry >= o.start && t.entry < o.end);
+      return Object.assign(rest[k], { lane: t.to, p: box.end + 2, v: 0, trip: null, plan: null, top: 0 });
+    });
+    traffic.vehicles = [car, ...stood];
+    let isOver = false;
+    for (let t = 0; t < 3 * CYCLE && !isOver; t += 0.05) {
+      stepTraffic(traffic, t, 0.05);
+      isOver = car.lane === li && car.p > j.end;
+    }
+    expect(isOver).toBe(true);
+  });
+});
+
 describe('traffic jams', () => {
   // real streets of Thuri World (Type I) that used to lock up for good, with two rings of neighbours as in the game
   const SYS = [

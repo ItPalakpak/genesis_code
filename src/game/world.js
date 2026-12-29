@@ -556,6 +556,8 @@ export function windingRoads(base, gx0, gy0, cols, rows) {
     }
   return out;
 }
+// Tiles past a winding road's edge where a tile's middle may be for it to be road still: its outer lanes run over such tiles too.
+const EDGE = 0.35;
 // The winding road by planet-wide tile (gx, gy): { k, far, width }, which of its square's and how far its middle line is, or null past BY_ROAD tiles.
 const BY_ROAD = 9; // as ALONG_ROAD
 export function windingAt(base, gx, gy) {
@@ -713,7 +715,7 @@ export function streetLayout({ base, wrap }, gx, gy) {
   const city = cityBase({ base, wrap });
   if (roadLane(gx, ROAD_EVERY_X, gy, city) >= 0 || roadLane(gy, ROAD_EVERY_Y, gx, city) >= 0) return 'road';
   const winding = city && windingAt(base, gx, gy);
-  if (winding && winding.far <= winding.width / 2) return 'winding';
+  if (winding && winding.far <= winding.width / 2 + EDGE) return 'winding';
   const kind = wildLayout({ base, wrap }, gx, gy);
   return kind === 'bld' && isWindow(base) && !isBuildable(base, gx, gy, winding) ? 'grass' : kind;
 }

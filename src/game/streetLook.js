@@ -11,7 +11,6 @@ import {
   H,
   roadAt,
   roadPos,
-  roadIndexOf,
   roadStartAt,
   hasArm,
   isRoadOpen,
@@ -24,6 +23,7 @@ import {
   plainBase,
   landName,
 } from './world.js';
+import { STUB } from './countryRoads.js';
 import { biomeLook, plainLook, tintParks } from './space.js';
 import { PLANET_TYPES } from './planetTypes.js';
 
@@ -435,8 +435,9 @@ export function dressStreet(g, seed, look, sea = null) {
         hasArm(city, ROAD_EVERY_X, rx, ry, way) && !isRoadOpen(city, ROAD_EVERY_X, rx, way > 0 ? ry : ry - 1),
         hasArm(city, ROAD_EVERY_Y, ry, rx, way) && !isRoadOpen(city, ROAD_EVERY_Y, ry, way > 0 ? rx : rx - 1),
       ]);
-    // the junction that such a start on road `index` leads from: the nearer one
-    const nearest = (v, axis) => roadIndexOf(v - 1, axis);
+    // the crossing road whose junction such a start leads from, at place v past crossing road m: of road `index` (axis)
+    const leadsFrom = (axis, index, m, v, other) =>
+      hasArm(city, axis, index, m, 1) && v < mid(m, other) + STUB ? m : m + 1;
 
     for (let pass = 0; pass < 2; pass++) {
       const drop = [];
@@ -480,12 +481,16 @@ export function dressStreet(g, seed, look, sea = null) {
           const m = roadFloor(gy, ROAD_EVERY_Y);
           keep = isRoadOpen(city, ROAD_EVERY_X, rxInfo.index, m)
             ? hasV(rxInfo.index, m)
-            : Boolean(intact.get(jKey(rxInfo.index, nearest(gy, ROAD_EVERY_Y))));
+            : Boolean(
+                intact.get(jKey(rxInfo.index, leadsFrom(ROAD_EVERY_X, rxInfo.index, m, gy, ROAD_EVERY_Y))),
+              );
         } else if (ryInfo) {
           const m = roadFloor(gx, ROAD_EVERY_X);
           keep = isRoadOpen(city, ROAD_EVERY_Y, ryInfo.index, m)
             ? hasH(m, ryInfo.index)
-            : Boolean(intact.get(jKey(nearest(gx, ROAD_EVERY_X), ryInfo.index)));
+            : Boolean(
+                intact.get(jKey(leadsFrom(ROAD_EVERY_Y, ryInfo.index, m, gx, ROAD_EVERY_X), ryInfo.index)),
+              );
         }
         if (keep) {
           seaG[idx] = parked[idx];
