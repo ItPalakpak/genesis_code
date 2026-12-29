@@ -123,25 +123,37 @@ const CAMP_ONE_IN = 60; // meadow cells of a natural island
 const RUIN_ONE_IN = 75;
 const HERD_ONE_IN = 45;
 const FARM_ONE_IN = 7; // fields
+const WIND_STEP = 1; // blocks: a winding road is laid in pieces this long
 
 // The roads as flat strips: pavement, asphalt, and paint where the ground has it: a yellow line down the middle of main
 // roads, white dashes between lanes, zebra crossings where people live. Trails are bare earth. Lamps and lights stand on
 // the pavement of towns. `flat`, `patch` and `box` put things down (dressSkyIsland).
-function layRoads({ roads, nodes }, civ, flat, patch, box) {
+function layRoads({ roads, nodes, bend }, civ, flat, patch, box) {
   const floor = 0.5;
   // half the width of the road that runs along `dir` at a node, 0 without one: the wider of its two arms, or the narrower
   const halfAt = ({ arms }, dir, pick = Math.max) => {
     const widths = [arms[dir % 4], arms[(dir + 2) % 4]].filter(Boolean).map((road) => road.width / 2);
     return widths.length ? pick(...widths) : 0;
   };
-  for (const { a, b, dir, width, cells } of roads) {
+  for (const { a, b, dir, width, cells, wind } of roads) {
     const from = nodeAt(a, b);
     const isEast = dir === 1;
     const half = width / 2;
-    // a strip from `u0` to `u1` along the road, `v` to its side
+    const at = (u, v) => (isEast ? [from.x + u, from.z + v] : [from.x + v, from.z + u]);
+    // a strip from `u0` to `u1` along the road, `v` to its side; on a winding road in pieces that follow its curve
     const strip = (level, u0, u1, v, wide, colour) => {
       const [u, long] = [(u0 + u1) / 2, u1 - u0];
-      if (isEast) flat(from.x + u, from.z + v, long, wide, colour, level);
+      if (wind) {
+        const count = Math.max(1, Math.ceil(long / WIND_STEP));
+        const on = (uu, vv) => {
+          const p = bend(...at(uu, vv));
+          return [p.x, p.z];
+        };
+        for (let k = 0; k < count; k++) {
+          const [s0, s1] = [u0 + (long * k) / count, u0 + (long * (k + 1)) / count];
+          patch([on(s0, v - wide / 2), on(s1, v - wide / 2), on(s1, v + wide / 2), on(s0, v + wide / 2)], colour, level); // prettier-ignore
+        }
+      } else if (isEast) flat(from.x + u, from.z + v, long, wide, colour, level);
       else flat(from.x + v, from.z + u, wide, long, colour, level);
     };
     const nodesOn = [nodes.get(a + ',' + b), nodes.get(a + DIRS[dir][0] + ',' + (b + DIRS[dir][1]))];
@@ -275,6 +287,7 @@ export function dressSkyIsland(isle, look, civ) {
   const land = islandLand(seed, shape, look, civ);
   const peak = Math.max(...shape.cells.map((c) => c.top));
   layRoads(land, civ, flat, patch, box);
+  const isOnRoad = land.isOnWinding; // nothing stands on a winding road or its pavement
 
   for (const c of land.cells) {
     const x = c.i * CELL,
@@ -315,10 +328,11 @@ export function dressSkyIsland(isle, look, civ) {
       for (let n = 0; n < count && trees.length; n++) {
         const kind = trees[Math.floor(r() * trees.length)];
         const [u, v] = [x0 + r() * (x1 - x0), z0 + r() * (z1 - z0)];
-        plants.push({ kind, seed: seed + salt + ':t' + n, x: x + u, y: floor, z: z + v, size: least + r() * (most - least) }); // prettier-ignore
+        const size = least + r() * (most - least);
+        if (!isOnRoad(x + u, z + v, 0.6, 0.6)) plants.push({ kind, seed: seed + salt + ':t' + n, x: x + u, y: floor, z: z + v, size }); // prettier-ignore
       }
     };
-    const edges = edgesOf(c);
+    const edges = edgesOf(c).map((e, n) => (c.bent[n] ? 0 : e)); // a winding road has left the cell's edge
     const inside = (by) => {
       const out = c.isLevel ? Math.max(by, cornerInset(c)) : CELL / 4; // on a slope only the middle is at the cell's own height
       return { x0: edges[3] + out - CELL / 2, x1: CELL / 2 - edges[1] - out, z0: edges[0] + out - CELL / 2, z1: CELL / 2 - edges[2] - out }; // prettier-ignore
@@ -363,7 +377,7 @@ export function dressSkyIsland(isle, look, civ) {
       // a wood runs on into the next cell, and keeps back from anything else
       const back = DIRS.map(([di, dj], n) => {
         const next = land.cellAt(c.i + di, c.j + dj);
-        return !c.sides[n] && next?.use === 'woods' && next.top === c.top ? 0 : 3.5;
+        return (!c.sides[n] || c.bent[n]) && next?.use === 'woods' && next.top === c.top ? 0 : 3.5;
       });
       const room = { x0: edges[3] + back[3] - CELL / 2, x1: CELL / 2 - edges[1] - back[1], z0: edges[0] + back[0] - CELL / 2, z1: CELL / 2 - edges[2] - back[2] }; // prettier-ignore
       const kind = trees[hs(seed + salt + 'k') % trees.length];
@@ -371,17 +385,18 @@ export function dressSkyIsland(isle, look, civ) {
         const { leaf } = plantLook(kind, seed + salt + n);
         const [wide, h] = [4 + r() * 3, 2.5 + r() * 2.5];
         const [u, v] = [room.x0 + r() * (room.x1 - room.x0), room.z0 + r() * (room.z1 - room.z0)];
-        box(x + u, floor + h / 2, z + v, wide, h, wide, NAMES.forest, leaf, n % 3, 'woods');
+        if (!isOnRoad(x + u, z + v, wide / 2, wide / 2))
+          box(x + u, floor + h / 2, z + v, wide, h, wide, NAMES.forest, leaf, n % 3, 'woods');
       }
       plant(3, inside(1.8), [1.5, 2.6]);
     } else if (c.use === 'field') {
-      const side = c.sides.findIndex(Boolean);
-      const farm = oneIn(FARM_ONE_IN, 'farm') ? farmBoxes(seed + salt, c, side, style) : [];
-      const hasFarm = farm.length > 0 && farm.every((q) => isOffCorners(c, q));
+      const side = c.sides.findIndex((width, n) => width && !c.bent[n]); // a farm faces a straight road
+      const farm = side >= 0 && oneIn(FARM_ONE_IN, 'farm') ? farmBoxes(seed + salt, c, side, style) : [];
+      const hasFarm = farm.length > 0 && farm.every((q) => isOffCorners(c, q) && !isOnRoad(x + q.x, z + q.z, q.sx / 2, q.sz / 2)); // prettier-ignore
       if (hasFarm) build(farm);
       const room = inside(0.4);
       if (hasFarm) room[['z0', 'x1', 'z1', 'x0'][side]] += (side === 0 || side === 3 ? 1 : -1) * 5;
-      sow(c, room, { x, z, floor }, { seed: seed + salt, r, look, parts, flat, box });
+      sow(c, room, { x, z, floor }, { seed: seed + salt, r, look, parts, flat, box, isOnRoad });
     } else if (c.use === 'meadow') {
       if (civ === null && isOpen && oneIn(CAMP_ONE_IN, 'camp')) {
         for (const q of campThings(seed + salt)) place(featureCubes({ x: 0, y: 0, ...q.thing }), q.x, q.z);
@@ -414,7 +429,29 @@ const thinned = (plants) =>
 
 // Sows a field: two to four plots inside `room` (from the cell's middle), none longer than the ground's largest, with a path
 // between them, each with its crop in rows (game/fields.js).
-function sow(c, room, { x, z, floor }, { seed, r, look, parts, flat, box }) {
+function sow(c, room, { x, z, floor }, { seed, r, look, parts, flat, box, isOnRoad }) {
+  // a row of crops, cut where a winding road crosses it
+  const row = (mx, y, mz, sx, sy, sz, mat, colour) => {
+    if (!isOnRoad(mx, mz, sx / 2, sz / 2)) return box(mx, y, mz, sx, sy, sz, mat, colour);
+    const isAlong = sx > sz;
+    const long = isAlong ? sx : sz;
+    const count = Math.ceil(long / 0.5);
+    const piece = long / count;
+    let first = null;
+    for (let k = 0; k <= count; k++) {
+      const off = -long / 2 + (k + 0.5) * piece;
+      const [px, pz] = isAlong ? [mx + off, mz] : [mx, mz + off];
+      const isFree =
+        k < count && !isOnRoad(px, pz, isAlong ? piece / 2 : sx / 2, isAlong ? sz / 2 : piece / 2);
+      if (isFree && first === null) first = k;
+      if (isFree || first === null) continue;
+      const [from, to] = [-long / 2 + first * piece, -long / 2 + k * piece];
+      const mid = (from + to) / 2;
+      if (isAlong) box(mx + mid, y, mz, to - from, sy, sz, mat, colour);
+      else box(mx, y, mz + mid, sx, sy, to - from, mat, colour);
+      first = null;
+    }
+  };
   const cut = ([from, to], most) => {
     const half = from + (to - from) * (0.4 + r() * 0.2);
     return to - from > most || r() < 0.35 ? [[from, half - 0.3], [half + 0.3, to]] : [[from, to]]; // prettier-ignore
@@ -432,7 +469,7 @@ function sow(c, room, { x, z, floor }, { seed, r, look, parts, flat, box }) {
       const rows = Math.max(1, Math.floor((isAlong ? d : w) / 2.4));
       for (let n = 0; n < rows; n++) {
         const off = ((n + 0.5) / rows - 0.5) * (isAlong ? d : w);
-        box(mx + (isAlong ? 0 : off), floor + crop.h / 2, mz + (isAlong ? off : 0), isAlong ? w - 0.6 : 1.1, crop.h, isAlong ? 1.1 : d - 0.6, crop.mat, crop.c); // prettier-ignore
+        row(mx + (isAlong ? 0 : off), floor + crop.h / 2, mz + (isAlong ? off : 0), isAlong ? w - 0.6 : 1.1, crop.h, isAlong ? 1.1 : d - 0.6, crop.mat, crop.c); // prettier-ignore
       }
     }
 }

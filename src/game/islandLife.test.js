@@ -152,3 +152,30 @@ describe('flying cars and herds', () => {
     }
   });
 });
+
+describe('winding roads on a sky island', () => {
+  it('carry cars round their curves, off the old straight line', () => {
+    let off = 0;
+    for (const life of lives) {
+      const { winds } = life.dressed.land;
+      for (const car of life.cars)
+        for (let t = 0; t < BEAT * 8; t += BEAT / 2) {
+          const { x, z } = carAt(car, t);
+          for (const w of winds) {
+            const [u, v] = w.axis === 'x' ? [x, z - w.at] : [z, x - w.at];
+            if (u > w.a0 && u < w.a1 && Math.abs(v) > 3 && Math.abs(v) < Math.abs(w.aside) + 3) off++;
+          }
+        }
+    }
+    expect(off).toBeGreaterThan(20);
+  });
+
+  it('keep trees, woods and farms off them', () => {
+    for (const life of lives) {
+      const { land, plants, boxes } = life.dressed;
+      for (const p of plants) expect(land.isOnWinding(p.x, p.z, 0.5, 0.5)).toBe(false);
+      for (const b of boxes)
+        if (b.part === 'woods' || b.part === 'building') expect(land.isOnWinding(b.x, b.z, b.sx / 2 - 0.05, b.sz / 2 - 0.05)).toBe(false); // prettier-ignore
+    }
+  });
+});
