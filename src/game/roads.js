@@ -44,6 +44,7 @@ export const KERB_W = SIDE_WIDTH * 0.25; // 25% of a 2-lane road (0.5 tiles) sid
 export const KERB_H = 0.05; // 15 cm kerb
 const OUTER_R = 2; // tiles: the outer side of a corner the sea or a ramp made of a crossing, clear of who turns there
 export const CORNER_R = 1; // tiles (3 m): the kerb's curve where two roads meet, from the road's edge to its middle
+export const ZEBRA = 0.9; // tiles from a junction's box to the far end of the crossing's stripes (addCrossing)
 const CORNER_STEPS = 10; // straight pieces each curve is made of
 const LAMP_EVERY = 4; // tiles between street lamps (12 m)
 const LAMP_H = 2.5; // 7.5 m lamp post

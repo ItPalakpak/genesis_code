@@ -377,6 +377,8 @@ function letDown(network, ground) {
 // The ramps this street's simulation runs: all of its own, or in a network those no other street runs (linkHighways).
 const rampsOf = (tr) => tr.ramps ?? tr.hw.ramps;
 
+const PERSON = { half: 0.2, tall: 0.58 };
+const NOBODY = { path: null }; // a body that is no vehicle
 // Ground vehicles near the ramps' feet, as bodies in street tiles (like bodiesOf), so ramp drivers see them.
 function groundBodies(tr, ground) {
   const feet = [...(tr.feet?.values() ?? [])].filter(Boolean);
@@ -393,6 +395,20 @@ function groundBodies(tr, ground) {
     if (!spots.some(([x, y]) => Math.abs(at.x - x) < 10 && Math.abs(at.y - y) < 10)) continue;
     out.push(groundBody(ground, o));
   }
+  // and people there: nobody drives on into someone in the way
+  for (const { x, y } of ground.people ?? [])
+    if (spots.some(([sx, sy]) => Math.abs(x - sx) < 12 && Math.abs(y - sy) < 12))
+      out.push({
+        v: NOBODY,
+        ground: true,
+        x,
+        y,
+        h0: 0,
+        h1: PERSON.tall,
+        yaw: 0,
+        hl: PERSON.half,
+        hw: PERSON.half,
+      });
   return out;
 }
 

@@ -10,7 +10,7 @@
 // on into the next street in view; `origin` is where the current street's top-left tile sits in that area, and the
 // functions that talk to the rest of the game (handOver, takeFromGround, people, streetSpot) work in street tiles.
 import { hs, rng, W, H, NAMES, streetFrame, roadAt, cityBase, ROAD_EVERY_X, ROAD_EVERY_Y } from './world.js';
-import { roadKind, junctionOffset, SIGNAL_CYCLE, CORNER_R } from './roads.js';
+import { ZEBRA, roadKind, junctionOffset, SIGNAL_CYCLE, CORNER_R } from './roads.js';
 import { carParks } from './parking.js';
 
 export { junctionOffset };
@@ -74,7 +74,8 @@ const TOTAL_WEIGHT = TYPES.reduce((sum, type) => sum + VEHICLES[type].weight, 0)
 const ACCEL = 1.5; // tiles/s²
 const BRAKE = 3; // comfortable braking, tiles/s²
 const GAP = 0.5; // 1.5 m between bumpers when stopped
-const STOP_LINE = 0.5; // where the front stops before a junction: short of where people walk across (crowd.js)
+const STOP_LINE = ZEBRA + 1 / 3; // where the front stops before a junction: 1 m short of the zebra crossing (Rex, 2026-12-29)
+const SPARE = 1.5; // tiles more than a driver needs past a junction before they set off for it
 const DENSITY = 1 / 10; // about one vehicle per 10 lane tiles (30 m): any more and loops of short roads lock up
 const DECIDE = 4; // tiles before a junction where a driver picks straight, left or right
 const YIELD = 6; // a left turn waits for oncoming traffic closer than this
@@ -227,7 +228,8 @@ export function makeTraffic(g, seed, civ, area = null) {
       vehicle.lane = li;
       vehicle.p = k + 0.5;
       const intoBox = lane.junctions.some(
-        (j) => vehicle.p + vehicle.len / 2 > j.start && vehicle.p - vehicle.len / 2 < j.end,
+        (j) =>
+          vehicle.p + vehicle.len / 2 > j.start - STOP_LINE && vehicle.p - vehicle.len / 2 < j.end + ZEBRA,
       );
       if (
         !intoBox &&
@@ -778,9 +780,9 @@ const BESIDE = 0.2; // tiles behind the front from which a person is beside the 
 
 // Whether v would be left standing in the junction box round `p` on lane li, for want of room past it. Someone still
 // creeping there counts from where they could stop: a slow queue would fill the box as well.
-function exitFull(traffic, v, li, p) {
+function exitFull(traffic, v, li, p, spare = 0) {
   const box = traffic.lanes[li].junctions.find((j) => p >= j.start && p < j.end);
-  const needed = (box?.end ?? p) + v.len + GAP;
+  const needed = (box?.end ?? p) + ZEBRA + v.len + GAP + spare; // off the crossing on the far side too
   return traffic.vehicles.some(
     (o) =>
       o !== v &&
@@ -799,7 +801,7 @@ function lettingIn(traffic) {
   for (const v of traffic.vehicles) {
     if (!(v.blocked > LET_IN_AFTER) || !onRoad(v) || !v.plan || v.plan.turn === 'straight') continue;
     const { j, to, entry } = v.plan;
-    if (j.start - v.p - v.len / 2 > 1) continue; // not at the front
+    if (j.start - v.p - v.len / 2 > STOP_LINE + 0.5) continue; // not at the front
     const box = traffic.lanes[to].junctions.find((o) => entry >= o.start && entry < o.end);
     if (!box) continue;
     if (!lanes.has(to)) lanes.set(to, new Set());
@@ -846,16 +848,21 @@ function room(traffic, v, t, people) {
     const light = signalAt(j.offset, t)[lane.axis];
     const canStop = d - STOP_LINE >= (v.v * v.v) / (2 * BRAKE);
     const turning = v.plan?.j === j && v.plan.turn !== 'straight';
+    // Past the line already: on over the crossing where they can, also just after the light has changed (the other road's is still
+    // red). To set off from the line they need room to spare, or it could be gone by the time they are on the crossing.
+    const isPast = d < STOP_LINE - 0.15;
+    const spare = isPast ? 0 : SPARE;
+    const justRed = isPast && signalAt(j.offset, t - 1)[lane.axis] !== 'red';
     // Don't block the box: whichever way v goes, it needs room past the junction for the whole vehicle. Nobody crosses at a
     // bend: there the queue stands right round it.
     const boxBlocked =
       j.offset !== null &&
       (turning
-        ? exitFull(traffic, v, v.plan.to, v.plan.entry)
-        : exitFull(traffic, v, v.lane, (j.start + j.end) / 2));
+        ? exitFull(traffic, v, v.plan.to, v.plan.entry, spare)
+        : exitFull(traffic, v, v.lane, (j.start + j.end) / 2, spare));
     if (boxBlocked) v.blocked = (v.blocked ?? 0) + 1;
     if (
-      light === 'red' ||
+      (light === 'red' && !justRed) ||
       (light === 'amber' && canStop) ||
       boxBlocked ||
       crossingInBox(traffic, v, j) ||
@@ -1248,6 +1255,7 @@ function turnsUp(v, foot) {
 export function stepTraffic(traffic, t, dt, streetPeople = []) {
   const [ox, oy] = traffic.origin ?? [0, 0];
   const people = streetPeople.map(({ x, y }) => ({ x: x + ox, y: y + oy }));
+  traffic.people = streetPeople; // for drivers on the ramps (highwayTraffic.js)
   for (let done = 0; done < dt; done += MAX_DT) {
     const step = Math.min(MAX_DT, dt - done);
     traffic.t = t + done;

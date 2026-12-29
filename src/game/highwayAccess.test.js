@@ -4,7 +4,14 @@ import { W, H, SPAN, NAMES, cellRow, isInTown, landCell, rng, windowBase } from 
 import { ORIGINAL, buildView, neighbourStreets, seedKey } from './realms.js';
 import { accessRamps } from './highwayAccess.js';
 import { LANE, RAMP_ANGLE } from './interchange.js';
-import { LEVEL, crossingKey, highwayBoxes, planetCoastalNetwork, streetHighways } from './highways.js';
+import {
+  LEVEL,
+  crossingKey,
+  highwayBoxes,
+  planetCoastalNetwork,
+  rampsBeside,
+  streetHighways,
+} from './highways.js';
 import {
   highwaySpot,
   linkHighways,
@@ -12,7 +19,10 @@ import {
   makeHighwayTraffic,
   stepHighways,
 } from './highwayTraffic.js';
-import { VEHICLES, makeTraffic, regionOf, stepTraffic, streetSpot } from './traffic.js';
+import { VEHICLES, makeTraffic, regionOf, stepTraffic, streetSpot, vehicleBoxes } from './traffic.js';
+import { crowdSpots, makeCrowd, spotOf, stepCrowd } from './crowd.js';
+import { lowObstacles, obstacles } from './obstacles.js';
+import { streetSolids } from './solids.js';
 import { streetStructures } from './structures.js';
 import { streetSubway } from './subway.js';
 
@@ -367,6 +377,38 @@ describe('traffic at an access', () => {
       expect(sides[1]).not.toBe(sides[2]);
     },
     20000,
+  );
+
+  it.each(PLACES)(
+    'has the passers-by walk round behind the ramps, and no character on them (%s %i,%i #%i)',
+    (planet, x, y, n) => {
+      const { traffic, net, view } = drive(planet, x, y, n);
+      streetSolids(view, 1);
+      const crowd = makeCrowd(view.g, view.seed, 1, lowObstacles(view));
+      const low = rampsBeside(view.seed, H, 1).flatMap((r) => r.pts.filter((p) => p.h < 0.75));
+      const closed = obstacles(view);
+      for (const p of low) {
+        if (p.x < 0 || p.y < 0 || p.x >= W || p.y >= H) continue;
+        const i = Math.floor(p.y) * W + Math.floor(p.x);
+        if (view.g[i].n !== NAMES.road) expect(closed.has(i)).toBe(true);
+      }
+      const round = new Set();
+      for (let t = 0, step = 0; t < 60; t += 0.1, step++) {
+        stepCrowd(crowd, t, 0.1, [], vehicleBoxes(traffic));
+        stepTraffic(traffic, t, 0.1, crowdSpots(crowd));
+        stepHighways(net, 0.1, traffic);
+        if (step % 4) continue;
+        for (const p of crowd.people) {
+          if (p.off) continue;
+          const at = spotOf(crowd, p);
+          for (const q of low) expect(Math.hypot(q.x - at.x, q.y - at.y)).toBeGreaterThan(0.6); // half a ramp
+          const line = (p.vertical ? crowd.xs : crowd.ys)[p.line];
+          if (Math.abs((p.vertical ? at.x : at.y) - line.at) > 1) round.add(p.id);
+        }
+      }
+      expect(round.size).toBeGreaterThan(2);
+    },
+    30000,
   );
 
   it('runs each highway in one street only, also one along the edge between two', () => {

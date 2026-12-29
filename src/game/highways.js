@@ -1557,6 +1557,13 @@ function accessRampsIn(net, frame, rows) {
   return out;
 }
 
+// The access ramps that reach a street, for those who walk there (crowd.js): as accessRampsIn, none off real land.
+export function rampsBeside(seed, rows, civ) {
+  const frame = streetFrame(seed);
+  if (!(civ >= HIGHWAY_FROM) || !isWindow(frame.base)) return [];
+  return accessRampsIn(planetCoastalNetwork(frame.base, civ, isOceanWorld(frame.base)), frame, rows);
+}
+
 // Localize all ramp polylines { pts, lowOnly } of a coastal node T for both interchangeLand and streetHighways
 function coastalNodeGeometries(T, Ox, Oy) {
   const { d, r } = T;
@@ -2234,6 +2241,7 @@ export function interchangeLand(g, seed, look, civ = 1) {
 const TREE_ROOM = 6; // the tallest ordinary tree (5.3), and a little air
 const FEATURE_ROOM = 3.6;
 const CANOPY = 1.35; // tiles from its trunk an ordinary tree's crown may reach (as treeRoom.js CROWN)
+export const WALK_ROOM = 0.8; // blocks: under a ramp lower than this nobody walks
 const SLIVER = 0.07; // a deck or its wall this little over a tile's edge doesn't count as over the tile
 export function clearUnderHighways(g, seed, civ) {
   const hw = streetHighways(g, seed, civ);
@@ -2242,6 +2250,7 @@ export function clearUnderHighways(g, seed, civ) {
   const room = new Float32Array(g.length).fill(Infinity); // under a deck, right over the tile
   const touching = new Float32Array(g.length).fill(Infinity); // the same, slivers too: a plant reaches out to its edges
   const near = new Float32Array(g.length).fill(Infinity); // ...or within a canopy's reach of it
+  const driven = new Float32Array(g.length).fill(Infinity); // ...of what vehicles drive on
   for (const b of highwayBoxes(hw, g, seed, 0, { detail: false }).boxes) {
     if (!['deck', 'asphalt', 'pylon', 'wall'].includes(b.kind)) continue;
     if (b.y === 0 && b.h === FLUSH) continue; // a ramp's level end, flush with the junction: kerbs go beside it
@@ -2258,11 +2267,13 @@ export function clearUnderHighways(g, seed, civ) {
     };
     lower(room, -SLIVER);
     lower(touching, 0);
+    if (b.kind === 'deck' || b.kind === 'asphalt') lower(driven, 0);
     lower(near, CANOPY);
   }
   return g.map((cell, i) => {
     if (near[i] === Infinity) return cell;
     const out = room[i] === Infinity ? { ...cell } : { ...cell, headroom: room[i] };
+    if (cell.n !== NAMES.road && driven[i] < WALK_ROOM) out.rampWay = true; // vehicles only (obstacles.js, crowd.js)
     if (cell.n !== NAMES.grass) return out;
     if (near[i] < TREE_ROOM) out.noTree = true;
     if (near[i] < FEATURE_ROOM) out.noFeature = true;

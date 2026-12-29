@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { gen, NAMES, W, H, rng, streetFrame, roadStart } from './world.js';
 import { streetThrough } from './testStreets.js';
-import { roadKind, streetRoads } from './roads.js';
+import { ZEBRA, roadKind, streetRoads } from './roads.js';
 import { TRAIL } from './streetLook.js';
 import { makeCrowd, stepCrowd, crowdSpots } from './crowd.js';
 import { ORIGINAL, buildView, neighbourStreets } from './realms.js';
@@ -183,7 +183,9 @@ describe('stepTraffic', () => {
     while (signalAt(j.offset, t0)[axis] === 'amber') t0 += 0.05;
     run(traffic, 8, [], t0);
     const front = car.p + car.len / 2;
-    expect(front).toBeLessThanOrEqual(j.start + 1e-6);
+    // 1 m (a third of a tile) before the zebra crossing (Rex, 2026-12-29), and not far back from it
+    expect(front).toBeLessThanOrEqual(j.start - ZEBRA - 1 / 3 + 1e-6);
+    expect(front).toBeGreaterThan(j.start - ZEBRA - 1);
     expect(car.v).toBeLessThan(0.05);
     let t = t0 + 8;
     while (signalAt(j.offset, t)[axis] !== 'green') t += 0.05;
