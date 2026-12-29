@@ -267,21 +267,23 @@ export const CITY_EXTRA = 2;
 const otherAxis = (axis) => (axis === ROAD_EVERY_X ? ROAD_EVERY_Y : ROAD_EVERY_X);
 const centreOf = (index, axis) => roadPos(index, axis) + SIDE_WIDTH / 2; // the same at any width
 const citySets = new Map();
-function citySet(base) {
-  if (!citySets.has(base)) {
+function citySet(base, civ) {
+  const key = `${civ}:${base}`;
+  if (!citySets.has(key)) {
     // on the map as the planet shows it, its lowlands flooded on an ocean world: no city lies under the sea
     const type = planetTypeOfSeed(base);
     const g = gen(1, base).map((cell) => ({ n: floodedKind(type, cell.n) }));
-    const tiles = planetCityClusters(g, base, 1).flatMap((c) => c.tiles.map((t) => t.y * W + t.x));
-    citySets.set(base, new Set(tiles));
+    const tiles = planetCityClusters(g, base, civ).flatMap((c) => c.tiles.map((t) => t.y * W + t.x));
+    citySets.set(key, new Set(tiles));
   }
-  return citySets.get(base);
+  return citySets.get(key);
 }
-// Whether planet-wide street tile (gx, gy) of planet `base` is in a city street.
-export function cityStreetAt(base, gx, gy) {
+// Whether planet-wide street tile (gx, gy) of planet `base` is in a city street: one of the cities the roads go by, or,
+// with `civ`, of all that such a civilization builds.
+export function cityStreetAt(base, gx, gy, civ = 1) {
   const py = cellRow(base, gy);
   if (!base || py < 0 || py >= rowCount(base)) return false;
-  return citySet(base).has(py * W + modOf(Math.floor(gx / W), W));
+  return citySet(base, civ).has(py * W + modOf(Math.floor(gx / W), W));
 }
 // Whether road `index` (axis) is a city road on its stretch between crossing roads m and m + 1 (the other axis).
 // Kept per planet: every road tile asks, about the same few stretches.

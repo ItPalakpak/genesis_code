@@ -213,6 +213,15 @@ export function armsAt(p) {
 export const gangwayAt = (p) => portLayout(p).yard.terminal[0] + 20.7;
 export const warehouse = (p) => [7, portLayout(p).yard.container[1] - 7];
 
+// Whether planet-wide place (gx, gy) is under the reach of a port's cranes: nobody flies there below their tops.
+export function isByCranes(base, gx, gy) {
+  return planetPorts(base).some((p) => {
+    const { a, d } = toPort(p, gx, gy);
+    const { cranes } = portLayout(p);
+    return a > cranes[0] - 6 && a < cranes.at(-1) + 6 && d > -17 && d < 18;
+  });
+}
+
 // The port's waters in its own frame, where ships come, turn and go: straight out from the quay SEA_OUT depths
 // (d1), and a street past each end of it (a0, a1) out to NEAR_OUT depths (near), where the turns reach. Kept open:
 // no islets, rowboats or floating cities there.

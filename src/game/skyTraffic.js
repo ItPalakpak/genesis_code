@@ -1,18 +1,22 @@
 // Flying cars over Type II and higher streets, as the films have them: a Type II sky is nearly empty, a few cars far
 // apart (Blade Runner); from Type III a few tidy, layered streams cross it (Star Wars' skylanes, The Fifth Element).
-// Sky lanes run above every LANE_EVERY-th road, where no building stands, high over the
+// Over a city they keep to sky lanes above every LANE_EVERY-th road, where no building stands, high over the
 // elevated railways and highways: north-south lanes at one height, east-west lanes higher, so crossing traffic
 // never meets; Type III and up add a second, higher tier. As on the ground, cars keep right (one lane each way over
 // each road) and keep a safe gap. Over a crossing a car may turn into the crossing lane: it climbs or drops to that
 // lane's height in place over the crossing, holding up the traffic behind it in both lanes, so it never passes
-// through another lane on the way. A few vehicles fly free instead: straight across the street on its
-// own heading, each at its own height above every lane and building, so free flyers never meet anything. They fly
-// off the street's edges and come back in where there is room. Mountains (game/mountains.js): every lane flies
+// through another lane on the way.
+// Out of town (countryside, mountains, the sea) there are no lanes: cars fly wherever they are going, in any direction,
+// in one smooth curve up to a height over everything that stands there. A lane ends where its city does: there a car
+// takes off across country, or one from outside comes in. Each flight is planned whole before it starts and only
+// begun when it keeps clear of the ground, the cities and every other flight; until then the car waits at its lane's end.
+// They fly off the area's edges and come back in where there is room. Mountains (game/mountains.js): every lane flies
 // level; where the ground rises to within CLEARANCE of a lane, that stretch is walled off, and a car with a wall
 // anywhere ahead turns off at the next crossing onto a lane that can take it on, so the traffic goes round the
-// mountain. Free flyers only take straight lines that clear every mountain. Never saved.
+// mountain. Never saved.
 // Units: map tiles along, blocks (3 m) above the street's ground for heights.
-import { hs, rng, W, NAMES, streetFrame, roadAt, ROAD_EVERY_X, ROAD_EVERY_Y, MAIN_WIDTH } from './world.js';
+import { hs, rng, W, H, NAMES, streetFrame, roadAt, cityStreetAt, ROAD_EVERY_X, ROAD_EVERY_Y, MAIN_WIDTH } from './world.js'; // prettier-ignore
+import { isByCranes, portAt, CRANE } from './ports.js';
 import { groundLift } from './mountains.js';
 import { cableCarsNear, onLine, ropeAt } from './cableCar.js';
 
@@ -54,11 +58,18 @@ const LANE_EVERY = 2; // roads: lanes run over every second one, with open sky b
 const DENSITY_BY_CIV = (civ) => (civ >= 3 ? 1 / 28 : 1 / 55); // cars a lane tile
 const TURN = 0.05; // chance to turn at each crossing lane
 const CLIMB = 3; // blocks a second up or down, while hovering over the crossing
-export const FREE_SHARE = 0.2; // of the vehicles fly free of the lanes
-export const FREE_MAX = 5; // each has its own height, so their number is capped
-export const FREE_FROM = 26; // the lowest free flyer: over the tallest buildings (23.25) and the top lane
-const FREE_STEP = 1; // free flyers' heights apart: more than the tallest vehicle (0.9)
-const FREE_TURN = Math.PI / 3; // a free flyer's heading: up to 60° off straight in from its edge
+const ROAMERS_BY_CIV = (civ) => (civ >= 3 ? 0.5 : 0.25); // cars crossing the open country, per cell of it
+export const FREE_FROM = 26; // the lowest cruising height: over the tallest buildings (23.25), giant trees and the lanes
+const FREE_BAND = 8; // cruising heights reach this much higher
+const OVER_CRANES = CRANE.top + 3; // clear of a port's cranes and the houses on them
+const SLOPE = 0.6; // blocks up or down a tile, to and from a lane's height
+const LEAD = 6; // tiles straight on from a lane's end before a flight bends away, and before it joins a lane
+const APART = 3; // tiles kept between two flights, beyond their own lengths…
+const OVER = 2; // … unless one is this many blocks higher
+const LOOK = 0.2; // seconds between the checks of two flights
+const ASK_FROM = 14; // tiles before its lane's end a car asks for its flight: in time to go straight on
+const ASK_EVERY = 0.5; // seconds
+const TO_TOWN = 0.4; // of the flights go to a lane, when there is one; the others leave the area
 const BACK_IN = 0.5;
 export const CLEARANCE = 3; // blocks a flying car keeps above the ground; nearer, a mountain walls the lane off
 const WALL_SIDE = 2; // tiles either side of a lane (or a free flyer's line) the ground is checked under
@@ -67,38 +78,51 @@ const LEAVE_GAP = 2; // tiles a car needs between a crossing and a wall to stop 
 const MAX_DT = 0.1;
 
 const isTrail = (g) => g.some((cell) => cell.n === NAMES.road && cell.label === 'trail');
-const travel = (lane, coord) => (lane.dir > 0 ? coord : lane.length - coord);
+// A lane covers [from, from + length] of its road; `p` counts from the end it is entered at.
+const travel = (lane, coord) => (lane.dir > 0 ? coord - lane.from : lane.from + lane.length - coord);
+const alongOf = (lane, p) => (lane.dir > 0 ? lane.from + p : lane.from + lane.length - p);
+const placeOn = (lane, p) =>
+  lane.axis === 'ns' ? [lane.across, alongOf(lane, p)] : [alongOf(lane, p), lane.across];
+const headingOf = ({ axis, dir }) => (axis === 'ns' ? (dir * Math.PI) / 2 : dir > 0 ? 0 : Math.PI);
+const isOver = (lane, coord) => coord > lane.from && coord < lane.from + lane.length; // whether it runs over a crossing road
 
-function buildLanes(rows, frame, tiers, cols = W) {
+// `isTown(x, y)`: whether a point of the area is in a city; lanes cover only the stretches that are.
+function buildLanes(rows, frame, tiers, cols, isTown) {
   const lanes = [];
-  for (let tier = 0; tier < tiers; tier++) {
-    for (let c = 1 - MAIN_WIDTH; c < cols; c++) {
-      const road = roadAt(frame.gx0 + c, ROAD_EVERY_X);
-      if (road?.lane !== 0 || road.index % LANE_EVERY) continue;
-      for (const dir of [1, -1])
+  const add = (axis, middle, tier) => {
+    const total = axis === 'ns' ? rows : cols;
+    const inTown = (k) => (axis === 'ns' ? isTown(middle, k + 0.5) : isTown(k + 0.5, middle));
+    for (let from = 0; from < total; from++) {
+      if (!inTown(from)) continue;
+      let to = from + 1;
+      while (to < total && inTown(to)) to++;
+      for (const dir of [1, -1]) {
+        const [first, last] = dir > 0 ? [from === 0, to === total] : [to === total, from === 0];
         lanes.push({
-          axis: 'ns',
+          axis,
           dir,
-          across: c + road.width / 2 + (dir > 0 ? -0.5 : 0.5),
-          length: rows,
+          // keeping right: west of the middle going south, south of it going east
+          across: middle + (axis === 'ns' ? -dir : dir) * 0.5,
+          from,
+          length: to - from,
           tier,
-          h: SKY_LEVEL.ns + tier * TIER_STEP,
+          h: SKY_LEVEL[axis] + tier * TIER_STEP,
+          fromEdge: first, // it comes in over the area's edge, or starts where the city does
+          toEdge: last,
         });
+      }
+      from = to;
     }
-    for (let r = 1 - MAIN_WIDTH; r < rows; r++) {
-      const road = roadAt(frame.gy0 + r, ROAD_EVERY_Y);
-      if (road?.lane !== 0 || road.index % LANE_EVERY) continue;
-      for (const dir of [1, -1])
-        lanes.push({
-          axis: 'ew',
-          dir,
-          across: r + road.width / 2 + (dir > 0 ? 0.5 : -0.5),
-          length: cols,
-          tier,
-          h: SKY_LEVEL.ew + tier * TIER_STEP,
-        });
-    }
-  }
+  };
+  for (let tier = 0; tier < tiers; tier++)
+    for (const [axis, size, start, every] of [
+      ['ns', cols, frame.gx0, ROAD_EVERY_X],
+      ['ew', rows, frame.gy0, ROAD_EVERY_Y],
+    ])
+      for (let c = 1 - MAIN_WIDTH; c < size; c++) {
+        const road = roadAt(start + c, every);
+        if (road?.lane === 0 && road.index % LANE_EVERY === 0) add(axis, c + road.width / 2, tier);
+      }
   return lanes.filter((l) => l.across > 0 && l.across < (l.axis === 'ns' ? cols : rows));
 }
 
@@ -161,8 +185,7 @@ function wallLanes(sky, high) {
     lane.walls = [];
     let open = null;
     for (let p = 0; p <= lane.length; p += SAMPLE) {
-      const along = lane.dir > 0 ? p : lane.length - p;
-      const [x, y] = lane.axis === 'ns' ? [lane.across, along] : [along, lane.across];
+      const [x, y] = placeOn(lane, p);
       const near = tooHigh(high, x, y, lane.h);
       if (near && open === null) open = p;
       if (!near && open !== null) {
@@ -186,6 +209,7 @@ function canGoOn(sky, li, p) {
     (o) =>
       o.axis !== lane.axis &&
       o.tier === lane.tier &&
+      isOver(o, lane.across) &&
       travel(lane, o.across) > p &&
       travel(lane, o.across) < wall - LEAVE_GAP,
   );
@@ -260,6 +284,7 @@ const fits = (sky, li, p, len, self) =>
 
 // Whether a car may start hovering in zone z: no other hover zone meets it and no lane car is in it or within a gap.
 const zoneClear = (sky, z, self) =>
+  flights(sky).every((o) => !flightMeets(o, z)) &&
   [
     ...sky.hovering,
     ...sky.lanes.flatMap((lane, li) => (blockAlong(lane, z) ? [...sky.onLane[li]] : [])),
@@ -270,33 +295,186 @@ const zoneClear = (sky, z, self) =>
     return !b || o.p + o.len / 2 + GAP <= b[0] || o.p - o.len / 2 - GAP >= b[1];
   });
 
-// A free flyer's next pass: in from a random edge, heading up to FREE_TURN off straight across, until it is off the
-// far side. `x0, y0` start just outside the street; `length` is how far it flies.
-function launch(sky, v) {
-  const r = v.r;
-  const [w, rows] = [sky.cols, sky.rows];
-  const edge = Math.floor(r() * 4); // 0 west, 1 east, 2 north, 3 south
-  const inward = [0, Math.PI, Math.PI / 2, -Math.PI / 2][edge];
-  const yaw = inward + (r() * 2 - 1) * FREE_TURN;
-  const out = v.len;
-  const along = r();
-  const [x0, y0] = [
-    [-out, along * rows],
-    [w + out, along * rows],
-    [along * w, -out],
-    [along * w, rows + out],
-  ][edge];
-  const dx = Math.cos(yaw),
-    dy = Math.sin(yaw);
-  // how far until it leaves the box round the street (slab test)
-  const exit = (p, d, lo, hi) => (d > 1e-9 ? (hi - p) / d : d < -1e-9 ? (lo - p) / d : Infinity);
-  const length = Math.min(exit(x0, dx, -out, w + out), exit(y0, dy, -out, rows + out));
-  v.free = { x0, y0, dx, dy, yaw, length };
-  v.s = 0;
-  // over a mountain on this line: not this way (the caller tries again later)
-  for (let s = 0; s <= length; s += SAMPLE)
-    if (tooHigh(sky.high, x0 + dx * s, y0 + dy * s, v.h)) return false;
+const flights = (sky) => sky.vehicles.filter((v) => v.free && !v.off);
+// Where flyer v is after flying s tiles: { x, y, h, yaw }. Its way is kept as a point a tile.
+function onFlight({ way, length }, s) {
+  const at = (u) => {
+    const i = Math.min(Math.max(Math.floor(u), 0), way.length - 2);
+    const k = Math.min(1, Math.max(0, (u - i) / (i === way.length - 2 ? length - i : 1)));
+    return way[i].map((c, n) => c + (way[i + 1][n] - c) * k);
+  };
+  const [x, y, h] = at(s);
+  const [back, front] = [at(Math.max(0, s - 1)), at(Math.min(length, s + 1))];
+  return { x, y, h, yaw: Math.atan2(front[1] - back[1], front[0] - back[0]) };
+}
+// How far along it v will be in t seconds, speeding up as it does.
+function flown(v, t) {
+  const pull = Math.max(0, v.top - v.v) / ACCEL;
+  const s = v.s + (t < pull ? v.v * t + (ACCEL * t * t) / 2 : v.top * t - ((v.top - v.v) * pull) / 2);
+  return Math.min(s, v.free.length);
+}
+// Whether flyer v passes through a hover zone before a car there has changed height.
+const HOVER = 1.5; // seconds
+function flightMeets(v, z) {
+  for (let t = 0; t <= HOVER; t += LOOK) {
+    const { x, y, h } = onFlight(v.free, flown(v, t));
+    if (
+      x > z.x0 - v.len &&
+      x < z.x1 + v.len &&
+      y > z.y0 - v.len &&
+      y < z.y1 + v.len &&
+      h < z.h1 + 1 &&
+      h > z.h0 - 1
+    )
+      return true;
+  }
+  return false;
+}
+
+// The way of a flight from `a` to `b` ({ x, y, yaw, h, straight }: the tiles straight on there), cruising at `cruise`: a
+// smooth curve, climbing once past the first straight and down again before the last.
+function planWay(a, b, cruise) {
+  const ahead = (e, s) => [e.x + Math.cos(e.yaw) * s, e.y + Math.sin(e.yaw) * s];
+  const [p, q] = [ahead(a, a.straight), ahead(b, -b.straight)];
+  const pull = Math.hypot(q[0] - p[0], q[1] - p[1]) / 3;
+  const [c, d] = [ahead(a, a.straight + pull), ahead(b, -b.straight - pull)];
+  const fine = [[a.x, a.y]];
+  for (let i = 0; i <= 60; i++) {
+    const t = i / 60;
+    const w = [(1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t * t, t ** 3];
+    fine.push([0, 1].map((n) => w[0] * p[n] + w[1] * c[n] + w[2] * d[n] + w[3] * q[n]));
+  }
+  fine.push([b.x, b.y]);
+  const lens = fine.slice(1).map((f, i) => Math.hypot(f[0] - fine[i][0], f[1] - fine[i][1]));
+  const length = lens.reduce((sum, l) => sum + l, 0);
+  const heightAt = (s) =>
+    Math.min(
+      cruise,
+      a.h + SLOPE * Math.max(0, s - a.straight),
+      b.h + SLOPE * Math.max(0, length - b.straight - s),
+    );
+  const way = [];
+  let i = 0,
+    done = 0;
+  for (let s = 0; s < length; s++) {
+    while (i < lens.length - 1 && s > done + lens[i]) done += lens[i++];
+    const k = lens[i] ? (s - done) / lens[i] : 0;
+    way.push([0, 1].map((n) => fine[i][n] + (fine[i + 1][n] - fine[i][n]) * k).concat(heightAt(s)));
+  }
+  way.push([b.x, b.y, heightAt(length)]);
+  return { way, length };
+}
+
+// Whether a flight keeps off the ground, the cities and the lots between where it starts and ends straight.
+function isOpenWay(sky, { way }, first, last) {
+  return way.every(([x, y, h], s) => {
+    if (tooHigh(sky.high, x, y, h)) return false;
+    if (h < OVER_CRANES && sky.isByCranes(x, y)) return false;
+    if (s < first || s > way.length - 1 - last) return true;
+    if (sky.isTown(x, y)) return false;
+    return h >= FREE_FROM || sky.g[Math.floor(y) * sky.cols + Math.floor(x)]?.n !== NAMES.bld;
+  });
+}
+// Whether v, flying as planned from now on, keeps clear of every other flight.
+function isClearFlight(sky, v) {
+  const others = flights(sky).filter((o) => o !== v);
+  if (!others.length) return true;
+  const time = (v.free.length - v.s) / v.top + 3;
+  for (let t = 0; t <= time; t += LOOK) {
+    const s = flown(v, t);
+    if (s >= v.free.length && v.free.to === null) return true; // gone over the edge
+    const me = onFlight(v.free, s);
+    for (const o of others) {
+      const os = flown(o, t);
+      if (os >= o.free.length && o.free.to === null) continue;
+      const it = onFlight(o.free, os);
+      if (Math.abs(it.h - me.h) < OVER && Math.hypot(it.x - me.x, it.y - me.y) < (v.len + o.len) / 2 + APART)
+        return false;
+    }
+  }
   return true;
+}
+
+// Sends v off on a flight, from `start` (as in planWay) or, without one, from the area's edge; false when the way it
+// thought of is not clear: ask again later.
+function launch(sky, v, start = null) {
+  const r = v.r;
+  const cruise = FREE_FROM + r() * FREE_BAND;
+  const edgePoint = () => {
+    const side = Math.floor(r() * 4); // west, east, north, south
+    const [x, y] = [r() * sky.cols, r() * sky.rows];
+    return [[-v.len, y], [sky.cols + v.len, y], [x, -v.len], [x, sky.rows + v.len]][side]; // prettier-ignore
+  };
+  const towns = sky.lanes.flatMap((lane, li) =>
+    !lane.fromEdge && canGoOn(sky, li, 0) && !flights(sky).some((o) => o.free.to === li) ? [li] : [],
+  );
+  const to = towns.length && r() < TO_TOWN ? towns[Math.floor(r() * towns.length)] : null;
+  const from = start ?? { h: cruise, straight: 0 };
+  if (!start) [from.x, from.y] = edgePoint();
+  let end = { h: cruise, straight: 0 };
+  if (to === null) [end.x, end.y] = edgePoint();
+  else {
+    const lane = sky.lanes[to];
+    const [x, y] = placeOn(lane, 0);
+    end = { x, y, h: lane.h, yaw: headingOf(lane), straight: LEAD };
+  }
+  const direct = Math.atan2(end.y - from.y, end.x - from.x);
+  from.yaw ??= direct;
+  end.yaw ??= direct;
+  if (Math.hypot(end.x - from.x, end.y - from.y) < 2 * LEAD + 20) return false; // too near for a flight
+  const before = { free: v.free, s: v.s };
+  Object.assign(v, { free: { ...planWay(from, end, cruise), to }, s: 0 });
+  if (isOpenWay(sky, v.free, start ? start.straight : 0, to === null ? 0 : 2) && isClearFlight(sky, v))
+    return true;
+  Object.assign(v, before);
+  return false;
+}
+// A car near the end of its lane, where the city ends, asks for its flight on from there.
+function takeOff(sky, v, dt) {
+  const lane = sky.lanes[v.lane];
+  v.asks = (v.asks ?? 0) - dt;
+  if (v.asks > 0) return false;
+  v.asks = ASK_EVERY;
+  const left = lane.length - v.p;
+  if (!laneClear(sky, v.lane, v.p - v.len / 2, lane.length + v.len, v)) return false; // someone ahead of it still
+  const [x, y] = placeOn(lane, v.p);
+  if (!launch(sky, v, { x, y, h: lane.h, yaw: headingOf(lane), straight: left + LEAD * (0.5 + v.r() * 2) }))
+    return false;
+  relane(sky, v, null);
+  v.lane = -1;
+  return true;
+}
+// A flyer over the start of the lane it was going to: into it, as soon as there is room.
+function touchIn(sky, v) {
+  const { to } = v.free;
+  if (!laneClear(sky, to, -v.len, v.len / 2 + GAP, v)) {
+    v.v = 0; // hovers there until then
+    return;
+  }
+  Object.assign(v, { free: null, lane: to, p: 0, h: sky.lanes[to].h });
+  sky.onLane[to].add(v);
+}
+
+function makeCar(r, name) {
+  const type = pickType(r());
+  const { size, speed, colours } = SKY_VEHICLES[type];
+  const id = hs(name);
+  return {
+    id,
+    type,
+    colour: colours[Math.floor(r() * colours.length)],
+    len: size[0],
+    top: speed * (0.85 + r() * 0.15),
+    lane: -1,
+    p: 0,
+    v: speed * 0.8,
+    h: 0,
+    off: false,
+    r: rng(id),
+    free: null, // { way, length, to } while on a flight, `s` tiles along it, to lane `to` or off the area (null)
+    s: 0,
+    hold: null, // { zone } while hovering over a crossing to change height
+  };
 }
 
 // The flying traffic of a street, or of `area` round it (game/traffic.js regionOf: the street and two rings of
@@ -309,45 +487,38 @@ export function makeSkyTraffic(g, seed, civ, area = null) {
   sky.rows = (area?.g ?? g).length / sky.cols;
   sky.origin = area?.origin ?? [0, 0];
   const frame = area?.frame ?? streetFrame(seed);
-  sky.lanes = buildLanes(sky.rows, frame, TIERS_BY_CIV(civ), sky.cols);
+  sky.g = area?.g ?? g;
+  const at = (x, y) => [frame.base, frame.gx0 + x, frame.gy0 + y];
+  // the cells of a city, but for its port, whose cranes stand as high as the lanes; off a planet's map (no `wrap`) all is town
+  sky.isTown = (x, y) => !frame.wrap || (cityStreetAt(...at(x, y), civ) && !portAt(...at(x, y)));
+  sky.isByCranes = (x, y) => !!frame.wrap && isByCranes(...at(x, y));
+  sky.lanes = buildLanes(sky.rows, frame, TIERS_BY_CIV(civ), sky.cols, sky.isTown);
+  sky.entries = sky.lanes.flatMap((lane, li) => (lane.fromEdge ? [li] : [])); // lanes from over the edge
   sky.high = highGround(frame, sky.cols, sky.rows);
   wallLanes(sky, sky.high);
   index(sky);
   const r = rng(hs(seed + ':sky'));
   const density = DENSITY_BY_CIV(civ);
-  let freeFlyers = 0;
   sky.lanes.forEach((lane, li) => {
     for (let k = 1; k < lane.length - 1; k++) {
       if (r() >= density) continue;
-      const type = pickType(r());
-      const { size, speed, colours } = SKY_VEHICLES[type];
-      const id = hs(`${seed}:sky:${li}:${k}`);
-      const v = {
-        id,
-        type,
-        colour: colours[Math.floor(r() * colours.length)],
-        len: size[0],
-        top: speed * (0.85 + r() * 0.15),
-        lane: li,
-        p: k,
-        v: speed * 0.8,
-        h: lane.h,
-        off: false,
-        r: rng(id),
-        hold: null, // { zone } while hovering over a crossing to change height
-      };
-      if (r() < FREE_SHARE && freeFlyers < FREE_MAX) {
-        Object.assign(v, { lane: -1, h: FREE_FROM + freeFlyers++ * FREE_STEP, v: v.top });
-        if (launch(sky, v))
-          v.s = r() * v.free.length; // already on its way
-        else v.off = true; // no clear line yet: it comes in later
-        sky.vehicles.push(v);
-      } else if (canGoOn(sky, li, k) && fits(sky, li, k, v.len, null)) {
-        sky.vehicles.push(v);
-        sky.onLane[li].add(v);
-      }
+      const v = { ...makeCar(r, `${seed}:sky:${li}:${k}`), lane: li, p: k, h: lane.h };
+      if (!canGoOn(sky, li, k) || !fits(sky, li, k, v.len, null)) continue;
+      sky.vehicles.push(v);
+      sky.onLane[li].add(v);
     }
   });
+  for (let y = H / 2; y < sky.rows; y += H)
+    for (let x = W / 2; x < sky.cols; x += W) {
+      if (sky.isTown(x, y) || r() >= ROAMERS_BY_CIV(civ)) continue;
+      const v = { ...makeCar(r, `${seed}:sky:open:${x},${y}`), roams: true, off: true };
+      v.v = v.top;
+      sky.vehicles.push(v);
+      if (!launch(sky, v)) continue; // no clear way yet: it comes in later
+      v.s = r() * v.free.length; // already on its way
+      v.off = false;
+      v.off = !isClearFlight(sky, v);
+    }
   return sky;
 }
 
@@ -355,7 +526,7 @@ export function makeSkyTraffic(g, seed, civ, area = null) {
 function crossingsAhead(sky, lane, p, moved) {
   const out = [];
   sky.lanes.forEach((other, to) => {
-    if (other.axis === lane.axis || other.tier !== lane.tier) return;
+    if (other.axis === lane.axis || other.tier !== lane.tier || !isOver(other, lane.across)) return;
     const at = travel(lane, other.across);
     if (at > p && at <= p + moved) out.push({ at, to });
   });
@@ -364,8 +535,11 @@ function crossingsAhead(sky, lane, p, moved) {
 
 function step(sky, v, dt) {
   if (v.free) {
-    v.s += v.top * dt;
-    if (v.s >= v.free.length) v.off = true;
+    v.v = Math.min(v.top, v.v + ACCEL * dt);
+    v.s = Math.min(v.free.length, v.s + v.v * dt);
+    if (v.s < v.free.length) return;
+    if (v.free.to === null) v.off = true;
+    else touchIn(sky, v);
     return;
   }
   if (v.hold) {
@@ -382,6 +556,10 @@ function step(sky, v, dt) {
     if (b && b[0] > v.p) limit = Math.min(limit, b[0] - v.p - v.len / 2 - GAP);
   }
   const wall = nextWall(lane, v.p);
+  if (!lane.toEdge) {
+    if (wall === Infinity && lane.length - v.p < ASK_FROM && takeOff(sky, v, dt)) return;
+    limit = Math.min(limit, lane.length - v.p); // waits at the city's edge
+  }
   limit = Math.min(limit, wall - v.p - v.len / 2 - GAP); // never into a mountain
   limit = Math.max(0, limit);
   v.v = Math.min(v.v + ACCEL * dt, v.top, Math.sqrt(2 * BRAKE * limit));
@@ -409,7 +587,7 @@ function step(sky, v, dt) {
     return;
   }
   v.p += moved;
-  if (v.p - v.len / 2 >= lane.length) {
+  if (lane.toEdge && v.p - v.len / 2 >= lane.length) {
     v.off = true;
     relane(sky, v, null);
   }
@@ -417,20 +595,20 @@ function step(sky, v, dt) {
 
 function comeBack(sky, v, dt) {
   if (v.r() >= BACK_IN * dt) return;
-  if (v.free) {
-    if (launch(sky, v)) v.off = false; // its own height, so there is always room, if the line clears the mountains
+  v.v = v.top;
+  if (v.roams || !sky.entries.length) {
+    v.off = !launch(sky, v);
     return;
   }
-  if (!sky.lanes.length) return;
-  const li = Math.floor(v.r() * sky.lanes.length);
+  const li = sky.entries[Math.floor(v.r() * sky.entries.length)];
   const p = -v.len / 2;
   if (!canGoOn(sky, li, 0) || !fits(sky, li, p, v.len + GAP, v)) return;
-  Object.assign(v, { lane: li, p, h: sky.lanes[li].h, off: false });
+  Object.assign(v, { lane: li, p, h: sky.lanes[li].h, off: false, free: null });
   sky.onLane[li].add(v);
 }
 
 export function stepSky(sky, dt) {
-  if (!sky.lanes.length) return;
+  if (!sky.vehicles.length) return;
   if (!sky.onLane) index(sky);
   for (let done = 0; done < dt; done += MAX_DT) {
     const s = Math.min(MAX_DT, dt - done);
@@ -449,15 +627,10 @@ export function stepSky(sky, dt) {
 
 // Where v is: map tiles, height above the ground, heading (map angle).
 export function skySpot(sky, v) {
-  if (v.free) {
-    const { x0, y0, dx, dy, yaw } = v.free;
-    return { x: x0 + dx * v.s, y: y0 + dy * v.s, h: v.h, yaw };
-  }
+  if (v.free) return onFlight(v.free, v.s);
   const lane = sky.lanes[v.lane];
-  const along = lane.dir > 0 ? v.p : lane.length - v.p;
-  const [x, y] = lane.axis === 'ns' ? [lane.across, along] : [along, lane.across];
-  const yaw = lane.axis === 'ns' ? (lane.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : lane.dir > 0 ? 0 : Math.PI;
-  return { x, y, h: v.h, yaw };
+  const [x, y] = placeOn(lane, v.p);
+  return { x, y, h: v.h, yaw: headingOf(lane) };
 }
 
 export function skyStreetSpot(sky, v) {

@@ -490,6 +490,9 @@ function* farBuildings(street) {
       buildings.push({ mat, c, x: x - W / 2, y: base + y + h / 2, z: z - H / 2, w, h, d });
     yield;
   }
+  // a port's cranes, stacks and sheds: its hooks and boxes are drawn from afar too (three/shipTraffic.js)
+  for (const { mat, c, x, y, z, w, h, d } of street.port.filter(showsFar))
+    buildings.push({ mat, c, x: x - W / 2, y: GROUND + y + h / 2, z: z - H / 2, w, h, d });
   street.structures = null; // thousands of cubes
   return (street.buildings = buildings);
 }
@@ -520,6 +523,7 @@ export function layFarStreet({ view, dx, dy }, civ) {
     lift,
     g: view.g.map((cell, i) => (gone.has(i) ? { n: NAMES.grass, c: bare } : cell)),
     groundOf: groundHeights(view, lift, lift ? roadHeightAt(view.seed) : null),
+    port: view.g.some((cell) => cell.port) ? portBoxes(seed, civ) : [],
     plants: grownPlants(view, view.look, new Set()).plants.filter(
       ({ x, y, kind }) =>
         !WALK_THROUGH.has(kind) && kind !== 'bush' && farKeep(dx, dy, { x, y, w: 1, h: 1 }, seed),

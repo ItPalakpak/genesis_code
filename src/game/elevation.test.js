@@ -15,6 +15,7 @@ import { streetSubway } from './subway.js';
 import { streetHighways, interchangeLand } from './highways.js';
 import { getPlanetSea } from './coastalLine.js';
 import { findPath, stepRise, CLIFF } from './paths.js';
+import { areaRound, townsRound } from './testStreets.js';
 import { makeSkyTraffic, stepSky, skySpot, CLEARANCE } from './skyTraffic.js';
 
 // Streets on planets' mountain tiles, where the ground rises in terraces (game/mountainRoutes.js streetLift)
@@ -133,20 +134,26 @@ describe('towns on mountains', () => {
 });
 
 describe('flying cars round mountains', () => {
-  it('fly level and never come within the clearance of the ground: they turn off before a mountain', () => {
+  it('keep their lanes off rising ground, and cross the mountains well clear of them', () => {
     let checked = 0,
-      walled = 0;
-    for (const key of mountainStreets.slice(0, 8)) {
+      lanes = 0;
+    // a city with a mountain beside it, as the game's traffic area (two rings of streets), and mountains alone
+    const byTown = [];
+    for (let p = 0; p < 40 && byTown.length < 5; p++)
+      for (let i = 2 * W; i < 23 * W && byTown.length < 5; i++) {
+        const [base, x, y] = [`p${p}/planet`, i % W, Math.floor(i / W)];
+        if (tileOf(`${base}/${x},${y}`) === NAMES.mtn && townsRound(base, x, y) > 4)
+          byTown.push(`${base}/${x},${y}`);
+      }
+    expect(byTown).toHaveLength(5);
+    for (const key of [
+      ...byTown,
+      ...mountainStreets.filter((k) => Number(k.split(',')[1]) > 1).slice(0, 5),
+    ]) {
       const f = streetFrame(key);
-      // the mountain street and the land round it, as the game's traffic area (two rings of streets)
-      const area = {
-        cols: W * 5,
-        g: new Array(W * 5 * 26 * 5).fill({ n: NAMES.grass }),
-        frame: { ...f, gx0: f.gx0 - 2 * W, gy0: f.gy0 - 2 * 26 },
-        origin: [2 * W, 2 * 26],
-      };
+      const area = areaRound(f.base, f.gx0 / W, f.gy0 / 26, true);
       const sky = makeSkyTraffic(gen(0, key), key, 3, area);
-      walled += sky.lanes.filter((l) => l.walls.length).length; // lanes a mountain cuts
+      lanes += sky.lanes.length;
       const ground = (x, y) =>
         groundLift(
           f.base,
@@ -159,6 +166,7 @@ describe('flying cars round mountains', () => {
         for (const v of sky.vehicles) {
           if (v.off) continue;
           const p = skySpot(sky, v);
+          if (!v.free) expect(ground(p.x, p.y)).toBe(0); // a city's lanes end before the mountains
           if (!v.free && !v.hold) expect(v.h).toBe(sky.lanes[v.lane].h); // level: no riding the terrain
           expect(ground(p.x, p.y)).toBeLessThanOrEqual(p.h - CLEARANCE + 1e-9);
           checked++;
@@ -166,6 +174,6 @@ describe('flying cars round mountains', () => {
       }
     }
     expect(checked).toBeGreaterThan(100);
-    expect(walled).toBeGreaterThan(0);
+    expect(lanes).toBeGreaterThan(0);
   }, 30000);
 });

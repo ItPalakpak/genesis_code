@@ -49,7 +49,7 @@ g_code/
 │  │  ├─ subway.js         # subway lines under main roads, stations + openings, planet-wide train timetable, tunnel boxes
 │  │  ├─ elevated.js       # monorails (north-south) and suspended trains (east-west) on pylons over roads, Type I+
 │  │  ├─ highways.js       # elevated highways, decks, gantries, interchange land; interchange.js = stack ramps; highwayDetours.js = ways round mountains; highwayTraffic.js = cars
-│  │  ├─ skyTraffic.js     # flying cars in sky lanes over the roads, Type II+ (second tier from Type III)
+│  │  ├─ skyTraffic.js     # flying cars, Type II+: sky lanes over a city's roads (second tier from Type III), free flights everywhere else
 │  │  ├─ compass.js        # heading (0 N = −z, 90 E = +x), 16 point names, heading-tape marks
 │  │  ├─ fields.js         # crop fields (2×2…10×14) on rural park land of civilized streets; fieldBoxes = 3D crop per tile
 │  │  ├─ mapCamera.js      # which part of a map the 2D view shows: zoom, follow, tile under the pointer
@@ -59,7 +59,7 @@ g_code/
 │  │  ├─ cableCar.js       # cable cars over summits no road reaches (civilized planets): lines, stations, towers, ropes, cabins' timetable, boxes; ui/three/cableCar.js draws them
 │  │  ├─ islands.js        # floating island shapes over planets (islandVoxels, planetIslands); skyIslands.js = the wide street-sky islands: shape, ring placement, dressing, describeSkyIsland; islandLand.js = their roads and zones, islandLots.js = lots and buildings, islandLife.js = cars, people, herds by timetable
 │  │  ├─ airports.js       # planet-wide airport sites (fence, runway, 5° approach corridor), airportLand, LAYOUT, airportBoxes (terminal, tower, paint, lights); airTraffic.js = planes' timetable, gate scheduler, plane models
-│  │  ├─ ports.js          # planet-wide sea port sites (quay, yard, basin, port waters), portLand, portBoxes (cranes, containers, tanks); shipTraffic.js = ships' timetable, tugs, ship models
+│  │  ├─ ports.js          # planet-wide sea port sites (quay, yard, basin, port waters), portLand, portBoxes (cranes, containers, tanks); berths.js = ships' timetable, tugs.js = the tugs' planned day, portWork.js = cargo, trucks, arms, gangway; shipTraffic.js = all of it afloat + ship models
 │  │  ├─ motion.js         # steps that take time (from, at, ticks, motion); paths.js = Dijkstra routes round buildings/water
 │  │  ├─ behaviour.js      # activities with phases: idle, walk (wade/swim/climb out, row), run+breath, fight, fly (takeoff/cruise/land)
 │  │  ├─ poses.js          # pitch, drop, twist and limb angles for each activity/step (3D figures)
@@ -119,7 +119,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider or keys `0`–`3` (0 = paused), `Esc` pauses and `Esc` again carries on at the last tempo (`game/tempo.js`; Esc first closes an open panel, dialog or the island viewer) · 3D view (drag rotate, wheel zooms to the cursor and on into the next layer (or out of this one), right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map) · `T` or the clock button skips to the next part of the day (streets only)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 1032 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 1058 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM; only the shapes in three/smoothNature.js, smoothGiants.js and smoothPark.js have some); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -416,7 +416,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   one standing, the towers beside it grow. `cabinsAt(line, t)` runs on the street's live clock (dwell 4 s, one every ~14 s). `cableLand` clears the
   way under it (streetGround); `cableCarBoxes` feeds the 3D view, the horizon and `makeSolids`; flying cars count the ropes as ground
   (`highGround`). Planned per range, ~0.1-0.6 s once. Decoration and landmark only: nobody can ride yet. Sky: lanes level, walled where ground comes within `CLEARANCE` 3 (`highGround` grid, `canGoOn`):
-  cars turn off before a wall; free flyers only on clear lines. Walking: `stepRise`, `CLIFF` 3, climb cost 0.5.
+  cars turn off before a wall; since 2026-12-29 lanes end with the city, before any mountain. Flights only on clear ways. Walking: `stepRise`, `CLIFF` 3, climb cost 0.5.
   Steep mountain streets break into pockets (accepted with tall mountains). Far land skips mountain cells.
 - **Sky islands (2026-11-04; land and life by the ground's rules since 2026-12-28, ADR [[0025-g-code-sky-island-land]]):** radius 300–600 blocks, depth as the old small ones
   (top 48–96; raised over mountains via `terrainHeightAt` so the point clears them by 12). Gaps: 10–55 blocks past the outermost drawn streets,
@@ -450,7 +450,14 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   planets (full ones ~12%; the starting planet has two full). Each berth lists its `visitors` in turn (portLayout). Ships: 3 berths, one vessel each
   per 18 min, each berth its own in/out lanes 36 tiles apart, a wide turn (R 18) ending 20 out (past the breakwaters),
   crabbed alongside by 2 tugs; the last berth is mirrored so end berths swing away from their breakwater.
-  Cost: < 0.06 ms a frame; up to 131 extra draw calls (one InstancedMesh per model part) on streets near them.
+  **Ports at work (2026-12-29, Rex's screenshots of tugs inside hulls and cranes in the air):** all pure functions of time, one import direction: ports → berths → tugs → shipTraffic → portWork.
+  - `tugs.js`: two pairs with a home on the breakwaters' outer faces, one for ships in, one for ships out. `makePlan` books the fixed work first, then finds each way there clear of every ship and tug
+    (40-150 ms, once per size and lie of port). Change a speed, lane, berth or vessel size and re-run shipTraffic.test.js: with no clear way it throws. `besideShip` = where a tug pushes.
+  - `portWork.js`: cranes take a container ship's upper boxes off and load others, or empty a barge; trucks go round warehouse → cranes → warehouse; tanker arms; gangway with people. Heights are from the quay (`SEA` = the water).
+    The `worked` BAYS lie under `portLayout().cranes`: move one, move the other. Tests: nothing meets a crane, stack, truck or box.
+  - A crane's boom hangs under its cross beams (`CRANE`), so trolley and load pass between the legs. Far cells draw the port's larger boxes too (`farBuildings`), or hooks would hang from nothing.
+  - Known limit: ships still appear and vanish at the edge of the port's waters, 4 cells out.
+  Cost: ~0.04 ms a frame to work out a port.
   Entrance road (2026-11-05): `entranceOf` picks the north-south grid road meeting the car park's south side nearest its middle, over
   buildable land down to the next east-west road (a site with none is rejected). `airportLand` keeps it as public road through the fence
   (a gap with gate posts) and on to that junction; car-park cells carry `endsRoad`, so `trimRoadStubs` leaves it. Other roads still stop at the fence.
@@ -589,12 +596,12 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   within 30 tiles and every street but the two highway main roads within 23. Elevated lines are kept out of interchanges
   (monorail on north-south roads 3 and 5 of every 8, suspended on east-west road 3 of every 6); the east-west subway moved to
   roads 1 of every 3.
-- **Flying cars (2026-10-26; thinned 2026-12-27 after the films: Type II nearly empty, Type III+ a few layered streams, lanes over every 2nd road, ≥ 6 tiles apart, ≤ 5 free flyers):** `game/skyTraffic.js`, Type II+: lanes over the roads only (never over lots), north-south at 13.5
-  (40.5 m, over the top flyovers), east-west at 15.5, a second tier 4 higher from Type III; keep right, gaps. Since 2026-10-30:
-  density 1/12; a turning car hovers over the crossing while it climbs/drops (3 blocks/s) and reserves a zone there (lane cars
-  stop before it; a car only turns when its zone is clear), because cars are longer than a road's lane gap. About 1 in 5 fly free
-  (`FREE_SHARE`): straight across on their own heading, each at its own height from 26 (`FREE_FROM`, over the tallest building,
-  23.25, and every lane), so they meet nothing. A test checks no two vehicles' boxes ever touch. ADR [[0010-g-code-city-transport]].
+- **Flying cars (2026-10-26; free out of town 2026-12-29):** `game/skyTraffic.js`, Type II+. **Over a city** (`isTown`: `cityStreetAt` with the realm's civ, less its port) only lanes over every 2nd road: north-south at 13.5
+  (40.5 m, over the top flyovers), east-west at 15.5, a second tier 4 higher from Type III; keep right, ≥ 6 tiles apart. A turning car hovers over the crossing while it climbs/drops (3 blocks/s) and reserves a
+  zone there (a car only turns when its zone is clear). A lane covers `[from, from + length]` of its road, the stretch that is city; `fromEdge` / `toEdge` = it goes on past the area's edge.
+  **Anywhere else** no lanes: a flight (`v.free`: `way`, a point a tile) is one curve in any direction, cruising at 26-34 (`FREE_FROM`). It is planned whole (`launch`) and begun only if it is off the ground, cities, lots and
+  crane tops and clear of every other flight all the way; else the car asks again every 0.5 s, waiting at its lane's end. `to` = the lane it joins, null = off the area. Nobody crosses a city off the lanes.
+  Tests check that no two vehicles' boxes ever touch and nobody jumps. ADR [[0010-g-code-city-transport]].
 - **Obstacles and trees (2026-10-26):** `game/obstacles.js`: trees, bushes, cacti and fountains are solid (`tileCost` Infinity,
   hero `move` refused, flyers pass); only dressed streets (`view.look`) have them, so bare test maps stay open. Bushes, cacti and
   fountains (`lowObstacles`) also keep the sidewalk crowd off; bushes/cacti never grow beside a road. `clearSpot` keeps the hero
