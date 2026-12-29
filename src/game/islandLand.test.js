@@ -67,6 +67,20 @@ describe('land use on a sky island', () => {
         }
   });
 
+  it('keeps ponds to 1-2% of every island, as on the ground, and none in a desert', () => {
+    const share = (isle, of) => {
+      const land = landOf(isle, null, of);
+      return count(land, 'pond') / land.cells.length;
+    };
+    for (const isle of isles) {
+      for (const of of [look, streetLook('d', 'volcanic')]) {
+        expect(share(isle, of)).toBeGreaterThan(0.01);
+        expect(share(isle, of)).toBeLessThan(0.02);
+      }
+      expect(share(isle, streetLook('d', 'desert'))).toBe(0);
+    }
+  });
+
   it('grows with the civilization, but even Type V leaves most of the island green', () => {
     for (const isle of isles) {
       const share = [0, 1, 3, 5].map((civ) => {

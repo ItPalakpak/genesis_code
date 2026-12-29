@@ -26,7 +26,7 @@ const FARM = 0.62; // share of the open land beside roads that is farmed...
 const DRY_FARM = 0.36; // ...and in a desert, where little will grow
 const TRAIL_EVERY = 3; // on a natural world trails follow one road line in three
 const PARK = 0.72; // noise above this keeps a city block green
-const POND = 0.78;
+const PONDS = 0.015; // share of an island under ponds: 1-2%, as on the ground (world.js isWet)
 const WOODS = {
   tropical: 0.55,
   toxic: 0.45,
@@ -173,7 +173,12 @@ export function islandLand(seed, shape, look, civ) {
     const round = [-1, 0, 1].flatMap((dj) => [-1, 0, 1].map((di) => cells.get(key(c.i + di, c.j + dj))));
     c.isRim = DIRS.some(([di, dj]) => !cells.has(key(c.i + di, c.j + dj)));
     c.isLevel = round.every((n) => n?.top === 0);
-    if (wet && c.isLevel && noise(seed + ':pond', c.i, c.j, 5) > POND) c.use = 'pond';
+  }
+  if (wet) {
+    // the deepest hollows, so that every island has its share and no more
+    const depth = (c) => noise(seed + ':pond', c.i, c.j, 5);
+    const hollows = [...cells.values()].filter((c) => c.isLevel).sort((a, b) => depth(b) - depth(a));
+    for (const c of hollows.slice(0, Math.round(cells.size * PONDS))) c.use = 'pond';
   }
   const span = Math.ceil(R) + 1;
   const lines = { x: roadLines(seed, 'x', span), y: roadLines(seed, 'y', span) };

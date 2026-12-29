@@ -120,7 +120,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider or keys `0`–`3` (0 = paused), `Esc` pauses and `Esc` again carries on at the last tempo (`game/tempo.js`; Esc first closes an open panel, dialog or the island viewer) · 3D view (drag rotate, wheel zooms to the cursor and on into the next layer (or out of this one), right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map) · `T` or the clock button skips to the next part of the day (streets only)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 1111 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 1112 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM; only the shapes in three/smoothNature.js, smoothGiants.js and smoothPark.js have some); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -477,7 +477,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   (top 48–96; raised over mountains via `terrainHeightAt` so the point clears them by 12). Gaps: 10–55 blocks past the outermost drawn streets,
   60–120 between neighbours, so only ~2–3 fit round a city. Fog off on them; street `look.far` 3600.
   - `islandLand.js` plans it in cells of `CELL` 16 blocks (the ground's shortest block, so roads fall on cell edges; node (a, b) = corner north-west of cell (a, b)): roads from the ground's own table,
-    on `isLevel` cells only (flat, all 8 neighbours too, so never by the rim), dead ends pruned, one connected network; then city / suburb / town / park / field / woods / meadow / pond. Natural: trails.
+    on `isLevel` cells only (flat, all 8 neighbours too, so never by the rim), dead ends pruned, one connected network; then city / suburb / town / park / field / woods / meadow / pond (`PONDS`: the deepest 1.5% of every island, the ground's 1-2%). Natural: trails.
   - `islandLots.js`: lots along roads behind the pavement, buildings by `storeysFor`, `TALLEST` by civ, `STYLES` = colours by biome (a new biome needs one). `dressSkyIsland` turns it all into `boxes` + `flats`.
   - `flats` (three/islandFlats.js): fields, pavement, asphalt, paint at the SAME height, one mesh per level, kept apart by polygonOffset. Raising them instead flickers from afar.
   - `islandLife.js`: a timetable, nothing is stepped. A car takes one `BEAT` a cell, east-west on the beat, north-south half a beat later; `wayOn` gives every lane one lane to go on into and no left turn across
