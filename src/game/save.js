@@ -94,7 +94,8 @@ import {
 // v42 has the same fields as v41; main roads grew to 6 to 12 lanes in towns and cities and the lots there made room (2026-12-29).
 // v43 has the same fields as v42; winding roads took the place of the right-angled side roads out of town, and the lots there moved (2026-12-29).
 // v44 has the same fields as v43; highways grew to 6 to 12 lanes in towns and cities, and lots and ramps there moved (2026-12-29).
-export const SAVE_VERSION = 44;
+// v45 has the same fields as v44; roads that only turn (an L) got the 12 m curve inside too, and the lots there made room (2026-12-29).
+export const SAVE_VERSION = 45;
 const MAX_RECORDS = 5000;
 const MAX_PAGES = 150; // same as game/book.js
 const MAX_STORY_BEATS = 200; // same as game/story.js

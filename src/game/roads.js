@@ -132,6 +132,7 @@ export function roadCorners(g, seed) {
             dy,
             r: cell.corner?.isMiddle ? cell.corner.r : CORNER_R,
             ...(cell.corner?.isMiddle && { lag: cell.corner.lag }),
+            ...(cell.corner?.isMiddle && cell.corner.isBend && { isBend: true }),
           });
   });
   return corners;
@@ -186,8 +187,12 @@ export function streetRoads(g, seed, { live = false, past = 0 } = {}) {
         if (!kind.bend) part('Junction', x, y, 'road crossroads');
         const turn = outerCorner(kindAt, x, y);
         if (turn) {
-          // drivers keep their lanes round a bend (traffic.js bendRadius), so its two kerbs run round one middle
-          if (kind.bend) turn.r = CORNER_R + Math.min(turn.w, turn.h);
+          // drivers keep their lanes round a bend (traffic.js bendRadius), so its two kerbs run round one middle: that of
+          // the inner kerb's curve, 12 m where the land had the room (corners.js)
+          if (kind.bend) {
+            turn.inner = cell.bendR ?? CORNER_R;
+            turn.r = turn.inner + Math.min(turn.w, turn.h);
+          }
           addOuterCorner(boxes, turn);
           if (kind.bend) {
             addBendLine(boxes, turn);
@@ -339,7 +344,7 @@ function addSidewalk(out, x, y, dx, dy) {
 
 // A round block corner (roadCorners): the kerbed sidewalk in a quarter ring, joining the straight strips either side,
 // asphalt out to it (`road`: the road tile beside it), and a dashed line for those turning round it.
-function addCorner(out, { x, y, dx, dy, r: size, lag }, road) {
+function addCorner(out, { x, y, dx, dy, r: size, lag, isBend }, road) {
   const [cx, cz] = [x - dx * size, y - dy * size]; // the middle of the curve
   const steps = size > WIDE_R ? 2 * CORNER_STEPS : CORNER_STEPS;
   const step = Math.PI / 2 / steps;
@@ -358,7 +363,8 @@ function addCorner(out, { x, y, dx, dy, r: size, lag }, road) {
     const [mat, c] = KERB;
     const w = 2 * size * Math.tan(step / 2);
     out.push({ ...onArc(size - KERB_W / 2, k), y: 0, w, h: KERB_H, d: KERB_W, mat, c });
-    if (k > 2 && k < steps - 2 && k % 2)
+    if (!isBend && k > 2 && k < steps - 2 && k % 2)
+      // a bend has its own line round its middle (addBendLine)
       out.push({ ...onArc(size + 1, k), y: 0, w: 0.18, h: 0.01, d: LINE, mat: PAINT[0], c: PAINT[1] });
   }
   if (size === WIDE_R)
@@ -389,7 +395,7 @@ function addCorner(out, { x, y, dx, dy, r: size, lag }, road) {
         c: PAINT[1],
       });
     }
-  if (size === BIG_R) {
+  if (size === BIG_R && !isBend) {
     // one more stripe on each crossing, over what the curve still adds to the road there
     const [from, to] = [BIG_CROSS + 0.1, BIG_CROSS + 0.65];
     const [on, long] = [(from + to) / 2, to - from];
@@ -421,10 +427,11 @@ function outerCorner(kindAt, x, y) {
 function addOuterCorner(out, { x, y, dx, dy, r: outer }) {
   const [cx, cz] = [x - dx * outer, y - dy * outer];
   const [mat, c] = KERB;
-  const step = Math.PI / 2 / CORNER_STEPS;
+  const steps = outer > BIG_R ? 2 * CORNER_STEPS : CORNER_STEPS;
+  const step = Math.PI / 2 / steps;
   const inner = outer + KERB_W / 2; // the fill reaches in under the kerb's middle
   const width = 0.1;
-  for (let k = 0; k < CORNER_STEPS; k++) {
+  for (let k = 0; k < steps; k++) {
     const a = (k + 0.5) * step;
     const [cos, sin] = [Math.cos(a), Math.sin(a)];
     const r = outer + KERB_W / 2;
@@ -441,13 +448,14 @@ function addOuterCorner(out, { x, y, dx, dy, r: outer }) {
 
 // The line between the two ways, dashed round a bend: { x, y } its outer corner, w × h its box.
 const BEND_DASHES = 9;
-function addBendLine(out, { x, y, dx, dy, w, h }) {
+function addBendLine(out, { x, y, dx, dy, w, h, inner = CORNER_R }) {
   if (w !== h) return; // between a wide road and a narrow one the lanes don't line up
-  const r = CORNER_R + w / 2;
-  const [cx, cz] = [x - dx * (w + CORNER_R), y - dy * (h + CORNER_R)];
-  const step = Math.PI / 2 / BEND_DASHES;
+  const r = inner + w / 2;
+  const [cx, cz] = [x - dx * (w + inner), y - dy * (h + inner)];
+  const dashes = 2 * Math.round((BEND_DASHES * r) / (CORNER_R + w / 2) / 2) + 1; // as long as on a small bend's curve
+  const step = Math.PI / 2 / dashes;
   const [mat, c] = w > SIDE_WIDTH ? PAINT_YELLOW : PAINT;
-  for (let k = 0; k < BEND_DASHES; k += w > SIDE_WIDTH ? 1 : 2) {
+  for (let k = 0; k < dashes; k += w > SIDE_WIDTH ? 1 : 2) {
     const a = (k + 0.5) * step;
     const [cos, sin] = [Math.cos(a), Math.sin(a)];
     out.push({

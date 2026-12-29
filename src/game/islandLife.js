@@ -152,7 +152,8 @@ function onRound({ round, place }, t) {
   const end = leg.long - (after.turn?.before ?? 0);
   if (gone > end) return onCurve(after.turn, gone - end);
   const [time, way] = [end - READY - start, CELL - (after.turn?.reach ?? 0) - READY * PACE - far0];
-  const slope = (PACE * time) / way;
+  // past a slope of 3 the ease would roll back: between two 12 m curves a short way may ask for that, so it eases in a little slower
+  const slope = Math.min(3, (PACE * time) / way);
   const far = far0 + (gone < start + time ? way * eased((gone - start) / time, slope, slope) : way + (gone - start - time) * PACE); // prettier-ignore
   // where the road gets wider or narrower it changes lane on the wide side
   const [first, last] = [turn ? leg.lane : Math.min(before.lane, leg.lane), after.turn ? leg.lane : Math.min(leg.lane, after.lane)]; // prettier-ignore

@@ -653,7 +653,7 @@ function turnTarget(traffic, lane, j, turn, strict = true, further = 0) {
   const to = traffic.lanes.indexOf(target);
   const at = travel(lane, target.tile + 0.5),
     entry = travel(target, lane.tile + 0.5);
-  const bend = j.offset === null && { radius: bendRadius(target, j, lane) };
+  const bend = j.offset === null && { radius: bendRadius(traffic, target, j, lane) };
   return { turn, to, at, entry, ...shapeOf(traffic, lane, j, target, { turn, at, entry }), ...bend };
 }
 // The kerb's radius at the block corner a driver on `lane` has on their right at junction j (corners.js).
@@ -682,10 +682,21 @@ function shapeOf(traffic, lane, j, target, { turn, at, entry }) {
   return { kerb, sweep: Math.min(at - j.start, box.end - entry) + (j.before > ZEBRA ? 1.5 : 1) };
 }
 
-// Where a road only turns, every lane keeps its place round one middle, that of the inner kerb's curve (roads.js CORNER_R).
-const bendRadius = (target, { box }, lane) => {
+function innerOf(traffic, box) {
+  if (!traffic.map) return CORNER_R;
+  const { g, cols } = traffic.map;
+  for (let y = box.y0; y < box.y1; y++)
+    for (let x = box.x0; x < box.x1; x++) {
+      const r = x >= 0 && y >= 0 && x < cols ? g[y * cols + x]?.bendR : undefined;
+      if (r) return r;
+    }
+  return CORNER_R;
+}
+// Where a road only turns, every lane keeps its place round one middle, that of the inner kerb's curve: 12 m where the land had
+// the room, which the bend's tiles know (corners.js `bendR`), else roads.js CORNER_R.
+const bendRadius = (traffic, target, { box }, lane) => {
   const [low, high] = lane.axis === 'ns' ? [box.x0, box.x1] : [box.y0, box.y1];
-  return CORNER_R + (target.dir > 0 ? high - lane.tile - 0.5 : lane.tile + 0.5 - low);
+  return innerOf(traffic, box) + (target.dir > 0 ? high - lane.tile - 0.5 : lane.tile + 0.5 - low);
 };
 
 // On a road with more than one lane each way, right turns are made from the kerb lane and left turns from the lane next to the
