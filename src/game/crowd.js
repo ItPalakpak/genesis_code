@@ -13,6 +13,8 @@ import {
   roadPos,
   roadWidthAt,
   cityBase,
+  isWindow,
+  isInTown,
   ROAD_EVERY_X,
   ROAD_EVERY_Y,
   MAIN_WIDTH,
@@ -25,6 +27,7 @@ import { solidsOnMap, BODY } from './solids.js';
 
 const IN = KERB_W / 2; // a sidewalk line's distance in from the road's edge (middle of the sidewalk strip)
 const BY_CIV = [24, 32, 40]; // passers-by for Type 0, Type I, Type II and up
+const IN_TOWN = 1.5; // times as many on built-up land
 const PACE = [0.35, 0.55]; // walking speed range, tiles a second (about 1.0–1.65 m/s)
 const CROSS_NEEDS = 6; // seconds of red still to come before anyone steps off the kerb
 const STRAIGHT = 0.5; // chance to keep going straight at a corner when that is possible
@@ -124,7 +127,8 @@ export function makeCrowd(g, seed, civ, blocked = new Set()) {
   };
   if (civ === null || civ === undefined || isTrail(g)) return crowd;
   const r = rng(hs(seed + ':crowd'));
-  const want = BY_CIV[Math.min(civ, BY_CIV.length - 1)];
+  const isTown = isWindow(frame.base) && isInTown(frame.base, frame.gx0 + W / 2, frame.gy0 + rows / 2);
+  const want = BY_CIV[Math.min(civ, BY_CIV.length - 1)] * (isTown ? IN_TOWN : 1);
   for (let tries = 0; crowd.people.length < want && tries < want * 20; tries++) {
     const vertical = r() < 0.5;
     const lines = vertical ? crowd.xs : crowd.ys;

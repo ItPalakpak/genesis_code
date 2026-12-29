@@ -109,7 +109,7 @@ describe('highways in open country', () => {
 
   it('bend in the same places from the street next door', () => {
     let [same, seen] = [0, 0];
-    for (const [x, y] of STREETS) {
+    for (const [x, y] of [...STREETS, [20, 9], [12, 12], [34, 12], [8, 10]]) {
       const [a, b] = [netOf(x, y), netOf(x + 1, y)];
       const edge = (x + 1) * W * 11;
       const list = ({ base, net }) =>

@@ -7,7 +7,7 @@
 import { hs, rng } from './world.js';
 
 export const SQUARE = 8; // roads from one main road to the next (world.js MAIN_EVERY)
-const LEFT = { town: 0.72, country: 0 }; // the share of its stretches that is left, about, besides the country roads
+const LEFT = { town: 0.85, country: 0 }; // the share of its stretches that is left, about, besides the country roads
 const COUNTRY_ROADS = { across: 0.7, down: 0.7, back: 0.45 }; // how likely a square has one of each (countryRoads)
 const TRIES = 5; // ways looked at for each one taken out: the one with the most bends goes, so what stays runs on
 const FAILS = 60; // ways in a row that had to stay, after which the square is done

@@ -475,7 +475,7 @@ function isBuildable(base, gx, gy) {
 const LAKE_NOISE = 32; // divides the planet's width, as STREET_NOISE does; so do the next two
 const SHORE_NOISE = [20, 8]; // bends a lake's shore, broadly and finely, by up to SHORE_BEND tiles: plain noise makes boxes
 const SHORE_BEND = [16, 5];
-const [LAKES, PONDS, OLD_PONDS] = [0.15, 0.09, 0.3];
+const [LAKES, PONDS, OLD_PONDS] = [0.07, 0.04, 0.3]; // about 1.5% of the land, both together
 function isWet(base, gx, gy, wrap, v) {
   if (!isWindow(base)) return v < OLD_PONDS;
   if (v < PONDS) return true;
@@ -621,29 +621,36 @@ function townsOf(key, civ) {
     planetCityClusters(shown, key, civ).flatMap((c) => c.tiles.map((t) => t.y * W + t.x)),
   );
   const chance = (what) => (hs(`${key}:${what}`) % 1000) / 1000;
-  const townAt = (tile) =>
-    chance('town' + tile) >= TOWNS * CITY_FACTOR[civ]
+  const townAt = (tile, share = TOWNS * CITY_FACTOR[civ]) =>
+    chance('town' + tile) >= share
       ? null
       : ['i', 'j'].map((axis) => 2 + (hs(`${key}:town${axis}${tile}`) % (SPAN - 4)));
   return { cities, townAt, chance };
 }
-// Whether land cell (col, row) of a planet is in or right beside a city or town, at the planetary level.
+// Built-up land reaches further than the cities and towns that get wide roads and interchanges: suburbs round every city, whole
+// quarters round a town, and towns of their own on more map tiles. There roads are a grid and buildings fill the blocks.
+const SUBURBS = 3; // cells past a city's edge
+const TOWN_REACH = 3; // cells each way from a town's middle
+const BUILT_UP = 0.6; // chance that a map tile without a city has a built-up town (TOWNS of them are full towns)
+// Whether land cell (col, row) of a planet is built up, at the planetary level.
 const townMaps = new Map();
 function townMap(key) {
   if (!townMaps.has(key)) {
     const { cities, townAt } = townsOf(key, 1);
+    const tileOf = (col, row) => Math.floor(row / SPAN) * W + modOf(Math.floor(col / SPAN), W);
+    const near = [-SUBURBS, 0, SUBURBS];
     townMaps.set(key, (col, row) => {
-      const tile = Math.floor(row / SPAN) * W + Math.floor(col / SPAN);
-      if (cities.has(tile)) return true;
-      const town = townAt(tile);
+      if (near.some((dy) => near.some((dx) => cities.has(tileOf(col + dx, row + dy))))) return true;
+      const town = townAt(tileOf(col, row), BUILT_UP);
       return (
-        Boolean(town) && Math.max(Math.abs((col % SPAN) - town[0]), Math.abs((row % SPAN) - town[1])) <= 1
+        Boolean(town) &&
+        Math.max(Math.abs((col % SPAN) - town[0]), Math.abs((row % SPAN) - town[1])) <= TOWN_REACH
       );
     });
   }
   return townMaps.get(key);
 }
-// Whether planet-wide tile (gx, gy) of a window is in a city or town, or right beside one: the same from every window.
+// Whether planet-wide tile (gx, gy) of a window is built up (townMap): the same from every window.
 export function isInTown(base, gx, gy) {
   const { col, row } = landCell(base, cellRow(base, gy) * W + modOf(Math.floor(gx / W), W));
   return townMap(plainBase(base))(col, row);

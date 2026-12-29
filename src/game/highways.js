@@ -15,12 +15,12 @@ import {
   roadWidthAt,
   cityStreetAt,
   isInTown,
+  wildLayout,
   isWindow,
   landCell,
   H,
   NAMES,
   P,
-  noise,
   streetFrame,
   roadLane,
   ROAD_EVERY_X,
@@ -2793,7 +2793,7 @@ export function highwayBoxes(
       cy = ty + 0.5;
     // Neighbouring streets culvert/grade non-sea park ponds under low ramp touchdowns in interchangeLand
     if (lowTouchdownPts.some((p) => Math.hypot(cx - p.x, cy - p.y) < 2.4)) return false;
-    return frame.base ? noise(plainBase(frame.base) + ':streets', gx, gy, 5, frame.wrap) < 0.3 : false;
+    return frame.base ? wildLayout(frame, gx, gy) === 'water' : false;
   };
 
   const isNearRoad = (x, y, rad = 0.8) => {

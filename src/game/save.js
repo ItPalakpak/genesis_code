@@ -85,7 +85,9 @@ import {
 // is where the player is.
 // v36 has the same fields as v35; roads got gaps and bends and natural trails wind (2026-12-28), so all land with roads or trails is
 // new. Nobody is left in a wall or a tree: people get a place to stand when someone looks at their street (street.js wake).
-export const SAVE_VERSION = 36;
+// v37 has the same fields as v36; towns and suburbs grew, with more roads and buildings, and lakes and ponds went from 4-5% of the land
+// to 1-2% (2026-12-29), so land is new again; people get a place as in v36.
+export const SAVE_VERSION = 37;
 const MAX_RECORDS = 5000;
 const MAX_PAGES = 150; // same as game/book.js
 const MAX_STORY_BEATS = 200; // same as game/story.js
