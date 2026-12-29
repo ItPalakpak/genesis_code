@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { planetPorts, portLayout, portFittings, warehouse, portDepth, CRANE } from './ports.js';
+import { windowBase } from './world.js';
 import { berthVisit, turnAt, SHIPS, CYCLE, PERIOD } from './berths.js';
 import { TIDE_MAX } from './tide.js';
 import { portWork, workParts, WORK_KINDS, liftsOf, SEA } from './portWork.js';
@@ -10,6 +11,9 @@ for (let i = 0; i < 60; i++)
   for (const p of planetPorts('p' + i))
     if (!PORTS.has(p.size + p.along)) PORTS.set(p.size + p.along, ['p' + i, p]);
 const cases = [...PORTS.values()];
+// the small port of a lake (real land only), one of each lie
+const START = '12,8/25,14/19,9/23,12';
+const LAKES = [[3, 7], [22, 10]].map(([x, y]) => windowBase(START, { x, y })).map((base) => [base, planetPorts(base).find((p) => p.size === 'lake')]); // prettier-ignore
 const times = (step, until = PERIOD) => Array.from({ length: Math.floor(until / step) }, (_, k) => k * step);
 const round = (x) => Math.round(x * 1000) / 1000;
 
@@ -130,7 +134,7 @@ describe('portWork', { timeout: 60_000 }, () => {
   });
 
   it('lets people walk off a ferry, then on, only while its gangway is down', () => {
-    for (const [base, p] of cases) {
+    for (const [base, p] of [...cases, ...LAKES]) {
       const i = portLayout(p).berths.length - 1;
       const headings = new Set();
       for (const t of times(1)) {
@@ -171,6 +175,13 @@ describe('portWork', { timeout: 60_000 }, () => {
           for (const arm of at(tide, 'arm', berthVisit(p, 1, 0).start + berthVisit(p, 1, 0).mooredAt + 60))
             expect(Math.sin(arm.pitch) * 3.9).toBeCloseTo(tide, 8);
       }
+    }
+  });
+
+  it('has only the gangway and its people at work on a lake', () => {
+    for (const [base, p] of LAKES) {
+      const kinds = new Set(times(20).flatMap((t) => portWork(p, base, t).map((g) => g.kind)));
+      expect([...kinds].sort()).toEqual(['bridge', 'passenger']);
     }
   });
 

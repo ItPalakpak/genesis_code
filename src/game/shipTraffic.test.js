@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { W, H, NAMES } from './world.js';
+import { W, NAMES, windowBase, cellRow } from './world.js';
 import { getPlanetSea } from './coastalLine.js';
 import { PLANET_W } from './airports.js';
 import { planetPorts, portLayout, portWaters, inWaters, fromPort } from './ports.js';
@@ -7,7 +7,11 @@ import { portTraffic, planetShips, shipParts, SHIP_KINDS } from './shipTraffic.j
 import { SHIPS, CYCLE } from './berths.js';
 
 const START = '12,8/25,14/19,9/23,12';
-const cases = [START, ...Array.from({ length: 30 }, (_, i) => 'p' + i)].flatMap((k) =>
+const LAKES = [
+  [3, 7],
+  [22, 10],
+].map(([x, y]) => windowBase(START, { x, y })); // real land, with a lake port each
+const cases = [START, ...LAKES, ...Array.from({ length: 30 }, (_, i) => 'p' + i)].flatMap((k) =>
   planetPorts(k).map((p) => [k, p]),
 );
 // what moves in a port goes by its size and lie alone: one of each will do for that
@@ -46,9 +50,9 @@ const touching = (p, q, margin = 0.5) => {
 };
 
 describe('portTraffic', { timeout: 60_000 }, () => {
-  it('tests full and short ports', () => {
-    expect(new Set(cases.map(([, p]) => p.size))).toEqual(new Set(['full', 'short']));
-    expect(shapes).toHaveLength(4);
+  it('tests full, short and lake ports', () => {
+    expect(new Set(cases.map(([, p]) => p.size))).toEqual(new Set(['full', 'short', 'lake']));
+    expect(shapes).toHaveLength(6);
   });
 
   it('brings the vessels of each berth in, moors them, and sends them out again', () => {
@@ -61,17 +65,11 @@ describe('portTraffic', { timeout: 60_000 }, () => {
           phases.add(v.phase);
           kinds.add(v.kind);
         }
-      expect([...phases].sort()).toEqual([
-        'arriving',
-        'berthing',
-        'leaving',
-        'moored',
-        'standing by',
-        'unberthing',
-        'under way',
-      ]);
+      const isLake = p.size === 'lake'; // no tugs there
+      const own = ['arriving', 'berthing', 'leaving', 'moored', 'unberthing'];
+      expect([...phases].sort()).toEqual([...own, ...(isLake ? [] : ['standing by', 'under way'])].sort());
       const visitors = portLayout(p).berths.flatMap((b) => b.visitors);
-      expect([...kinds].sort()).toEqual([...new Set([...visitors, 'tug'])].sort()); // each berth's own, and the tugs
+      expect([...kinds].sort()).toEqual([...new Set([...visitors, ...(isLake ? [] : ['tug'])])].sort()); // each berth's own, and the tugs
     }
   });
 
@@ -113,7 +111,7 @@ describe('portTraffic', { timeout: 60_000 }, () => {
         for (let d = 1; d < w.d1; d += 10) {
           if (!inWaters(p, a, d)) continue;
           const { gx, gy } = fromPort(p, a, d);
-          expect(planetG[Math.floor(gy / H) * W + mod(Math.floor(gx / W), W)].n).toBe(NAMES.ocean);
+          expect(planetG[cellRow(base, gy) * W + mod(Math.floor(gx / W), W)].n).toBe(NAMES.ocean);
         }
     }
   });
@@ -161,7 +159,7 @@ describe('portTraffic', { timeout: 60_000 }, () => {
   });
 
   it('sends the tugs home between jobs, and each ship its two', () => {
-    for (const [base, p] of shapes) {
+    for (const [base, p] of shapes.filter(([, q]) => q.size !== 'lake')) {
       const phases = new Set();
       for (const { all } of sample(base, p, 2)) {
         const tugs = all.filter((v) => v.kind === 'tug');

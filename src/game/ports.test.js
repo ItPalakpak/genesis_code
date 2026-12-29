@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { W, H, NAMES, gen, streetFrame } from './world.js';
+import { W, H, NAMES, gen, streetFrame, windowBase, rowCount, topRow } from './world.js';
 import {
   planetPorts,
   portAt,
@@ -7,6 +7,7 @@ import {
   portPart,
   portLayout,
   portBoxes,
+  portFittings,
   portDepth,
   toPort,
   fromPort,
@@ -17,6 +18,7 @@ import { streetLook } from './streetLook.js';
 import { streetSubway } from './subway.js';
 import { elevatedLines } from './elevated.js';
 import { SHIPS } from './berths.js';
+import { isOpenSea, watersOf } from './seas.js';
 
 const START = '12,8/25,14/19,9/23,12';
 const PORTS = planetPorts(START);
@@ -158,6 +160,61 @@ describe('ports', () => {
         'harbour',
         'quay',
       ]);
+    }
+  });
+});
+
+// Real land: the start planet has two seas and three lakes, p3 a lake of 6 map tiles beside its seas.
+describe('seas and lakes', () => {
+  const PLACES = [[START, 20, 12], [START, 20, 19], [START, 3, 7], [START, 22, 10], [START, 7, 22], ['p3', 19, 2], ['p3', 38, 5]]; // prettier-ignore
+  const windows = PLACES.map(([planet, x, y]) => windowBase(planet, { x, y }));
+  const ports = windows.flatMap((base) => planetPorts(base).map((p) => ({ ...p, base })));
+  const onLake = ports.filter((p) => p.size === 'lake');
+  // the land cells just off a port's quay
+  const offQuay = (p) =>
+    Array.from({ length: Math.round(p.length / (p.along === 'ew' ? W : H)) }, (_, i) => {
+      const { gx, gy } = fromPort(p, (i + 0.5) * (p.along === 'ew' ? W : H), 1);
+      return (Math.floor(gy / H) - topRow(p.base)) * W + mod(Math.floor(gx / W), W);
+    });
+
+  it('tells bodies of water apart: joined round the globe, never corner to corner', () => {
+    const at = (x, y) => y * W + x;
+    const wet = new Set([at(0, 3), at(W - 1, 3), at(5, 5), at(6, 6), at(6, 7)]);
+    expect(watersOf((i) => wet.has(i)).map((body) => body.length)).toEqual([2, 1, 2]);
+  });
+
+  it('builds sea ports on the sea alone, and only small ones on lakes', () => {
+    expect(new Set(ports.map((p) => p.size))).toEqual(new Set(['full', 'short', 'lake']));
+    for (const p of ports)
+      for (const i of offQuay(p)) expect(isOpenSea(p.base, i), `${p.base} ${p.size}`).toBe(p.size !== 'lake');
+  });
+
+  it('says the same of a cell from every street', () => {
+    const [here, beside] = [
+      [20, 12],
+      [21, 12],
+    ].map(([x, y]) => windowBase(START, { x, y }));
+    expect(rowCount(here)).toBe(rowCount(beside));
+    // the columns both windows show: 20 to either side of their middles, 225 and 236
+    for (let col = 217; col < 245; col++)
+      for (let row = 0; row < rowCount(here); row++) {
+        const i = row * W + (col % W);
+        expect(isOpenSea(beside, i)).toBe(isOpenSea(here, i));
+      }
+  });
+
+  it('gives a lake port one ferry berth and a terminal: no cranes, containers or tanks', () => {
+    expect(new Set(onLake.map((p) => p.along))).toEqual(new Set(['ew', 'ns']));
+    for (const p of onLake) {
+      const { berths, cranes, yard } = portLayout(p);
+      expect(p.length).toBeLessThan(2 * W);
+      expect([berths.length, berths[0].kind, cranes, yard.container, yard.tanks]).toEqual([1, 'ferry', [], null, null]); // prettier-ignore
+      for (const b of portFittings(p, p.base)) {
+        expect(b.y + b.h).toBeLessThan(7); // the lighthouse is the tallest
+        expect(b.la).toBeGreaterThan(0);
+        expect(b.a - b.la / 2).toBeGreaterThanOrEqual(0);
+        expect(b.a + b.la / 2).toBeLessThanOrEqual(p.length);
+      }
     }
   });
 });

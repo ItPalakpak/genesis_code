@@ -264,7 +264,7 @@ export function portWork(p, base, t, tide = 0) {
   portLayout(p).berths.forEach((b, i) => {
     const turn = turnAt(p, i, t);
     const since = t - berthVisit(p, i, turn).start;
-    if (i === 0) out.push(...cargoWork(p, base, i, turn, since, tide));
+    if (b.kind === 'container' || b.kind === 'cargo') out.push(...cargoWork(p, base, i, turn, since, tide));
     if (b.kind === 'tanker') out.push(...armWork(p, i, turn, since, tide));
     if (b.kind === 'cruise' || b.kind === 'ferry') out.push(...ferryWork(p, base, i, turn, since, tide));
   });

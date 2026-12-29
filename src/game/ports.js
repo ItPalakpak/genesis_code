@@ -22,11 +22,13 @@ import {
 import { EVERY } from './highways.js';
 import { getPlanetSea } from './coastalLine.js';
 import { PLANET_SIZES, planetSize } from './planetTypes.js';
+import { isOpenSea } from './seas.js';
 import { PLANET_W, planetAirports, oneToATile, sliceToStreet } from './airports.js';
 
 // Streets along the quay: a full port's three berths take 4 side by side when it runs east-west (480 m), 6 when it
-// runs north-south (468 m); a short port's two berths take 2 (240 m) or 4 (312 m), where no full one fits.
-export const QUAY_STREETS = { full: { ew: 4, ns: 6 }, short: { ew: 2, ns: 4 } };
+// runs north-south (468 m); a short port's two berths take 2 (240 m) or 4 (312 m), where no full one fits. Both lie on the
+// sea (seas.js). A lake has a small port at most: one ferry berth, 120 or 156 m.
+export const QUAY_STREETS = { full: { ew: 4, ns: 6 }, short: { ew: 2, ns: 4 }, lake: { ew: 1, ns: 2 } };
 export const SEA_OUT = 4; // streets of open sea straight out from the quay: the basin and the ships' lanes
 const NEAR_OUT = 2; // and past each end of the quay, out as far as the ships' turns reach
 // Which way the sea lies from the land, as planet-tile steps.
@@ -73,7 +75,7 @@ function clearOfHighways(p) {
 
 const cache = new Map();
 // A planet's ports: [{ id, gx, gy, w, h, along, facing, quay, length, size }] in planet-wide street tiles; size
-// 'full' (three berths) or 'short' (two). `quay` is the
+// 'full' (three berths), 'short' (two) or 'lake' (one, on a lake). `quay` is the
 // planet-wide row (along 'ew') or column ('ns') of the quay edge; the sea lies toward `facing`. Medium and small
 // planets get one at most, large and giant ones two.
 export function planetPorts(base) {
@@ -82,6 +84,8 @@ export function planetPorts(base) {
   const at = (px, py) => (py < 0 || py >= rowCount(base) ? null : planetG[py * W + mod(px, W)]);
   const isLand = (px, py) => COAST_LAND.has(at(px, py)?.n);
   const isWater = (px, py) => at(px, py)?.n === NAMES.ocean && !at(px, py).liquid;
+  // an old small planet has too little water to tell a sea from a lake
+  const isSea = (px, py) => !isWindow(base) || isOpenSea(base, py * W + mod(px, W));
   const cities = planetCityClusters(planetG, base, 1).flatMap((c) => c.tiles);
   const nearCity = (px, py) =>
     cities.some(
@@ -89,7 +93,7 @@ export function planetPorts(base) {
     );
   const airports = planetAirports(base);
   const sites = [];
-  for (const size of ['full', 'short'])
+  for (const size of isWindow(base) ? ['full', 'short', 'lake'] : ['full', 'short'])
     for (let py = 1; py < rowCount(base) - 1; py++)
       for (let px = 0; px < W; px++)
         for (const facing of Object.keys(SEAWARD)) {
@@ -102,8 +106,9 @@ export function planetPorts(base) {
           for (let i = 0; i < streets && ok; i++) {
             const lx = px + sx * i,
               ly = py + sy * i;
-            // land on the quay, open sea two streets out for the ships' way in
+            // land on the quay, open water two streets out for the ships' way in: the sea, or a lake for a lake's port
             ok = isLand(lx, ly) && isWater(lx + dx, ly + dy) && isWater(lx + 2 * dx, ly + 2 * dy);
+            ok &&= isSea(lx + dx, ly + dy) === (size !== 'lake');
             if (nearCity(lx, ly)) city++;
           }
           // the port's waters (game/shipTraffic.js lanes and turns) are open sea, a street past each end too
@@ -119,7 +124,7 @@ export function planetPorts(base) {
           sites.push({ ...shape, size, city });
         }
   // full ports first, then the ones beside the most city streets
-  const rank = (q) => (q.size === 'full' ? 0 : 1);
+  const rank = (q) => Object.keys(QUAY_STREETS).indexOf(q.size);
   sites.sort((a, b) => rank(a) - rank(b) || b.city - a.city || a.gy - b.gy || a.gx - b.gx);
   const want = PLANET_SIZES[planetSize(base)].cities >= 5 ? 2 : 1;
   const chosen = [];
@@ -169,12 +174,20 @@ export function fromPort(p, a, d) {
 // behind the 12-tile quay apron: containers with their cranes, a tank farm for the tanker, a ferry and cruise
 // terminal. A rock breakwater closes each end of the basin.
 // Each berth lists the three vessels it takes in turn (game/berths.js), all short enough for it. A short port has a
-// cargo berth with two cranes for barges and small ferries, and a ferry berth by its terminal; no tank farm.
+// cargo berth with two cranes for barges and small ferries, and a ferry berth by its terminal; no tank farm. A lake's port
+// is a small ferry's berth and terminal alone.
 export function portLayout(p) {
   const L = p.length;
   const common = { apron: 12, breakwater: 2, breakwaterLength: 20 }; // breakwaters 2 tiles thick, 60 m out
   // cranes stand round the middle of their berth, each over a hold or bay it can reach (game/portWork.js)
   const cranesAt = ([a0, a1], offsets) => offsets.map((o) => (a0 + a1) / 2 + o);
+  if (p.size === 'lake')
+    return {
+      ...common,
+      berths: [{ kind: 'ferry', a: [4, L - 4], visitors: ['lakeferry', 'lakeferry', 'lakeferry'] }],
+      cranes: [],
+      yard: { container: null, tanks: null, terminal: [0, L] },
+    };
   if (p.size === 'short') {
     const cargo = [5, L / 2 - 1];
     return {
@@ -211,14 +224,14 @@ export function armsAt(p) {
   return berth ? [-1.7, 0, 1.7].map((o) => (berth.a[0] + berth.a[1]) / 2 + o) : [];
 }
 export const gangwayAt = (p) => portLayout(p).yard.terminal[0] + 20.7;
-export const warehouse = (p) => [7, portLayout(p).yard.container[1] - 7];
+export const warehouse = (p) => [7, portLayout(p).yard.container[1] - 7]; // only where there is a container yard
 
 // Whether planet-wide place (gx, gy) is under the reach of a port's cranes: nobody flies there below their tops.
 export function isByCranes(base, gx, gy) {
   return planetPorts(base).some((p) => {
     const { a, d } = toPort(p, gx, gy);
     const { cranes } = portLayout(p);
-    return a > cranes[0] - 6 && a < cranes.at(-1) + 6 && d > -17 && d < 18;
+    return cranes.length > 0 && a > cranes[0] - 6 && a < cranes.at(-1) + 6 && d > -17 && d < 18;
   });
 }
 
@@ -244,7 +257,7 @@ export function portPart(p, a, d) {
     return end && d < plan.breakwaterLength ? 'breakwater' : 'harbour';
   }
   if (d >= -plan.apron) return 'quay';
-  if (a < plan.yard.container[1]) return 'container yard';
+  if (plan.yard.container && a < plan.yard.container[1]) return 'container yard';
   if (plan.yard.tanks && a < plan.yard.tanks[1]) return 'tank farm';
   return 'ferry terminal';
 }
@@ -360,12 +373,10 @@ export function portFittings(p, base) {
   const box = (a0, a1, d0, d1, y, h, mat, c) =>
     out.push({ a: (a0 + a1) / 2, d: (d0 + d1) / 2, la: a1 - a0, ld: d1 - d0, y, h, mat, c });
   const pick = (salt, list) => list[hs(key + salt) % list.length];
-  // quay edge: fenders on its face, bollards every 6 tiles, the crane rails
+  // quay edge: fenders on its face, bollards every 6 tiles
   box(0, p.length, -0.05, 0.12, -0.6, 0.6, 'plain', COLOURS.fender);
   for (let a = 3; a < p.length - 2; a += 6)
     box(a - 0.15, a + 0.15, -0.6, -0.3, 0, 0.25, 'metal', COLOURS.bollard);
-  for (const d of [-2, -11])
-    box(0, plan.yard.container[1], d - 0.05, d + 0.05, 0, 0.03, 'metal', COLOURS.pipe);
   // ship-to-shore cranes over the container berth: four legs on the rails carry two cross beams, and the boom hangs
   // under those, out over the water; the trolley and its load (portWork.js) run below it, between the legs
   for (const a of plan.cranes) {
@@ -379,21 +390,35 @@ export function portFittings(p, base) {
     box(a - 0.8, a + 0.8, -15, 16, CRANE.boom, CRANE.top - CRANE.boom, 'metal', COLOURS.craneWhite); // boom and back-reach
     box(a - 1.6, a + 1.6, -15, -11.6, CRANE.top, 1.4, 'metal', COLOURS.crane); // machinery house
   }
-  // container stacks: 20-foot boxes (2 tiles by 0.8), one to four high, in rows behind the cranes, with a lane for the
-  // trucks past each end (portWork.js) and the warehouse behind
-  const yardEnd = plan.yard.container[1];
-  const rows = Math.min(7, Math.floor((D - 6.5 - 14) / 0.95 + 0.15));
-  for (let a = 4; a + 2 <= yardEnd - 4; a += 2.3)
-    for (let row = 0; row < rows; row++) {
-      const d = -14 - row * 0.95;
-      const tiers = 1 + (hs(`${key}:stack${a.toFixed(1)},${row}`) % 4);
-      for (let t = 0; t < tiers; t++)
-        box(a, a + 2, d - 0.8, d, t * 0.87, 0.85, 'metal', pick(`:c${a.toFixed(1)},${row},${t}`, CONTAINERS));
-    }
-  const [w0, w1] = warehouse(p);
-  box(w0, w1, -D + 1, -D + 6, 0, 4, 'metal', COLOURS.shed); // the warehouse at the back
-  box(w0 - 0.4, w1 + 0.4, -D + 0.6, -D + 6.4, 4, 0.3, 'metal', COLOURS.roof);
-  for (const end of [w0, w1]) box(end - 0.05, end + 0.05, -D + 2.2, -D + 4.8, 0, 2, 'metal', COLOURS.bollard); // its doors
+  if (plan.yard.container) {
+    for (const d of [-2, -11])
+      box(0, plan.yard.container[1], d - 0.05, d + 0.05, 0, 0.03, 'metal', COLOURS.pipe);
+    // container stacks: 20-foot boxes (2 tiles by 0.8), one to four high, in rows behind the cranes, with a lane for the
+    // trucks past each end (portWork.js) and the warehouse behind
+    const yardEnd = plan.yard.container[1];
+    const rows = Math.min(7, Math.floor((D - 6.5 - 14) / 0.95 + 0.15));
+    for (let a = 4; a + 2 <= yardEnd - 4; a += 2.3)
+      for (let row = 0; row < rows; row++) {
+        const d = -14 - row * 0.95;
+        const tiers = 1 + (hs(`${key}:stack${a.toFixed(1)},${row}`) % 4);
+        for (let t = 0; t < tiers; t++)
+          box(
+            a,
+            a + 2,
+            d - 0.8,
+            d,
+            t * 0.87,
+            0.85,
+            'metal',
+            pick(`:c${a.toFixed(1)},${row},${t}`, CONTAINERS),
+          );
+      }
+    const [w0, w1] = warehouse(p);
+    box(w0, w1, -D + 1, -D + 6, 0, 4, 'metal', COLOURS.shed); // the warehouse at the back
+    box(w0 - 0.4, w1 + 0.4, -D + 0.6, -D + 6.4, 4, 0.3, 'metal', COLOURS.roof);
+    for (const end of [w0, w1])
+      box(end - 0.05, end + 0.05, -D + 2.2, -D + 4.8, 0, 2, 'metal', COLOURS.bollard); // its doors
+  }
   // tank farm: four tanks in a bund, a pipe rack to the tanker's berth with its loading arms
   if (plan.yard.tanks) {
     const [t0, t1] = plan.yard.tanks;
@@ -428,7 +453,7 @@ export function portFittings(p, base) {
   };
   for (const b of plan.berths)
     for (const a of [b.a[0] + 4, (b.a[0] + b.a[1]) / 2, b.a[1] - 4]) worker(a, -1.4);
-  for (const a of [6, 20, 34]) worker(a, -13);
+  if (plan.yard.container) for (const a of [6, 20, 34]) worker(a, -13);
   // the fence along the landward edge
   for (const y of [0.4, 0.75]) box(0, p.length, -D + 0.1, -D + 0.2, y, 0.03, 'metal', COLOURS.post);
   for (let a = 0.15; a < p.length; a += 5)

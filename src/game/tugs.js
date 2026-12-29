@@ -306,6 +306,7 @@ function makePlan(p, order) {
 // The tugs of port p at time t: [{ a, d, heading, phase, tug }]. phase: 'moored' (at home), 'under way', 'standing by',
 // 'berthing' and 'unberthing' (pushing a ship).
 export function tugsAt(p, t) {
+  if (p.size === 'lake') return []; // its ferry docks by itself
   const now = mod(t, PERIOD);
   return planOf(p).map((tug, k) => {
     for (const shift of [0, PERIOD, -PERIOD]) {

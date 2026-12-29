@@ -100,7 +100,7 @@ export function shipParts(kind) {
     parts.push(...pipework(Hh, L * 0.05, L * 0.7, B * 0.7));
     bridge(-L * 0.4, L * 0.1, 3.4);
     parts.push({ x: -L * 0.46, y: Hh + 2.2, z: 0, l: L * 0.04, h: 1.4, w: B * 0.3, c: DARK }); // funnel
-  } else if (kind === 'cruise' || kind === 'ferry') {
+  } else if (decks) {
     for (let i = 0; i < decks; i++) {
       const l = L * (0.78 - i * 0.07),
         w = B * (0.95 - i * 0.05);

@@ -13,6 +13,7 @@ export const SHIPS = {
   tanker: { len: 44, beam: 7, hull: 1.8, draft: 1.4, label: 'tanker' },
   cruise: { len: 46, beam: 7.8, hull: 2.4, draft: 1, decks: 5, label: 'cruise ship' },
   ferry: { len: 32, beam: 6, hull: 2, draft: 0.9, decks: 3, label: 'ferry' }, // 96 m
+  lakeferry: { len: 16, beam: 3.6, hull: 1.8, draft: 0.7, decks: 3, label: 'lake ferry' }, // 48 m
   barge: { len: 32, beam: 4.5, hull: 0.9, draft: 0.8, label: 'barge with its pusher' }, // 18 m of pusher included
   tankbarge: { len: 32, beam: 4.5, hull: 0.9, draft: 0.8, label: 'tank barge with its pusher' },
   tug: { len: 8, beam: 3, hull: 1.1, draft: 0.6, label: 'tug' },

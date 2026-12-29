@@ -90,7 +90,8 @@ import {
 // v38 has the same fields as v37; highways got ramps to the ground roads along the way (2026-12-29) and the land under them was cleared.
 // v39 has the same fields as v38; street corners got wider curves and the lots there made room (2026-12-29).
 // v40 has the same fields as v39; most street corners grew to 12 m curves and the lots there made room (2026-12-29).
-export const SAVE_VERSION = 40;
+// v41 has the same fields as v40; lakes lost their sea ports, and some got a small ferry harbour (2026-12-29).
+export const SAVE_VERSION = 41;
 const MAX_RECORDS = 5000;
 const MAX_PAGES = 150; // same as game/book.js
 const MAX_STORY_BEATS = 200; // same as game/story.js

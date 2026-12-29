@@ -588,17 +588,33 @@ const MIXED = {
 // another kind mixed in. The middle of a street is always the kind its map tile shows.
 // Returns { kind, made }: `made` when the player made that tile, so no flood takes it (planetTypes.js tintPlanet).
 function landKind(key, made, col, row) {
-  const at = (c, r) => {
-    const y = Math.min(H - 1, Math.max(0, Math.floor(r / SPAN)));
-    const tile = y * W + modOf(Math.floor(c / SPAN), W);
-    return made.has(tile) ? { kind: made.get(tile), made: true } : { kind: KEY_OF[plainMap(key)[tile].n] };
-  };
-  if (Math.max(Math.abs((col % SPAN) - MIDDLE), Math.abs((row % SPAN) - MIDDLE)) <= 1) return at(col, row);
-  const off = (axis) => (noise(key + ':drift' + axis, col, row, 5, W * SPAN) - 0.5) * 2 * DRIFT;
-  const land = at(col + off('x'), row + off('y'));
+  const tile = driftedTile(key, col, row);
+  const land = made.has(tile)
+    ? { kind: made.get(tile), made: true }
+    : { kind: KEY_OF[plainMap(key)[tile].n] };
+  if (isMiddle(col, row)) return land;
   const v = noise(key + ':mixed', col, row, 4, W * SPAN);
   return { ...land, kind: MIXED[land.kind]?.find(([, share]) => v < share)?.[0] ?? land.kind };
 }
+const isMiddle = (col, row) =>
+  Math.max(Math.abs((col % SPAN) - MIDDLE), Math.abs((row % SPAN) - MIDDLE)) <= 1;
+// The map tile (its number) that planet-wide cell (col, row) takes its land from: its own, or past a wandering border the next.
+function driftedTile(key, col, row) {
+  const off = (axis) =>
+    isMiddle(col, row) ? 0 : (noise(key + ':drift' + axis, col, row, 5, W * SPAN) - 0.5) * 2 * DRIFT;
+  const y = Math.min(H - 1, Math.max(0, Math.floor((row + off('y')) / SPAN)));
+  return y * W + modOf(Math.floor((col + off('x')) / SPAN), W);
+}
+// The same for cell i of a window's map, and the planet's whole map as that window knows it, the player's own tiles in it.
+export function sourceTile(base, i) {
+  const { col, row } = landCell(base, i);
+  return driftedTile(plainBase(base), col, row);
+}
+export const planetMap = (base) =>
+  plainMap(plainBase(base)).map((cell, tile) => {
+    const kind = windowOf(base).made?.get(tile);
+    return kind ? { n: NAMES[kind], made: true } : cell;
+  });
 const windowMaps = new Map();
 function windowMap(base) {
   if (!windowMaps.has(base)) {
