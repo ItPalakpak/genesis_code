@@ -2,8 +2,9 @@
 // bottom-right corner (it keeps its own hover, click and double-click). Three.js loads after the page starts, so the
 // 2D map fills the screen (and the game runs) while it loads, and stays full-size if 3D cannot load.
 import { state, characterAt } from '../game/state.js';
-import { zoomIn, clickTile, streetAt, goToStreet } from '../game/actions.js';
-import { act } from './input.js';
+import { zoomIn, streetAt, goToStreet } from '../game/actions.js';
+import { act, pickTile } from './input.js';
+import { showHud, tapHud, cancelTap } from './hud.js';
 import { showHint, showStreetHint, showTip, clearHover } from './panels.js';
 import { $ } from './dom.js';
 import { bindCompass } from './compass.js';
@@ -39,6 +40,7 @@ async function start3D() {
     // e.g. offline or the dev server stopped before the 3D code was fetched; the retry button tries again
     console.error('3D view failed to load:', err);
     $('v3').hidden = false;
+    showHud(true); // the retry button is in the control bar
     return;
   }
   $('v3').hidden = true;
@@ -49,9 +51,10 @@ const wasDrag = (e) => !pressedAt || Math.hypot(e.clientX - pressedAt.x, e.clien
 
 // Same behaviour as the 2D map: hover shows the hint and tooltip, click selects, double-click enters. On a
 // street, the streets round it (tiles with `street`) only take a double-click, which walks across into them.
+// With a finger, a tap on the stars, the sky or a neighbouring street toggles the HUD (pickTile does the rest).
 function bindMouse(map) {
   map.addEventListener('pointerdown', (e) => {
-    pressedAt = { x: e.clientX, y: e.clientY };
+    pressedAt = { x: e.clientX, y: e.clientY, touch: e.pointerType === 'touch' };
   });
   map.addEventListener('mousemove', (e) => {
     const tile = scene.tileAt(e);
@@ -69,12 +72,13 @@ function bindMouse(map) {
     clearHover();
   });
   map.addEventListener('click', (e) => {
+    if (wasDrag(e)) return;
     const tile = scene.tileAt(e);
-    if (wasDrag(e) || !tile || tile.street) return;
-    state.picked = tile; // the Realm panel acts on the last clicked tile
-    act(clickTile)(tile.x, tile.y);
+    if (tile && !tile.street) return pickTile(tile, pressedAt.touch);
+    if (pressedAt.touch) tapHud();
   });
   map.addEventListener('dblclick', (e) => {
+    cancelTap();
     const tile = scene.tileAt(e);
     if (wasDrag(e) || !tile) return;
     if (tile.street) return act(goToStreet)(tile.street.dx, tile.street.dy, tile.x, tile.y);

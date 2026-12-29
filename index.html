@@ -22,8 +22,21 @@
       href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500;600&display=swap"
     />
   </head>
-  <body class="hud-page">
+  <body class="hud-page" data-hud-hidden>
     <a class="skip" href="#main">Skip to content</a>
+    <!-- The HUD starts hidden (ui/hud.js): this button, H or a tap on the map shows it -->
+    <button
+      class="hudbtn"
+      id="hud-btn"
+      type="button"
+      aria-expanded="false"
+      aria-controls="topbar story-panel side-panel controls"
+      aria-label="Show the controls (H)"
+      title="Show the controls (H)"
+    >
+      ☰
+    </button>
+    <p class="hudhint" id="hud-hint" role="status" hidden></p>
     <main id="main" class="stage" aria-label="Realm view">
       <canvas id="c" width="640" height="416"></canvas>
       <canvas id="c3" class="map3d" width="640" height="416" hidden></canvas>
@@ -278,7 +291,10 @@
             14:00 (T)
           </button>
         </div>
-        <label class="tempo" title="Keys 0–3 set the tempo, Esc pauses and carries on">
+        <label
+          class="tempo"
+          title="Keys 0–3 set the tempo; Esc hides the controls, then pauses and carries on"
+        >
           <span class="k">Tempo</span>
           <input type="range" id="sp" min="0" max="3" value="1" />
           <b id="spv">1</b>

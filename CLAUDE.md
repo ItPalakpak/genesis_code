@@ -84,7 +84,7 @@ g_code/
 │  ├─ ui/                  # DOM only: reads `state`, calls game/ functions
 │  │  ├─ canvas.js         # 2D map: draw loop, zoom, people, tileFromEvent(); streetMap.js = a whole street (blocks close by, one picture far out), streetLayers.js = the layers of one block, smoothStreet.js + smoothCell.js = its land in the Smooth style, smoothSea.js = its sea, mapPaint.js = what the smooth maps share, territoryLayer.js, mapTheme.js; realmMap.js = the smooth maps past the street (planetMap.js, spaceMaps.js); view3d.js = starts 3D, 2D map → minimap, 3D mouse; three/ = scene, tileAt() via userData.pick, characters, env, blocks, bodies (decorations, no pick), a builder per layer; pixelArt.js = patterns → cached canvases
 │  │  ├─ panels.js         # breadcrumb, side card, dossier, tooltip, hint (innerHTML + esc)
-│  │  ├─ hud.js            # floating panels: side-panel tabs, folding, --hud-top/--hud-bottom (saved per browser)
+│  │  ├─ hud.js            # floating panels: side-panel tabs, folding, --hud-top/--hud-bottom (saved per browser); the whole HUD starts hidden (corner button, H, a tap shows it)
 │  │  ├─ input.js          # mouse, keyboard, pad; act() = run action → log → render
 │  │  ├─ controls.js       # action buttons, tempo, Export/Import/New world
 │  │  ├─ addDialog.js      # Add character dialog
@@ -121,8 +121,8 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 ```
 - Opens at http://localhost:5173 (Vite default). Claude's preview uses `g-code` in the vault's `.claude/launch.json` (port 5190).
 - Opening `index.html` by double-click does **not** work (module script needs a server). The old prototype still opens that way.
-- Controls: WASD / arrows or the on-screen pad to move · `Z` or double-click a tile to zoom in · `X` to zoom out ·
-  click a character to select · buttons on the right for actions · Tempo slider or keys `0`–`3` (0 = paused), `Esc` pauses and `Esc` again carries on at the last tempo (`game/tempo.js`; Esc first closes an open panel, dialog or the island viewer) · 3D view (drag rotate, wheel zooms to the cursor and on into the next layer (or out of this one), right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map) · `T` or the clock button skips to the next part of the day (streets only)
+- Controls: the HUD (top bar, story, side panel, minimap, control bar) starts hidden on every visit: the ☰ corner button (top left), `H`, or with a finger a tap on empty ground or the stars shows it; the button, `H`, `Esc` or another tap hides it. Clicking or tapping a character shows it on their dossier. A hint says so once per browser (`g_code-hud-hint`) · WASD / arrows or the on-screen pad to move · `Z` or double-click a tile to zoom in · `X` to zoom out ·
+  click a character to select · buttons on the right for actions · Tempo slider or keys `0`–`3` (0 = paused), `Esc` pauses and `Esc` again carries on at the last tempo (`game/tempo.js`; Esc first closes an open panel, dialog or the island viewer, then hides the HUD) · 3D view (drag rotate, wheel zooms to the cursor and on into the next layer (or out of this one), right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map) · `T` or the clock button skips to the next part of the day (streets only)
 
 ## Test / build
 - **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 1200 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
@@ -792,7 +792,9 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - Layout (ADR [[0008-g-code-full-window-realm-view]]): the map fills the window (`.stage`; the page never scrolls) and the UI
   floats over it: top bar (G_Code | Layer | Realm | Search, Theme + path), story panel (left), side panel (right; tabs Character
   = dossier + actions, Realm, World), control bar (bottom, hint above). `ui/hud.js` runs tabs/folding and sets `--hud-top` /
-  `--hud-bottom`. Phones (≤760px): side panel = bottom sheet with a Story tab. Always opens in 3D (no V key or 3D button since 2026-10-30): the 2D map
+  `--hud-bottom`. All of it starts hidden (`body[data-hud-hidden]`, set in index.html so nothing flashes): CSS hides it with
+  `visibility`, not `display`, so the sizes and `--hud-top`/`--hud-bottom` stay right; hiding blurs focus inside and closes Search/Theme.
+  A mouse click on empty ground never toggles the HUD (orders and the Realm panel use it); a finger tap does, 300 ms late so a double tap only zooms. Phones (≤760px): side panel = bottom sheet with a Story tab. Always opens in 3D (no V key or 3D button since 2026-10-30): the 2D map
   `#c` becomes a minimap when `body[data-minimap]` is set; if Three.js fails to load it stays full-size and the hidden `v3` retry button shows. Element ids are unchanged. Checked at 1366×768 and 375px: no scroll, every control reachable.
 - Mobile: tooltip and double-click zoom need a mouse; pad and Zoom buttons work on touch. UNVERIFIED on a real phone.
 

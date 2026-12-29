@@ -1,4 +1,5 @@
-// Mouse on the map, keyboard (WASD/arrows, Z/X, F territory, U underground, I sky islands, T time of day, 0–3 and Esc tempo) and the on-screen pad.
+// Mouse on the map, keyboard (WASD/arrows, Z/X, F territory, U underground, I sky islands, T time of day, H the HUD,
+// 0–3 and Esc tempo) and the on-screen pad.
 import { state, characterAt } from '../game/state.js';
 import { zoomIn, zoomOut, jumpTo, move, clickTile, goOnStreet } from '../game/actions.js';
 import { tileFromEvent, toggleTerritory, zoomMap } from './canvas.js';
@@ -12,6 +13,7 @@ import { clockText } from '../game/dayNight.js';
 import { isTidal, tideName } from '../game/tide.js';
 import { askSight, onSight, sightShown } from './sights.js';
 import { pressTempoKey } from './controls.js';
+import { hudShown, showHud, toggleHud, tapHud, cancelTap, revealCharacter } from './hud.js';
 
 const KEY_MOVES = {
   w: [0, -1],
@@ -73,6 +75,19 @@ function walk(dx, dy) {
 // Esc closes an open Search or Theme panel (their own handlers) before it means pause.
 const panelOpen = () => !$('spanel').hidden || !$('tpanel').hidden;
 
+// A click or tap on the map at a tile. A character opens their dossier, also with the HUD hidden. With a finger, a
+// tap that did nothing else (no order to a follower) toggles the HUD; a mouse click on empty ground never does,
+// as the Realm panel and orders use those.
+export function pickTile(tile, touch) {
+  state.picked = tile; // the Realm panel acts on the last clicked tile
+  const hit = characterAt(tile.x, tile.y);
+  const line = clickTile(tile.x, tile.y);
+  report(line);
+  render();
+  if (hit) revealCharacter();
+  else if (touch && !line) tapHud();
+}
+
 const WHEEL_STEP = 100; // pixels of wheel for one step of the map's zoom: a notch
 
 export function bindInput({ isTyping }) {
@@ -86,12 +101,15 @@ export function bindInput({ isTyping }) {
     state.hover = null;
     clearHover();
   });
+  let pointer = 'mouse';
+  canvas.addEventListener('pointerdown', (e) => (pointer = e.pointerType));
   canvas.addEventListener('click', (e) => {
-    const tile = tileFromEvent(canvas, e);
-    state.picked = tile; // the Realm panel acts on the last clicked tile
-    act(clickTile)(tile.x, tile.y);
+    // as the minimap (3D on) the 2D map is part of the HUD, so a tap on it never hides the HUD
+    const touch = pointer === 'touch' && !document.body.hasAttribute('data-minimap');
+    pickTile(tileFromEvent(canvas, e), touch);
   });
   canvas.addEventListener('dblclick', (e) => {
+    cancelTap();
     const tile = (state.hover = tileFromEvent(canvas, e));
     if (state.view.street) act(() => goOnStreet(tile))();
     else act(zoomIn)();
@@ -122,8 +140,14 @@ export function bindInput({ isTyping }) {
     else if (key === 'u') flipUnderground();
     else if (key === 't') skipTime();
     else if (key === 'i') askSight(e.shiftKey ? -1 : 1);
+    else if (key === 'h' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (!e.repeat) toggleHud();
+    } else if (e.key === '/')
+      showHud(true); // search.js opens Search, in the top bar
     else if (key === 'escape' && sightShown()) askSight(0);
     else if (key === 'escape' && (panelOpen() || e.repeat)) return;
+    else if (key === 'escape' && hudShown())
+      showHud(false); // Esc hides the HUD before it means pause
     else if (!e.ctrlKey && !e.metaKey && !e.altKey) pressTempoKey(e.key); // Ctrl+0 is the browser's zoom
   });
   onSight((label, note) => {
