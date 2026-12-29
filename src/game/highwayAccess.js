@@ -3,31 +3,35 @@
 // Every highway has at most one such access from one main road to the next, in towns and in the country, picked from what
 // every street of the planet sees the same. Planet-wide tiles; heights in blocks. No Three.js, tested.
 import { hs, ROAD_EVERY_X, ROAD_EVERY_Y, roadIndexOf, roadStart, roadWidth, roadWidthAt } from './world.js';
-import { LANE, RAMP_W, pen, rampRun, withHeights } from './interchange.js';
+import { deckHalf } from './highwayLanes.js';
+import { LANE, LANES, RAMP_W, pen, rampRun, withHeights } from './interchange.js';
 import { ELEVATED_AT } from './subway.js';
 import { SQUARE } from './roadPlan.js';
 
 const TO_BOX = 5; // tiles between a ramp's foot and the crossing: room for those who wait at its lights
 const BESIDE = 1.2; // tiles from the ground road's edge to the middle of a ramp: the pavement runs on between them
+const OFF_DECK = 0.8; // tiles from the edge of the highway's deck to the middle of a ramp beside it, at the least
+const BEFORE = 6; // tiles before a ramp leaves the deck, or past where it joins, without a lane that ends or begins
+const LONGEST = 60; // tiles: more than any ramp
 const SWEEP = 4; // tiles along for each tile a ramp swings aside: one long curve, never a kink
 const OVER_ROAD = 2; // blocks a ramp is up where it passes over a side road: a truck and some air
 const TRAINS_EVERY = 16; // roads from one elevated line to the next (elevated.js)
 
 // The two ramps of one way, in its own frame (u along the way, w to its right of the highway's middle line), each with its foot at
 // u = 0: { down, up }, lists of points { u, w, th, h, s }. `level`: the highway's deck; `aside`: how far out they run; `lane`:
-// the middle of the ground road's outer lane.
-export function accessRamps({ level, aside, lane }) {
-  const [top, low] = [(aside - LANE.outer) * SWEEP, (aside - lane) * SWEEP];
+// the middle of the ground road's outer lane; `outer`: the middle of the highway's.
+export function accessRamps({ level, aside, lane, outer = LANE.outer }) {
+  const [top, low] = [(aside - outer) * SWEEP, (aside - lane) * SWEEP];
   const run = rampRun(level);
   const long = top + run + low;
-  const down = pen(-long, LANE.outer)
-    .shift(top, aside - LANE.outer)
+  const down = pen(-long, outer)
+    .shift(top, aside - outer)
     .line(run)
     .shift(low, lane - aside).pts;
   const up = pen(0, lane)
     .shift(low, aside - lane)
     .line(run)
-    .shift(top, LANE.outer - aside).pts;
+    .shift(top, outer - aside).pts;
   const [topLong, lowLong] = [lengthTo(down, -long + top), lengthTo(up, low)];
   return {
     down: withHeights(down, [
@@ -54,8 +58,8 @@ function lengthTo(pts, u) {
 // middle of the crossing road and each ramp { way: 1 | -1, kind: 'down' | 'up', foot, pts } with `foot` its place along the
 // highway. `nameOf(road)`: a crossing road's name, the same from every street. `isGround(p)`: whether there is dry level land,
 // which every street sees the same: it picks the place. `isFree(p)`: whether anything built is in the way, which they may see
-// differently: then there is no access, rather than one somewhere else.
-export function accessesOn({ axis, line, from, to, level, base, nameOf, isGround, isFree }) {
+// differently: then there is no access, rather than one somewhere else. `deck`: the highway's lanes (highwayLanes.js).
+export function accessesOn({ axis, line, from, to, level, base, deck, nameOf, isGround, isFree }) {
   const ns = axis === 'ns';
   const [own, across] = ns ? [ROAD_EVERY_X, ROAD_EVERY_Y] : [ROAD_EVERY_Y, ROAD_EVERY_X];
   const road = roadIndexOf(Math.floor(line), own);
@@ -63,6 +67,25 @@ export function accessesOn({ axis, line, from, to, level, base, nameOf, isGround
   // a main road (a highway or a monorail may run on it) or one with suspended trains over it
   const hasLine = (i) => !mod(i, SQUARE) || mod(i, TRAINS_EVERY) === ELEVATED_AT[ns ? 'ew' : 'ns'];
   const widthOf = (i, side) => roadWidthAt(i, across, Math.floor(line + side * 4), base);
+
+  // A ramp's points, from the deck's outer lane as it is up there: that lane neither ends nor begins where the ramp lies along it. null
+  // where there is no such place.
+  const rampPts = (kind, foot, onward, groundHalf) => {
+    const isEven = deck.evenOn(
+      Math.min(foot, foot + onward * LONGEST),
+      Math.max(foot, foot + onward * LONGEST),
+    );
+    for (let lanes = 2; lanes <= LANES.length; lanes++) {
+      const outer = LANE[LANES[lanes - 1]];
+      const widest = isEven ? lanes : Math.min(lanes + 1, LANES.length); // the deck may widen further down the ramp
+      const aside = Math.max(groundHalf + BESIDE, deckHalf(widest) + OFF_DECK);
+      const pts = accessRamps({ level, aside, outer, lane: groundHalf - 0.5 })[kind];
+      const joint = foot + onward * Math.abs(pts[0].u - pts.at(-1).u);
+      const [a, b] = [joint + onward * BEFORE, joint - onward * (aside - outer) * SWEEP];
+      if (deck.evenOn(Math.min(a, b), Math.max(a, b)) === lanes) return pts;
+    }
+    return null;
+  };
 
   const accessAt = (i) => {
     const at = roadStart(i, across) + roadWidth(i) / 2;
@@ -75,7 +98,8 @@ export function accessesOn({ axis, line, from, to, level, base, nameOf, isGround
         const foot = at + onward * (half + TO_BOX);
         const groundHalf = roadWidthAt(road, own, Math.floor(foot), base) / 2;
         widths.add(groundHalf);
-        const pts = accessRamps({ level, aside: groundHalf + BESIDE, lane: groundHalf - 0.5 })[kind];
+        const pts = rampPts(kind, foot, onward, groundHalf);
+        if (!pts) return null;
         ramps.push({ way, kind, foot, pts, side: ns ? -way : way, onward });
       }
     return { at, ramps, isEven: widths.size === 1 };
@@ -110,7 +134,8 @@ export function accessesOn({ axis, line, from, to, level, base, nameOf, isGround
     const found = Array.from({ length: SQUARE - 1 }, (_, k) => main + k + 1)
       .filter((i) => !hasLine(i))
       .sort((a, b) => isCrossed(b) - isCrossed(a) || roll(a) - roll(b)) // where a side road leads on, if there is one
-      .map(accessAt);
+      .map(accessAt)
+      .filter(Boolean);
     // best where the road below is as wide before the crossing as past it: else one way down comes to a lane that soon ends, and
     // one way up starts from a lane that has only begun
     const access = found.find((a) => a.isEven && fits(a)) ?? found.find(fits);

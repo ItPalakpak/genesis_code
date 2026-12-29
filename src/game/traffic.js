@@ -1267,6 +1267,17 @@ function someoneOffKerb(traffic, v, people) {
   });
 }
 
+// Whether someone stands where v would be once it steers into its turn: held up until late, it comes over sideways onto the curve.
+function someoneOnCurve(traffic, v, people) {
+  const { x, y, yaw } = curveSpot(traffic, { ...v, plan: { ...v.plan, begun: true } });
+  const [cos, sin] = [Math.cos(yaw), Math.sin(yaw)];
+  const [len, , width] = VEHICLES[v.type].size;
+  return people.some((p) => {
+    const [dx, dy] = [p.x - x, p.y - y];
+    return Math.abs(dx * cos + dy * sin) < len / 2 + FEET && Math.abs(dy * cos - dx * sin) < width / 2 + FEET;
+  });
+}
+
 // Where v would land if it took its planned turn now, `onward` tiles past the turn point, or null while it can't:
 // no room there, someone coming the other way, or people crossing.
 // `yieldTo`: how near someone coming the other way may be.
@@ -1297,6 +1308,7 @@ function advance(traffic, v, moved, people = []) {
       (plan.radius !== undefined ||
         (plan.begun && isSweeping(v)) || // once on its curve a long vehicle stays there
         (!(plan.turn === 'right' && someoneOffKerb(traffic, v, people)) &&
+          (plan.begun || !someoneOnCurve(traffic, v, people)) &&
           turnNow(traffic, v, people) !== null));
     if (toTurn >= 0 && toTurn <= moved + 1e-6) {
       const p = turnNow(traffic, v, people, Math.max(0, moved - toTurn));

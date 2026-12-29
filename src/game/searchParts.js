@@ -183,7 +183,7 @@ function addCableCars(add, { seed }) {
 
 function addHighways(add, { g, seed }, built) {
   const hw = built.highways();
-  for (const road of hw.roads)
+  for (const road of hw.roads.filter((r) => !r.isBeside))
     add(
       road.axis === 'ns' ? 'North–south highway' : 'East–west highway',
       road.axis === 'ns' ? { x: road.centre, y: H / 2 } : { x: W / 2, y: road.centre },

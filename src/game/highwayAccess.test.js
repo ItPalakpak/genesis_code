@@ -356,13 +356,24 @@ describe('traffic at an access', () => {
           const [a, b] = [ramp.pts[i - 1], ramp.pts[i]];
           expect((b.x - a.x) * ux + (b.y - a.y) * uy).toBeGreaterThan(0);
         }
-        // above: the outer lane that drives the same way, which the ramp lies to the right of
+        // above: the outermost lane that drives the same way, which the ramp lies to the right of
         const isDown = Boolean(ramp.ground);
         const lanes = net.sims.flatMap((s) => s.tr.hw.lanes.map((lane) => ({ lane, s })));
         const above = isDown
           ? lanes.find(({ lane }) => lane.diverges.some((d) => d.ramp.id === ramp.id))?.lane
           : (ramp.merge ?? ramp.onto)?.lane;
-        expect(above).toMatchObject({ which: 'outer', dir: ramp.dir });
+        expect(above).toMatchObject({ dir: ramp.dir });
+        const alongIt = (p, sim) => (p.x + sim.dx * W) * ux + (p.y + sim.dy * H) * uy;
+        const joint = alongIt(isDown ? ramp.pts[0] : ramp.pts.at(-1), { dx, dy });
+        const home = net.sims.find((s) => s.tr.hw.lanes.includes(above));
+        const there = home.tr.hw.lanes.filter(
+          (l) =>
+            l.road === above.road &&
+            l.dir.join() === above.dir.join() &&
+            alongIt(l.pts[0], home) <= joint + 0.01 &&
+            alongIt(l.pts.at(-1), home) >= joint - 0.01,
+        );
+        expect(LANE[above.which]).toBe(Math.max(...there.map((l) => LANE[l.which])));
         const [top, middle] = [
           isDown ? ramp.pts[0] : ramp.pts.at(-1),
           ramp.pts[Math.floor(ramp.pts.length / 2)],

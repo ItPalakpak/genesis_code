@@ -19,6 +19,7 @@ import { BIRDS } from '../game/birds.js';
 import { streetSubway, trainsAt, trackAt, TRAIN, TRAIN_LEN, STATION } from '../game/subway.js';
 import { streetHighways, pathPoint, HIGHWAY_COLOURS, LEVEL, REACH } from '../game/highways.js';
 import { MAIN_HALF, RAMP_W } from '../game/interchange.js';
+import { deckHalfAt } from '../game/highwayLanes.js';
 import { highwaySpot } from '../game/highwayTraffic.js';
 import { SKY_PARTS, SKY_COLOURS, skyStreetSpot } from '../game/skyTraffic.js';
 import {
@@ -526,10 +527,11 @@ export function drawHighways(ctx, view, sim = null) {
             lineRect(ctx, line, zFrom, zTo, centre - MAIN_HALF.zone, centre + MAIN_HALF.zone);
           }
         }
-        // six lanes through city streets
-        for (const [a, b] of layer.road.spans ?? []) {
-          const [zFrom, zTo] = [Math.max(from, a), Math.min(to, b)];
-          if (zTo > zFrom) lineRect(ctx, line, zFrom, zTo, centre - MAIN_HALF.zone, centre + MAIN_HALF.zone);
+        // more lanes where it is built up, a strip a tile where the deck widens
+        const spans = layer.road.spans ?? [];
+        for (let k = spans.length ? from : to; k < to; k++) {
+          const half = deckHalfAt(spans, Math.min(k + 0.5, to));
+          lineRect(ctx, line, k, Math.min(k + 1, to), centre - half, centre + half);
         }
       }
       ctx.fillStyle = HIGHWAY_COLOURS.barrier;

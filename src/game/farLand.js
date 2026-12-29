@@ -42,7 +42,6 @@ export const FAR_STREETS = { x: 13, y: 16 }; // cells out each way: 520 and 416 
 const CELL = { w: 4, d: H / 4 }; // ground cells: 10 × 4 per street
 const WATER_TOP = 1; // as a canal or the sea in a street (space.js CANAL)
 const STRIP = 0.04; // roads lie this thick on the ground
-const DECK_W = MAIN_HALF.plain * 2;
 const PYLON = { w: 0.6, every: 12 };
 const BEAM = { w: 0.4, pylon: 0.3, every: 8 };
 const ICE = ['#eef3f6', '#dde8ee', '#c9d9e3']; // the ice cap past the poles: snow, packed ice, blue ice
@@ -263,6 +262,7 @@ function farHighways(frame, civ, streets) {
     axis: s.axis,
     centreGlobal: s.centreGlobal,
     fullRing: s.fullRing,
+    deck: s.deck,
     gStart: s.startTerm?.mode === 'detour' ? s.stemStart - cornerOf(s.startTerm) : s.gStart,
     gEnd: s.endTerm?.mode === 'detour' ? s.stemEnd + cornerOf(s.endTerm) : s.gEnd,
     level: LEVEL[s.axis],
@@ -297,13 +297,14 @@ function farHighways(frame, civ, streets) {
       });
     }
   const out = [];
-  const deck = (axis, centre, a, b, level) => {
+  // `half`: how far it reaches from its middle, as in the middle of this piece
+  const deck = (axis, centre, a, b, level, half = MAIN_HALF.plain) => {
     const top = GROUND + level;
     const box = (u, y, lu, h, lv, kind, c) =>
       axis === 'ns'
         ? { x: centre, z: u, y, w: lv, h, d: lu, kind, c }
         : { x: u, z: centre, y, w: lu, h, d: lv, kind, c };
-    out.push(box((a + b) / 2, top - DECK.slab, b - a, DECK.slab, DECK_W, 'fardeck', '#a7a49c'));
+    out.push(box((a + b) / 2, top - DECK.slab, b - a, DECK.slab, 2 * half, 'fardeck', '#a7a49c'));
     for (let u = Math.ceil(a / PYLON.every) * PYLON.every + PYLON.every / 2; u < b; u += PYLON.every)
       out.push(box(u, GROUND, PYLON.w, top - DECK.slab - GROUND, PYLON.w, 'farpylon', '#b3b0a8'));
   };
@@ -318,18 +319,19 @@ function farHighways(frame, civ, streets) {
         const a = Math.max(gys, s.gStart),
           b = Math.min(gys + H, s.gEnd);
         if (b - a < 0.5) continue;
-        deck('ns', dx * W + local, a - frame.gy0, b - frame.gy0, s.level);
+        deck('ns', dx * W + local, a - frame.gy0, b - frame.gy0, s.level, s.deck?.halfAt((a + b) / 2));
       } else {
         const centre = s.centreGlobal - frame.gy0;
         if (s.centreGlobal < gys || s.centreGlobal >= gys + H) continue;
         // the stem may wrap round the globe: shift it to the copy nearest this street
         const spans = s.fullRing
-          ? [[gxs, gxs + W]]
-          : [-1, 0, 1].map((k) => [s.gStart + k * frame.wrap, s.gEnd + k * frame.wrap]);
-        for (const [s0, s1] of spans) {
+          ? [[gxs, gxs + W, 0]]
+          : [-1, 0, 1].map((k) => k * frame.wrap).map((round) => [s.gStart + round, s.gEnd + round, round]);
+        for (const [s0, s1, round] of spans) {
           const a = Math.max(gxs, s0),
             b = Math.min(gxs + W, s1);
-          if (b - a >= 0.5) deck('ew', centre, a - frame.gx0, b - frame.gx0, s.level);
+          if (b - a < 0.5) continue;
+          deck('ew', centre, a - frame.gx0, b - frame.gx0, s.level, s.deck?.halfAt((a + b) / 2 - round));
         }
       }
     }

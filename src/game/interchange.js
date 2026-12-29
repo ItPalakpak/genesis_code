@@ -11,7 +11,9 @@
 // Levels 3 and 4: 31 m and 37 m, a loaded deck clear of the level below. Left turns off the north-south highway
 // fly on level 3, off the east-west one on level 4, so no two flyovers meet.
 export const FLYOVER = { ns: 11.5, ew: 10 };
-export const LANE = { inner: 0.5, outer: 1.5, merge: 2.5 }; // lane centres from the highway's centre line
+// Lane centres from the highway's centre line; `merge` = the lane beside the plain two inside an interchange.
+export const LANE = { inner: 0.5, outer: 1.5, merge: 2.5, third: 2.5, fourth: 3.5, fifth: 4.5, sixth: 5.5 };
+export const LANES = ['inner', 'outer', 'third', 'fourth', 'fifth', 'sixth']; // out from the middle
 export const MAIN_HALF = { plain: 2.2, zone: 3.1 }; // half the main deck: 4 lanes, or 6 inside the interchange
 export const RAMP_W = 1.2; // a ramp deck: one 3 m lane and shoulders
 export const REACH = 30; // the merging lanes and the land kept clear reach this far from the crossing

@@ -359,11 +359,18 @@ function wantedWidth(base, axis, index, m) {
       if (isNear && !cityStreetAt(base, ...placeAt(at))) return MAIN_WIDTH;
     }
   }
-  const place = placeAt(along);
-  const depth = cityDepth(base, ...place);
+  return widthFor(base, ...placeAt(along));
+}
+function widthFor(base, gx, gy) {
+  const depth = cityDepth(base, gx, gy);
   const found = BY_DEPTH.find(([least]) => depth >= least);
   if (found) return found[1];
-  return depth || isInTown(base, Math.floor(place[0]), Math.floor(place[1])) ? TOWN_WIDTH : MAIN_WIDTH;
+  return depth || isInTown(base, Math.floor(gx), Math.floor(gy)) ? TOWN_WIDTH : MAIN_WIDTH;
+}
+// How many lanes each way a highway would like at planet-wide tile (gx, gy) of a window: as many as a main road (highwayLanes.js).
+export function lanesWanted(base, gx, gy) {
+  const width = widthFor(base, gx, gy);
+  return (width - medianOf(width)) / 2;
 }
 // Whether main road `index` has a crossing road on both sides at c. Only there it may change its width: whoever is on a lane that
 // ends has to turn off, to the left or the right.
