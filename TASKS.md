@@ -19,6 +19,7 @@ project: "[[g_code]]"
   - [x] Highway access: on and off ramps to the ground roads in towns and in the country (HIGHWAY-ACCESS.md); saves v38 (2026-12-29)
   - [x] Four ramps at every access, on the right and to the lane of the same way; highway ends only on real roads, with a divider; lamps along the highways, lit at night (asked by Rex, 2026-12-29)
   - [x] Arrows and EXIT / ENTRANCE signs on the ramps; no wall across a ramp's mouth any more (2026-12-29)
+  - [x] People go round behind the ramps; cars stop 1 m before the crossing; wide corners with smooth turns for buses and trucks; saves v39 (2026-12-29)
   - [ ] One highway end in 149 still leads nowhere (Thuto Prime, street 29,18): find out why
   - [ ] Rex to check the ramps in a normal browser window: a city, the country, the 2D map close by, smoothness
   - [ ] Rex to check phase 3 in a normal browser window: a city, the country and a wild planet; traffic at bends; are the ground roads' curves wide enough?

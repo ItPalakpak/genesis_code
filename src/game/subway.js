@@ -98,7 +98,7 @@ function openingsFor(g, rows, axis, road, width, centre, floor) {
   const at = (along, across) => {
     const [x, y] = axis === 'ns' ? [across, along] : [along, across];
     const cell = x < 0 || y < 0 || x >= W || y >= rows ? null : g[y * W + x];
-    return cell?.headroom < STAIR_ROOM ? null : cell;
+    return cell?.headroom < STAIR_ROOM || cell?.corner ? null : cell; // nor in a street corner's curve
   };
   const run = entranceFlights(floor, 2, 0)[1].t1 - ENTRANCE_LEN; // the lower flight's length
   const length = axis === 'ns' ? rows : W; // tiles along the line on this street

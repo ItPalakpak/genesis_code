@@ -20,7 +20,7 @@ import {
   MAIN_WIDTH,
   SIDE_WIDTH,
 } from './world.js';
-import { junctionOffset, roadKind, roadCorners, KERB_W } from './roads.js';
+import { junctionOffset, roadKind, roadCorners, KERB_W, WIDE_R } from './roads.js';
 import { signalAt } from './traffic.js';
 import { CAR_PARK } from './parking.js';
 import { solidsOnMap, BODY } from './solids.js';
@@ -171,7 +171,7 @@ export function makeCrowd(g, seed, civ, blocked = new Set()) {
     // vertical lines (people on them walk north-south), then horizontal ones
     xs: sidewalkLines(frame.gx0, W, ROAD_EVERY_X, cityBase(frame), { first: frame.gy0, length: rows }),
     ys: sidewalkLines(frame.gy0, rows, ROAD_EVERY_Y, cityBase(frame), { first: frame.gx0, length: W }),
-    corners: new Set([...roadCorners(g, seed).values()].map((c) => `${c.x},${c.y}`)),
+    corners: cornersOf(g, seed),
     people: [],
   };
   if (civ === null || civ === undefined || isTrail(g)) return crowd;
@@ -243,19 +243,47 @@ export function spotOf(crowd, p, onLine = false) {
     : { x: p.pos + inX, y: across + right + inY, dir: [p.dir / long, turn / long] };
 }
 
+// The round block corners of a street: 'x,y' of the point where the roads' edges meet → the curve's radius; wide ones also where
+// only the ground beside them is on this street.
+function cornersOf(g, seed) {
+  const corners = new Map([...roadCorners(g, seed).values()].map((c) => [`${c.x},${c.y}`, c.r]));
+  for (const { corner } of g) if (corner) corners.set(`${corner.x},${corner.y}`, WIDE_R);
+  return corners;
+}
+// On a wide corner the pavement's two lines leave the kerb line for one curve round its middle and meet half-way round. `s`: how far p is
+// from where the lines would meet, back along the pavement (+) or on over the crossing (−). Returns how much further in p is, along the line
+// and across it.
+const RING = WIDE_R - IN; // the radius the pavement's middle runs on
+const HALF_WAY = WIDE_R - RING / Math.SQRT2;
+const OFF_KERB = 1.2; // tiles over which people on the crossing come back to its line
+function onRing(s) {
+  if (s >= RING) return [0, 0];
+  if (s < 0) {
+    const k = Math.max(0, 1 + s / OFF_KERB) * (HALF_WAY - IN);
+    return [k, k];
+  }
+  const along = HALF_WAY + (s * (WIDE_R - HALF_WAY)) / RING;
+  return [along - IN - s, WIDE_R - Math.sqrt(RING ** 2 - (WIDE_R - along) ** 2) - IN];
+}
+
 // How far in from the road p walks near a round block corner, as [dx, dy].
 function roundCorner(crowd, p) {
   if (!crowd.corners.size) return [0, 0];
   const own = lineOf(crowd, p);
-  for (const other of p.vertical ? crowd.ys : crowd.xs) {
-    const off = Math.abs(other.at - p.pos);
-    if (off >= ROUND) continue;
-    const [v, h] = p.vertical ? [own, other] : [other, own];
-    if (!crowd.corners.has(`${v.at + v.side * IN},${h.at + h.side * IN}`)) continue;
-    const by = CORNER_IN * (1 - off / ROUND);
-    return [-v.side * by, -h.side * by];
+  let other = null; // the nearest line across this one
+  for (const line of p.vertical ? crowd.ys : crowd.xs)
+    if (!other || Math.abs(line.at - p.pos) < Math.abs(other.at - p.pos)) other = line;
+  const off = other ? Math.abs(other.at - p.pos) : Infinity;
+  if (off >= RING) return [0, 0];
+  const [v, h] = p.vertical ? [own, other] : [other, own];
+  const r = crowd.corners.get(`${v.at + v.side * IN},${h.at + h.side * IN}`);
+  if (r === WIDE_R) {
+    const [on, over] = onRing((other.at - p.pos) * other.side);
+    return p.vertical ? [-v.side * over, -h.side * on] : [-v.side * on, -h.side * over];
   }
-  return [0, 0];
+  if (!r || off >= ROUND) return [0, 0];
+  const by = CORNER_IN * (1 - off / ROUND);
+  return [-v.side * by, -h.side * by];
 }
 
 // Whether someone else already stands closer to p than people keep (where p would start, or walk back in).

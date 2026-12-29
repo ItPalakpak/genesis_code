@@ -22,7 +22,7 @@ import {
 import { interchangeLand, clearUnderHighways, HIGHWAY_FROM } from './highways.js';
 import { airportLand } from './airports.js';
 import { portLand, isPortBasin, hasPorts } from './ports.js';
-import { trimRoadStubs } from './roads.js';
+import { widenCorners, trimRoadStubs } from './roads.js';
 import { addCarParks } from './parking.js';
 import { addFields } from './fields.js';
 import { clearSpot, settle } from './obstacles.js';
@@ -308,6 +308,16 @@ export function buildView(world, root, where) {
       civ === null && !world.small
         ? g
         : trimRoadStubs(g, seed, look, (dx, dy) => groundBeside(world, root, where, dx, dy));
+    if (civ !== null && !world.small) {
+      const beside = new Map(); // the grounds next door, each asked for once
+      const cellAt = (x, y) => {
+        const [dx, dy] = [Math.floor(x / W), Math.floor(y / H)];
+        const id = dx + ',' + dy;
+        if (!beside.has(id)) beside.set(id, dx || dy ? groundBeside(world, root, where, dx, dy) : g);
+        return beside.get(id)?.[(y - dy * H) * W + x - dx * W] ?? null;
+      };
+      view.g = widenCorners(view.g, seed, look, cellAt);
+    }
     view.g = blendBiomes(view.g, seed, look, (dx, dy) => lookBeside(world, root, where, dx, dy));
     // last, when every road and lawn is where it stays: plants, lamps and crops keep clear of the highways
     view.g = clearUnderHighways(view.g, seed, civ);

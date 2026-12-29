@@ -88,7 +88,8 @@ import {
 // v37 has the same fields as v36; towns and suburbs grew, with more roads and buildings, and lakes and ponds went from 4-5% of the land
 // to 1-2% (2026-12-29), so land is new again; people get a place as in v36.
 // v38 has the same fields as v37; highways got ramps to the ground roads along the way (2026-12-29) and the land under them was cleared.
-export const SAVE_VERSION = 38;
+// v39 has the same fields as v38; street corners got wider curves and the lots there made room (2026-12-29).
+export const SAVE_VERSION = 39;
 const MAX_RECORDS = 5000;
 const MAX_PAGES = 150; // same as game/book.js
 const MAX_STORY_BEATS = 200; // same as game/story.js

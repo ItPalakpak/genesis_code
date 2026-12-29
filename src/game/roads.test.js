@@ -154,7 +154,7 @@ describe('where a highway ramp comes down', () => {
 
   it('counts as an arm of the junction, with round kerbs and a traffic light beside it', () => {
     for (let y = 19; y < 23; y++) expect(g[y * W + 22].rampArm).toBe('ew');
-    expect(roadCorners(g, seed).get(23 * W + 22)).toEqual({ x: 22, y: 23, dx: -1, dy: -1 });
+    expect(roadCorners(g, seed).get(23 * W + 22)).toEqual({ x: 22, y: 23, dx: -1, dy: -1, r: CORNER_R });
     const { boxes, parts } = streetRoads(g, seed);
     expect(parts.some((q) => q.name === 'Traffic light' && q.x === 22 && q.y === 23)).toBe(true);
     // the road turns into the ramp: its far corner, at 20,19, is round as well

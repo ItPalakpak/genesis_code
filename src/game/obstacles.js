@@ -46,8 +46,10 @@ function solidOf(view) {
     for (const i of fullTiles(cubes)) for (const set of [all, low]) set.add(i);
   for (const set of [all, low]) for (const i of set) if (view.g[i].n !== NAMES.grass) set.delete(i); // park only
   view.g.forEach((cell, i) => UNSAFE_LIQUIDS.has(liquidOf(cell)) && all.add(i)); // nobody wades into lava or acid
-  // airside and port premises: authorized personnel only; and where a highway's ramp comes down
-  view.g.forEach((cell, i) => (cell.private || cell.rampArm || cell.rampWay) && all.add(i));
+  // airside and port premises: authorized personnel only; where a highway's ramp comes down; and the road inside a wide street corner
+  view.g.forEach(
+    (cell, i) => (cell.private || cell.rampArm || cell.rampWay || cell.corner?.isMiddle) && all.add(i),
+  );
   const sets = { all, low };
   cache.set(view.g, sets);
   return sets;
