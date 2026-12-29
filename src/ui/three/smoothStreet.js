@@ -2,7 +2,7 @@
 // instead of block columns, with a flat sheet of water in the shores. Clicks go to a coarse one, never drawn.
 import * as THREE from 'three';
 import { W } from '../../game/world.js';
-import { ICE_EDGE, LAVA_EDGE, WATER_EDGE, groundTone, toon, vivid, waterMaterial } from './toon.js';
+import { ICE_EDGE, LAVA_EDGE, WATER_EDGE, groundTone, groundMaterial, vivid, waterMaterial } from './toon.js';
 
 const NEAR_DETAIL = 4; // mesh steps per tile, on the street itself and along every shore
 const FAR_DETAIL = 2; // …on land far off, where level tiles are plain squares; even, so tile middles are corners of the mesh
@@ -14,7 +14,7 @@ const SIDES = [
   { to: [1, 0], from: [1, 0], along: [0, 1] },
 ]; // each side of a tile: the tile beyond it, and its edge, walked with the outside on the right
 
-// Collects triangles with a colour (or a bed height, for water) at every corner.
+// Collects triangles with a colour (or a bed height, for water; both with how much of the tide is felt) at every corner.
 export function sheet() {
   const [positions, normals, extra, index] = [[], [], [], []];
   return {
@@ -64,7 +64,7 @@ export function* smoothStreetGround(terrain, look, rows, streets, isFar) {
   const palette = new Map(); // colour text → [r, g, b], linear
   const rgb = (c) => palette.get(c) ?? palette.set(c, groundTone(c).toArray()).get(c);
   const colourIn = terrain.painter({ sand: look.sand, rock: look.rock }, rgb);
-  const earth = rgb(EARTH);
+  const earth = [...rgb(EARTH), 0];
   const [land, water, touch] = [sheet(), sheet(), sheet()];
   const touched = []; // the tile under every two triangles of `touch`
   const place = (into, x, h, y, normal, more = []) => into.corner(x - W / 2, h, y - rows / 2, normal, more);
@@ -86,14 +86,20 @@ export function* smoothStreetGround(terrain, look, rows, streets, isFar) {
     if (t.land || shore) {
       const first = spots.map(([x, y], k) => {
         const slope = terrain.slopeAt(t, x, y, heights[k]);
-        return place(land, x, heights[k], y, uphill(slope), colourIn(t, x, y, slope, heights[k]));
+        return place(land, x, heights[k], y, uphill(slope), [
+          ...colourIn(t, x, y, slope, heights[k]),
+          terrain.tidalIn(t, x, y),
+        ]);
       })[0];
       land.grid(first, detail);
     }
     if (t.water) {
       const n = shore ? detail : 1; // open water is one flat square
       const corners = shore ? spots.map((s, k) => [...s, heights[k]]) : [0, 1, 2, 3].map((k) => [t.x + (k % 2), t.y + (k >> 1), -9]); // prettier-ignore
-      water.grid(corners.map(([x, y, bed]) => place(water, x, t.top, y, UP, [bed]))[0], n);
+      water.grid(
+        corners.map(([x, y, bed]) => place(water, x, t.top, y, UP, [bed, terrain.tidalIn(t, x, y)]))[0],
+        n,
+      );
     }
     if (t.land) addWalls(t, detail);
     if (t.deck) continue; // clicks land on the bridge
@@ -139,8 +145,8 @@ export function* smoothStreetGround(terrain, look, rows, streets, isFar) {
     mesh.raycast = () => {};
     return mesh;
   };
-  group.add(quiet(new THREE.Mesh(land.geometry('color', 3), toon({ vertexColors: true }))));
-  if (water.index.length) group.add(quiet(new THREE.Mesh(water.geometry('bed', 1), liquidMaterial(look))));
+  group.add(quiet(new THREE.Mesh(land.geometry('color', 4), groundMaterial())));
+  if (water.index.length) group.add(quiet(new THREE.Mesh(water.geometry('bed', 2), liquidMaterial(look))));
   const touchMesh = new THREE.Mesh(touch.geometry());
   touchMesh.visible = false; // the raycaster still finds it
   touchMesh.userData.pick = (hit) => touched[hit.faceIndex >> 1];

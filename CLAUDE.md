@@ -35,6 +35,7 @@ g_code/
 │  │  ├─ planetKinds.js    # which type a planet is and which tiles flood (split out so world.js can use it)
 │  │  ├─ globeTerrain.js   # smooth planet ground: heightAt, painter (colours), globeGrid (mesh corners), globeTile (point → tile)
 │  │  ├─ dayNight.js       # time of day → light, air colour, share of lit windows, clock text
+│  │  ├─ tide.js           # the tide by the street's clock: height, wet sand line, name; which tiles feel it
 │  │  ├─ streetLook.js     # a street's look from its planet type + planet tile: biome, colours, sea/shore, boats
 │  │  ├─ structures.js     # building lots → rectangles → 28 structure types (34 from Type II) as cubes; park fountains/lamps/benches
 │  │  ├─ wilds.js          # camps on natural streets, written into the ground's tiles (`cell.camp`)
@@ -90,7 +91,7 @@ g_code/
 │  │  │                    # three/airTraffic.js, three/shipTraffic.js: planes and ships in 3D (instanced parts, live clock); streetLayers.js drawAirAndSea = the same from above
 │  │  ├─ artStyle.js       # Art style switch (Smooth / Blocks) for planets and streets in the Theme panel, saved as g_code-planet-style
 │  │  │                    # three/: toon.js (flat light, outlines), smoothPlanet.js (land, sea), smoothNature.js (trees, clouds, islands), smoothBuilt.js (cities, orbit), smoothStreet.js (street ground), smoothGiants.js, smoothPark.js (crops, lamps, benches, fountains), shapes.js (their building blocks), smoothFar.js (far land, horizon, far trees), smoothIslands.js (sky islands), islandFlats.js (their roads and fields), islandLife.js (their traffic, people, herds), fineEdges.js (smoothed edges); wideStreet.js = the whole street's scene, street.js = drawing one cell, folk.js = passers-by and animals by cell
-│  │  ├─ daytime.js        # the street's clock (runs on real time, stops at tempo 0); three/windows.js = lit windows in the shader
+│  │  ├─ daytime.js        # the street's clock (runs on real time, stops at tempo 0); three/windows.js = lit windows in the shader, three/tide.js = the sea's level in the shaders
 │  │  ├─ sights.js         # sky island viewer requests (I / Shift+I / Esc / Islands button); scene.js flies the camera
 │  │  ├─ theme.js          # Theme panel: palette + Auto/Light/Dark, saved as g_code-palette / g_code-mode
 │  │  └─ dom.js            # $(id)
@@ -119,7 +120,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider or keys `0`–`3` (0 = paused), `Esc` pauses and `Esc` again carries on at the last tempo (`game/tempo.js`; Esc first closes an open panel, dialog or the island viewer) · 3D view (drag rotate, wheel zooms to the cursor and on into the next layer (or out of this one), right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map) · `T` or the clock button skips to the next part of the day (streets only)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 1058 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 1067 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM; only the shapes in three/smoothNature.js, smoothGiants.js and smoothPark.js have some); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -571,6 +572,13 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   lights and `air()` gives scene.js the sky/haze colour. Brick (`NAMES.bld`) and `glass` block sides get an emissive window mask
   (`windowPixels`); the shader hashes each pane's place against the lit share, so no extra meshes. Glass in `LAMP_GLASS` is a lamp: always lit after dark.
   Uniforms are shared by all layers, so `rebuild()` turns them off first. Natural streets light only their campfires.
+- **Tides (2026-12-29, `game/tide.js`; phase 1 of OCEAN.md):** two highs a day, 12.42 h apart, by `clockDays()` (daytime.js: days run on, so highs come later each day; first high 17:00).
+  For show only: rules, paths, solids and saves don't know of it. `tideRange` 0.3-0.45 blocks by planet; 0 for lava and ice. `isTidal(cell)` = sea and harbour, never canals.
+  - The meshes never change: `setTide` moves shared uniforms. The water's `bed` attribute is (bed height, share of the tide felt), the ground's colours carry that share as a fourth number
+    (`groundMaterial` darkens sand below `wetLine`). `tidalIn` blends the share across a tile, so a canal slopes into the sea. Smooth planets leave the share out: still sea.
+  - Beaches: where sand meets the sea, `beachBed` (streetTerrain.js) is gentle between `TIDE_MAX` above and below the middle, all inside the water's tile. Raise `TIDE_MAX` and `BEACH` together. Other shores keep their steep banks.
+  - In 3D ask `walkAt(x, y, tide)`; `stand()` says `water: false` on sand the tide has left, so people stand and walk there instead of rowing or swimming (the rules still call it water).
+  - Not yet: ships and port work keep the middle level (phase 3); Blocks and the 2D map have a still sea (phase 4). Building a beach cell's ground takes ~15% longer (41 → 47 ms, in steps).
 - **Coasts and biomes across streets (2026-12-26):** `addCoast` follows the planet's coastline on sea streets, `blendBiomes` mixes park/sand colours
   9 tiles in from a different biome. Both work in planet-wide tiles; terrain.test.js checks real neighbouring streets.
 - **Highways (2026-10-26):** `game/highways.js`, Type I+. Over every 8th north-south road (deck top 6.6 = 19.8 m) and every 6th

@@ -1,11 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { gen, W, H, NAMES } from './world.js';
+import { gen, hs, W, H, NAMES } from './world.js';
 import { GROUND } from './space.js';
 import { streetLook } from './streetLook.js';
 import { streetLift, roadHeightAt, mountainStreet } from './mountainRoutes.js';
 import { BODY, groundHeights, streetSolids } from './solids.js';
 import { alongPath } from './motion.js';
 import { streetTerrain, isSoft } from './streetTerrain.js';
+import { TIDE_MAX } from './tide.js';
 
 const PARK = { n: NAMES.grass, c: '#5aa64a' };
 const SEA = { n: NAMES.water, c: '#3668a8' };
@@ -48,6 +49,53 @@ describe('smooth street ground', () => {
       for (let x = 10; x < 13; x += 0.05)
         expect(heightAt(x + 0.05, y)).toBeLessThanOrEqual(heightAt(x, y) + 1e-9);
     }
+  });
+
+  it('has a gentle beach where sand meets the sea, which the tide covers and bares', () => {
+    const SAND = { n: NAMES.sand, c: '#e0cc90', label: 'beach' };
+    const { heightAt, walkAt, isBared } = terrainOf(
+      flat((x) => (x < 10 ? SAND : { ...SEA, label: 'open sea' })),
+    );
+    for (let y = 1; y < 20; y += 0.37) {
+      const edgeAt = (level) => {
+        let x = 10;
+        while (heightAt(x, y) > level) x += 0.01;
+        return x - 10;
+      };
+      expect(edgeAt(1 - TIDE_MAX) - edgeAt(1 + TIDE_MAX)).toBeGreaterThan(0.6); // tiles of sand: about 2 m
+      for (let x = 10; x < 13; x += 0.05)
+        expect(heightAt(x + 0.05, y)).toBeLessThanOrEqual(heightAt(x, y) + 1e-9);
+      expect(isBared(10.5, y, -TIDE_MAX)).toBe(true);
+      expect(isBared(10.5, y, 0)).toBe(false);
+      expect(walkAt(10.5, y, TIDE_MAX)).toBeCloseTo(1 + TIDE_MAX, 8);
+      expect(walkAt(12.5, y, -TIDE_MAX)).toBeCloseTo(1 - TIDE_MAX, 8);
+    }
+  });
+
+  it('keeps a canal at its level, sloping into the sea without a step', () => {
+    const g = flat((x) => ({ ...SEA, label: x < 10 ? 'canal' : 'open sea' }));
+    const { walkAt } = terrainOf(g);
+    expect(walkAt(5.5, 5.5, 0.4)).toBe(1);
+    expect(walkAt(15.5, 5.5, 0.4)).toBeCloseTo(1.4, 8);
+    for (let x = 8; x < 13; x += 0.05)
+      expect(Math.abs(walkAt(x + 0.05, 5.5, 0.4) - walkAt(x, 5.5, 0.4))).toBeLessThan(0.03);
+  });
+
+  it('has no wider seams between water tiles on a beach than on a bank', () => {
+    const shore = (label, land) =>
+      terrainOf(flat((x, y) => (hs(`t${x},${y}`) % 3 ? { ...SEA, label } : { ...PARK, n: land })));
+    const widest = ({ tileAt, heightIn }) => {
+      let gap = 0;
+      for (let y = 1; y < H - 1; y++)
+        for (let x = 1; x < W - 2; x++) {
+          const [a, b] = [tileAt(x, y), tileAt(x + 1, y)];
+          if (!a.water || !b.water) continue;
+          for (const v of [0.1, 0.5, 0.9])
+            gap = Math.max(gap, Math.abs(heightIn(a, x + 1, y + v) - heightIn(b, x + 1, y + v)));
+        }
+      return gap;
+    };
+    expect(widest(shore('open sea', NAMES.sand))).toBeLessThanOrEqual(widest(shore('canal', NAMES.grass)));
   });
 
   it('passes through every tile middle at the height things stand at, with no gap between tiles', () => {

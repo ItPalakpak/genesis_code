@@ -41,6 +41,7 @@ const STILL = 0.004; // a step shorter than this (per unit of size) counts as st
 const HURT_GLOW = 0x5a0c0c;
 const FLY_HEIGHT = 3; // blocks above the ground, rooftops and treetops at cruising height: 9 m
 const KERB_EASE = 0.3; // share of the way up onto (or down off) a kerb the feet go each frame
+const IN_WATER = new Set(['wadeIn', 'climbOut', 'swim', 'row']); // steps that are a walk where the tide has left the sand dry
 const AT_WATER = 0.15; // blocks above the water at which someone is in it, for the ripples
 const BOX = new THREE.BoxGeometry(1, 1, 1); // shared by every block boat and pin, never disposed
 
@@ -294,7 +295,7 @@ export function createCharacters(scene) {
     const swimming = Boolean(target.water) && swims(c) && !flying;
     const inWater = !layer.solids || (waterAt && e.at.y - waterAt.y < AT_WATER);
     const wet = Boolean(waterAt) && !flying && inWater && (rowing || swims(c));
-    return { at, rowing, swimming, seat, waterline, wet };
+    return { at, rowing, swimming, seat, waterline, wet, isDry: !waterAt };
   }
 
   // Where someone on a street is: on their way round what stands there, up on kerbs, climbing a bank before its edge
@@ -321,7 +322,7 @@ export function createCharacters(scene) {
 
   // The body and limbs for what the character is doing (game/poses.js). In a boat the figure sits: legs straight out
   // in front, arms rowing. A swimmer in the water swims even while waiting.
-  function pose(c, e, { at, rowing, swimming, seat, waterline, wet }, now, seconds) {
+  function pose(c, e, { at, rowing, swimming, seat, waterline, wet, isDry }, now, seconds) {
     const body = e.figure.body;
     const ripple = e.figure.ripple;
     ripple.visible = wet;
@@ -349,7 +350,8 @@ export function createCharacters(scene) {
     }
     const a = c.act;
     const share = a ? Math.max(0, Math.min(1, (now - a.start) / Math.max(1, a.until - a.start))) : 0;
-    const motion = at.moving ? c.step.motion : swimming ? 'swim' : null;
+    const step = at.moving && (isDry && IN_WATER.has(c.step.motion) ? 'walk' : c.step.motion);
+    const motion = step || (swimming ? 'swim' : null);
     const p = poseFor({ act: a, motion, k: at.k, share, t: seconds, walk: e.walk });
     body.position.set(0, p.drop, flatShift(p.pitch));
     body.rotation.set(p.pitch, p.twist, 0);

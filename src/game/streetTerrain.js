@@ -6,6 +6,7 @@
 // Units: tiles across from the street's corner (tile (x, y) spans x…x+1, neighbours run past 0 and W), blocks up.
 import { W, H, NAMES, hs, streetFrame, plainBase } from './world.js';
 import { kindMixer } from './globeTerrain.js';
+import { TIDE_MAX, isTidal } from './tide.js';
 
 const SOFT = new Set([NAMES.grass, NAMES.sand, NAMES.water]);
 const PAD = 0.36; // a tile that carries a fountain or a crop is level this far out from its middle
@@ -14,6 +15,8 @@ const ROUND = 2.5; // how tightly shores turn their corners (lower: rounder)
 const BANK_TOP = 1; // blocks the land stands above the water
 const DEEP = -0.6; // the bed under open water
 const DEEP_AT = 0.95; // tiles from the shore where it gets there; under 1, as only the tiles next door are asked
+// A sandy shore by the sea: the tiles from the land where the highest and the lowest tide end. Steeper at the top, as beaches are.
+const BEACH = { high: 0.06, low: 0.7, curve: 0.6 };
 const WOBBLE = 0.22; // tiles: how far the edge between two kinds of land wanders
 const REACH = 1.2; // tiles: how far a tile's colour is felt
 const SPREAD = 4; // how fast it fades on the way
@@ -81,6 +84,9 @@ export function streetTerrain(streets, seed) {
       pad: Boolean(street.pads?.has(i)),
     };
   }
+  // Whether the tide moves the water in a tile. The cell of a bridge is road, so there the water beside it tells.
+  const isSea = (t) =>
+    (t.sea ??= t.deck ? near9(t).some((near) => !near.deck && isTidal(near.cell)) : isTidal(t.cell));
 
   // The tiles round a tile, itself included; kept, as every corner of the surface asks.
   const near9 = (t) => (t.round ??= NEAR.map(([dx, dy]) => tileAt(t.x + dx, t.y + dy)).filter(Boolean));
@@ -131,24 +137,71 @@ export function streetTerrain(streets, seed) {
     return best;
   }
 
-  // The bed under a water tile: the bank down from the land to the water's edge, then on down to the deep.
+  // How much of the tide is felt at a spot of tile t, 0 (a canal, dry land) to 1 (the sea). Where a canal meets the sea its water
+  // slopes across a tile: each corner takes the mean of the water tiles that meet there.
+  function tidalIn(t, x, y) {
+    if (!hasWater(t)) return 0;
+    t.felt ??= [0, 1, 2, 3].map((k) => {
+      const [cx, cy] = [t.x + (k % 2), t.y + (k >> 1)];
+      const met = near9(t).filter((n) => n.water && n.x <= cx && n.x >= cx - 1 && n.y <= cy && n.y >= cy - 1);
+      return met.length ? met.filter(isSea).length / met.length : 0;
+    });
+    const [u, v] = [x - t.x, y - t.y];
+    const [a, b, c, d] = t.felt;
+    return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
+  }
+
+  // How sandy the land next to a spot of a water tile is, 0 to 1; a tile away it has no say, so tiles agree at their edges.
+  function sandNear(t, x, y) {
+    let sand = 0,
+      all = 0;
+    for (const land of near9(t)) {
+      if (!land.land) continue;
+      const far = Math.hypot(x - clamp(x, land.x, land.x + 1), y - clamp(y, land.y, land.y + 1));
+      const say = Math.max(0, 1 - far) ** 4;
+      all += say;
+      if (land.cell.n === NAMES.sand) sand += say;
+    }
+    return all ? sand / all : 0;
+  }
+
+  // The bed `far` tiles out from sand of height `h`: gentle between the highest and the lowest tide.
+  function beachBed(far, h, top) {
+    const { high, low, curve } = BEACH;
+    if (far < high) return h + (top + TIDE_MAX - h) * (far / high);
+    if (far < low) return top + TIDE_MAX - 2 * TIDE_MAX * ((far - high) / (low - high)) ** curve;
+    return top - TIDE_MAX + (DEEP - top + TIDE_MAX) * clamp((far - low) / (DEEP_AT - low), 0, 1);
+  }
+
+  // The bed under a water tile: a beach where sand meets the sea, else the bank down from the land to the water's edge, then on down to the deep.
   function bedIn(t, x, y) {
     const shore = shoreOf(t, x, y);
     if (!shore) return DEEP;
+    const bank = bankBed(shore, x, y, t.top);
+    const beach = tidalIn(t, x, y) && sandNear(t, x, y) * tidalIn(t, x, y);
+    return beach ? bank + (beachBed(shore.far, shore.h, t.top) - bank) * beach : bank;
+  }
+  function bankBed({ far, h }, x, y, top) {
     const edge = BANK[0] + (BANK[1] - BANK[0]) * shoreline(x, y);
-    if (shore.far < edge) return shore.h + (t.top - shore.h) * (shore.far / edge) ** 1.5;
-    return t.top + (DEEP - t.top) * clamp((shore.far - edge) / (DEEP_AT - edge), 0, 1);
+    if (far < edge) return h + (top - h) * (far / edge) ** 1.5;
+    return top + (DEEP - top) * clamp((far - edge) / (DEEP_AT - edge), 0, 1);
   }
 
   // The surface's height at a spot of tile t (a spot on an edge belongs to two); null when it is not part of it.
   const heightIn = (t, x, y) => (t?.water ? bedIn(t, x, y) : t?.land ? landIn(t, x, y) : null);
   const heightAt = (x, y) => heightIn(tileAt(Math.floor(x), Math.floor(y)), x, y);
 
-  // Where feet are at a spot: on the ground or the water; null on anything built.
-  function walkAt(x, y) {
+  // Where feet are at a spot: on the ground or the water; null on anything built. `tide`: how high the sea stands (tide.js).
+  function walkAt(x, y, tide = 0) {
     const t = tileAt(Math.floor(x), Math.floor(y));
     if (!t || t.deck) return null;
-    return t.water ? Math.max(t.top, bedIn(t, x, y)) : heightIn(t, x, y);
+    return t.water ? Math.max(levelIn(t, x, y, tide), bedIn(t, x, y)) : heightIn(t, x, y);
+  }
+  const levelIn = (t, x, y, tide) => t.top + (tide && tide * tidalIn(t, x, y));
+  // Whether a spot of a water tile has been left dry by the tide.
+  function isBared(x, y, tide) {
+    const t = tileAt(Math.floor(x), Math.floor(y));
+    return Boolean(t?.water) && bedIn(t, x, y) >= levelIn(t, x, y, tide);
   }
 
   // Which way the ground rises at a spot of height `here`, as rise per tile [east, south]; only across the surface itself.
@@ -211,5 +264,17 @@ export function streetTerrain(streets, seed) {
   const hasWater = (t) => (t.wet ??= near9(t).some((near) => near.water));
   const hasShore = (t) => near9(t).some((near) => near.land);
 
-  return { tileAt, heightIn, heightAt, walkAt, isLevel, slopeAt, painter, softTiles, hasShore };
+  return {
+    tileAt,
+    heightIn,
+    heightAt,
+    walkAt,
+    isBared,
+    tidalIn,
+    isLevel,
+    slopeAt,
+    painter,
+    softTiles,
+    hasShore,
+  };
 }

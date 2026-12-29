@@ -47,11 +47,11 @@ export function farSheet(boxes, rows, look) {
     const up = new THREE.Vector3(rise(3, 5, w), 1, rise(1, 7, d)).normalize().toArray();
     const isWet = near.flat().some((c) => c?.water);
     if (!isOpenSea) land.grid(spots.map((s) => land.corner(s.x, s.h, s.z, up, s.rgb))[0], 2);
-    if (isWet) water.grid(spots.map((s) => water.corner(s.x, SEA_TOP, s.z, [0, 1, 0], [s.bed]))[0], 2);
+    if (isWet) water.grid(spots.map((s) => water.corner(s.x, SEA_TOP, s.z, [0, 1, 0], [s.bed, 1]))[0], 2);
   }
   const group = new THREE.Group();
   group.add(new THREE.Mesh(land.geometry('color', 3), toon({ vertexColors: true })));
-  if (water.index.length) group.add(new THREE.Mesh(water.geometry('bed', 1), liquidMaterial(look)));
+  if (water.index.length) group.add(new THREE.Mesh(water.geometry('bed', 2), liquidMaterial(look)));
   return group;
 }
 

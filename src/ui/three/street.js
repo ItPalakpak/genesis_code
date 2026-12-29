@@ -677,7 +677,7 @@ function farBlocks() {
 }
 
 // The two ways to draw a part of a street, in steps (game/steps.js). `scenery`: { civ, look, isSmooth }, the same for
-// the whole street. Both return { group, walkAt }, walkAt(x, y) being where feet are on the smooth ground.
+// the whole street. Both return { group, ground }, the smooth ground (game/streetTerrain.js) or null.
 
 // A laid street in full detail, in its own tiles. `beside`: { full, far }, what is laid round it (layStreet, layFarStreet), offsets
 // from it; `at`: its own offset from the middle of the whole street.
@@ -707,7 +707,7 @@ export function* fullStreet(street, beside, at, { civ, look, isSmooth }) {
   if (view.look.oceanMode === 'underwater') group.add(underwaterDomeGroup(rows));
   yield;
   group.add(yield* transportGroup([{ view, dx: 0, dy: 0, at }], civ, GROUND, rows, { style, detail: true }));
-  return { group, walkAt: ground?.walkAt ?? null };
+  return { group, ground };
 }
 
 // Several far streets in simple shapes, each at its offset. `beside`: those round them, for the ground's seams.
@@ -738,7 +738,7 @@ export function* farStreets(streets, beside, { civ, look, isSmooth, seed }) {
   group.add(farTrees(trees, isSmooth));
   yield;
   group.add(yield* transportGroup(streets, civ, GROUND, H, { style: { smooth: isSmooth }, detail: false }));
-  return { group, walkAt: ground?.walkAt ?? null };
+  return { group, ground };
 }
 
 // Far land (game/farLand.js boxes) as the art style draws it.

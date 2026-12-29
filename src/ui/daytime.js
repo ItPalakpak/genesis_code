@@ -4,22 +4,23 @@ import { DAY_SECONDS, START_TIME, nextDayPart, wrapTime } from '../game/dayNight
 import { tempo } from './controls.js';
 
 const MAX_DT = 1; // seconds: a hidden tab or a trip to another layer does not skip hours
-let time = START_TIME;
+let clock = START_TIME; // days since the visit began, at its first midnight
 let last = performance.now();
 
-export const dayTime = () => time;
+export const dayTime = () => wrapTime(clock);
+export const clockDays = () => clock; // for the tides, which come later every day
 
 // Called by every draw loop that shows a street; it only moves time on once.
 export function stepDayTime() {
   const now = performance.now();
-  if (tempo() > 0) time = wrapTime(time + Math.min(MAX_DT, (now - last) / 1000) / DAY_SECONDS);
+  if (tempo() > 0) clock += Math.min(MAX_DT, (now - last) / 1000) / DAY_SECONDS;
   last = now;
-  return time;
+  return dayTime();
 }
 
 // Returns the name of the part of the day it is now.
 export function skipDayPart() {
-  const next = nextDayPart(time);
-  time = next.time;
+  const next = nextDayPart(clock);
+  clock += wrapTime(next.time - clock);
   return next.name;
 }

@@ -1,6 +1,7 @@
 // The smooth style's look: light in three flat bands, a rim of air light round the edges, a thin dark outline and
 // brighter, cleaner colours than the pixel art's.
 import * as THREE from 'three';
+import { seaLevel } from './tide.js';
 import { windowLight } from './windows.js';
 
 const BANDS = [0.38, 0.72, 1]; // how bright shade, half light and full light are
@@ -82,8 +83,27 @@ export const WATER_EDGE = { foam: '#ffffff', turn: -0.03 };
 export const LAVA_EDGE = { foam: '#ffd24a', turn: 0.04 };
 export const ICE_EDGE = { foam: '#ffffff', turn: 0 }; // snow along a frozen sea
 
-// Water in three flat colours by how high the seabed under it reaches (the `bed` attribute, in layers): deep, paler
-// shallows, and a line of `foam` where it meets the land. `turn`: how far round the colour wheel the shallows go.
+// A street's natural ground, in its corners' colours; their fourth number is how much of the tide is felt there (0 to 1). Sand the
+// sea has just left is darker.
+export const groundMaterial = () =>
+  toonMaterial(
+    null,
+    { vertexColors: true },
+    {
+      name: 'ground',
+      uniforms: { uWet: seaLevel.uWet },
+      vertexDeclare: 'varying float vHigh;\n',
+      vertex: 'vHigh = position.y;',
+      fragmentDeclare: 'uniform float uWet;\nvarying float vHigh;\n',
+      fragment: `diffuseColor.a = opacity; // not the corners' fourth number
+  diffuseColor.rgb *= 1.0 - 0.32 * vColor.a * smoothstep(-0.03, 0.03, uWet - vHigh);`,
+    },
+  );
+
+// Water in three flat colours: deep, paler shallows where the seabed is high, and a line of `foam` that follows the tide
+// along the land. `turn`: how far round the colour wheel the shallows go.
+// The `bed` attribute: how high the seabed reaches (in layers, the water's middle level being 1) and how much of the tide
+// is felt (0 to 1; planets leave it out: none).
 export const waterMaterial = (air, deep, { foam, turn }) =>
   toonMaterial(
     air,
@@ -91,15 +111,19 @@ export const waterMaterial = (air, deep, { foam, turn }) =>
     {
       name: 'water',
       uniforms: {
+        uTide: seaLevel.uTide,
         uFoam: { value: new THREE.Color(foam) },
         uShallows: { value: new THREE.Color(deep).offsetHSL(turn, 0, SHALLOWS) },
       },
-      vertexDeclare: 'attribute float bed;\nvarying float vBed;\n',
-      vertex: 'vBed = bed;',
-      fragmentDeclare: 'uniform vec3 uFoam;\nuniform vec3 uShallows;\nvarying float vBed;\n',
+      vertexDeclare: 'attribute vec2 bed;\nuniform float uTide;\nvarying float vBed;\nvarying float vEdge;\n',
+      vertex: `transformed.y += uTide * bed.y;
+  vBed = bed.x;
+  vEdge = bed.x - uTide * bed.y;`,
+      fragmentDeclare:
+        'uniform vec3 uFoam;\nuniform vec3 uShallows;\nvarying float vBed;\nvarying float vEdge;\n',
       fragment: `float bedSoft = fwidth(vBed) + 0.01;
   diffuseColor.rgb = mix(diffuseColor.rgb, uShallows, smoothstep(-bedSoft, bedSoft, vBed + 0.3));
-  diffuseColor.rgb = mix(diffuseColor.rgb, uFoam, 0.85 * smoothstep(-bedSoft, bedSoft, vBed - 0.72));`,
+  diffuseColor.rgb = mix(diffuseColor.rgb, uFoam, 0.85 * smoothstep(-bedSoft, bedSoft, vEdge - 0.72));`,
     },
   );
 

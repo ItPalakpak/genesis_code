@@ -7,8 +7,9 @@ import { render, onRender, showHint, showTip, clearHover } from './panels.js';
 import { report } from './story.js';
 import { $ } from './dom.js';
 import { toggleUnderground } from './underground.js';
-import { dayTime, skipDayPart } from './daytime.js';
+import { clockDays, dayTime, skipDayPart } from './daytime.js';
 import { clockText } from '../game/dayNight.js';
+import { isTidal, tideName } from '../game/tide.js';
 import { askSight, onSight, sightShown } from './sights.js';
 import { pressTempoKey } from './controls.js';
 
@@ -43,7 +44,11 @@ function flipUnderground() {
   report(shown ? 'Underground view on: the subway shows under the street (U).' : 'Underground view off (U).');
 }
 
-const showClock = () => ($('tod').textContent = `${clockText(dayTime())} (T)`);
+// The time and, where the sea is in sight, the tide.
+function showClock() {
+  const tide = state.view.L === 0 && state.view.g.some(isTidal) ? ` · ${tideName(clockDays())}` : '';
+  $('tod').textContent = `${clockText(dayTime())}${tide} (T)`;
+}
 
 function skipTime() {
   if (state.view.L !== 0) return report('Day and night pass on the streets: zoom in to one first (T).');

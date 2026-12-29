@@ -2,7 +2,7 @@
 // middle cell, so nothing is built again when the player walks from cell to cell. The cells round the camera are drawn in
 // full; the others in simple shapes, in batches (game/viewRange.js). `later` keeps that so as the camera goes about, a little a frame.
 import * as THREE from 'three';
-import { W, H, NAMES, MIDDLE } from '../../game/world.js';
+import { W, H, NAMES, MIDDLE, plainBase, streetFrame } from '../../game/world.js';
 import { GROUND, tileToWorld } from '../../game/space.js';
 import { STREET_FIGURE_SIZE, onWater } from '../../game/figure.js';
 import { gaze } from '../../game/state.js';
@@ -14,7 +14,8 @@ import { horizonTerrain, terrainHeightAt } from '../../game/mountains.js';
 import { airColour, lightAt, litShare, sunDirection } from '../../game/dayNight.js';
 import { NEAR_RINGS, FULL_RINGS, OUTER_HALF, batchOf, cellsRound, drawnCellAt, drawnCells, fullCells } from '../../game/viewRange.js'; // prettier-ignore
 import { WAIT } from '../../game/steps.js';
-import { stepDayTime, dayTime } from '../daytime.js';
+import { isTidal, tideAt, tideRange, wetLine } from '../../game/tide.js';
+import { stepDayTime, dayTime, clockDays } from '../daytime.js';
 import { liveTraffic } from '../traffic.js';
 import { airTrafficGroup } from './airTraffic.js';
 import { cabinGroup } from './cableCar.js';
@@ -25,6 +26,7 @@ import { shipTrafficGroup } from './shipTraffic.js';
 import { skyGroup } from './sky.js';
 import { farLandGroup, farStreets, fullStreet, horizonMesh, layFarStreet, layStreet, seeThrough, skyIslandGroup } from './street.js'; // prettier-ignore
 import { vehicleGroup } from './traffic.js';
+import { setTide } from './tide.js';
 import { setWindowLight } from './windows.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -41,12 +43,17 @@ function cellsOf(world, land, scenery, changed) {
   const { civ, seed, look, road, groundAt } = scenery;
   const cells = drawnCells().filter((cell) => land.has(idOf(cell)));
   const batches = Map.groupBy(cells, batchOf);
-  const full = new Map(); // cell id → { group, walkAt }, drawn in full
+  const full = new Map(); // cell id → { group, ground }, drawn in full
   const far = new Map(); // batch → { group, ids (of the cells in it) }
   const [laid, laidFar] = [new Map(), new Map()];
   let from = null; // the cell the camera is over
   let isUnder = false; // the underground view is on
 
+  // What the smooth ground of the cell drawn in full at a spot answers (game/streetTerrain.js).
+  function askGround(what, x, y, tide) {
+    const [dx, dy] = [Math.floor(x / W), Math.floor(y / H)];
+    return full.get(dx + ',' + dy)?.ground?.[what](x - dx * W, y - dy * H, tide);
+  }
   const isHere = (cell) => land.has(idOf(cell));
   function laidFull(cell) {
     const id = idOf(cell);
@@ -198,10 +205,8 @@ function cellsOf(world, land, scenery, changed) {
       seeThrough(world, on);
     },
     // Where feet are at a spot of the smooth ground (tiles of the middle cell); null on anything built and far off.
-    walkAt(x, y) {
-      const [dx, dy] = [Math.floor(x / W), Math.floor(y / H)];
-      return full.get(dx + ',' + dy)?.walkAt?.(x - dx * W, y - dy * H) ?? null;
-    },
+    walkAt: (x, y, tide) => askGround('walkAt', x, y, tide) ?? null,
+    isBared: (x, y, tide) => askGround('isBared', x, y, tide) ?? false,
     ids: new Set(cells.map(idOf)),
   };
 }
@@ -235,8 +240,14 @@ export function* streetSteps(view, _key, { landOf, civ, artStyle, changed }) {
   const islands = yield* skyIslandGroup(seed, look, civ, terrainHeightAt(seed), isSmooth);
   yield;
   const light = daylight();
+  // Blocks keep their sea still for now: its tide comes with phase 4 of the ocean plan (TASKS.md).
+  const range = isSmooth ? tideRange(plainBase(streetFrame(seed).base), look.liquid) : 0;
+  let tide = 0;
+  const moveSea = () => setTide((tide = tideAt(clockDays(), range)), wetLine(clockDays(), range));
+  moveSea();
+  const walkAt = (x, y) => cells.walkAt(x, y, tide);
   const middleOf = ({ origin: [ox, oy] }) => new THREE.Vector3(ox - ORIGIN[0], 0, oy - ORIGIN[1]);
-  const walkAtOf = ({ origin: [ox, oy] }) => (x, y) => cells.walkAt(x + ox - ORIGIN[0], y + oy - ORIGIN[1]); // prettier-ignore
+  const walkAtOf = ({ origin: [ox, oy] }) => (x, y) => walkAt(x + ox - ORIGIN[0], y + oy - ORIGIN[1]); // prettier-ignore
   const folk = folkGroup(middleOf, walkAtOf, isSmooth);
   world.add(light, islands.group, vehicleGroup(ORIGIN, style), skyGroup(ORIGIN, style), folk);
   world.add(airTrafficGroup(seed, civ, H, style)); // planes landing, taxiing, parked and taking off
@@ -251,7 +262,10 @@ export function* streetSteps(view, _key, { landOf, civ, artStyle, changed }) {
   const stand = (x, y) => {
     const { x: px, z } = tileToWorld(x, y);
     const at = new THREE.Vector3(px, footing.standing(x, y) ?? GROUND, z);
-    return { at, up: UP, water: onWater(footing.cell(x, y)) };
+    const cell = footing.cell(x, y);
+    if (!onWater(cell)) return { at, up: UP, water: false };
+    if (isTidal(cell)) at.y = walkAt(x + 0.5, y + 0.5) ?? at.y + tide;
+    return { at, up: UP, water: !cells.isBared(x + 0.5, y + 0.5, tide) }; // on sand the tide has left, people stand
   };
   const daySky = '#' + new THREE.Color(look.sky).getHexString();
   const { x, y } = gaze();
@@ -266,6 +280,7 @@ export function* streetSteps(view, _key, { landOf, civ, artStyle, changed }) {
       if (street.ground.need(i, j).solids.warm(WARM_MS)) readyAround(street, WARM_MS, gaze());
       folk.update();
       const time = stepDayTime();
+      moveSea();
       const now = lightAt(time);
       light.userData.setLight(now, sunDirection(time));
       setWindowLight(1 - now, litShare(time, civ));
@@ -279,7 +294,7 @@ export function* streetSteps(view, _key, { landOf, civ, artStyle, changed }) {
       return stand(x + dx * W, y + dy * H);
     },
     // What people need to be drawn: they stand on street tiles, `origin` being the scene's.
-    people: { origin: ORIGIN, stand, solids: footing, walkAt: isSmooth ? cells.walkAt : null },
+    people: { origin: ORIGIN, stand, solids: footing, walkAt: isSmooth ? walkAt : null },
     // The tile a click gives, as seen from the cell in sight: `pick` answers in the tiles of the cell or batch hit.
     pick(hit, pick) {
       let unit = hit.object;
