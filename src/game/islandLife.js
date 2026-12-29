@@ -15,9 +15,9 @@ import { CELL, DIRS, armsOf, isUrban, nodeAt } from './islandLand.js';
 
 const PACE = 4; // tiles a second, about 45 km/h: a town's traffic
 export const BEAT = CELL / PACE;
-const BEND_R = 1.1; // tiles past the lanes at which a turning car starts, and ends, its curve
-const CORNER_PACE = 1.1; // a corner is quick, so a car is out of the junction before the other direction's beat...
-const READY = 1; // ...and it is back to the full pace this many seconds before its next junction
+const REACH = 5; // tiles from the middle of a junction at which a turning car starts, and ends, its curve, at most
+const CORNER_PACE = 0.75; // they slow down for it, but are out of the junction before the other direction's beat...
+const READY = 0.5; // ...and back to the full pace this many seconds before the next junction
 const AXLE = 0.38; // of a vehicle's length, from its middle to either axle
 const SWAY = 5; // tiles a car takes to change to the lane of a wider or narrower road
 const MAX_CARS = 260;
@@ -27,6 +27,7 @@ const LONG = new Set(['bus', 'truck']); // they turn only between wide roads: in
 const STRAIGHT_ON = 0.7; // share of the crossroads where everyone drives straight on; at the others they turn right
 
 const WALK_IN = 0.2; // tiles from the road's edge to the middle of the pavement's walkers
+const ARC = 6; // straight pieces a walker's way round a corner is made of
 const KEEP = 0.07; // walkers keep this far to their right, so two going opposite ways pass
 const STEP_SIDE = 0.1;
 const WALK = [0.42, 0.5]; // tiles a second, clockwise and the other way: one pace each way, so nobody catches up
@@ -79,11 +80,15 @@ function rounds(nodes, next) {
   return out;
 }
 
-// The curve from leg `a` into leg `b` at their junction { x, z }: corners of a bend from lane to lane, and how it is timed:
+// The kerb's radius at the corner someone turns round who goes from way `from` on by way `to` (DIRS) at a node.
+const cornerOf = (node, from, to) => node.corners[to === (from + 1) % 4 ? to : (from + 2) % 4];
+
+// The curve from leg `a` into leg `b` at their junction { x, z }: corners of a bend from lane to lane, as wide as the kerb's, and how it is timed:
 // `before` the junction's beat it starts (seconds), and how `long` it takes.
 function curveOf({ x, z }, a, b) {
   const [laneA, laneB] = [laneOf(a.road), laneOf(b.road)];
-  const reach = Math.max(laneA, laneB) + BEND_R;
+  const half = Math.max(a.road.width, b.road.width) / 2;
+  const reach = Math.min(REACH, half + cornerOf(b.node, a.dir, b.dir));
   const [da, db] = [DIRS[a.dir], DIRS[b.dir]];
   const [ra, rb] = [right(da), right(db)];
   const spot = (along, dir) => [x + ra[0] * along[0] + rb[0] * along[1] + dir[0], z + ra[1] * along[0] + rb[1] * along[1] + dir[1]]; // prettier-ignore
@@ -193,9 +198,17 @@ function pavement(legs) {
     const { x, z } = nodeAt(leg.node.a, leg.node.b);
     const [r0, r1] = [before, leg].map((l) => right(DIRS[l.dir]));
     const [o0, o1] = [before, leg].map((l) => l.road.width / 2 + WALK_IN);
-    if (before.dir !== leg.dir)
-      corners.push({ x: x + r0[0] * o0 + r1[0] * o1, z: z + r0[1] * o0 + r1[1] * o1 });
-    else if (o0 !== o1) {
+    if (before.dir !== leg.dir) {
+      const [cx, cz] = [x + r0[0] * o0 + r1[0] * o1, z + r0[1] * o0 + r1[1] * o1];
+      // round the block's corner behind the kerb; on the outside of a bend the pavement is square
+      const r = leg.dir === (before.dir + 1) % 4 ? cornerOf(leg.node, before.dir, leg.dir) - WALK_IN : 0;
+      for (let k = 0; k <= (r ? ARC : 0); k++) {
+        const angle = (k / ARC) * (Math.PI / 2);
+        const [on, off] = [r * (1 - Math.sin(angle)), r * (1 - Math.cos(angle))]; // back along the way in, and along the way out
+        const [d0, d1] = [before, leg].map((l) => DIRS[l.dir]);
+        corners.push({ x: cx - d0[0] * on + d1[0] * off, z: cz - d0[1] * on + d1[1] * off });
+      }
+    } else if (o0 !== o1) {
       // the road gets wider or narrower here: they step across on its narrow side
       const [dx, dz] = DIRS[leg.dir].map((v) => (o1 > o0 ? -v : v) * STEP_SIDE);
       for (const o of [o0, o1]) corners.push({ x: x + dx + r1[0] * o, z: z + dz + r1[1] * o });

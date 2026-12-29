@@ -37,6 +37,12 @@ function crashes(list) {
           if (o.id > v.id && touch(v, o)) count++;
   return count;
 }
+// Whether a place lies in a flat shape of corners [x, z].
+const isInside = (points, { x, z }) =>
+  points.reduce((is, [x1, z1], i) => {
+    const [x2, z2] = points[(i + 1) % points.length];
+    return z1 > z !== z2 > z && x < x1 + ((z - z1) * (x2 - x1)) / (z2 - z1) ? !is : is;
+  }, false);
 const carsAt = ({ cars }, t) =>
   cars.map((car, id) => ({
     id,
@@ -60,22 +66,27 @@ describe('cars on a sky island', () => {
   it('stay on the asphalt, well inside the island', () => {
     for (const life of lives) {
       const { roads } = life.dressed.land;
+      const curves = life.dressed.flats.filter((f) => f.level === 2 && f.points);
       const strips = roads.map(({ a, b, dir, width }) => {
         const [x, z] = [(a - 0.5) * CELL, (b - 0.5) * CELL];
         const h = width / 2;
         return dir === 1 ? [x - h, x + CELL + h, z - h, z + h] : [x - h, x + h, z - h, z + CELL + h];
       });
       for (const { x, z } of carsAt(life, 7.3))
-        expect(strips.some(([x0, x1, z0, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1)).toBe(true);
+        expect(
+          strips.some(([x0, x1, z0, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1) || curves.some((f) => isInside(f.points, { x, z })), // prettier-ignore
+        ).toBe(true);
     }
   });
 
   it('move on smoothly: no jumps, no spinning round, round after round', () => {
     const step = 0.05;
-    for (const car of lives[2].cars.slice(0, 40))
+    for (const car of lives[2].cars.slice(0, 80))
       for (let t = 0; t < 60; t += step) {
         const [a, b] = [carAt(car, t), carAt(car, t + step)];
         expect(Math.hypot(b.x - a.x, b.z - a.z)).toBeLessThan(0.45);
+        // and nobody rolls back to keep the timetable
+        expect((b.x - a.x) * Math.cos(a.yaw) + (b.z - a.z) * Math.sin(a.yaw)).toBeGreaterThan(-1e-6);
         const turn = Math.abs(Math.atan2(Math.sin(b.yaw - a.yaw), Math.cos(b.yaw - a.yaw)));
         expect(turn).toBeLessThan(0.35);
       }
@@ -92,7 +103,8 @@ describe('people on a sky island', () => {
       const [roadsBy, wallsBy] = [near(roads), near(walls)];
       const around = (by, x, z) =>
         [-1, 0, 1].flatMap((i) => [-1, 0, 1].flatMap((j) => by.get(Math.round(x / 32) + i + ',' + (Math.round(z / 32) + j)) ?? [])); // prettier-ignore
-      const isIn = ({ x, z, sx, sz }, p) => Math.abs(p.x - x) < sx / 2 && Math.abs(p.z - z) < sz / 2;
+      const isIn = ({ x, z, sx, sz, points }, p) =>
+        points ? isInside(points, p) : Math.abs(p.x - x) < sx / 2 && Math.abs(p.z - z) < sz / 2;
       for (const walk of life.walks)
         for (const person of walk.people) {
           const p = walkerAt(walk, person, 11);

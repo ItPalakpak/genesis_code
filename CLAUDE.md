@@ -483,6 +483,9 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   - `islandLand.js` plans it in cells of `CELL` 16 blocks (the ground's shortest block, so roads fall on cell edges; node (a, b) = corner north-west of cell (a, b)): roads from the ground's own table,
     on `isLevel` cells only (flat, all 8 neighbours too, so never by the rim), dead ends pruned, one connected network; then city / suburb / town / park / field / woods / meadow / pond (`PONDS`: the deepest 1.5% of every island, the ground's 1-2%). Natural: trails.
   - `islandLots.js`: lots along roads behind the pavement, buildings by `storeysFor`, `TALLEST` by civ, `STYLES` = colours by biome (a new biome needs one). `dressSkyIsland` turns it all into `boxes` + `flats`.
+  - Corners (Rex, 2026-12-29): the ground's sizes (cornerShape.js). `roundCorners` gives a junction `BIG_R` at all corners, `WIDE_R` where a built-up block would have less than `ROW_LEAST` left for buildings, a bend `CORNER_R`.
+    Radii are on nodes (`corners[dir]` = the quarter right of arm dir) and cells (north-west first). Lots, farms, fields, lamps and walkers keep off the curve (`isOffCorners`, tested); a flat with `points` is a fan from its first point.
+    A turning car's curve is as wide as the kerb's, up to `REACH`; raise it or `READY` and cars roll back to keep their beat (tested).
   - `flats` (three/islandFlats.js): fields, pavement, asphalt, paint at the SAME height, one mesh per level, kept apart by polygonOffset. Raising them instead flickers from afar.
   - `islandLife.js`: a timetable, nothing is stepped. A car takes one `BEAT` a cell, east-west on the beat, north-south half a beat later; `wayOn` gives every lane one lane to go on into and no left turn across
     traffic. People walk round their own block and never cross. Tests check: no two vehicles touch, nobody on a road or in a wall. Change a pace, lane or bend and re-run them.

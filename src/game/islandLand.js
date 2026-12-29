@@ -6,6 +6,7 @@
 // of cell (a, b), so roads meet at nodes. No DOM; nothing here is saved.
 import { hs, rng, noise, roadPos, roadWidth, CITY_EXTRA, ROAD_PERIOD } from './world.js';
 import { CROPS_BY_BIOME } from './fields.js';
+import { BIG_R, WIDE_R, CORNER_R } from './cornerShape.js';
 
 export const CELL = 16; // blocks (tiles): the shortest block between two roads, so every road falls on a cell's edge
 export const DIRS = [
@@ -103,6 +104,30 @@ function withoutDeadEnds(roads) {
   }
 }
 
+// The cell in the quarter right of arm `dir` at node (a, b): north-east, south-east, south-west, north-west.
+const QUARTERS = [[0, -1], [0, 0], [-1, 0], [-1, -1]]; // prettier-ignore
+const ROW_LEAST = 5; // blocks of a built-up block's side that must be left between two corners, for its buildings
+// Gives every node the round corners the ground's junctions have (corners.js): `corners`, the kerb's radius in each quarter
+// between two arms (0: no corner). A junction has BIG_R at all its corners or, where a built-up block has no room for that,
+// WIDE_R; where a road only turns it is CORNER_R. Each cell gets the radii at its own corners: north-west, north-east, south-east, south-west.
+function roundCorners(nodes, cells) {
+  for (const node of nodes.values()) {
+    const { a, b, arms } = node;
+    const quarters = [0, 1, 2, 3].filter((dir) => arms[dir] && arms[(dir + 1) % 4]);
+    const cellOf = (dir) => cells.get(key(a + QUARTERS[dir][0], b + QUARTERS[dir][1]));
+    const hasRoom = ({ use, sides }) =>
+      !['city', 'town', 'suburb'].includes(use) ||
+      [[0, 2], [1, 3]].every(([s, t]) => !sides[s] || !sides[t] || CELL - (sides[s] + sides[t]) / 2 - 2 * BIG_R >= ROW_LEAST); // prettier-ignore
+    const isBig = quarters.every((dir) => hasRoom(cellOf(dir)));
+    const r = armsOf(node).length < 3 ? CORNER_R : isBig ? BIG_R : WIDE_R;
+    node.corners = [0, 0, 0, 0];
+    for (const dir of quarters) {
+      node.corners[dir] = r;
+      cellOf(dir).corners[(dir + 3) % 4] = r;
+    }
+  }
+}
+
 // The largest set of roads that all lead to one another.
 function mainNetwork(roads) {
   const nodes = nodesOf(roads);
@@ -162,12 +187,12 @@ function waysBetween(nodes, from, towns) {
 
 // The land of one island: { cells, cellAt(i, j), roads, nodes, towns }. Each cell is the shape's { i, j, top, bottom } with `isLevel` (flat, away from
 // the rim and any hill), `isRim`, `use` ('city', 'town', 'suburb', 'park', 'field', 'woods', 'meadow' or 'pond'), `centre` (1 in the
-// middle of the city, 0 at its edge), `crop`, and `sides`: how wide the road on its north, east, south and west is (0 = none).
+// middle of the city, 0 at its edge), `crop`, and `sides`: how wide the road on its north, east, south and west is (0 = none), and `corners` (roundCorners).
 export function islandLand(seed, shape, look, civ) {
   const biome = look.biome || 'temperate';
   const wet = look.lakes || biome === 'volcanic';
   const crops = civ === null ? [] : (CROPS_BY_BIOME[biome] ?? []);
-  const cells = new Map(shape.cells.map((c) => [key(c.i, c.j), { ...c, use: null, centre: 0, crop: null, sides: [0, 0, 0, 0] }])); // prettier-ignore
+  const cells = new Map(shape.cells.map((c) => [key(c.i, c.j), { ...c, use: null, centre: 0, crop: null, sides: [0, 0, 0, 0], corners: [0, 0, 0, 0] }])); // prettier-ignore
   const R = Math.max(...shape.cells.map((c) => Math.hypot(c.i, c.j)));
   for (const c of cells.values()) {
     const round = [-1, 0, 1].flatMap((dj) => [-1, 0, 1].map((di) => cells.get(key(c.i + di, c.j + dj))));
@@ -230,6 +255,9 @@ export function islandLand(seed, shape, look, civ) {
     after.sides[road.dir === 1 ? 0 : 3] = road.width;
   }
 
+  const nodes = nodesOf(roads);
+  if (civ !== null) roundCorners(nodes, cells); // trails have none
+
   const woods = WOODS[biome] ?? 0.35;
   for (const c of cells.values()) {
     const hasRoad = c.sides.some(Boolean);
@@ -244,7 +272,7 @@ export function islandLand(seed, shape, look, civ) {
     cells: [...cells.values()],
     cellAt: (i, j) => cells.get(key(i, j)),
     roads,
-    nodes: nodesOf(roads),
+    nodes,
     towns: spots,
   };
 }

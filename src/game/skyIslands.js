@@ -15,7 +15,8 @@ import { TRAIL } from './streetLook.js';
 import { CLOTHS, SIDES, stoneOf } from './wilds.js';
 import { OUTER_HALF } from './viewRange.js';
 import { CELL, DIRS, armsOf, islandLand, isUrban, nodeAt } from './islandLand.js';
-import { buildingBoxes, cellLots, edgesOf, farmBoxes, styleOf, yardOf } from './islandLots.js';
+import { buildingBoxes, cellLots, cornerInset, edgesOf, farmBoxes, isOffCorners, styleOf, yardOf } from './islandLots.js'; // prettier-ignore
+import { BIG_CROSS, BIG_R, depthAt } from './cornerShape.js';
 
 export { CELL };
 export const WIDER = 20; // sky islands are this many times wider than the old 15–30 block ones
@@ -125,8 +126,8 @@ const FARM_ONE_IN = 7; // fields
 
 // The roads as flat strips: pavement, asphalt, and paint where the ground has it: a yellow line down the middle of main
 // roads, white dashes between lanes, zebra crossings where people live. Trails are bare earth. Lamps and lights stand on
-// the pavement of towns. `flat` and `box` put things down (dressSkyIsland).
-function layRoads({ roads, nodes }, civ, flat, box) {
+// the pavement of towns. `flat`, `patch` and `box` put things down (dressSkyIsland).
+function layRoads({ roads, nodes }, civ, flat, patch, box) {
   const floor = 0.5;
   // half the width of the road that runs along `dir` at a node, 0 without one: the wider of its two arms, or the narrower
   const halfAt = ({ arms }, dir, pick = Math.max) => {
@@ -162,8 +163,15 @@ function layRoads({ roads, nodes }, civ, flat, box) {
     strip(FLAT.road, -past[0], CELL + past[1], 0, width, ASPHALT);
     const inTown = cells.some(isUrban);
     const joins = nodesOn.map((node) => armsOf(node).length > 2);
-    const start = joins[0] ? ends[0] + 1.4 : 0;
-    const stop = CELL - (joins[1] ? ends[1] + 1.4 : 0);
+    // the radius of the corners on either side (north or west, south or east) at both ends, and where the crossing begins
+    const corners = nodesOn.map(({ corners: r }, end) => {
+      const arm = end ? (dir + 2) % 4 : dir;
+      const [left, right] = [r[(arm + 3) % 4], r[arm]];
+      return (dir === 1) === !end ? [left, right] : [right, left];
+    });
+    const back = corners.map((both) => (both.includes(BIG_R) ? BIG_CROSS : 0) + 0.3);
+    const start = joins[0] ? ends[0] + back[0] + 1.1 : 0;
+    const stop = CELL - (joins[1] ? ends[1] + back[1] + 1.1 : 0);
     if (width >= 4) for (const v of [-0.1, 0.1]) strip(FLAT.paint, start, stop, v, 0.08, YELLOW);
     for (let v = width >= 4 ? 1 : 0; v < half; v++)
       for (const side of v ? [-v, v] : [0])
@@ -172,12 +180,17 @@ function layRoads({ roads, nodes }, civ, flat, box) {
     if (!inTown) continue;
     joins.forEach((isJunction, end) => {
       if (!isJunction) return;
-      const u = end ? CELL - ends[1] - 1 : ends[0] + 0.3;
+      const u = end ? CELL - ends[1] - back[1] - 0.7 : ends[0] + back[0];
       for (let v = -half + 0.35; v < half; v += 0.7) strip(FLAT.paint, u, u + 0.7, v, 0.35, WHITE);
+      // one more over what the curve still adds to the road there
+      corners[end].forEach((r, n) => {
+        const wide = r ? depthAt(r, back[end] + 0.7) - 0.1 : 0;
+        if (wide > 0.1) strip(FLAT.paint, u, u + 0.7, (n ? 1 : -1) * (half + 0.05 + wide / 2), wide, WHITE);
+      });
     });
     for (const [u, side] of [
-      [CELL / 4, -1],
-      [(CELL * 3) / 4, 1],
+      [Math.max(CELL / 4, ends[0] + corners[0][0] + 0.3), -1], // past the corner's curve
+      [Math.min((CELL * 3) / 4, CELL - ends[1] - corners[1][1] - 0.3), 1],
     ]) {
       // prettier-ignore
       const v = side * (half + LAMP_OUT);
@@ -190,19 +203,52 @@ function layRoads({ roads, nodes }, civ, flat, box) {
   }
   if (civ === null) return;
   for (const node of nodes.values()) {
+    layCorners(node, patch);
     if (armsOf(node).length < 3 || !node.arms.some((road) => road?.cells.some(isUrban))) continue;
     const { x, z } = nodeAt(node.a, node.b);
-    const [east, south] = [halfAt(node, 0) + LAMP_OUT, halfAt(node, 1) + LAMP_OUT];
-    for (const side of [-1, 1]) {
-      box(x + side * east, floor + 0.55, z - side * south, 0.08, 1.1, 0.08, 'plain', '#3a3f48');
-      box(x + side * east, floor + 1.2, z - side * south, 0.16, 0.42, 0.16, 'plain', '#2a2a2e');
+    for (const quarter of [0, 2]) {
+      // on the pavement half-way round the corner
+      const r = node.corners[quarter];
+      const out = r ? r - (r - LAMP_OUT) * Math.SQRT1_2 : LAMP_OUT;
+      const side = quarter ? -1 : 1;
+      const [px, pz] = [x + side * (halfAt(node, 1) + out), z - side * (halfAt(node, 0) + out)];
+      box(px, floor + 0.55, pz, 0.08, 1.1, 0.08, 'plain', '#3a3f48');
+      box(px, floor + 1.2, pz, 0.16, 0.42, 0.16, 'plain', '#2a2a2e');
     }
   }
 }
 
+// The round corners of a node: asphalt out to the curve and pavement behind it, and where a road only turns, pavement over
+// the outer corner of the bend. `patch(points, colour, level)` lays a flat shape that can be seen whole from its first point.
+const ARC = 8; // pieces a curve is drawn in
+function layCorners({ a, b, arms, corners }, patch) {
+  const { x, z } = nodeAt(a, b);
+  // from the corner point (px, pz), whose block lies toward (sx, sz), to the curve of radius r whose middle is `size` in from it
+  const fan = (px, pz, sx, sz, size, r) => {
+    const points = [[px, pz], [px + sx * size, pz]]; // prettier-ignore
+    for (let k = 0; k <= ARC; k++) {
+      const angle = (k / ARC) * (Math.PI / 2);
+      points.push([px + sx * (size - r * Math.sin(angle)), pz + sz * (size - r * Math.cos(angle))]);
+    }
+    return [...points, [px, pz + sz * size]];
+  };
+  corners.forEach((r, dir) => {
+    if (!r) return;
+    const [sx, sz] = [dir < 2 ? 1 : -1, dir === 1 || dir === 2 ? 1 : -1];
+    const upright = arms[dir % 2 ? (dir + 1) % 4 : dir]; // the arm north or south
+    const level = arms[dir % 2 ? dir : (dir + 1) % 4];
+    const [w, h] = [upright.width / 2, level.width / 2];
+    patch(fan(x + sx * w, z + sz * h, sx, sz, r, r - SIDEWALK_W), PAVEMENT, FLAT.pavement);
+    patch(fan(x + sx * w, z + sz * h, sx, sz, r, r), ASPHALT, FLAT.road);
+    if (armsOf({ arms }).length > 2) return;
+    const outer = r + 2 * Math.min(w, h); // round the same middle
+    patch(fan(x - sx * w, z - sz * h, sx, sz, outer, outer), PAVEMENT, FLAT.paint);
+  });
+}
+
 // One island's look for its street: boxes { x, y, z, sx, sy, sz, name, colour, variant, part } centred at (x, y, z)
 // from the island's top middle (`part` = 'ground', 'woods', 'building' or 'fall' where the smooth style draws something
-// rounder, ui/three/smoothIslands.js); `flats` lying on level ground { x, z, sx, sz, y, colour, level } (see FLAT); the
+// rounder, ui/three/smoothIslands.js); `flats` lying on level ground { x, z, sx, sz, y, colour, level } (see FLAT), or { points } in place of the size; the
 // cells' ground { i, j, top, bottom, colour }; real trees { kind, seed, x, y, z, size } standing at height y; `herds`, the
 // spots where animals graze; `land` (islandLand.js), which its traffic runs on; and a summary of what is
 // on it (`parts` counts, for describeIsland). `civ` is the planet's level (0–5) or null for a natural world.
@@ -224,9 +270,11 @@ export function dressSkyIsland(isle, look, civ) {
   const box = (x, y, z, sx, sy, sz, name, colour, variant = 0, part = null) =>
     boxes.push({ x, y, z, sx, sy, sz, name, colour, variant, part });
   const flat = (x, z, sx, sz, colour, level) => flats.push({ x, z, sx, sz, y: 0.5, colour, level });
+  const patch = (points, colour, level) =>
+    flats.push({ x: points[0][0], z: points[0][1], points, y: 0.5, colour, level });
   const land = islandLand(seed, shape, look, civ);
   const peak = Math.max(...shape.cells.map((c) => c.top));
-  layRoads(land, civ, flat, box);
+  layRoads(land, civ, flat, patch, box);
 
   for (const c of land.cells) {
     const x = c.i * CELL,
@@ -272,7 +320,7 @@ export function dressSkyIsland(isle, look, civ) {
     };
     const edges = edgesOf(c);
     const inside = (by) => {
-      const out = c.isLevel ? by : CELL / 4; // on a slope only the middle is at the cell's own height
+      const out = c.isLevel ? Math.max(by, cornerInset(c)) : CELL / 4; // on a slope only the middle is at the cell's own height
       return { x0: edges[3] + out - CELL / 2, x1: CELL / 2 - edges[1] - out, z0: edges[0] + out - CELL / 2, z1: CELL / 2 - edges[2] - out }; // prettier-ignore
     };
     const build = (list) => {
@@ -328,8 +376,9 @@ export function dressSkyIsland(isle, look, civ) {
       plant(3, inside(1.8), [1.5, 2.6]);
     } else if (c.use === 'field') {
       const side = c.sides.findIndex(Boolean);
-      const hasFarm = oneIn(FARM_ONE_IN, 'farm');
-      if (hasFarm) build(farmBoxes(seed + salt, c, side, style));
+      const farm = oneIn(FARM_ONE_IN, 'farm') ? farmBoxes(seed + salt, c, side, style) : [];
+      const hasFarm = farm.length > 0 && farm.every((q) => isOffCorners(c, q));
+      if (hasFarm) build(farm);
       const room = inside(0.4);
       if (hasFarm) room[['z0', 'x1', 'z1', 'x0'][side]] += (side === 0 || side === 3 ? 1 : -1) * 5;
       sow(c, room, { x, z, floor }, { seed: seed + salt, r, look, parts, flat, box });

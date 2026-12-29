@@ -5,6 +5,7 @@
 import { hs, rng, NAMES } from './world.js';
 import { SIDEWALK_W } from './structures.js';
 import { storeysFor } from './engineering.js';
+import { depthAt } from './cornerShape.js';
 import { CELL, DIRS } from './islandLand.js';
 
 const HALF = CELL / 2;
@@ -65,6 +66,23 @@ const NEON = ['#7fe0ff', '#ff6fd8', '#9cff7f', '#ffd46f'];
 // How far in from each side of a cell its lots may start (north, east, south, west): past the road's half and its pavement.
 export const edgesOf = (cell) => cell.sides.map((width) => (width ? width / 2 + SIDEWALK_W : 0));
 
+// How far along a road from its corner of radius r (from where the roads' edges meet) the pavement's curve reaches, for
+// something that stands at least `off` back from the road's edge.
+const pastCorner = (r, off) => (r ? SIDEWALK_W + depthAt(r - SIDEWALK_W, off - SIDEWALK_W) : 0);
+// Whether a box { x, z, sx, sz } (from the cell's middle) keeps off the pavement round the cell's corners.
+export function isOffCorners(cell, { x, z, sx, sz }) {
+  return cell.corners.every((r, n) => {
+    if (!r) return true;
+    const [right, down] = [n === 1 || n === 2, n > 1];
+    const across = right ? HALF - cell.sides[1] / 2 - x - sx / 2 : x - sx / 2 + HALF - cell.sides[3] / 2;
+    const deep = down ? HALF - cell.sides[2] / 2 - z - sz / 2 : z - sz / 2 + HALF - cell.sides[0] / 2;
+    return across >= r || deep >= r || Math.hypot(r - across, r - deep) <= r - SIDEWALK_W + 1e-6;
+  });
+}
+// How far in from its edges a cell's rectangle must stay to clear the pavement at its widest corner.
+export const cornerInset = (cell) =>
+  Math.max(0, ...cell.corners.map((r) => (r ? r - (r - SIDEWALK_W) * Math.SQRT1_2 - SIDEWALK_W : 0)));
+
 // The open middle of a built-up cell, behind the lots: { x0, x1, z0, z1 } from the cell's middle, or null.
 export function yardOf(cell) {
   const plot = PLOTS[cell.use];
@@ -87,7 +105,16 @@ export function cellLots(seed, cell) {
     if (!cell.sides[side]) continue;
     const isRow = side % 2 === 0; // along x
     // the roads at the row's two ends, and past those the rows already there
-    const ends = (isRow ? [3, 1] : [0, 2]).map((s) => edges[s] + (!isRow && edges[s] ? back + deep + gap[0] : gap[0] / 2)); // prettier-ignore
+    const [first, last] = [
+      [0, 1],
+      [1, 2],
+      [3, 2],
+      [0, 3],
+    ][side]; // the corners at the row's two ends
+    const ends = (isRow ? [3, 1] : [0, 2]).map((s, n) => {
+      const past = cell.sides[s] / 2 + pastCorner(cell.corners[n ? last : first], SIDEWALK_W + back);
+      return Math.max(past, edges[s] + (!isRow && edges[s] ? back + deep + gap[0] : gap[0] / 2));
+    });
     const stop = HALF - ends[1];
     const across = HALF - edges[side] - back; // from the cell's middle to the lots' front
     for (let u = ends[0] - HALF; stop - u >= wide[0];) {

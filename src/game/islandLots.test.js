@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { skyIslands, dressSkyIsland } from './skyIslands.js';
 import { islandLand, isUrban, CELL } from './islandLand.js';
-import { buildingBoxes, cellLots, edgesOf, styleOf, yardOf, TALLEST } from './islandLots.js';
+import { buildingBoxes, cellLots, edgesOf, isOffCorners, styleOf, yardOf, TALLEST } from './islandLots.js';
 import { streetLook } from './streetLook.js';
 import { NAMES } from './world.js';
 
@@ -30,6 +30,7 @@ describe('lots on a sky island', () => {
         expect(lot.x + lot.w / 2).toBeLessThanOrEqual(CELL / 2 - e + 1e-6);
         expect(lot.z - lot.d / 2).toBeGreaterThanOrEqual(n - CELL / 2 - 1e-6);
         expect(lot.z + lot.d / 2).toBeLessThanOrEqual(CELL / 2 - s + 1e-6);
+        expect(isOffCorners(cell, { ...lot, sx: lot.w, sz: lot.d })).toBe(true); // nor on the pavement round a corner
         for (const other of lots.slice(i + 1)) expect(overlap(lot, other)).toBe(false);
         if (open) expect(overlap(lot, open)).toBe(false);
       });
@@ -57,15 +58,10 @@ describe('the dressed island', () => {
         const cells = new Map(isle.shape.cells.map((c) => [c.i + ',' + c.j, c]));
         const onLevel = ({ x, z }) => cells.get(Math.round(x / CELL) + ',' + Math.round(z / CELL))?.top === 0;
         expect(flats.length).toBeGreaterThan(0);
-        for (const f of flats)
-          for (const [u, v] of [
-            [-1, -1],
-            [1, 1],
-            [-1, 1],
-            [1, -1],
-          ])
-            // prettier-ignore
-            expect(onLevel({ x: f.x + (u * f.sx) / 2, z: f.z + (v * f.sz) / 2 })).toBe(true);
+        const cornersOf = ({ x, z, sx, sz, points }) =>
+          points ?? [-1, 1].flatMap((u) => [-1, 1].map((v) => [x + (u * sx) / 2, z + (v * sz) / 2]));
+        // one check for them all: an island has tens of thousands of corners
+        expect(flats.filter((f) => !cornersOf(f).every(([x, z]) => onLevel({ x, z })))).toEqual([]);
         for (const b of boxes) if (b.part === 'building') expect(onLevel(b)).toBe(true);
       }
   });
