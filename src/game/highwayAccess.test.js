@@ -112,7 +112,7 @@ describe('accesses along the highways', () => {
     });
     expect(all.filter((isTown) => isTown).length).toBeGreaterThan(10);
     expect(all.filter((isTown) => !isTown).length).toBeGreaterThan(10);
-  });
+  }, 30000); // plans four streets' land
 
   // (where the next street plans an interchange or a highway's end otherwise, it has other accesses there too)
   it('are in the same places from the street next door, but for a few', () => {

@@ -65,7 +65,7 @@ describe('deckLanes', () => {
 
   it('keep the plain two lanes a way where something needs a plain deck', () => {
     expect(lanesOf(() => true).spansIn(0, 500)).toEqual([]);
-    expect(lanesOf(() => true).evenOn(0, 500)).toBe(2);
+    expect(lanesOf(() => true).range(0, 500)).toEqual({ most: 2, least: 2 });
   });
 
   it('count a span inside another as the next lane out, and widen the deck by a lane over a taper', () => {

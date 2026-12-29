@@ -55,20 +55,17 @@ export function deckLanes({ axis, line, base, isPlain }) {
     }
     return spans;
   };
-  // Lanes each way all along [from, to], or null where a taper lies on it.
-  const evenOn = (from, to) => {
-    const first = Math.floor(from / len);
-    for (let street = first; street * len < to; street++)
-      if (
-        atEdge(street) !== atEdge(street + 1) &&
-        taperIn(street) < to &&
-        taperIn(street) + LANE_TAPER > from
-      )
-        return null;
-    return atEdge(from < taperIn(first) + LANE_TAPER ? first : first + 1);
+  // The most and the least lanes each way anywhere on [from, to]; on a taper there are both the fewer and the more.
+  const range = (from, to) => {
+    const seen = [];
+    for (let street = Math.floor(from / len); street * len < to; street++) {
+      if (from < taperIn(street) + LANE_TAPER) seen.push(atEdge(street));
+      if (to > taperIn(street)) seen.push(atEdge(street + 1));
+    }
+    return { most: Math.max(...seen), least: Math.min(...seen) };
   };
   const halfAt = (along) => deckHalfAt(spansIn(along, along), along);
-  return { spansIn, evenOn, halfAt };
+  return { spansIn, range, halfAt };
 }
 
 // Which lane each span is, counted from the middle of the highway (2 = the third): the spans it lies inside are lanes further in.

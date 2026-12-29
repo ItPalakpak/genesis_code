@@ -29,7 +29,7 @@ import { GROUND } from './space.js';
 import { getPlanetSea } from './coastalLine.js';
 import { ELEVATED_AT, ELEVATED_EVERY } from './subway.js';
 import { LEVELS } from './elevated.js';
-import { LEVEL, DECK, HIGHWAY_FROM, planetCoastalNetwork } from './highways.js';
+import { LEVEL, DECK, HIGHWAY_COLOURS, HIGHWAY_FROM, planetCoastalNetwork } from './highways.js';
 import { TURN_R } from './highwayDetours.js';
 import { MAIN_HALF } from './interchange.js';
 import { planetType } from './planetTypes.js';
@@ -304,7 +304,8 @@ function farHighways(frame, civ, streets) {
       axis === 'ns'
         ? { x: centre, z: u, y, w: lv, h, d: lu, kind, c }
         : { x: u, z: centre, y, w: lu, h, d: lv, kind, c };
-    out.push(box((a + b) / 2, top - DECK.slab, b - a, DECK.slab, 2 * half, 'fardeck', '#a7a49c'));
+    out.push(box((a + b) / 2, top - DECK.slab, b - a, DECK.slab, 2 * half, 'fardeck', HIGHWAY_COLOURS.deck));
+    out.push(box((a + b) / 2, top, b - a, STRIP, 2 * half - 0.3, 'fardeck', HIGHWAY_COLOURS.asphalt));
     for (let u = Math.ceil(a / PYLON.every) * PYLON.every + PYLON.every / 2; u < b; u += PYLON.every)
       out.push(box(u, GROUND, PYLON.w, top - DECK.slab - GROUND, PYLON.w, 'farpylon', '#b3b0a8'));
   };

@@ -11,7 +11,7 @@ import { SQUARE } from './roadPlan.js';
 const TO_BOX = 5; // tiles between a ramp's foot and the crossing: room for those who wait at its lights
 const BESIDE = 1.2; // tiles from the ground road's edge to the middle of a ramp: the pavement runs on between them
 const OFF_DECK = 0.8; // tiles from the edge of the highway's deck to the middle of a ramp beside it, at the least
-const BEFORE = 6; // tiles before a ramp leaves the deck, or past where it joins, without a lane that ends or begins
+const BEFORE = 4.5; // tiles before a ramp leaves the deck, or past where it joins, without a lane that ends or begins
 const LONGEST = 60; // tiles: more than any ramp
 const SWEEP = 4; // tiles along for each tile a ramp swings aside: one long curve, never a kink
 const OVER_ROAD = 2; // blocks a ramp is up where it passes over a side road: a truck and some air
@@ -68,21 +68,20 @@ export function accessesOn({ axis, line, from, to, level, base, deck, nameOf, is
   const hasLine = (i) => !mod(i, SQUARE) || mod(i, TRAINS_EVERY) === ELEVATED_AT[ns ? 'ew' : 'ns'];
   const widthOf = (i, side) => roadWidthAt(i, across, Math.floor(line + side * 4), base);
 
-  // A ramp's points, from the deck's outer lane as it is up there: that lane neither ends nor begins where the ramp lies along it. null
-  // where there is no such place.
+  // A ramp's points, from the deck's outermost lane as it is up there: no lane begins or ends just before the ramp leaves it (or past where it
+  // joins), nor does the deck widen until the ramp is clear of it. null where there is no such place.
   const rampPts = (kind, foot, onward, groundHalf) => {
-    const isEven = deck.evenOn(
-      Math.min(foot, foot + onward * LONGEST),
-      Math.max(foot, foot + onward * LONGEST),
-    );
+    const between = (a, b) => deck.range(Math.min(a, b), Math.max(a, b));
+    const { most } = between(foot, foot + onward * LONGEST);
     for (let lanes = 2; lanes <= LANES.length; lanes++) {
       const outer = LANE[LANES[lanes - 1]];
-      const widest = isEven ? lanes : Math.min(lanes + 1, LANES.length); // the deck may widen further down the ramp
+      const widest = Math.max(lanes, Math.min(most, lanes + 1)); // the deck may widen further down the ramp
       const aside = Math.max(groundHalf + BESIDE, deckHalf(widest) + OFF_DECK);
       const pts = accessRamps({ level, aside, outer, lane: groundHalf - 0.5 })[kind];
       const joint = foot + onward * Math.abs(pts[0].u - pts.at(-1).u);
-      const [a, b] = [joint + onward * BEFORE, joint - onward * (aside - outer) * SWEEP];
-      if (deck.evenOn(Math.min(a, b), Math.max(a, b)) === lanes) return pts;
+      const atJoint = between(joint + onward * BEFORE, joint - onward);
+      const isClear = between(joint, joint - onward * (aside - outer) * SWEEP).most <= lanes;
+      if (atJoint.least === lanes && atJoint.most === lanes && isClear) return pts;
     }
     return null;
   };

@@ -29,7 +29,8 @@ project: "[[g_code]]"
   - [ ] Rex to check phase 1 in a normal browser window: Dravedra Terra, street 3,9 (Siex Quarter), where two 12-lane roads cross
   - [x] 2. Winding country roads, 2-4 lanes: long curves from junction to junction, fewer rings of full streets; saves v43
   - [ ] Rex to check phase 2 in a normal browser window: Dravedra Terra, street 17,4 (Zellun Row), one long bend; Thuto Prime, street 25,13 (Orthu Ward), Ts, a crossing and four lanes; the 2D map in both styles; smoothness
-  - [ ] 3. Elevated highways of 6 to 12 lanes
+  - [x] 3. Elevated highways of 6 to 12 lanes, ways on and off from the outermost lane, drivers that change lane; saves v44. The plan is done
+  - [ ] Rex to check phase 3 in a normal browser window (places: ROAD-LANES.md, phase 3); smoothness
   - [ ] Found on the way: people cannot cross a road at a junction that a map cell's edge runs through
   - [x] Phase 2 brought two faults of phase 1 to more places; both fixed: a passer-by jumping 2.25 tiles by a 2-lane road at a big junction (`roundCorner`), and a driver changing lane touching someone standing in the lane they leave (`leaves`, traffic.js)
   - [ ] Found on the way: a passer-by still jumps now and then where a map cell's edge runs through a junction whose arms differ in width (Dravedra Terra, street 13,15, cell 2,6)

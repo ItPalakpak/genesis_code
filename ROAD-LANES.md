@@ -1,6 +1,6 @@
 ---
 type: plan
-status: active
+status: done
 created: 2026-12-29
 project: "[[g_code]]"
 tags: [project/g_code]
@@ -29,7 +29,7 @@ Country roads bend only at right angles, in curves of up to 9 m. Only highways a
 | Winding country road (built) | 2, some 4 | - | - | - |
 | Side street | 2 | 2 | 4 | 4 |
 | Main road (built) | 4 | 6 | 8 | 10, and 12 on the busiest |
-| Elevated highway | 4 | 6 | 8 | 10-12 |
+| Elevated highway (built) | 4 | 6 | 8 | 10, and 12 on the busiest |
 
 - A road gains or loses at most one lane each way at a junction, so 12 lanes narrow to 4 over several blocks. A lane that ends there must turn.
 - Roads of 8 lanes and more get a raised divider in the middle, where people crossing can wait for the next green.
@@ -45,6 +45,12 @@ Country roads bend only at right angles, in curves of up to 9 m. Only highways a
    1.24 → 1.20 tiles/s; the first 25 cells of a street 0.75 → 0.96 s; a step of traffic 0.99 → 1.15 ms with 8% more vehicles.
 3. **Elevated highways, 6-12 lanes.** The third-lane connectors (`citySpans`) made general: a lane is added or dropped one at a time. Interchanges and access ramps stay as they are, off the outer lane, so
    highways narrow to 4-6 lanes there, as they do today.
+   Done 2026-12-29; how it works: CLAUDE.md, "Highways of 4 to 12 lanes". Better than planned: access ramps stay beside a wide deck, off its outermost lane, and highways that cross inside a city stay wide. Only interchanges, ends and bends are plain.
+   Before → after on 24 places, nine runs each: vehicles on highways standing over a minute 5 → 3, on roads 510 → 604 (0.4 more a run, give or take 0.3; none stood 200 s); mean speed on highways 4.86 → 5.56 tiles/s, on roads
+   1.14 → 1.14; up the ramps 1,380 → 1,505, down 2,672 → 1,984, with 15% fewer ramps there (a ramp needs a stretch where no lane begins or ends); a step of highway traffic 2.7 → 3.0 ms with 11% more vehicles; a street's 25 cells 0.88 → 0.87 s.
+   To look at: Thuto Prime, street 26,6, cell 6,10 (Orzel Row, 12 lanes) and street 26,7, cell 6,3 (ramps beside 12 lanes) and 6,6 (12 lanes become 10); Dravedra Terra, street 3,10, cells 3,6 to 4,6 (8 to 12 lanes).
+
+Phase 3 was the last: the plan is done.
 
 ## Risks
 - Phase 1: long crossings and more turning lanes are what locked traffic up before. Light times grow with the width.
