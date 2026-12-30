@@ -36,6 +36,7 @@ import {
 import { EVERY } from './highways.js';
 import { getPlanetSea } from './coastalLine.js';
 import { bestPortRoute, crossesRoute } from './portRoutes.js';
+import { stationBoxes, stationNear, stationCell } from './portStations.js';
 import { PLANET_SIZES, planetSize } from './planetTypes.js';
 
 export const PLANET_W = W * W; // street tiles round the planet (it wraps east-west)
@@ -370,16 +371,24 @@ export function airportLand(g, seed, civ) {
     (mod(frame.gx0 - gx0, PLANET_W) < gx1 - gx0 || mod(gx0 - frame.gx0, PLANET_W) < W);
   const near = planetAirports(frame.base).filter(
     (a) =>
-      touches(a.gx, a.gx + a.w, a.gy, Math.max(a.gy + a.h, a.entrance.row)) ||
+      touches(a.gx, a.gx + a.w, a.gy, a.route ? a.gy + a.h : Math.max(a.gy + a.h, a.entrance.row)) ||
       touches(a.approach.gx0, a.approach.gx1, a.approach.gy0, a.approach.gy1),
   );
-  if (!near.length) return g;
+  // the stations at the fences (portStations.js), where the port highways end: people walk from there to the terminal
+  const stations = planetAirports(frame.base)
+    .map((a) => a.route)
+    .filter((r) => stationNear(r, frame.gx0, frame.gy0, W, rows));
+  if (!near.length && !stations.length) return g;
   return g.map((cell, i) => {
     const gx = frame.gx0 + (i % W),
       gy = frame.gy0 + Math.floor(i / W);
-    const entry = near.find((q) => onEntranceRoad(q, frame.base, gx, gy));
-    // the way in stays road, public, through the fence and on to its junction, whatever was dressed over it (a
-    // shore's water here is crossed on piers, roads.js)
+    for (const route of stations) {
+      const station = stationCell(route, mod(gx, PLANET_W), gy);
+      if (station) return station;
+    }
+    // on a small planet of the old kind, the way in stays road, public, through the fence and on to its junction, whatever was
+    // dressed over it (a shore's water here is crossed on piers, roads.js); on real land a station takes its place
+    const entry = near.find((q) => !q.route && onEntranceRoad(q, frame.base, gx, gy));
     if (entry)
       return cell.n === NAMES.road && gy >= entry.gy + entry.h
         ? cell
@@ -390,15 +399,13 @@ export function airportLand(g, seed, civ) {
       if (cell.n !== NAMES.bld || !inApproach(frame.base, gx, gy)) return cell;
       return { n: NAMES.grass, c: PART_CELLS.airfield.c, label: 'approach zone', noTree: true };
     }
-    const [u, v] = [mod(gx - a.gx, PLANET_W), gy - a.gy];
-    const part = airportPart(u, v);
-    // where the port highway comes into the car park, traffic drives in and out (traffic.js)
-    const isGate =
-      part === 'parking' && v === LAYOUT.parking.v[1] - 1 && onEntranceRoad(a, frame.base, gx, gy + 1);
+    // from the station's gate in the fence up to the car park, a paved way for those on foot
+    const part = onEntranceRoad(a, frame.base, gx, gy)
+      ? 'parking'
+      : airportPart(mod(gx - a.gx, PLANET_W), gy - a.gy);
     return {
       n: NAMES.grass,
       ...PART_CELLS[part],
-      ...(isGate && { gate: true }),
       airport: part,
       private: !PUBLIC_PARTS.has(part), // airside: authorized personnel only (game/obstacles.js)
       noPlant: true,
@@ -584,6 +591,13 @@ export function airportBoxes(seed, civ, rows = H) {
   if (!frame.wrap) return [];
   const boxes = [];
   for (const a of planetAirports(frame.base)) {
+    if (stationNear(a.route, frame.gx0, frame.gy0, W, rows))
+      for (const b of stationBoxes(a.route))
+        boxes.push({
+          ...b,
+          x: mod(b.x - frame.gx0 + PLANET_W / 2, PLANET_W) - PLANET_W / 2,
+          z: b.z - frame.gy0,
+        });
     const ox = mod(a.gx - frame.gx0 + PLANET_W / 2, PLANET_W) - PLANET_W / 2, // the fence's corner, street tiles
       oz = a.gy - frame.gy0;
     if (ox > W || ox + a.w < 0 || oz > rows || oz + a.h < 0) continue;

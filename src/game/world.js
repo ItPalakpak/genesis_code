@@ -318,6 +318,9 @@ export function portRoadAt(base, axis, index, m) {
   }
   return null;
 }
+// Every port road of a window (none on a small planet).
+export const portRoadsOf = (base) =>
+  plainDepth || !routesFor || !base || !isWindow(base) ? [] : [...routesOf(base).values()].flat();
 // Whether road `index` (axis) is a port road that leads to the highway over road `dest` (the other axis).
 export function isPortRoadTo(base, axis, index, dest) {
   if (plainDepth || !routesFor || !base || !isWindow(base)) return false;

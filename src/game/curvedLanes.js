@@ -1,7 +1,8 @@
 // The lanes of winding roads (countryRoads.js) for the street traffic (traffic.js). A lane is a line of points; a vehicle's place on it is the
 // distance driven along it, as on the straight lanes, so following, gaps and speeds need no rules of their own. Where the road's straight
 // start meets it the lanes run on into each other (`on`), and vehicles go over from one to the other without noticing. Pure.
-import { windingRoads } from './world.js';
+import { portRoadsOf, windingRoads } from './world.js';
+import { stationLoops } from './portStations.js';
 
 const CURVE = 'curve'; // such a lane's `axis`
 export const isCurved = (lane) => lane.axis === CURVE;
@@ -30,6 +31,19 @@ export function curvedLanes(frame, cols, rows, isThere) {
   }
   return lanes;
 }
+// The lanes round the stations where port highways end (portStations.js) whose whole loop is on the map: as curved lanes, from the way in's lane
+// to the way out's, with `stops` (distances along them) where vehicles stand at the kerb.
+export function stationLanes(frame, cols, rows) {
+  const lanes = [];
+  for (const route of portRoadsOf(frame.base))
+    for (const { id, points, stops } of stationLoops(route)) {
+      const local = points.map(([x, y]) => [mod(x - frame.gx0, frame.wrap || Infinity), y - frame.gy0]);
+      if (!local.every(([x, y]) => x >= 0 && y >= 0 && x < cols && y < rows)) continue;
+      lanes.push({ ...pathLane(id, local, [true, true]), stops });
+    }
+  return lanes;
+}
+const mod = (v, n) => (n === Infinity ? v : ((v % n) + n) % n);
 function laneOf(id, middle, way, off, ends) {
   const line = way > 0 ? middle : middle.toReversed();
   const points = line.map(([x, y], k) => {
@@ -38,6 +52,9 @@ function laneOf(id, middle, way, off, ends) {
     const long = Math.hypot(dx, dy);
     return [x - (dy / long) * off, y + (dx / long) * off]; // to the right of the way it goes
   });
+  return pathLane(id, points, ends);
+}
+function pathLane(id, points, ends) {
   const far = [0];
   for (let k = 1; k < points.length; k++)
     far.push(far[k - 1] + Math.hypot(points[k][0] - points[k - 1][0], points[k][1] - points[k - 1][1]));

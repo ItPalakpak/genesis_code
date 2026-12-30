@@ -71,11 +71,13 @@ const AIRPORT_PLACES = {
   tower: 'Control tower',
   runway: 'Runway',
   hangar: 'Hangars',
+  station: 'Airport station',
 };
 const PORT_PLACES = {
   'container yard': 'Container terminal',
   'tank farm': 'Oil terminal',
   'ferry terminal': 'Ferry and cruise terminal',
+  station: 'Port station',
 };
 
 // The notable places in a street view: [{ name, kind, x, y }], using the same calls as the 3D street.

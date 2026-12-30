@@ -14,6 +14,8 @@ feat/sky-island-links
 - [x] Port highways: sea ports and airports get a road of 8 to 10 lanes, one way in and the other out, to the nearest highway's road; traffic drives in and out; saves v47 (asked by Rex, 2026-12-30)
   - [ ] Rex to check in a normal browser window: an airport's car park and a sea port's gate, the crossing with the highway, traffic both ways
   - [ ] Floating islands' links to the ground (asked by Rex, 2026-12-30; a task of its own)
+  - [x] A station at each port highway's end: drop off, turn round the island, pick up, drive out; saves v48 (asked by Rex, 2026-12-30)
+  - [ ] Rex to check a station in a normal browser window (3D and the map); sky lift bottom stations could get the same once road traffic reaches them
 
 - [x] The HUD starts hidden: ☰ corner button, H, Esc, a tap on the map (touch); one-time hint (asked by Rex, 2026-12-30)
   - [ ] Rex to check in a normal browser window and on a phone: open, hide, tap a character, double tap to zoom
