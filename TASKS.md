@@ -7,8 +7,14 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
+feat/sky-island-links
 - [x] Every sky island of a civilized world has a way to the ground (asked by Rex, 2026-12-30): a sky lift (aerial tramway, two cabins) where a rope fits, otherwise a sky ferry (two airships between sky ports); stations or ports with a road at both ends; natural worlds have none
   - [ ] Rex to check in a normal browser window, both art styles: an island's lift or ferry (I flies to it), the cabins and airships moving, the ground end beside a road
+
+- [x] Port highways: sea ports and airports get a road of 8 to 10 lanes, one way in and the other out, to the nearest highway's road; traffic drives in and out; saves v47 (asked by Rex, 2026-12-30)
+  - [ ] Rex to check in a normal browser window: an airport's car park and a sea port's gate, the crossing with the highway, traffic both ways
+  - [ ] Floating islands' links to the ground (asked by Rex, 2026-12-30; a task of its own)
+
 - [x] The HUD starts hidden: ☰ corner button, H, Esc, a tap on the map (touch); one-time hint (asked by Rex, 2026-12-30)
   - [ ] Rex to check in a normal browser window and on a phone: open, hide, tap a character, double tap to zoom
 - [ ] Ocean: tides and waves (plan approved 2026-12-29; branch `feat/g-code-ocean`, merged into `feat/g-code` 2026-12-29; plan and kickoff prompts in OCEAN.md): 4 phases, one a session

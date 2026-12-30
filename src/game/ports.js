@@ -18,12 +18,15 @@ import {
   groundTop,
   groundEnd,
   isWindow,
+  usePortRoutes,
+  withPlainRoads,
 } from './world.js';
 import { EVERY } from './highways.js';
 import { getPlanetSea } from './coastalLine.js';
 import { PLANET_SIZES, planetSize } from './planetTypes.js';
 import { isOpenSea } from './seas.js';
 import { PLANET_W, planetAirports, oneToATile, sliceToStreet } from './airports.js';
+import { bestPortRoute, crossesRoute, isAtGate } from './portRoutes.js';
 
 // Streets along the quay: a full port's three berths take 4 side by side when it runs east-west (480 m), 6 when it
 // runs north-south (468 m); a short port's two berths take 2 (240 m) or 4 (312 m), where no full one fits. Both lie on the
@@ -80,6 +83,11 @@ const cache = new Map();
 // planets get one at most, large and giant ones two.
 export function planetPorts(base) {
   if (cache.has(base)) return cache.get(base);
+  const ports = withPlainRoads(() => planPorts(base));
+  cache.set(base, ports);
+  return ports;
+}
+function planPorts(base) {
   const { planetG } = getPlanetSea(base, PLANET_W);
   const at = (px, py) => (py < 0 || py >= rowCount(base) ? null : planetG[py * W + mod(px, W)]);
   const isLand = (px, py) => COAST_LAND.has(at(px, py)?.n);
@@ -137,14 +145,48 @@ export function planetPorts(base) {
         (Math.abs(o.gy - s.gy) > H * 4 ||
           Math.min(mod(o.gx - s.gx, PLANET_W), mod(s.gx - o.gx, PLANET_W)) > W * 6),
     );
-    if (apart && !(isWindow(base) && isServed(s.gx + s.w / 2, s.gy + s.h / 2))) chosen.push(s);
+    if (!apart || (isWindow(base) && isServed(s.gx + s.w / 2, s.gy + s.h / 2))) continue;
+    if (!isWindow(base)) {
+      chosen.push(s);
+      continue;
+    }
+    // real land: a port stands only where its port highway can reach it, over nobody else's ground
+    const others = [...airports, ...chosen];
+    const isOther = (gx, gy) => others.some((o) => overlaps(o, { gx, gy, w: 1, h: 1 }));
+    const route = routeOut(base, s, isOther);
+    if (route && !airports.some((a) => crossesRoute(a.route, s))) chosen.push({ ...s, route });
   }
-  const ports = chosen.map(({ along, facing, gx, gy, w, h, quay, length, size }, id) => {
-    return { id, along, facing, gx, gy, w, h, quay, length, size };
+  return chosen.map(({ along, facing, gx, gy, w, h, quay, length, size, route }, id) => {
+    const port = { id, along, facing, gx, gy, w, h, quay, length, size };
+    if (route) port.route = { ...route, kind: 'port', id };
+    return port;
   });
-  cache.set(base, ports);
-  return ports;
 }
+
+// A port's port highway (portRoutes.js): straight inland from its yard's back, as near its middle as there is a road that can,
+// else along the coast from one of its ends; null if neither can reach a highway.
+function routeOut(base, p, isOther) {
+  const ew = p.along === 'ew';
+  const toLand = ew ? (p.facing === 'S' ? -1 : 1) : p.facing === 'E' ? -1 : 1;
+  const back = ew ? (toLand < 0 ? p.gy : p.gy + p.h) : toLand < 0 ? p.gx : p.gx + p.w;
+  const [lo, hi] = ew ? [p.gx, p.gx + p.w] : [p.gy, p.gy + p.h];
+  const inland = { axis: ew ? 'x' : 'y', lo, hi, middle: (lo + hi) / 2, edge: back, way: toLand, isOther };
+  const found = bestPortRoute(base, inland);
+  if (found) return found;
+  // the yard's band, between its back and the quay
+  const [y0, y1] = [Math.min(back, p.quay), Math.max(back, p.quay)];
+  for (const way of [1, -1]) {
+    const end = way > 0 ? hi : lo;
+    const along = { axis: ew ? 'y' : 'x', lo: y0, hi: y1, middle: (y0 + y1) / 2, edge: end, way, isOther };
+    const route = bestPortRoute(base, along);
+    if (route) return route;
+  }
+  return null;
+}
+// What world.js widens: every port highway of a window, the airports' and the ports'.
+usePortRoutes((base) =>
+  [...planetAirports(base), ...planetPorts(base)].map((site) => site.route).filter(Boolean),
+);
 
 // The port whose rectangle holds planet-wide tile (gx, gy), or null.
 export function portAt(base, gx, gy) {
@@ -324,6 +366,8 @@ export function portLand(g, seed, civ, look) {
       noPlant: true,
       noTree: true,
       noFeature: true,
+      // the port highway's mouth: it leads somewhere (roads.js trimRoadStubs), and traffic drives in and out (traffic.js)
+      ...(isAtGate(p.route, gx, gy) && { endsRoad: true, gate: true }),
     };
   });
 }

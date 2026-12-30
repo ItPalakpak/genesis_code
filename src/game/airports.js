@@ -30,9 +30,12 @@ import {
   mapTileAt,
   plainBase,
   rowCount,
+  SIDE_WIDTH,
+  withPlainRoads,
 } from './world.js';
 import { EVERY } from './highways.js';
 import { getPlanetSea } from './coastalLine.js';
+import { bestPortRoute, crossesRoute } from './portRoutes.js';
 import { PLANET_SIZES, planetSize } from './planetTypes.js';
 
 export const PLANET_W = W * W; // street tiles round the planet (it wraps east-west)
@@ -54,6 +57,7 @@ export const hasAirports = (civ) => civ === 0 || civ === 1;
 export const FLIGHT = { visible: 400, climb: (12 * Math.PI) / 180 };
 const BUILDABLE = new Set([NAMES.sand, NAMES.forest, NAMES.hills]);
 const mod = (v, n) => ((v % n) + n) % n;
+const rectOf = ({ gx, gy }) => ({ gx, gy, w: AIRPORT.w, h: AIRPORT.h });
 
 // Planet-wide rows and columns where the highways run (their first lane), as game/highways.js lays them out.
 function highwayLines(base) {
@@ -113,11 +117,38 @@ function planetTilesUnder(base, gx, gy, w, h) {
   return tiles;
 }
 
-// The road into an airport: of the north-south roads meeting the car park's south side, the one nearest its middle
+// The road into an airport, its port highway (portRoutes.js): of the north-south roads meeting the car park's south side, the one
+// nearest its middle that can run straight on over buildable land to the next east-west highway's road, all its width inside the car
+// park's. { index, gx, width } where it passes the fence, `row`, the first row of the next junction south of the fence, and the
+// `route`. Null when none can: no airport stands there.
+function entranceOf(gx, gy, base, planetG) {
+  if (!isWindow(base)) return plainEntranceOf(gx, gy, base, planetG);
+  const west = gx + LAYOUT.parking.u[0],
+    east = gx + LAYOUT.parking.u[1],
+    south = gy + AIRPORT.h;
+  let k = roadFloor(south, 'y');
+  while (roadStart(k, 'y') < south) k++;
+  const row = roadStart(k, 'y');
+  const route = bestPortRoute(base, {
+    axis: 'x',
+    lo: west,
+    hi: east,
+    middle: (west + east) / 2,
+    edge: south,
+    way: 1,
+  });
+  if (!route) return null;
+  const middle = roadPos(route.index, 'x') + SIDE_WIDTH / 2;
+  // the index the street tiles see: columns round the planet run 0 … PLANET_W − 1
+  const index = roadAt(mod(roadPos(route.index, 'x'), PLANET_W), 'x').index;
+  return { index, gx: mod(middle - route.width / 2, PLANET_W), width: route.width, row, route };
+}
+
+// On a small planet of the old kind, the road into an airport: of the north-south roads meeting the car park's south side, the one nearest its middle
 // (a block is 64 tiles at most, so the car park always has one) with buildable land all the way. It comes up from the
 // next east-west road south of the fence: { index, gx, width } where it passes the fence, and `row`, the first row
 // of that junction. Null when sea or mountains lie south of every such road: no airport can stand there.
-function entranceOf(gx, gy, base, planetG) {
+function plainEntranceOf(gx, gy, base, planetG) {
   const west = gx + LAYOUT.parking.u[0],
     east = gx + LAYOUT.parking.u[1],
     south = gy + AIRPORT.h;
@@ -162,6 +193,11 @@ const cache = new Map();
 // tiles, nearest its cities first; `approach.dir` is the way planes land and take off (+1 east, -1 west). Medium and small planets get one at most, large and giant ones two.
 export function planetAirports(base) {
   if (cache.has(base)) return cache.get(base);
+  const airports = withPlainRoads(() => planAirports(base));
+  cache.set(base, airports);
+  return airports;
+}
+function planAirports(base) {
   const { planetG } = getPlanetSea(base, PLANET_W);
   const cities = planetCityClusters(planetG, base, 1).flatMap((c) => c.tiles);
   const city = new Set(cities.map((t) => t.y * W + t.x));
@@ -226,9 +262,11 @@ export function planetAirports(base) {
         Math.abs(o.gy - s.gy) < AIRPORT.h * 2 &&
         Math.min(mod(o.gx - s.gx, PLANET_W), mod(s.gx - o.gx, PLANET_W)) < AIRPORT.w * 1.5,
     );
-    if (!overlaps) chosen.push(s);
+    const isCrossed = (o) =>
+      crossesRoute(o.entrance.route, rectOf(s)) || crossesRoute(s.entrance.route, rectOf(o));
+    if (!overlaps && !chosen.some(isCrossed)) chosen.push(s);
   }
-  const airports = chosen.map(({ gx, gy, dir, entrance }, id) => ({
+  return chosen.map(({ gx, gy, dir, entrance }, id) => ({
     id,
     gx,
     gy,
@@ -242,9 +280,8 @@ export function planetAirports(base) {
       length: RUNWAY.length,
       width: RUNWAY.width,
     },
+    route: entrance.route && { ...entrance.route, kind: 'airport', id },
   }));
-  cache.set(base, airports);
-  return airports;
 }
 
 // Whether planet-wide tile (gx, gy) lies under an airport's approach corridor, outside its fence.
@@ -353,10 +390,15 @@ export function airportLand(g, seed, civ) {
       if (cell.n !== NAMES.bld || !inApproach(frame.base, gx, gy)) return cell;
       return { n: NAMES.grass, c: PART_CELLS.airfield.c, label: 'approach zone', noTree: true };
     }
-    const part = airportPart(mod(gx - a.gx, PLANET_W), gy - a.gy);
+    const [u, v] = [mod(gx - a.gx, PLANET_W), gy - a.gy];
+    const part = airportPart(u, v);
+    // where the port highway comes into the car park, traffic drives in and out (traffic.js)
+    const isGate =
+      part === 'parking' && v === LAYOUT.parking.v[1] - 1 && onEntranceRoad(a, frame.base, gx, gy + 1);
     return {
       n: NAMES.grass,
       ...PART_CELLS[part],
+      ...(isGate && { gate: true }),
       airport: part,
       private: !PUBLIC_PARTS.has(part), // airside: authorized personnel only (game/obstacles.js)
       noPlant: true,

@@ -25,9 +25,9 @@ import {
   cityBase,
   ROAD_EVERY_X,
   ROAD_EVERY_Y,
-  MAIN_EVERY,
   MAX_WIDTH,
   SIDE_WIDTH,
+  mayBeWide,
 } from './world.js';
 import { roadKind, junctionOffset, SIGNAL_CYCLE, CORNER_R } from './roads.js';
 import { BIG_CROSS, BIG_R, ZEBRA } from './cornerShape.js';
@@ -237,7 +237,7 @@ function buildLanes(g, frame, cols = W) {
   const roadAlong = (v, axis, length, first) => {
     if (!city) return roadAt(v, axis);
     const near = roadFloor(v + REACH, axis);
-    const isNear = (index) => Math.abs(v - roadPos(index, axis) - 0.5) <= (index % MAIN_EVERY ? SIDE_WIDTH : REACH + 1); // prettier-ignore
+    const isNear = (index) => Math.abs(v - roadPos(index, axis) - 0.5) <= (mayBeWide(city, axis, index) ? REACH + 1 : SIDE_WIDTH); // prettier-ignore
     if (!isNear(near) && !isNear(near - 1)) return null; // no road is ever that wide
     for (let k = 0; k < length; k++) {
       const road = roadAt(v, axis, first + k, city);
@@ -311,6 +311,7 @@ export function makeTraffic(g, seed, civ, area = null) {
     gy0: frame.gy0,
   };
   traffic.rings = area?.rings ?? 0;
+  traffic.fromPort = portGates(lanes, area?.g ?? g, area?.cols ?? W);
   for (const lane of lanes) lane.sameWay = lanes.filter((o) => isSameRoad(o, lane) && o.dir === lane.dir);
   traffic.turns = lanes.map((lane) => turnsFrom(traffic, lane));
   traffic.parks = parksOn(traffic, carParks(area?.g ?? g, area?.cols ?? W, frame));
@@ -341,6 +342,27 @@ export function makeTraffic(g, seed, civ, area = null) {
 }
 
 const CLEAR_OF_END = 4; // tiles of a curved lane's ends where nobody starts: on the lane before or after someone may stand
+
+// Port highways (portRoutes.js) end at a port's or an airport's gate (`cell.gate`): each lane that runs into it ends there as at a
+// ramp's foot (upAt), and whoever gets there drives into the port and leaves the street (standAtEnd); vehicles come out of the port
+// on the lanes that start there (comeBack). Returns where those start: [{ li, p }].
+function portGates(lanes, g, cols) {
+  const out = [];
+  lanes.forEach((lane, li) => {
+    if (lane.axis !== 'ns' && lane.axis !== 'ew') return;
+    const cellAt = (k) => {
+      const coord = lane.dir > 0 ? k : lane.length - 1 - k;
+      return lane.axis === 'ns' ? g[coord * cols + lane.tile] : g[lane.tile * cols + coord];
+    };
+    for (let k = 0; k + 1 < lane.length; k++) {
+      if (lane.open[k] && !lane.open[k + 1] && cellAt(k + 1)?.gate && lane.upAt === undefined)
+        Object.assign(lane, { upAt: k + 0.5, intoPort: true });
+      if (!lane.open[k] && lane.open[k + 1] && cellAt(k)?.gate) out.push({ li, p: k + 1 });
+    }
+  });
+  return out;
+}
+const FROM_PORT = 0.3; // of the vehicles that come back onto a street with a port's gate, those that come out of the port
 
 // The vehicles that make trips from car park to car park; buses, trucks and bicycles drive through.
 const PARKS = new Set(['car', 'taxi', 'van', 'motorbike']);
@@ -1399,7 +1421,10 @@ function standAtEnd(traffic, v) {
   const lane = traffic.lanes[v.lane];
   // at a ramp's foot everyone but a bicycle waits to go up it (no bicycles on highways)
   const atFoot = lane.upAt !== undefined && Math.abs(v.p - lane.upAt) < 0.5;
-  if (atFoot && v.type !== 'bicycle') return;
+  if (atFoot && v.type !== 'bicycle') {
+    if (lane.intoPort) goOff(traffic, v); // into the port or the airport
+    return;
+  }
   if (!atFoot && runAhead(lane, v.p + v.len / 2) > 0.1) return;
   v.stuck = (v.stuck ?? 0) + 1;
   if (v.stuck <= STUCK_STEPS) return;
@@ -1411,6 +1436,14 @@ const STUCK_STEPS = 300; // steps (30 s) a vehicle stands at a road's end
 // A vehicle off the street now and then drives in again at the start of a lane that has room for it.
 function comeBack(traffic, v, step) {
   if (v.r() >= ENTER_RATE * step) return;
+  if (traffic.fromPort?.length && v.type !== 'bicycle' && v.r() < FROM_PORT) {
+    const gate = traffic.fromPort[Math.floor(v.r() * traffic.fromPort.length)];
+    const p = gate.p + v.len / 2; // out of the gate, driving inland
+    if (!goesOn(traffic, gate.li, p, v.type) || !fits(traffic, gate.li, p, v.len + GAP, v)) return;
+    Object.assign(v, { lane: gate.li, p, v: 0, off: false, plan: null, turned: null });
+    v.trip = PARKS.has(v.type) ? pickTrip(traffic, v, gate.li, p) : null;
+    return;
+  }
   const li = Math.floor(v.r() * traffic.lanes.length);
   const p = -v.len / 2; // just outside the edge, driving in
   if (traffic.lanes[li].isFed || !goesOn(traffic, li, 0, v.type) || !fits(traffic, li, p, v.len + GAP, v))
