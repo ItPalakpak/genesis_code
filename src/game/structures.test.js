@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { gen, NAMES, W } from './world.js';
+import { gen, NAMES, W, streetFrame, landCell, cellRow, roadFloor } from './world.js';
+import { ORIGINAL, buildView } from './realms.js';
+import { grownPlants } from './solids.js';
 import {
   lotRects,
   buildingLots,
@@ -118,6 +120,26 @@ describe('park features', () => {
     }
     expect([...kinds].sort()).toEqual(['bench', 'fountain', 'lamp']);
   });
+
+  it('puts 1 to 3 fountains in a street block, also across cells and in open country', () => {
+    const planet = [{ x: 12, y: 8 }, { x: 25, y: 14 }, { x: 19, y: 9 }, { x: 25, y: 0 }]; // prettier-ignore
+    const world = { realms: {}, views: {}, small: false, multiverses: [ORIGINAL] };
+    const blocks = new Map();
+    for (let i = 2; i < 9; i++)
+      for (let j = 2; j < 9; j++) {
+        const view = buildView(world, ORIGINAL, planet.concat({ x: 20, y: 13, i, j }));
+        const { taken } = grownPlants(view, view.look, new Set());
+        const { base, gx0, gy0 } = streetFrame(view.seed);
+        const { col } = landCell(base, cellRow(base, gy0) * W + gx0 / W);
+        for (const f of parkFeatures(view.g, view.seed, taken)) {
+          if (f.kind !== 'fountain') continue;
+          const block = roadFloor(col * W + f.x, 'x') + ',' + roadFloor(gy0 + f.y, 'y');
+          blocks.set(block, (blocks.get(block) ?? 0) + 1);
+        }
+      }
+    expect(blocks.size).toBeGreaterThan(20);
+    expect(Math.max(...blocks.values())).toBeLessThanOrEqual(3);
+  }, 60000);
 
   it('builds each feature inside its tile from drawable quarter blocks, fountains with water', () => {
     for (const kind of ['fountain', 'lamp', 'bench']) {
