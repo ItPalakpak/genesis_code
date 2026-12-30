@@ -6,7 +6,7 @@
 // of cell (a, b), so roads meet at nodes. No DOM; nothing here is saved.
 import { hs, rng, noise, roadPos, roadWidth, CITY_EXTRA, ROAD_PERIOD } from './world.js';
 import { CROPS_BY_BIOME } from './fields.js';
-import { BIG_R, WIDE_R, CORNER_R } from './cornerShape.js';
+import { BIG_R } from './cornerShape.js';
 import { CLEAR, bender, onWinding, windRun } from './islandWinding.js';
 
 export const CELL = 16; // blocks (tiles): the shortest block between two roads, so every road falls on a cell's edge
@@ -108,26 +108,19 @@ function withoutDeadEnds(roads) {
 
 // The cell in the quarter right of arm `dir` at node (a, b): north-east, south-east, south-west, north-west.
 const QUARTERS = [[0, -1], [0, 0], [-1, 0], [-1, -1]]; // prettier-ignore
-const ROW_LEAST = 5; // blocks of a built-up block's side that must be left between two corners, for its buildings
 // Gives every node the round corners the ground's junctions have (corners.js): `corners`, the kerb's radius in each quarter
-// between two arms (0: no corner). A junction has BIG_R at all its corners or, where a built-up block has no room for that,
-// WIDE_R; where a road only turns it is BIG_R too where the block has the room (Rex, 2026-12-29), else CORNER_R. Each cell gets the
-// radii at its own corners: north-west, north-east, south-east, south-west.
+// between two arms (0: no corner). Every corner, at a junction or where a road only turns, has the ground's 12 m curve, BIG_R
+// (Rex, 2026-12-30: all of them); the lots of a small built-up block make room. Each cell gets the radii at its own corners:
+// north-west, north-east, south-east, south-west.
 function roundCorners(nodes, cells) {
   for (const node of nodes.values()) {
     const { a, b, arms } = node;
     const quarters = [0, 1, 2, 3].filter((dir) => arms[dir] && arms[(dir + 1) % 4]);
     const cellOf = (dir) => cells.get(key(a + QUARTERS[dir][0], b + QUARTERS[dir][1]));
-    const hasRoom = ({ use, sides }) =>
-      !['city', 'town', 'suburb'].includes(use) ||
-      [[0, 2], [1, 3]].every(([s, t]) => !sides[s] || !sides[t] || CELL - (sides[s] + sides[t]) / 2 - 2 * BIG_R >= ROW_LEAST); // prettier-ignore
-    const isBig = quarters.every((dir) => hasRoom(cellOf(dir)));
-    const isBend = armsOf(node).length < 3;
-    const r = isBig ? BIG_R : isBend ? CORNER_R : WIDE_R;
     node.corners = [0, 0, 0, 0];
     for (const dir of quarters) {
-      node.corners[dir] = r;
-      cellOf(dir).corners[(dir + 3) % 4] = r;
+      node.corners[dir] = BIG_R;
+      cellOf(dir).corners[(dir + 3) % 4] = BIG_R;
     }
   }
 }

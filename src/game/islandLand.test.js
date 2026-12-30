@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { skyIslands } from './skyIslands.js';
 import { islandLand, isUrban, armsOf, CELL, DIRS } from './islandLand.js';
 import { BLOCK_TILES, NAMES } from './world.js';
-import { BIG_R, WIDE_R, CORNER_R } from './cornerShape.js';
+import { BIG_R } from './cornerShape.js';
 import { streetLook } from './streetLook.js';
 import { CLEAR, MIN_RADIUS, STUB } from './islandWinding.js';
 
@@ -57,24 +57,18 @@ describe('roads on a sky island', () => {
 describe('corners on a sky island', () => {
   const civil = isles.flatMap((isle) => [0, 1, 3, 5].map((civ) => landOf(isle, civ)));
 
-  it("are the ground's: 12 m at all corners of a junction, or 6 m, and a bend turns round one middle, 12 m where it has the room", () => {
-    const seen = { [BIG_R]: 0, [WIDE_R]: 0, [CORNER_R]: 0 };
-    const bends = { [BIG_R]: 0, [CORNER_R]: 0 };
+  it("are the ground's 12 m curve at every corner, at a junction or where a road only turns", () => {
+    let seen = 0;
     for (const { nodes } of civil)
       for (const node of nodes.values()) {
         const arms = armsOf(node);
-        node.corners.forEach((r, dir) =>
-          expect(r > 0).toBe(arms.includes(dir) && arms.includes((dir + 1) % 4)),
-        );
-        const sizes = [...new Set(node.corners.filter(Boolean))];
-        expect(sizes.length).toBeLessThanOrEqual(1);
-        if (!sizes.length) continue; // straight on
-        expect(arms.length < 3 ? [BIG_R, CORNER_R] : [BIG_R, WIDE_R]).toContain(sizes[0]);
-        (arms.length < 3 ? bends : seen)[sizes[0]]++;
+        node.corners.forEach((r, dir) => {
+          expect(r > 0).toBe(arms.includes(dir) && arms.includes((dir + 1) % 4));
+          if (r) expect(r).toBe(BIG_R);
+        });
+        if (node.corners.some(Boolean)) seen++;
       }
-    expect(seen[BIG_R]).toBeGreaterThan(seen[WIDE_R]); // most have the room
-    expect(Math.min(seen[BIG_R], seen[WIDE_R])).toBeGreaterThan(0);
-    expect(bends[BIG_R]).toBeGreaterThan(bends[CORNER_R]); // most bends have the 12 m curve too
+    expect(seen).toBeGreaterThan(20);
   });
 
   it('are known to the cells they are cut from', () => {

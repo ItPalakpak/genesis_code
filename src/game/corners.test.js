@@ -151,6 +151,20 @@ describe('street corners', () => {
   });
 });
 
+describe('an L where two roads meet with crossings', () => {
+  it('has the 12 m curve on its inside too, with its crossings set back like a big junction', () => {
+    // Thuto Prime: a crossing whose other two arms are gone, at the corner point (3, 1)
+    const path = [{ x: 12, y: 8 }, { x: 20, y: 13 }, { x: 21, y: 13 }, { x: 20, y: 13 }, { x: 32, y: 4, i: 8, j: 9 }]; // prettier-ignore
+    const world = { root: ORIGINAL, multiverses: [ORIGINAL], realms: {}, views: {}, path };
+    const view = buildView(world, ORIGINAL, path);
+    const corner = [...roadCorners(view.g, view.seed).values()].find((c) => c.x === 3 && c.y === 1);
+    expect(corner).toBeDefined();
+    expect(corner.isBend).toBeUndefined(); // a real junction: lights and crossings
+    expect(corner.r).toBe(BIG_R);
+    expect(view.g.some((cell) => cell.big !== undefined)).toBe(true);
+  });
+});
+
 describe('piers', () => {
   it('stand on no crossing, nor in the way of who turns there', () => {
     let big = 0;

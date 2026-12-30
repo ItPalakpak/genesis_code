@@ -100,7 +100,8 @@ import {
 // them made room, and ports and airports that no such road can reach went (2026-12-30).
 // v48 has the same fields as v47; port highways end in a station at the gate, where vehicles drop off, turn round and pick up, and the lots
 // and ports there moved (2026-12-30).
-export const SAVE_VERSION = 48;
+// v49 has the same fields as v48; every corner where roads meet has the 12 m curve, an L with crossings and sky islands' too, and the lots there made room (2026-12-30).
+export const SAVE_VERSION = 49;
 const MAX_RECORDS = 5000;
 const MAX_PAGES = 150; // same as game/book.js
 const MAX_STORY_BEATS = 200; // same as game/story.js

@@ -97,10 +97,22 @@ export function widenCorners(g, seed, look, cellAt) {
     const quarters = [-1, 1].flatMap((sx) => [-1, 1].map((sy) => [sx, sy]));
     const has = ([sx, sy], long) => isArm(sx, 0, long) && isArm(0, sy, long);
     const fits = ([sx, sy], r) => ZONES.get(r).every(([a, b]) => isFree(...place(sx, sy, a, b)));
+    globalThis.__why?.(
+      quarters
+        .filter((q) => has(q, 1))
+        .map((q) => ({
+          arms: has(q, BIG_R),
+          bad: ZONES.get(BIG_R)
+            .map(([a, b]) => cellAt(...place(...q, a, b)))
+            .filter((c) => !((OPEN.includes(c?.n) || isPond(c)) && !TAKEN.some((key) => c[key])))
+            .map((c) =>
+              c ? (TAKEN.find((k) => c[k]) ?? 'n:' + c.n + (c.label ? '/' + c.label : '')) : 'none',
+            ),
+        })),
+    );
     const corners = quarters.filter((q) => has(q, 1));
-    const isBig =
-      (isBend ? corners.length === 1 : corners.length > 1) &&
-      corners.every((q) => has(q, BIG_R) && fits(q, BIG_R));
+    // an L with crossings (where the sea, a ramp or a road that ends takes two arms away) has one corner, and gets the 12 m curve too
+    const isBig = corners.length > 0 && corners.every((q) => has(q, BIG_R) && fits(q, BIG_R));
     if (isBend && !isBig) return; // a bend has no crossings for a 6 m corner's stripes: it keeps its small one
     const r = isBig ? BIG_R : WIDE_R;
     for (const [sx, sy] of corners.filter((q) => isBig || fits(q, r)))
