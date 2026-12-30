@@ -98,7 +98,9 @@ import {
 // v46 has the same fields as v45; fountains went from about one park tile in twenty to 1 to 3 a street block (2026-12-30).
 // v47 has the same fields as v46; sea ports and airports got port highways of 8 to 10 lanes to the nearest highway, the lots along
 // them made room, and ports and airports that no such road can reach went (2026-12-30).
-export const SAVE_VERSION = 47;
+// v48 has the same fields as v47; port highways end in a station at the gate, where vehicles drop off, turn round and pick up, and the lots
+// and ports there moved (2026-12-30).
+export const SAVE_VERSION = 48;
 const MAX_RECORDS = 5000;
 const MAX_PAGES = 150; // same as game/book.js
 const MAX_STORY_BEATS = 200; // same as game/story.js

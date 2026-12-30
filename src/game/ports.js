@@ -26,7 +26,8 @@ import { getPlanetSea } from './coastalLine.js';
 import { PLANET_SIZES, planetSize } from './planetTypes.js';
 import { isOpenSea } from './seas.js';
 import { PLANET_W, planetAirports, oneToATile, sliceToStreet } from './airports.js';
-import { bestPortRoute, crossesRoute, isAtGate } from './portRoutes.js';
+import { bestPortRoute, crossesRoute } from './portRoutes.js';
+import { stationBoxes, stationCell, stationNear } from './portStations.js';
 
 // Streets along the quay: a full port's three berths take 4 side by side when it runs east-west (480 m), 6 when it
 // runs north-south (468 m); a short port's two berths take 2 (240 m) or 4 (312 m), where no full one fits. Both lie on the
@@ -327,10 +328,18 @@ export function portLand(g, seed, civ, look) {
       centre(frame.gx0 + W / 2, frame.gy0 + rows / 2)(q) ||
       [0, W - 1].some((x) => [0, rows - 1].some((y) => centre(frame.gx0 + x + 0.5, frame.gy0 + y + 0.5)(q))),
   );
-  if (!near.length) return g;
+  // the stations at the ports' gates (portStations.js), where their port highways end
+  const stations = planetPorts(frame.base)
+    .map((q) => q.route)
+    .filter((r) => stationNear(r, frame.gx0, frame.gy0, W, rows));
+  if (!near.length && !stations.length) return g;
   return g.map((cell, i) => {
     const gx = frame.gx0 + (i % W),
       gy = frame.gy0 + Math.floor(i / W);
+    for (const route of stations) {
+      const station = stationCell(route, mod(gx, PLANET_W), gy);
+      if (station) return station;
+    }
     const p = near.find((q) => gy >= q.gy && gy < q.gy + q.h && mod(gx - q.gx, PLANET_W) < q.w);
     if (!p) {
       // open water out in the port's waters: no islet, pier or rowboat in the ships' way
@@ -366,8 +375,6 @@ export function portLand(g, seed, civ, look) {
       noPlant: true,
       noTree: true,
       noFeature: true,
-      // the port highway's mouth: it leads somewhere (roads.js trimRoadStubs), and traffic drives in and out (traffic.js)
-      ...(isAtGate(p.route, gx, gy) && { endsRoad: true, gate: true }),
     };
   });
 }
@@ -507,12 +514,22 @@ export function portFittings(p, base) {
 }
 
 // A street's slice of the ports round it, cut at its edges, in the roads.js box format.
+// A station's boxes (portStations.js) in a street's own tiles, or none where it doesn't reach the street.
+export function stationBoxesIn(route, frame, rows) {
+  if (!stationNear(route, frame.gx0, frame.gy0, W, rows)) return [];
+  return stationBoxes(route).map((b) => ({
+    ...b,
+    x: mod(b.x - frame.gx0 + PLANET_W / 2, PLANET_W) - PLANET_W / 2,
+    z: b.z - frame.gy0,
+  }));
+}
 export function portBoxes(seed, civ, rows = H) {
   if (!hasPorts(civ)) return [];
   const frame = streetFrame(seed);
   if (!frame.wrap) return [];
   const boxes = [];
   for (const p of planetPorts(frame.base)) {
+    boxes.push(...stationBoxesIn(p.route, frame, rows));
     const ox = mod(p.gx - frame.gx0 + PLANET_W / 2, PLANET_W) - PLANET_W / 2,
       oz = p.gy - frame.gy0;
     if (ox > W || ox + p.w < 0 || oz > rows || oz + p.h < 0) continue;

@@ -14,12 +14,12 @@ import {
   roadWidthAt,
   windowBase,
 } from './world.js';
-import { ORIGINAL, buildView, neighbourStreets, seedKey } from './realms.js';
+import { ORIGINAL, seedKey } from './realms.js';
 import { planetAirports } from './airports.js';
 import { planetPorts } from './ports.js';
 import { planetCoastalNetwork } from './highways.js';
-import { makeTraffic, regionOf, stepTraffic } from './traffic.js';
-import { PORT_WIDTH, crossesRoute, isAtGate } from './portRoutes.js';
+import { PORT_WIDTH, crossesRoute } from './portRoutes.js';
+import { STATION_DEPTH } from './portStations.js';
 
 const mod = (v, n) => ((v % n) + n) % n;
 const DRAVEDRA = [
@@ -58,6 +58,7 @@ describe('port highways', () => {
       expect(mod(r.index, MAIN_EVERY)).not.toBe(0); // a side road made wide, never a main road
       expect(mod(r.dest, r.axis === 'x' ? HIGHWAY_EVERY.ew : HIGHWAY_EVERY.ns)).toBe(0);
       expect([PORT_WIDTH.town, PORT_WIDTH.country]).toContain(r.width);
+      expect(Math.abs(r.end - r.edge)).toBeGreaterThan(STATION_DEPTH + 10); // room for its station and the crossing
       // land all the way, no sea, lake, mountain or ice under it
       const middle = roadPos(r.index, r.axis) + 1;
       for (let along = r.edge + r.way; r.way * (r.end - along) >= 0; along += r.way * 3) {
@@ -130,64 +131,4 @@ describe('port highways', () => {
     }
     expect(atCrossing).toBeGreaterThan(0);
   });
-});
-
-// A street of dravedra, its view and the traffic round it (two rings, as the game runs it).
-const streetAt = (step) => {
-  const path = DRAVEDRA.concat(step);
-  const world = { root: ORIGINAL, multiverses: [ORIGINAL], realms: {}, views: {}, path };
-  const view = buildView(world, ORIGINAL, path);
-  const near = [1, 2].flatMap((ring) => neighbourStreets(world, ORIGINAL, path, ring));
-  return { view, traffic: makeTraffic(view.g, view.seed, 1, regionOf(view, near, 2)) };
-};
-
-describe('at the gate', () => {
-  // the short port of window (5, 10), its gate on the street just east of where its port highway comes in; and an airport's car park
-  const PORT = { x: 5, y: 10, i: 1, j: 8 };
-  const AIRPORT = { x: 17, y: 5, i: 7, j: 5 };
-
-  it('opens the port and the airport to the road, across its whole width', () => {
-    for (const step of [PORT, AIRPORT]) {
-      const { view } = streetAt(step);
-      const gates = view.g.filter((cell) => cell.gate);
-      expect(gates.length, JSON.stringify(step)).toBeGreaterThanOrEqual(PORT_WIDTH.country);
-      for (const cell of gates) expect(cell.port || cell.airport).toBeTruthy();
-    }
-    const base = windowBase(PLANET, { x: 5, y: 10 });
-    const r = planetPorts(base).find((p) => p.route?.kind === 'port').route;
-    const middle = roadPos(r.index, r.axis) + 1;
-    const across = Array.from({ length: 20 }, (_, k) => middle - 10 + k).filter((v) =>
-      isAtGate(r, r.axis === 'x' ? v : r.edge - r.way, r.axis === 'x' ? r.edge - r.way : v),
-    );
-    expect(across.length).toBe(r.width);
-  });
-
-  it('takes traffic in on one side and out on the other', () => {
-    for (const step of [PORT, AIRPORT]) {
-      const { traffic } = streetAt(step);
-      const into = traffic.lanes.map((lane, li) => (lane.intoPort ? li : -1)).filter((li) => li >= 0);
-      const out = new Set(traffic.fromPort.map((g) => g.li));
-      expect(into.length, JSON.stringify(step)).toBeGreaterThanOrEqual(4);
-      expect(out.size).toBe(into.length);
-      // the lanes in run one way, those out the other
-      const dirs = (lanes) => new Set(lanes.map((li) => traffic.lanes[li].dir));
-      expect(dirs(into).size).toBe(1);
-      expect(dirs([...out]).size).toBe(1);
-      expect([...dirs(into)][0]).toBe(-[...dirs([...out])][0]);
-      let [gone, came] = [0, 0];
-      const was = new Map();
-      for (let t = 0; t < 120; t += 0.5) {
-        for (const v of traffic.vehicles) was.set(v, { off: v.off, lane: v.lane });
-        stepTraffic(traffic, t, 0.5);
-        for (const v of traffic.vehicles) {
-          const before = was.get(v);
-          if (!before) continue;
-          if (!before.off && v.off && into.includes(before.lane)) gone++;
-          if (before.off && !v.off && out.has(v.lane)) came++;
-        }
-      }
-      expect(gone, JSON.stringify(step)).toBeGreaterThan(3);
-      expect(came).toBeGreaterThan(3);
-    }
-  }, 120_000);
 });

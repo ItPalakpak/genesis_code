@@ -40,7 +40,9 @@ import {
   joinLanes,
   nearestOn,
   personOnCurve,
+  stationLanes,
 } from './curvedLanes.js';
+import { DWELL as KERB_DWELL } from './portStations.js';
 
 export { junctionOffset };
 
@@ -253,7 +255,9 @@ function buildLanes(g, frame, cols = W) {
     const road = roadAlong(frame.gy0 + y, ROAD_EVERY_Y, cols, frame.gx0);
     if (road) add('ew', y, firstHalf(road) ? -1 : 1, cols, (x) => [x, y], road.index);
   }
-  const curved = curvedLanes(frame, cols, rows, (x, y) => g[y * cols + x].winding);
+  const curved = curvedLanes(frame, cols, rows, (x, y) => g[y * cols + x].winding).concat(
+    stationLanes(frame, cols, rows),
+  );
   joinLanes(curved, (x, y, dx, dy) => {
     const [axis, tile, along] = dx ? ['ew', Math.floor(y), x] : ['ns', Math.floor(x), y];
     const lane = lanes.find((l) => l.axis === axis && l.tile === tile && l.dir === dx + dy);
@@ -311,7 +315,6 @@ export function makeTraffic(g, seed, civ, area = null) {
     gy0: frame.gy0,
   };
   traffic.rings = area?.rings ?? 0;
-  traffic.fromPort = portGates(lanes, area?.g ?? g, area?.cols ?? W);
   for (const lane of lanes) lane.sameWay = lanes.filter((o) => isSameRoad(o, lane) && o.dir === lane.dir);
   traffic.turns = lanes.map((lane) => turnsFrom(traffic, lane));
   traffic.parks = parksOn(traffic, carParks(area?.g ?? g, area?.cols ?? W, frame));
@@ -342,27 +345,6 @@ export function makeTraffic(g, seed, civ, area = null) {
 }
 
 const CLEAR_OF_END = 4; // tiles of a curved lane's ends where nobody starts: on the lane before or after someone may stand
-
-// Port highways (portRoutes.js) end at a port's or an airport's gate (`cell.gate`): each lane that runs into it ends there as at a
-// ramp's foot (upAt), and whoever gets there drives into the port and leaves the street (standAtEnd); vehicles come out of the port
-// on the lanes that start there (comeBack). Returns where those start: [{ li, p }].
-function portGates(lanes, g, cols) {
-  const out = [];
-  lanes.forEach((lane, li) => {
-    if (lane.axis !== 'ns' && lane.axis !== 'ew') return;
-    const cellAt = (k) => {
-      const coord = lane.dir > 0 ? k : lane.length - 1 - k;
-      return lane.axis === 'ns' ? g[coord * cols + lane.tile] : g[lane.tile * cols + coord];
-    };
-    for (let k = 0; k + 1 < lane.length; k++) {
-      if (lane.open[k] && !lane.open[k + 1] && cellAt(k + 1)?.gate && lane.upAt === undefined)
-        Object.assign(lane, { upAt: k + 0.5, intoPort: true });
-      if (!lane.open[k] && lane.open[k + 1] && cellAt(k)?.gate) out.push({ li, p: k + 1 });
-    }
-  });
-  return out;
-}
-const FROM_PORT = 0.3; // of the vehicles that come back onto a street with a port's gate, those that come out of the port
 
 // The vehicles that make trips from car park to car park; buses, trucks and bicycles drive through.
 const PARKS = new Set(['car', 'taxi', 'van', 'motorbike']);
@@ -1421,10 +1403,7 @@ function standAtEnd(traffic, v) {
   const lane = traffic.lanes[v.lane];
   // at a ramp's foot everyone but a bicycle waits to go up it (no bicycles on highways)
   const atFoot = lane.upAt !== undefined && Math.abs(v.p - lane.upAt) < 0.5;
-  if (atFoot && v.type !== 'bicycle') {
-    if (lane.intoPort) goOff(traffic, v); // into the port or the airport
-    return;
-  }
+  if (atFoot && v.type !== 'bicycle') return;
   if (!atFoot && runAhead(lane, v.p + v.len / 2) > 0.1) return;
   v.stuck = (v.stuck ?? 0) + 1;
   if (v.stuck <= STUCK_STEPS) return;
@@ -1436,14 +1415,6 @@ const STUCK_STEPS = 300; // steps (30 s) a vehicle stands at a road's end
 // A vehicle off the street now and then drives in again at the start of a lane that has room for it.
 function comeBack(traffic, v, step) {
   if (v.r() >= ENTER_RATE * step) return;
-  if (traffic.fromPort?.length && v.type !== 'bicycle' && v.r() < FROM_PORT) {
-    const gate = traffic.fromPort[Math.floor(v.r() * traffic.fromPort.length)];
-    const p = gate.p + v.len / 2; // out of the gate, driving inland
-    if (!goesOn(traffic, gate.li, p, v.type) || !fits(traffic, gate.li, p, v.len + GAP, v)) return;
-    Object.assign(v, { lane: gate.li, p, v: 0, off: false, plan: null, turned: null });
-    v.trip = PARKS.has(v.type) ? pickTrip(traffic, v, gate.li, p) : null;
-    return;
-  }
   const li = Math.floor(v.r() * traffic.lanes.length);
   const p = -v.len / 2; // just outside the edge, driving in
   if (traffic.lanes[li].isFed || !goesOn(traffic, li, 0, v.type) || !fits(traffic, li, p, v.len + GAP, v))
@@ -1716,6 +1687,23 @@ export function stepTraffic(traffic, t, dt, streetPeople = []) {
     traffic.byLane = null; // whatever comes between steps does not keep it up
   }
 }
+// A station's lanes (portStations.js) have stops at its kerbs: a vehicle stands at each for a few seconds, dropping people off on the
+// way in and picking others up on the way out. How far it may go on before the next.
+function atKerb(traffic, v, t) {
+  const lane = traffic.lanes[v.lane];
+  if (!lane.stops) return Infinity;
+  // coming onto the lane, or starting on it: the stops already behind it are done
+  if (v.kerb?.lane !== lane.id)
+    v.kerb = { lane: lane.id, done: lane.stops.filter((at) => at < v.p - 0.5).length, until: null };
+  const kerb = v.kerb;
+  const at = lane.stops[kerb.done];
+  if (at === undefined) return Infinity;
+  if (at - v.p > 0.05) return at - v.p;
+  kerb.until ??= t + KERB_DWELL[0] + v.r() * (KERB_DWELL[1] - KERB_DWELL[0]);
+  if (t < kerb.until) return 0;
+  Object.assign(kerb, { done: kerb.done + 1, until: null });
+  return atKerb(traffic, v, t);
+}
 function stepVehicle(traffic, v, t, step, people) {
   if (v.off) {
     v.aside = 0; // it comes back in a lane of its own
@@ -1725,7 +1713,7 @@ function stepVehicle(traffic, v, t, step, people) {
   decide(traffic, v);
   if (v.aside) v.aside = Math.sign(v.aside) * Math.max(0, Math.abs(v.aside) - DRIFT * step);
   else changeLane(traffic, v, step);
-  const limit = room(traffic, v, t, people);
+  const limit = Math.min(room(traffic, v, t, people), atKerb(traffic, v, t));
   v.v = Math.min(v.v + ACCEL * step, v.top, turnSpeed(v), Math.sqrt(2 * BRAKE * limit));
   advance(traffic, v, Math.min(v.v * step, limit), people);
   if (v.off) return;
