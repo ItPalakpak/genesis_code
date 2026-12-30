@@ -17,6 +17,8 @@ import { OUTER_HALF } from './viewRange.js';
 import { CELL, DIRS, armsOf, islandLand, isUrban, nodeAt } from './islandLand.js';
 import { buildingBoxes, cellLots, cornerInset, edgesOf, farmBoxes, isOffCorners, styleOf, yardOf } from './islandLots.js'; // prettier-ignore
 import { BIG_CROSS, BIG_R, depthAt } from './cornerShape.js';
+import { planSkyLift, isOnLiftWay, LIFT_STATION, WAY } from './skyLift.js';
+import { planSkyFerry, PORT } from './skyFerry.js';
 
 export { CELL };
 export const WIDER = 20; // sky islands are this many times wider than the old 15–30 block ones
@@ -264,7 +266,9 @@ function layCorners({ a, b, arms, corners }, patch) {
 // cells' ground { i, j, top, bottom, colour }; real trees { kind, seed, x, y, z, size } standing at height y; `herds`, the
 // spots where animals graze; `land` (islandLand.js), which its traffic runs on; and a summary of what is
 // on it (`parts` counts, for describeIsland). `civ` is the planet's level (0–5) or null for a natural world.
-export function dressSkyIsland(isle, look, civ) {
+// `sky` { seed (the street's), groundAt, isles, index }: plan the island's sky lift down to that street's ground (skyLift.js),
+// `lift`, and clear and pave its way from the road to the top station; without it the island has none.
+export function dressSkyIsland(isle, look, civ, sky = null) {
   const { seed, shape } = isle;
   const biome = look.biome || 'temperate';
   const wet = look.lakes || biome === 'volcanic';
@@ -278,16 +282,23 @@ export function dressSkyIsland(isle, look, civ) {
     plants = [],
     ground = [],
     herds = [];
-  const parts = { city: 0, town: 0, suburb: 0, park: 0, field: 0, woods: 0, pond: 0, meadow: 0, buildings: 0, camps: 0, ruins: 0, crops: new Set() }; // prettier-ignore
+  const parts = { city: 0, town: 0, suburb: 0, park: 0, field: 0, woods: 0, pond: 0, meadow: 0, lift: 0, buildings: 0, camps: 0, ruins: 0, crops: new Set() }; // prettier-ignore
   const box = (x, y, z, sx, sy, sz, name, colour, variant = 0, part = null) =>
     boxes.push({ x, y, z, sx, sy, sz, name, colour, variant, part });
   const flat = (x, z, sx, sz, colour, level) => flats.push({ x, z, sx, sz, y: 0.5, colour, level });
   const patch = (points, colour, level) =>
     flats.push({ x: points[0][0], z: points[0][1], points, y: 0.5, colour, level });
   const land = islandLand(seed, shape, look, civ);
+  const lift = sky ? planSkyLift(isle, land, civ, sky) : null;
+  if (lift) layLiftWay(lift.way, flat);
+  const ferry = sky && !lift ? planSkyFerry(isle, land, civ, sky) : null; // airships where no rope fits
+  if (ferry) layFerryPort(ferry.port, flat);
   const peak = Math.max(...shape.cells.map((c) => c.top));
   layRoads(land, civ, flat, patch, box);
-  const isOnRoad = land.isOnWinding; // nothing stands on a winding road or its pavement
+  // nothing stands on a winding road or its pavement, nor on the way to the sky lift
+  const isOnRoad = lift
+    ? (x, z, hx, hz) => land.isOnWinding(x, z, hx, hz) || isOnLiftWay(lift, x, z, hx, hz)
+    : land.isOnWinding;
 
   for (const c of land.cells) {
     const x = c.i * CELL,
@@ -418,7 +429,36 @@ export function dressSkyIsland(isle, look, civ) {
     box(x, (top + bottom - 30) / 2, j * CELL, 2, top - bottom + 30, 4, NAMES.water, look.water, 0, 'fall');
     parts.fall = true;
   }
-  return { boxes, flats, plants: thinned(plants), parts, ground, herds, land };
+  return { boxes, flats, plants: thinned(plants), parts, ground, herds, land, lift, ferry };
+}
+
+// The way from the road to the sky lift's top station: the rim cell kept open (use 'lift': nothing is built or planted
+// there; elsewhere isOnLiftWay keeps things off it), a lane of road from the kerb, and a square before the station.
+function layLiftWay({ out, cells, start, back }, flat) {
+  cells.at(-1).use = 'lift';
+  const [di, dj] = DIRS[out];
+  const sign = di || dj;
+  const square = back - sign * 7; // the square's far side; the way runs from the kerb to it
+  const [u0, u1] = [di ? start[0] : start[1], square].sort((a, b) => a - b);
+  const [mid, side] = [di ? start[1] : start[0], (u0 + u1) / 2];
+  const strip = (along, length, across, colour, level) =>
+    di ? flat(along, mid, length, across, colour, level) : flat(mid, along, across, length, colour, level);
+  strip(side, u1 - u0, WAY, PAVEMENT, FLAT.pavement);
+  strip(side, u1 - u0, WAY - 1, ASPHALT, FLAT.road);
+  strip(square + sign * 3.5, 7, 2 * LIFT_STATION.wide + 6, PAVEMENT, FLAT.pavement);
+}
+
+// The island's sky port: its cell kept open (use 'lift'), paved from the road's pavement to the pad.
+function layFerryPort({ cell, side, x, z }, flat) {
+  cell.use = 'lift';
+  const [di, dj] = DIRS[side]; // toward the road
+  const [cx, cz] = [cell.i * CELL, cell.j * CELL];
+  const reach = Math.max(PORT.half, PORT.wide) + 1;
+  const back = Math.hypot(x - cx, z - cz); // how far the pad sits back from the cell's middle
+  const [far, near] = [-back - reach, CELL / 2 - cell.sides[side] / 2]; // the pad's far side, and the kerb
+  const mid = (far + near) / 2;
+  if (di) flat(cx + di * mid, cz, near - far, 2 * reach, PAVEMENT, FLAT.pavement);
+  else flat(cx, cz + dj * mid, 2 * reach, near - far, PAVEMENT, FLAT.pavement);
 }
 
 // At most TREE_CAP trees, the same share gone everywhere.
@@ -505,6 +545,8 @@ export function describeSkyIsland(index, count, isle, dressed, look) {
     parts.camps > 0 && 'camps',
     parts.ruins > 0 && 'old ruins',
     parts.fall && (liquid === 'lava' ? 'a lavafall' : 'a waterfall'),
+    dressed.lift && 'a sky lift down to the ground',
+    dressed.ferry && 'a sky port with airships to the ground',
   ].filter(Boolean);
   const tail = parts2.length > 1 ? parts2.slice(0, -1).join(', ') + ' and ' + parts2.at(-1) : parts2[0];
   const what = `a ${size} ${look.biome || 'grassy'} island`;

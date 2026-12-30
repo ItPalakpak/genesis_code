@@ -26,6 +26,7 @@ import { smoothStreetGround } from './smoothStreet.js';
 import { smoothSkyIsland } from './smoothIslands.js';
 import { flatsGroup } from './islandFlats.js';
 import { islandLifeGroup } from './islandLife.js';
+import { skyLinkGroup } from './skyLinks.js';
 import { farSheet, farTrees, smoothHorizon } from './smoothFar.js';
 import { crownOf, plantGroup } from './smoothNature.js';
 import { giantGroup } from './smoothGiants.js';
@@ -148,7 +149,7 @@ function smoothPark(streets, ground, look, outlines) {
 // Floating islands far out in the sky, 20 times wider than they are deep, their land dressed for this street's
 // planet and civilization (game/skyIslands.js). They are landmarks: the fog leaves them clear. Scenery: no pick, so
 // clicks pass through to whatever is behind. `sights` tells the island viewer (ui/sights.js) where each one hangs,
-// how far it reaches and what it is.
+// how far it reaches and what it is. Each island has its way down to the ground: a sky lift or a sky ferry (skyLinks.js).
 // It yields once an island is planned, and again once it is drawn.
 export function* skyIslandGroup(seed, look, civ, groundAt, isSmooth) {
   const m = new THREE.Matrix4();
@@ -156,8 +157,10 @@ export function* skyIslandGroup(seed, look, civ, groundAt, isSmooth) {
   const sights = [];
   const group = new THREE.Group();
   const blocks = blockSet();
+  const links = []; // each island's sky lift or sky ferry down to this street's ground
   for (const [i, isle] of isles.entries()) {
-    const dressed = dressSkyIsland(isle, look, civ);
+    const dressed = dressSkyIsland(isle, look, civ, { seed, groundAt, isles, index: i });
+    links.push({ lift: dressed.lift, ferry: dressed.ferry });
     yield;
     const depth = -Math.min(...isle.shape.cells.map((c) => c.bottom));
     sights.push({
@@ -194,6 +197,7 @@ export function* skyIslandGroup(seed, look, civ, groundAt, isSmooth) {
     yield;
   }
   if (!isSmooth) group.add(blocks.build());
+  group.add(skyLinkGroup(links, { smooth: isSmooth, outlines: true }));
   group.traverse((o) => {
     delete o.userData.pick;
     if (o.material) for (const mat of [o.material].flat()) mat.fog = false;

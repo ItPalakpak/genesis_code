@@ -62,7 +62,7 @@ g_code/
 │  │  ├─ mountains.js      # horizon mountains: the planet's real ranges round a street as real 3D terrain out to the horizon under exponential haze
 │  │  ├─ mountainRoutes.js # level foot roads round mountains, winding climbs to summits (planned per range), streetLift, roadHeightAt, mountainStreet
 │  │  ├─ cableCar.js       # cable cars over summits no road reaches (civilized planets): lines, stations, towers, ropes, cabins' timetable, boxes; ui/three/cableCar.js draws them
-│  │  ├─ islands.js        # floating island shapes over planets (islandVoxels, planetIslands); skyIslands.js = the wide street-sky islands: shape, ring placement, dressing, describeSkyIsland; islandLand.js = their roads and zones, islandWinding.js = their winding country roads, islandLots.js = lots and buildings, islandLife.js = cars, people, herds by timetable
+│  │  ├─ islands.js        # floating island shapes over planets (islandVoxels, planetIslands); skyIslands.js = the wide street-sky islands: shape, ring placement, dressing, describeSkyIsland; islandLand.js = their roads and zones, islandWinding.js = their winding country roads, islandLots.js = lots and buildings, islandLife.js = cars, people, herds by timetable; skyLift.js = each island's aerial tramway down to the ground, skyFerry.js = airships where no rope fits; ui/three/skyLinks.js draws both
 │  │  ├─ airports.js       # planet-wide airport sites (fence, runway, 5° approach corridor), airportLand, LAYOUT, airportBoxes (terminal, tower, paint, lights); airTraffic.js = planes' timetable, gate scheduler, plane models
 │  │  ├─ ports.js          # planet-wide sea port sites (quay, yard, basin, port waters), portLand, portBoxes (cranes, containers, tanks); berths.js = ships' timetable, tugs.js = the tugs' planned day, portWork.js = cargo, trucks, arms, gangway; shipTraffic.js = all of it afloat + ship models
 │  │  ├─ seas.js          # which of a planet's water is the sea and which a lake
@@ -541,6 +541,13 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   - `islandLife.js`: a timetable, nothing is stepped. A car takes one `BEAT` a cell, east-west on the beat, north-south half a beat later; `wayOn` gives every lane one lane to go on into and no left turn across
     traffic. People walk round their own block and never cross. Tests check: no two vehicles touch, nobody on a road or in a wall. Change a pace, lane or bend and re-run them.
   - three/islandLife.js draws it: traffic within 650 blocks and only from above, people and animals within 130. `tick(dt, camera)`.
+  - Ways to the ground (Rex, 2026-12-30), civilized worlds only, planned in `dressSkyIsland` when skyIslandGroup passes the street (`sky`: seed, groundAt, isles):
+    **sky lift** (skyLift.js) first: a straight way from the side of a road over open level cells (no town, hill, pond or other road) to a rim cell (`use` 'lift'), its top station
+    reaching `OVERHANG` past the rim, the rope turned up to 45° off the way's axis; the bottom station on open, dry, level land beside a planet road (`streetLayout`), in the
+    far land (FAR_STREETS) or, failing that, on open ground of the drawn streets with the rope 70 over any building; slopes 0.2–2.6 blocks a tile (1.2 tried first), the rope clear of the ground and every island.
+    Two cabins shuttle (jig-back) on their own rope, 12 s at each end (`liftCabinsAt`). Else a **sky ferry** (skyFerry.js): a pad of two berths on the open cell beside a road nearest the city, one on the
+    ground nearest it (far land by a road, drawn streets' open land, any open land, or afloat on the sea, `mode`), two airships up to over the island, across, down at a slant, and down (`ferryShipsAt`).
+    `isOnLiftWay` keeps trees, woods and crops off the way. ~0–450 ms a street for all its islands (the ground reads are cached per street, `groundReader`). Tests: skyLift.test.js.
   - ~10–19k boxes, ≤ 3,500 trees, 30–75 ms to plan an island. Viewer: `I`/`Shift+I`/`Esc` (`ui/sights.js` → scene.js `goToSight`); the wheel goes down to 6 blocks over the ground (`keepOver`).
 - **Airports and sea ports (2026-11-04):** both are laid out once per planet (like highways) and every street takes its
   slice: `airportLand` / `portLand` (in streetGround, after addFields) turn the tiles into park cells with a `tex`

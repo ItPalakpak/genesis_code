@@ -7,6 +7,8 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
+- [x] Every sky island of a civilized world has a way to the ground (asked by Rex, 2026-12-30): a sky lift (aerial tramway, two cabins) where a rope fits, otherwise a sky ferry (two airships between sky ports); stations or ports with a road at both ends; natural worlds have none
+  - [ ] Rex to check in a normal browser window, both art styles: an island's lift or ferry (I flies to it), the cabins and airships moving, the ground end beside a road
 - [x] The HUD starts hidden: ☰ corner button, H, Esc, a tap on the map (touch); one-time hint (asked by Rex, 2026-12-30)
   - [ ] Rex to check in a normal browser window and on a phone: open, hide, tap a character, double tap to zoom
 - [ ] Ocean: tides and waves (plan approved 2026-12-29; branch `feat/g-code-ocean`, merged into `feat/g-code` 2026-12-29; plan and kickoff prompts in OCEAN.md): 4 phases, one a session
