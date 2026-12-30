@@ -360,7 +360,10 @@ const BEND_R = 12.5; // a highway's corner at the coast: wide enough for two bus
 const ELBOW_R = BIG_R + MAIN_HALF.plain;
 const LEVEL_END = 2; // tiles a highway's end ramp runs level before its foot: room for round corners at the junction
 const T_FLY = 1.65;
-const T_TURN = 3.2;
+// A ramp's curve where it turns off or onto a highway or a road (a coastal T's left turns, its compact turns): radius of its middle
+// line at the least, so its inner edge comes round on the ground's 12 m curve (BIG_R; Rex, 2026-12-30: every join of roads and highways).
+const RAMP_CURVE = BIG_R + RAMP_W / 2;
+const T_TURN = RAMP_CURVE;
 // Tiles over which a ramp at a T-junction leaves or joins the stem, and the parkway, where it moves a lane across: long
 // enough for a curve, not a kink.
 const JOIN = { stem: 4, parkway: 5 };
@@ -1265,11 +1268,11 @@ export function planetCoastalNetwork(base, civ, isOcean) {
     if (connRight && connLeft) {
       if (availInland >= T_STEM + 1) {
         T.mode = 'T';
-        T.R_R = Math.min(8, Math.max(3.5, availInland - 4.5));
+        T.R_R = Math.min(8, Math.max(RAMP_CURVE, availInland - 4.5));
         T.L_stem = T_STEM; // room for the left turns' flyover ramps at 20°
       } else {
         T.mode = 'compactT';
-        T.R = Math.min(8, Math.max(3, availInland - 2));
+        T.R = Math.min(8, Math.max(RAMP_CURVE, availInland - 2));
         T.L_stem = T.R + 1.5;
       }
     } else if (connRight || connLeft) {
@@ -1902,13 +1905,15 @@ function coastalNodeGeometries(T, Ox, Oy) {
   const sClimb = lenOf(stemLeftPen.pts);
   stemLeftPen.line(climbLineLen).arc(R_L, -Math.PI / 2);
   const sArcEnd = lenOf(stemLeftPen.pts);
-  const stemLeftRaw = stemLeftPen.line(lowRun).shift(JOIN.parkway, -1.1).pts;
+  // after the turn it is this far out beside the parkway's outer lane, and moves across into it
+  const aside = R_L - 0.6 - LANE.outer;
+  const stemLeftRaw = stemLeftPen.line(lowRun).shift(JOIN.parkway, -aside).pts;
   const sUp = sClimb + lowRun;
 
   // left off the parkway: out beside it and up to the higher flyover, round over everything, down onto the stem
   const coastLeftPen = pen(LANE.outer, R_L - 0.75 + highRun + JOIN.parkway, -Math.PI / 2).shift(
     JOIN.parkway,
-    1.1,
+    aside,
   );
   const cClimb = lenOf(coastLeftPen.pts);
   coastLeftPen.line(highRun).arc(R_L, -Math.PI / 2);
