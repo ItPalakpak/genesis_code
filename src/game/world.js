@@ -267,6 +267,67 @@ export function roadAt(v, axis, u = null, base = null) {
   }
   return null;
 }
+// Port highways (2026-12-30, portRoutes.js): the road from each airport's and sea port's gate to the nearest highway is 10 or
+// 12 tiles wide, and open and straight all the way. Airports and ports are planned from the roads (airports.js entranceOf), and
+// the roads then widen for them, so they plan on the roads as they would be without (withPlainRoads), and what is worked out
+// either way is kept apart (modeOf). ports.js hands world.js the routes (usePortRoutes): world.js never asks airports or ports.
+let routesFor = null; // (base) → [{ axis, index, from, to, width, dest }]
+let plainDepth = 0;
+export function usePortRoutes(fn) {
+  routesFor = fn;
+  routeIndex.clear();
+  lastRoutes = { base: null, known: null };
+}
+export function withPlainRoads(fn) {
+  plainDepth++;
+  try {
+    return fn();
+  } finally {
+    plainDepth--;
+  }
+}
+const modeOf = (base) => (plainDepth ? '\u0000' + base : base);
+const routeIndex = new Map(); // a window → axis,index → its port roads
+let lastRoutes = { base: null, known: null };
+const routeKey = (axis, index) =>
+  (axis === ROAD_EVERY_X ? modOf(index, ROAD_PERIOD) : index) * 2 + (axis === ROAD_EVERY_X ? 0 : 1);
+function routesOf(base) {
+  if (base === lastRoutes.base) return lastRoutes.known;
+  if (!routeIndex.has(base)) {
+    routeIndex.set(base, new Map()); // none while they are planned
+    const known = new Map();
+    for (const route of withPlainRoads(() => routesFor(base))) {
+      const id = routeKey(route.axis, route.index);
+      if (!known.has(id)) known.set(id, []);
+      known.get(id).push(route);
+    }
+    routeIndex.set(base, known);
+  }
+  lastRoutes = { base, known: routeIndex.get(base) };
+  return lastRoutes.known;
+}
+// The port road on road `index` (axis) between crossing roads m and m + 1, or null.
+export function portRoadAt(base, axis, index, m) {
+  if (plainDepth || !routesFor || !base || !isWindow(base)) return null;
+  const routes = routesOf(base).get(routeKey(axis, index));
+  if (!routes) return null;
+  const span = axis === ROAD_EVERY_X ? null : ROAD_PERIOD; // east-west roads' stretches count columns, which wrap
+  for (const route of routes) {
+    const off = span ? modOf(m - route.from, span) : m - route.from;
+    if (off >= 0 && off <= route.to - route.from) return route;
+  }
+  return null;
+}
+// Whether road `index` (axis) is a port road that leads to the highway over road `dest` (the other axis).
+export function isPortRoadTo(base, axis, index, dest) {
+  if (plainDepth || !routesFor || !base || !isWindow(base)) return false;
+  const same = (a, b) => (axis === ROAD_EVERY_Y ? modOf(a - b, ROAD_PERIOD) === 0 : a === b); // its stretches count columns
+  return (routesOf(base).get(routeKey(axis, index)) ?? []).some((route) => same(route.dest, dest));
+}
+// Whether road `index` may be wider than a side street anywhere: a main road or a port road.
+export const mayBeWide = (base, axis, index) =>
+  modOf(index, MAIN_EVERY) === 0 ||
+  Boolean(routesFor && base && isWindow(base) && !plainDepth && routesOf(base).get(routeKey(axis, index)));
 export const isMedian = (lane, width) => Math.abs(lane + 0.5 - width / 2) < medianOf(width) / 2;
 // Which lane of a road planet-wide column gx (or row gy) is: 0 … width − 1, else -1 (u and base as for roadAt).
 export const roadLane = (v, every, u = null, base = null) => roadAt(v, every, u, base)?.lane ?? -1;
@@ -318,10 +379,11 @@ function isCityStretch(base, axis, index, m) {
 }
 // How many tiles wide road `index` (axis) is between crossing roads m and m + 1, gaps aside; and in its junction box with road c.
 const stretchWidth = (base, axis, index, m) =>
-  modOf(index, MAIN_EVERY) === 0 && isWindow(base)
+  portRoadAt(base, axis, index, m)?.width ??
+  (modOf(index, MAIN_EVERY) === 0 && isWindow(base)
     ? mainWidth(base, axis, index, m)
     : roadWidth(index) +
-      (cityStretch(base, axis, index, m) || partOf(base, axis, index, m) & PART.wide ? CITY_EXTRA : 0);
+      (cityStretch(base, axis, index, m) || partOf(base, axis, index, m) & PART.wide ? CITY_EXTRA : 0));
 const boxWidth = (base, axis, index, c) =>
   Math.max(stretchWidth(base, axis, index, c - 1), stretchWidth(base, axis, index, c));
 
@@ -378,8 +440,9 @@ const isFullCrossing = (base, axis, index, c) =>
   hasArm(base, otherAxis(axis), c, index, -1) && hasArm(base, otherAxis(axis), c, index, 1);
 const mainWidths = new Map(); // a window → axis,index → { runs by their first crossing, the width of each }
 function mainWidth(base, axis, index, m) {
-  let known = mainWidths.get(base);
-  if (!known) mainWidths.set(base, (known = new Map()));
+  const mode = modeOf(base);
+  let known = mainWidths.get(mode);
+  if (!known) mainWidths.set(mode, (known = new Map()));
   const id = axis + index;
   if (!known.has(id)) known.set(id, { runs: new Map(), widths: new Map() });
   const road = known.get(id);
@@ -440,6 +503,9 @@ function isInland(base, gx, gy) {
   }
   return isDry;
 }
+// The kind of land ('sand', 'forest', 'ocean', 'mtn'…, NAMES' keys) of the planet's own cell under planet-wide tile (gx, gy) of a window,
+// the sea in, also past the window's edge: the same from every window.
+export const landKindAt = (base, gx, gy) => landUnder(base, gx, gy);
 const landsUnder = new Map(); // a window → planet-wide cell → the kind of its land, the sea in
 function landUnder(base, gx, gy) {
   if (!landsUnder.has(base)) landsUnder.set(base, new Map());
@@ -459,9 +525,10 @@ function landUnder(base, gx, gy) {
 const plans = new Map(); // a window (its seed) → its squares between main roads, as they are asked for
 let lastPlans = { base: null, known: null };
 function planOf(base, across, down) {
-  if (base !== lastPlans.base) {
-    if (!plans.has(base)) plans.set(base, new Map());
-    lastPlans = { base, known: plans.get(base) };
+  const mode = modeOf(base);
+  if (mode !== lastPlans.base) {
+    if (!plans.has(mode)) plans.set(mode, new Map());
+    lastPlans = { base: mode, known: plans.get(mode) };
   }
   const { known } = lastPlans;
   const square = modOf(across, ROAD_PERIOD / SQUARE); // as a window counts columns
@@ -527,8 +594,11 @@ function planOf(base, across, down) {
           axis === ROAD_EVERY_X
             ? isTownAt(centreOf(west + road, axis), middle(first + m, ROAD_EVERY_Y))
             : isTownAt(middle(west + m, ROAD_EVERY_X), centreOf(first + road, axis)),
-        isKept: (axis, road) =>
-          axis === ROAD_EVERY_Y && modOf(first + road, HAS_TRAINS.every) === HAS_TRAINS.at,
+        isKept: (axis, road, m) =>
+          (axis === ROAD_EVERY_Y && modOf(first + road, HAS_TRAINS.every) === HAS_TRAINS.at) ||
+          (axis === ROAD_EVERY_X
+            ? Boolean(portRoadAt(base, axis, west + road, first + m))
+            : Boolean(portRoadAt(base, axis, first + road, west + m))),
       }),
     );
   }
@@ -654,12 +724,13 @@ function boxAt(base, axis, index, c) {
 const widths = new Map();
 let lastWidths = { base: null, known: null };
 function widthsOf(base) {
-  if (base !== lastWidths.base) {
-    if (!widths.has(base)) {
+  const mode = modeOf(base);
+  if (mode !== lastWidths.base) {
+    if (!widths.has(mode)) {
       const empty = () => ({ boxes: new Map(), stretches: new Map() });
-      widths.set(base, { [ROAD_EVERY_X]: empty(), [ROAD_EVERY_Y]: empty() });
+      widths.set(mode, { [ROAD_EVERY_X]: empty(), [ROAD_EVERY_Y]: empty() });
     }
-    lastWidths = { base, known: widths.get(base) };
+    lastWidths = { base: mode, known: widths.get(mode) };
   }
   return lastWidths.known;
 }

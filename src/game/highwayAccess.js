@@ -1,8 +1,18 @@
 // Ways on and off an elevated highway between its interchanges (highways.js): round a crossing with a side road below, each way
 // has a ramp down to the main road under the highway before the crossing and a ramp up from it after the crossing.
 // Every highway has at most one such access from one main road to the next, in towns and in the country, picked from what
-// every street of the planet sees the same. Planet-wide tiles; heights in blocks. No Three.js, tested.
-import { hs, ROAD_EVERY_X, ROAD_EVERY_Y, roadIndexOf, roadStart, roadWidth, roadWidthAt } from './world.js';
+// every street of the planet sees the same; where a port highway (portRoutes.js) meets the highway's road, there. Planet-wide tiles;
+// heights in blocks. No Three.js, tested.
+import {
+  hs,
+  ROAD_EVERY_X,
+  ROAD_EVERY_Y,
+  isPortRoadTo,
+  roadIndexOf,
+  roadStart,
+  roadWidth,
+  roadWidthAt,
+} from './world.js';
 import { deckHalf } from './highwayLanes.js';
 import { LANE, LANES, RAMP_W, pen, rampRun, withHeights } from './interchange.js';
 import { ELEVATED_AT } from './subway.js';
@@ -101,7 +111,7 @@ export function accessesOn({ axis, line, from, to, level, base, deck, nameOf, is
         if (!pts) return null;
         ramps.push({ way, kind, foot, pts, side: ns ? -way : way, onward });
       }
-    return { at, ramps, isEven: widths.size === 1 };
+    return { at, ramps, isEven: widths.size === 1, isPort: isPortRoadTo(base, across, i, road) };
   };
   const placeOf = (ramp, p) => {
     const [along, off] = [ramp.foot + ramp.way * p.u, line + ramp.side * p.w];
@@ -135,9 +145,10 @@ export function accessesOn({ axis, line, from, to, level, base, deck, nameOf, is
       .sort((a, b) => isCrossed(b) - isCrossed(a) || roll(a) - roll(b)) // where a side road leads on, if there is one
       .map(accessAt)
       .filter(Boolean);
-    // best where the road below is as wide before the crossing as past it: else one way down comes to a lane that soon ends, and
-    // one way up starts from a lane that has only begun
-    const access = found.find((a) => a.isEven && fits(a)) ?? found.find(fits);
+    // best where a port highway (portRoutes.js) meets it, then where the road below is as wide before the crossing as past it: else one
+    // way down comes to a lane that soon ends, and one way up starts from a lane that has only begun
+    const access =
+      found.find((a) => a.isPort && fits(a)) ?? found.find((a) => a.isEven && fits(a)) ?? found.find(fits);
     if (!access || !access.ramps.every((r) => r.pts.every((p, n) => n % 3 || isFree(placeOf(r, p)))))
       continue;
     const ends = access.ramps.map((r) => r.foot + r.onward * Math.abs(r.pts[0].u - r.pts.at(-1).u));
