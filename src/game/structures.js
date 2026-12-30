@@ -3,7 +3,24 @@
 // comes back only after most others have been used. A structure is a list of cubes: centre (x, z) in map-grid
 // units (tile (x, y) spans x…x+1, y…y+1), bottom level y above the street's ground, size s (1 = a block; 0.5 and
 // 0.25 for detail), and the material and colour it is drawn in. Pure data from the street's seed: street.js draws it.
-import { hs, rng, NAMES, P, W, SIDE_WIDTH, landName } from './world.js';
+import {
+  hs,
+  rng,
+  NAMES,
+  P,
+  W,
+  SIDE_WIDTH,
+  SPAN,
+  landName,
+  streetFrame,
+  isWindow,
+  landCell,
+  cellRow,
+  plainBase,
+  roadFloor,
+  roadPos,
+  ROAD_PERIOD,
+} from './world.js';
 import { BARK, LAMP_GLASS } from './pixelPatterns.js';
 import { ELEVATED_FROM, stationFootprints } from './elevated.js';
 import { storeysFor } from './engineering.js';
@@ -954,22 +971,96 @@ export function streetStructures(g, key, civ = 0) {
 
 // Park features on park tiles that have no plant: fountains, lamp posts and benches, and on wild streets the things of a
 // camp (wilds.js), which are turned by `turn` quarters. { x, y, kind, turn, cloth? } per tile.
+// Lamps and benches go by a roll per tile. Fountains are few: 1 to 3 to a street block (`blockFountains`).
 const FEATURES = [
-  ['fountain', 0.05],
   ['lamp', 0.12],
   ['bench', 0.18],
 ];
+const NO_FEATURE = 0.05; // rolls below this once were fountains; those tiles stay open
 export function parkFeatures(g, key, planted) {
   const out = [];
+  const taken = new Set();
+  const isOpen = (cell) =>
+    cell.n === NAMES.grass && !cell.noFeature && !cell.noPlant && !cell.crop && !cell.camp;
   g.forEach((cell, i) => {
     const [x, y] = [i % W, Math.floor(i / W)];
     if (cell.camp) return out.push({ x, y, ...cell.camp });
-    if (cell.n !== NAMES.grass || planted.has(i) || cell.noFeature || cell.noPlant || cell.crop) return;
+    if (!isOpen(cell) || planted.has(i)) return;
     const roll = (hs(landName(key) + ':feature:' + i) % 1000) / 1000;
-    const hit = FEATURES.find(([, upTo]) => roll < upTo);
-    if (hit) out.push({ x, y, kind: hit[0], turn: 0 });
+    const hit = roll >= NO_FEATURE && FEATURES.find(([, upTo]) => roll < upTo);
+    if (!hit) return;
+    out.push({ x, y, kind: hit[0], turn: 0 });
+    taken.add(i);
   });
+  // each fountain on the open tile nearest its spot, in this cell and its own block
+  const rows = g.length / W;
+  for (const spot of blockFountains(key, rows)) {
+    const [y0, y1] = [Math.max(spot.y - REACH, spot.top, 0), Math.min(spot.y + REACH, spot.bottom, rows - 1)];
+    const [x0, x1] = [Math.max(spot.x - REACH, spot.left, 0), Math.min(spot.x + REACH, spot.right, W - 1)];
+    let best = null;
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++) {
+        const i = y * W + x;
+        if (!isOpen(g[i]) || planted.has(i) || taken.has(i)) continue;
+        const d = (x - spot.x) ** 2 + (y - spot.y) ** 2;
+        const tie = hs(spot.id + ':' + i);
+        if (!best || d < best.d || (d === best.d && tie < best.tie)) best = { i, x, y, d, tie };
+      }
+    if (!best) continue;
+    out.push({ x: best.x, y: best.y, kind: 'fountain', turn: 0 });
+    taken.add(best.i);
+  }
   return out;
+}
+// How far from its spot a fountain may move to find an open tile.
+const REACH = 6;
+// The fountain spots of the street blocks a cell (key) of `rows` rows overlaps: 1 to 3 a block, spread along its longer
+// side. A block is the plain road grid's (world.js), so it is the same from every cell and every street; where roads
+// have gaps, a stretch of open country still counts block by block. Spots are in the cell's tiles, with the block's
+// edges (`left` … `bottom`, inclusive) there too: a fountain never moves into the next block.
+export function blockFountains(key, rows) {
+  const { base, gx0, gy0 } = streetFrame(key);
+  // planet-wide: the real column (roads repeat every W × W tiles, which divides the globe), rows as they are
+  let [ox, wrap, name] = [gx0, W * W, base];
+  if (isWindow(base)) {
+    const { col } = landCell(base, cellRow(base, gy0) * W + gx0 / W);
+    [ox, wrap, name] = [col * W, W * W * SPAN, plainBase(base)];
+  }
+  const blocksOf = (from, to, axis) => {
+    const list = [];
+    for (let a = roadFloor(from, axis); roadPos(a, axis) < to; a++) list.push(a);
+    return list;
+  };
+  const spots = [];
+  const roads = ROAD_PERIOD * (wrap / (W * W)); // roads round the globe: a block keeps its number across the seam
+  for (const a of blocksOf(ox, ox + W, 'x'))
+    for (const b of blocksOf(gy0, gy0 + rows, 'y')) {
+      const [x0, x1] = [roadPos(a, 'x'), roadPos(a + 1, 'x')];
+      const [y0, y1] = [roadPos(b, 'y'), roadPos(b + 1, 'y')];
+      const id = `${name}:fountains:${((a % roads) + roads) % roads},${b}`;
+      const count = 1 + (hs(id) % 3);
+      const wide = x1 - x0 >= y1 - y0;
+      for (let k = 0; k < count; k++) {
+        // the block's inside, past the roads on either side, cut in `count` parts along its longer side
+        const [lo, hi] = wide ? [x0 + 3, x1 - 2] : [y0 + 3, y1 - 2];
+        const part = (hi - lo) / count;
+        const along = Math.floor(lo + part * k + ((hs(id + ':a' + k) % 1000) / 1000) * part);
+        const [clo, chi] = wide ? [y0 + 3, y1 - 2] : [x0 + 3, x1 - 2];
+        const across = clo + (hs(id + ':b' + k) % Math.max(1, chi - clo));
+        const [sx, sy] = wide ? [along, across] : [across, along];
+        const spot = {
+          id: id + ':' + k,
+          x: sx - ox,
+          y: sy - gy0,
+          left: x0 - ox,
+          right: x1 - 1 - ox,
+          top: y0 - gy0,
+          bottom: y1 - 1 - gy0,
+        };
+        if (spot.x >= 0 && spot.x < W && spot.y >= 0 && spot.y < rows) spots.push(spot);
+      }
+    }
+  return spots;
 }
 
 // The cubes of one park feature on tile (x, y), like a structure's; `water` colours a fountain.
