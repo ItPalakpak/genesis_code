@@ -27,7 +27,7 @@ const isInside = (n) => {
 export const PART = { none: 0, whole: 1, start: 2, end: 4, wide: 8 };
 
 // Returns { x, y, curves }: for the north-south and the east-west roads, PART at [road * SQUARE + m]: what is there of `road` (1 …
-// SQUARE − 1) from crossing road m to m + 1; and the winding roads. `inTown(axis, road, m)`; `isKept(axis, road)`: never taken out;
+// SQUARE − 1) from crossing road m to m + 1; and the winding roads. `inTown(axis, road, m)`; `isKept(axis, road, m)`: never taken out (nor wound);
 // `isShut(axis, road, m)`: sea or mountains, no road out of town there; `isRim(i, j)`: whether the main roads meet at such a junction on the
 // square's edge (i or j is 0 or SQUARE) lead anywhere. `wind(way, straight, curves)`: the winding road in place of a way, clear of the
 // stretches that stay straight and the curves there are, or null.
@@ -45,7 +45,7 @@ export function planSquare({ seed, inTown, isKept, isShut = () => false, isRim =
           m,
           ends,
           town: inTown(axis, road, m),
-          kept: isKept(axis, road),
+          kept: isKept(axis, road, m),
           isOpen: true,
         };
         s.isOpen = s.town || s.kept || !isShut(axis, road, m);
