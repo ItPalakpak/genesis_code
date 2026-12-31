@@ -66,12 +66,29 @@ function landOf(base, wrap) {
     const g = withPeaks(getPlanetSea(base, wrap).planetG, base);
     const wide = isWindow(base);
     const deep = deepField(g, topRow(base), wide);
-    const land = { g, wide, deep, volcanoes: [], ...mountainField(g, topRow(base)) };
+    const field = mountainField(g, topRow(base));
+    const land = { g, wide, deep, volcanoes: [], ...field, inside: wavyFoot(base, field.inside, wide, wrap) };
     lands.set(base, land);
     land.volcanoes = volcanoesOf(base, deep, wide, wrap); // they look at the land round them, without volcanoes
     if (lands.size > 120) lands.delete(lands.keys().next().value);
   }
   return lands.get(base);
+}
+
+// A mountain's foot wanders in and out like a real one's, not along the planet tiles' straight edges: `inside` (how far
+// in from level land a point lies) less a slow noise of up to FOOT_WANDER tiles, so the level foot road round it and
+// the land where it starts to rise curve with it. Only inward: the land past a mountain tile stays level.
+const FOOT_WANDER = { wide: 10, small: 4 }; // tiles
+const FOOT_SCALE = { wide: 100, small: 40 }; // tiles: the length of its bends (each divides the planet's width)
+function wavyFoot(base, inside, wide, wrap) {
+  const plain = plainBase(base);
+  const [most, scale] = wide ? [FOOT_WANDER.wide, FOOT_SCALE.wide] : [FOOT_WANDER.small, FOOT_SCALE.small];
+  return (gx, gy) => {
+    const d = inside(gx, gy);
+    if (d < 0 || d === Infinity) return d;
+    const v = d - most * slow(plain, ':foot', gx, gy, scale, wrap);
+    return v < 0 ? -1 : v;
+  };
 }
 
 // The planet round the street at `seed`, with mountain heights, or null when the street has no planet round it.

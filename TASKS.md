@@ -8,6 +8,7 @@ project: "[[g_code]]"
 
 ## Next
 feat/infinite-mana-lore
+- [x] Roads round and up mountains drawn as roads (asked by Rex, 2027-01-01): the foot winds; natural foot trails are trodden like other trails; town foot roads asphalt with lines along the winding foot; climbs smooth rounded curves with smooth slopes in the 3D view and on the map; saves v54
 
 - [x] Mountains like real ones (asked by Rex, 2026-12-31): slopes as gentle as the range is wide, rounded summits, foothills, rolling hills, plateaus with level tops in steps, volcanoes with craters, snow line lower towards the poles and ice caps; towns on level high ground above 50 blocks, farms on the tops; climbs favour plateau tops and plan with A*; saves v53
 

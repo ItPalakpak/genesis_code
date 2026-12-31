@@ -117,7 +117,8 @@ import {
 // v53 has the same fields as v52; stadiums, arenas and race tracks took some blocks' middles, bus stops and roadside stops (gas
 // stations, motels, truck stops…) some lots along the main roads, and sky lifts' bottom stations keep off them (2026-12-31).
 
-export const SAVE_VERSION = 53;
+// v54 has the same fields as v53; mountains' feet wind, so their foot roads and the land where they rise moved (2027-01-01).
+export const SAVE_VERSION = 54;
 // The old 30-step scale, by index, for saves made before v52.
 const LEGACY_CODES = [
   '11-C',

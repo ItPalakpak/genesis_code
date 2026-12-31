@@ -8,9 +8,39 @@ import { W, H, NAMES, hs, streetFrame, plainBase } from './world.js';
 import { kindMixer } from './globeTerrain.js';
 import { TIDE_MAX, isTidal } from './tide.js';
 import { landDistance, openness } from './waves.js';
+import { surface } from './mountainRoutes.js';
 
 const SOFT = new Set([NAMES.grass, NAMES.sand, NAMES.water]);
 const PAD = 0.36; // a tile that carries a fountain or a crop is level this far out from its middle
+const ROAD_STRIP = 0.45; // tiles from a climbing road's middle line where the ground is the road's (mountainRoads.js draws it 0.9 wide)
+// A climb's tile at (x, y) of a street, from its road heights (mountainRoutes.js roadHeightAt): { tile, at(u, v), middle },
+// its surface's height across the tile (u, v 0…1, its edges included) and at its middle.
+// How far (u, v) in a tile lies from the line from its middle to the middle of its edge in direction DIRS[d].
+const ARM_ENDS = [
+  [1, 0.5],
+  [0.5, 1],
+  [0, 0.5],
+  [0.5, 0],
+];
+function toArm(u, v, d) {
+  const [ex, ey] = ARM_ENDS[d];
+  const t = clamp(((u - 0.5) * (ex - 0.5) + (v - 0.5) * (ey - 0.5)) / 0.25, 0, 1);
+  return Math.hypot(u - 0.5 - t * (ex - 0.5), v - 0.5 - t * (ey - 0.5));
+}
+const STEPS = [
+  [1, 0],
+  [0, 1],
+  [-1, 0],
+  [0, -1],
+];
+function climbIn(ramp, x, y) {
+  const tile = ramp.tile(x, y);
+  if (!tile) return undefined;
+  // the road runs from the middle to the edges where the climb goes on: back the way it came, and on the way it leaves
+  const back = (tile.into + 2) % 4;
+  const arms = [back, tile.out].filter((d) => ramp.tile(x + STEPS[d][0], y + STEPS[d][1]));
+  return { tile, at: (u, v) => surface(tile, u, v), middle: surface(tile, 0.5, 0.5), arms };
+}
 const BANK = [0.08, 0.24]; // tiles: how far into its tile the water's edge lies, wandering between these
 const ROUND = 2.5; // how tightly shores turn their corners (lower: rounder)
 const BANK_TOP = 1; // blocks the land stands above the water
@@ -37,7 +67,9 @@ const NEAR = [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => [dx, dy]));
 // A trail is trodden ground, so its edges blend into the grass; one up a mountain has a height of its own.
 const isTrodden = (cell) => cell.n === NAMES.road && cell.label === 'trail' && !cell.endsRoad;
 export const isSoft = (cell) =>
-  cell.winding || ((SOFT.has(cell.n) || isTrodden(cell)) && !cell.tex && cell.label !== 'stairs'); // a winding road's asphalt lies on the lawn
+  cell.winding ||
+  cell.ribbon || // …and so does a mountain road's (mountainRoads.js)
+  ((SOFT.has(cell.n) || isTrodden(cell)) && !cell.tex && cell.label !== 'stairs'); // a winding road's asphalt lies on the lawn
 
 // Smooth noise (0 to 1), `perTile` waves a tile, by planet-wide place: a shore or border looks the same from every
 // street. `frame`: where the street lies (world.js streetFrame).
@@ -91,6 +123,7 @@ export function streetTerrain(streets, seed) {
       land: soft && !deck && cell.n !== NAMES.water,
       top: street.shut?.has(i) ? 0 : deck ? 1 : street.groundOf[i],
       pad: Boolean(street.pads?.has(i)),
+      ...(cell.ribbon && street.ramp?.tile && { climb: climbIn(street.ramp, x - dx * W, y - dy * H) }),
     };
   }
   // Whether the tide moves the water in a tile. The cell of a bridge is road, so there the water beside it tells.
@@ -108,6 +141,20 @@ export function streetTerrain(streets, seed) {
   // The land's height at a spot in tile t (its edges included): the land tiles whose middles are round the spot, each
   // by how near it is. Built tiles have no say, so the ground runs level up to them.
   function landIn(t, x, y) {
+    if (t.climb) return onClimb(t, x, y, plainLand(t, x, y));
+    return plainLand(t, x, y);
+  }
+  // A climbing road's tile: level across the road, at the road's own height along it (it rides it), and only at the tile's
+  // sides the land round it, so the slopes meet the road without a step.
+  function onClimb(t, x, y, h) {
+    const { at, middle, arms } = t.climb;
+    const [u, v] = [x - t.x, y - t.y];
+    // how far the spot lies from the road's middle line, from the tile's middle out to each edge the climb goes on by
+    const off = Math.min(...arms.map((d) => toArm(u, v, d)), Math.hypot(u - 0.5, v - 0.5));
+    const road = t.top + at(u, v) - middle;
+    return road + (h - road) * ease(clamp((off - ROAD_STRIP) / (0.5 - ROAD_STRIP), 0, 1));
+  }
+  function plainLand(t, x, y) {
     if (isLevel(t)) return t.top;
     const [i, j] = [Math.floor(x - 0.5), Math.floor(y - 0.5)];
     const [u, v] = [x - 0.5 - i, y - 0.5 - j];
@@ -295,7 +342,7 @@ export function streetTerrain(streets, seed) {
     const [sandy, rocky] = [rgb(sand), rgb(rock)];
     const kinds = new Map();
     const kindOf = ({ cell }) => {
-      const name = cell.crop ? 'crop' : cell.winding ? NAMES.grass : cell.n;
+      const name = cell.crop ? 'crop' : cell.winding || cell.ribbon ? NAMES.grass : cell.n;
       return kinds.get(name) ?? kinds.set(name, kinds.size).get(name);
     };
     const mixer = kindMixer(3); // park, sand, crops
@@ -308,7 +355,7 @@ export function streetTerrain(streets, seed) {
         if (!near.land || isTrodden(near.cell)) continue;
         const far = (near.x + 0.5 - px) ** 2 + (near.y + 0.5 - py) ** 2;
         if (far > REACH * REACH && near !== t) continue;
-        mixer.add(kindOf(near), rgb(near.cell.c), Math.exp(-SPREAD * far));
+        mixer.add(kindOf(near), rgb(near.cell.lawn ?? near.cell.c), Math.exp(-SPREAD * far));
         found = true;
       }
       const out = found ? mixer.mix() : [...sandy];
