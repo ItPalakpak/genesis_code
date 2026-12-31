@@ -3,7 +3,19 @@
 // each main summit, never steeper than ROAD_GRADE, cut into the slope or banked up on it by at most BAND blocks.
 // All of it is worked out once per planet, in planet-wide street tiles, so every street agrees at its edges.
 import { W, H, NAMES, streetFrame, cellRow, groundTop, isWindow, landCell, SPAN } from './world.js';
-import { groundLift, insideMountain, planetGround, FOOT } from './mountains.js';
+import {
+  groundLift,
+  insideMountain,
+  planetGround,
+  shapeAt,
+  deepAt,
+  coldAt,
+  snowLine,
+  ICE,
+  ICE_ABOVE,
+  TREES_BELOW,
+  FOOT,
+} from './mountains.js';
 
 export const URBAN_MAX = 50; // blocks: towns climb no higher; above it is wild mountainside (Rex's choice)
 export const ROAD_GRADE = 0.5; // blocks of rise per tile (a 50% grade): no road or trail is steeper
@@ -75,8 +87,12 @@ function isNearFoot(base, { px, py }) {
   return false;
 }
 
-// The summits of a range that get a climb: its highest points, well apart.
-function summitsOf(base, range) {
+// The tops of a range that get a climb: its highest points within a climb's reach of the foot road, well apart, a
+// plateau's level top (where a town or farms can stand) before any other ground of its height. Bumps lower than
+// LOWEST get none: a road up there would be no climb at all.
+const LOWEST = 6;
+const TOP_BONUS = 25; // blocks a level top counts for more than other ground
+export function summitsOf(base, range) {
   const points = [];
   const perClimb = isWindow(base) ? WIDE_PER_CLIMB : TILES_PER_CLIMB;
   const cells = isWindow(base) ? range.filter((cell) => isNearFoot(base, cell)) : range;
@@ -84,9 +100,11 @@ function summitsOf(base, range) {
     for (let y = 1; y < H; y += 3)
       for (let x = 1; x < W; x += 3) {
         const [gx, gy] = [px * W + x, groundTop(base) + py * H + y];
-        points.push({ gx, gy, h: groundLift(base, gx + 0.5, gy + 0.5) });
+        if (deepAt(base, gx + 0.5, gy + 0.5) > REACH - 4) continue; // too far in for a climb from the foot
+        const { h, plateau } = shapeAt(base, gx + 0.5, gy + 0.5);
+        if (h >= LOWEST) points.push({ gx, gy, h, worth: h + (plateau >= 1 ? TOP_BONUS : 0) });
       }
-  points.sort((a, b) => b.h - a.h);
+  points.sort((a, b) => b.worth - a.worth || b.h - a.h);
   const far = (a, b) => {
     const dx = Math.abs(a.gx - b.gx);
     return Math.hypot(Math.min(dx, W * W - dx), a.gy - b.gy) >= APART;
@@ -94,7 +112,7 @@ function summitsOf(base, range) {
   const out = [];
   for (const p of points) {
     if (out.length >= Math.ceil(range.length / perClimb)) break;
-    if (out.every((q) => far(p, q))) out.push(p);
+    if (out.every((q) => far(p, q))) out.push({ gx: p.gx, gy: p.gy, h: p.h });
   }
   return out;
 }
@@ -114,16 +132,37 @@ function climbTo(base, summit, within) {
       if (!within(gx, gy)) continue;
       const deep = insideMountain(base, gx, gy);
       if (deep < FOOT) starts.push([x, y]);
-      else ground[y * size + x] = groundLift(base, gx + 0.5, gy + 0.5);
+      else ground[y * size + x] = NaN; // on the mountain: its height is read when the search first comes near
     }
-  const lowest = (i) => Math.ceil((ground[i] - BAND) / STEP); // the lowest height step allowed on tile i
+  const groundAt = (i) => {
+    let v = ground[i];
+    if (Number.isNaN(v))
+      ground[i] = v = groundLift(base, x0 + (i % size) + 0.5, y0 + Math.floor(i / size) + 0.5);
+    return v;
+  };
+  const lowest = (i) => Math.ceil((groundAt(i) - BAND) / STEP); // the lowest height step allowed on tile i
   const count = size * size * 4 * LEVELS;
   const best = new Int32Array(count).fill(2 ** 30);
   const prev = new Int32Array(count).fill(-1);
+  const popped = new Uint8Array(count);
   const buckets = [];
+  // A*: a lower bound on what is left to the summit, by the tiles to go and the height steps still to climb (each
+  // takes a straight tile), so the search heads uphill to it instead of spreading over the whole mountain
+  const goal = REACH * size + REACH;
+  const [goalLow, goalHigh] = [lowest(goal), Math.floor((groundAt(goal) + BAND) / STEP)];
+  const toGo =
+    groundAt(goal) < 0
+      ? () => 0
+      : (i, level) =>
+          COST.tile *
+          Math.max(
+            Math.abs((i % size) - REACH) + Math.abs(Math.floor(i / size) - REACH),
+            goalLow - level,
+            level - goalHigh,
+          );
   const reach = (i, d, level, cost, from) => {
     const k = level - lowest(i);
-    if (level < 0 || k < 0 || level * STEP > ground[i] + BAND) return;
+    if (level < 0 || k < 0 || level * STEP > groundAt(i) + BAND) return;
     const s = (i * 4 + d) * LEVELS + k;
     if (cost >= best[s]) return;
     // never over or right beside a tile the path here has already used: the legs of a bend keep ground between them
@@ -135,7 +174,7 @@ function climbTo(base, summit, within) {
     }
     best[s] = cost;
     prev[s] = from;
-    (buckets[cost] ??= []).push(s);
+    (buckets[cost + toGo(i, level)] ??= []).push(s);
   };
   const beside = (x, y, d) => {
     const [nx, ny] = [x + DIRS[d][0], y + DIRS[d][1]];
@@ -146,23 +185,25 @@ function climbTo(base, summit, within) {
       const j = beside(x, y, d);
       if (j >= 0) reach(j, d, 0, 0, -1);
     }
-  const goal = REACH * size + REACH;
   let top = -1,
     topHeight = LEAST * summit.h;
-  for (let cost = 0; cost < buckets.length; cost++)
-    for (const s of buckets[cost] ?? []) {
-      if (best[s] !== cost) continue;
+  for (let bound = 0; bound < buckets.length; bound++)
+    for (const s of buckets[bound] ?? []) {
       const i = Math.floor(s / LEVELS / 4),
         d = Math.floor(s / LEVELS) % 4,
         level = lowest(i) + (s % LEVELS);
-      if (ground[i] > topHeight) [top, topHeight] = [s, ground[i]];
+      const cost = best[s];
+      if (cost + toGo(i, level) !== bound) continue; // a better way here was found since
+      if (popped[s]) continue;
+      popped[s] = 1;
+      if (groundAt(i) > topHeight) [top, topHeight] = [s, groundAt(i)];
       if (i === goal) {
         top = s;
-        cost = buckets.length;
+        bound = buckets.length;
         break;
       }
       const [x, y] = [i % size, Math.floor(i / size)];
-      const off = (h) => Math.round(COST.dig * Math.abs(h - ground[i]));
+      const off = (h) => Math.round(COST.dig * Math.abs(h - groundAt(i)));
       for (let turn = -1; turn <= 1; turn++) {
         const out = (d + turn + 4) % 4;
         const j = beside(x, y, out);
@@ -171,7 +212,7 @@ function climbTo(base, summit, within) {
         else
           for (let rise = -1; rise <= 1; rise++) {
             const middle = (level + rise / 2) * STEP;
-            if (Math.abs(middle - ground[i]) > BAND) continue;
+            if (Math.abs(middle - groundAt(i)) > BAND) continue;
             reach(j, out, level + rise, cost + COST.tile + off(middle), s);
           }
       }
@@ -316,14 +357,19 @@ export function streetLift(seed, rows = H) {
 
 // A mountain street's map with its roads led round and up the mountain. The foot road and the climbs are laid over
 // whatever was there; every other road on rising ground goes: wild mountainside on a `natural` street, a stone
-// stairway on the same line in a town, for people on foot, as in a mountain village. Towns stop at URBAN_MAX: higher
-// up, buildings and stairways give way to mountainside too. Water can't stand on a slope, so canals and ponds go.
-// Road cells made here have `endsRoad`: a road that meets one has somewhere to go (roads.js trimRoadStubs).
-// Streets off the mountains: unchanged.
+// stairway on the same line in a town, for people on foot, as in a mountain village. Towns stop at URBAN_MAX on the
+// slopes; higher up, buildings and stairways give way to mountainside, but on level high ground (a plateau's top, a
+// broad summit) below the snow a town or a village stands on, its streets paved lanes. Water can't stand on a
+// slope, so canals and ponds go. The open land wears what grows or lies at its height: snowfields over the snow line
+// (lower towards the poles), an ice cap higher still, bare scree on steep ground above the tree line, a volcano's
+// ash slopes and its crater (lava on volcanic worlds). Road cells made here have `endsRoad`: a road that meets one
+// has somewhere to go (roads.js trimRoadStubs). Streets off the mountains: unchanged.
 export const MOUNTAINSIDE = 'mountainside';
 export const STAIRS = { c: '#9a968c', label: 'stairs' };
+export const LANE = { c: '#8e8b84', label: 'lane' }; // a level hilltop town's paved street, for people on foot
 const TRAIL = { c: '#8a7350', label: 'trail' }; // as streetLook.js TRAIL
 const MOUNTAIN_ROAD = { c: '#5a5a60', label: 'mountain road' };
+const LEVEL_ROUND = 2; // tiles each way that must stand at one height for a town to count it level high ground
 export function mountainStreet(g, seed, look, natural = false) {
   const frame = streetFrame(seed);
   if (!hasMountain(frame)) return g;
@@ -336,16 +382,49 @@ export function mountainStreet(g, seed, look, natural = false) {
     label: MOUNTAINSIDE,
     noFeature: true,
   });
+  const snow = look.biome === 'desert' ? Infinity : snowLine(coldAt(frame.base, frame.gy0 + rows / 2));
+  // whether tile i and every tile within LEVEL_ROUND of it stand at one height
+  const isLevel = (i) => {
+    const [x, y] = [i % W, Math.floor(i / W)];
+    for (let dy = -LEVEL_ROUND; dy <= LEVEL_ROUND; dy++)
+      for (let dx = -LEVEL_ROUND; dx <= LEVEL_ROUND; dx++) {
+        const [u, v] = [x + dx, y + dy];
+        if (u >= 0 && v >= 0 && u < W && v < rows && lift[v * W + u] !== lift[i]) return false;
+      }
+    return true;
+  };
+  const highland = (i) => lift[i] < snow && isLevel(i); // a town may stand here, however high
+  const tooHigh = (i) => lift?.[i] > URBAN_MAX && !highland(i);
+  const cover = (i, gx, gy, cell) => {
+    const h = lift[i];
+    const land = shapeAt(frame.base, gx + 0.5, gy + 0.5);
+    if (land.crater > 0.15)
+      return look.biome === 'volcanic'
+        ? { n: NAMES.grass, c: '#a8401c', label: 'lava crust', noPlant: true, noFeature: true }
+        : { n: NAMES.grass, c: '#3e3934', label: 'crater', noPlant: true, noFeature: true };
+    if (h > snow + ICE_ABOVE)
+      return { n: NAMES.grass, c: ICE, label: 'ice cap', noPlant: true, noFeature: true };
+    if (h > snow)
+      return { n: NAMES.grass, c: look.peakColour, label: 'snowfield', noPlant: true, noFeature: true };
+    if (land.form === 'volcano' && h > 8)
+      return { n: NAMES.grass, c: '#56504a', label: 'volcanic ash', noTree: true, noFeature: true };
+    if (h > snow - TREES_BELOW && !isLevel(i))
+      return { n: NAMES.grass, c: look.rock, label: 'scree', noPlant: true, noFeature: true };
+    return cell;
+  };
   return g.map((cell, i) => {
     const [gx, gy] = [frame.gx0 + (i % W), frame.gy0 + Math.floor(i / W)];
     if (climbAt(frame.base, gx, gy) || onFootRoad(frame.base, gx, gy)) return road;
     if (cell.n === NAMES.road) {
-      if (natural && !lift?.[i]) return cell; // a trail runs on over the level, to the foot road
-      if (natural || lift?.[i] > URBAN_MAX) return wild(i);
+      // a trail runs on over the level land, to the foot road; past it, on the mountain, only the climbs go on
+      if (natural && !lift?.[i] && insideMountain(frame.base, gx, gy) < 0) return cell;
+      if (natural || tooHigh(i)) return cover(i, gx, gy, wild(i));
+      if (lift?.[i] && isLevel(i)) return { n: NAMES.grass, ...LANE, noPlant: true, noFeature: true };
       return { n: NAMES.grass, ...STAIRS, noPlant: true, noFeature: true };
     }
     if (!lift?.[i]) return cell;
-    if (cell.n === NAMES.water || (cell.n === NAMES.bld && lift[i] > URBAN_MAX)) return wild(i);
+    if (cell.n === NAMES.water || (cell.n === NAMES.bld && tooHigh(i))) return cover(i, gx, gy, wild(i));
+    if (cell.n === NAMES.grass && (!cell.label || cell.label === MOUNTAINSIDE)) return cover(i, gx, gy, cell);
     return cell;
   });
 }

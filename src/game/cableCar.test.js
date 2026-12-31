@@ -26,13 +26,16 @@ const linesOf = (base) => {
   return [...all.values()];
 };
 const LINES = BASES.flatMap((base) => linesOf(base).map((line) => ({ base, line })));
+const FIRST = LINES[0]; // a line to look at closely, on the first planet that has one
 const tile = (line, along, across) =>
   line.axis === 'ns' ? [line.centre + across, along] : [along, line.centre + across];
 
 describe('cable car lines', () => {
   it('go over the summits no road reaches', () => {
-    expect(LINES.length).toBeGreaterThan(4);
-    expect(linesOf(THURI).length).toBeGreaterThan(0);
+    // since slopes became as gentle as real ones, roads reach most summits; a few are still too steep for one
+    expect(LINES.length).toBeGreaterThan(0);
+    for (const { base, line } of LINES)
+      expect(climbAt(base, ...tile(line, line.stations[1].at, 0))).toBeUndefined();
   });
 
   it('run from the foot road on one side to the foot road on the other, over a station at the top', () => {
@@ -114,9 +117,9 @@ describe('cabins', () => {
 
 describe('the land under a cable car', () => {
   it('has no buildings and grows no trees; other streets keep theirs', () => {
-    const line = linesOf(THURI)[0];
+    const { base, line } = FIRST;
     const [gx, gy] = tile(line, Math.floor(line.stations[1].at), 0);
-    const seed = `${THURI}/${Math.floor((((gx % 1600) + 1600) % 1600) / W)},${Math.floor(gy / H)}`;
+    const seed = `${base}/${Math.floor((((gx % 1600) + 1600) % 1600) / W)},${Math.floor(gy / H)}`;
     const g = new Array(W * H).fill({ n: NAMES.bld, c: '#fff' });
     const out = cableLand(g, seed, { park: ['#0f0'] });
     const cleared = out.filter((c) => c.n === NAMES.grass);
@@ -128,12 +131,14 @@ describe('the land under a cable car', () => {
 });
 
 describe('cable car boxes', () => {
-  const line = linesOf(THURI)[0];
+  const { base, line } = FIRST;
   const seeds = [];
-  for (let at = line.from; at < line.to; at += H) {
-    const [gx, gy] = tile(line, Math.min(at, line.to - 1), 0);
-    seeds.push(`${THURI}/${Math.floor((((gx % 1600) + 1600) % 1600) / W)},${Math.floor(gy / H)}`);
-  }
+  for (let at = line.from; at < line.to; at += H)
+    for (const across of [-3, 0, 3]) {
+      // a tower's legs and a station's sides reach across the line, onto the next street when it runs by an edge
+      const [gx, gy] = tile(line, Math.min(at, line.to - 1), across);
+      seeds.push(`${base}/${Math.floor((((gx % 1600) + 1600) % 1600) / W)},${Math.floor(gy / H)}`);
+    }
 
   it('draw stations, towers and ropes across street edges, each part once', () => {
     const boxes = [...new Set(seeds)].flatMap((s) => {

@@ -101,12 +101,16 @@ describe('horizon terrain', () => {
       Math.hypot(m.dx * W, m.dy * H) > TERRAIN.inner + 14;
     const tall = nearbyMountains(busiest).filter(out);
     expect(tall.length).toBeGreaterThan(0);
+    let highest = 0;
     for (const m of tall) {
       const tx = m.dx * W,
         tz = m.dy * H; // the tile's middle, from the street's middle
       const around = all.filter((p) => Math.hypot(p.x - tx, p.z - tz) < 14);
-      expect(Math.max(...around.map((p) => p.rise))).toBeGreaterThan(15);
+      // every mountain tile rises; a thin strip of them only as a low ridge, as high as it is wide lets it
+      expect(Math.max(...around.map((p) => p.rise))).toBeGreaterThan(3);
+      highest = Math.max(highest, ...around.map((p) => p.rise));
     }
+    expect(highest).toBeGreaterThan(40); // the wide ranges stand tall
     expect(planet).toBeTruthy();
   });
 

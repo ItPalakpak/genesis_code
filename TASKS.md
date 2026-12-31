@@ -8,6 +8,7 @@ project: "[[g_code]]"
 
 ## Next
 feat/infinite-mana-lore
+- [x] Mountains like real ones (asked by Rex, 2026-12-31): slopes as gentle as the range is wide, rounded summits, foothills, rolling hills, plateaus with level tops in steps, volcanoes with craters, snow line lower towards the poles and ice caps; towns on level high ground above 50 blocks, farms on the tops; climbs favour plateau tops and plan with A*; saves v53
 - [x] G_Code follows *Infinite Mana In The Apocalypse* (asked by Rex, 2026-12-31): one data file `src/game/lore/infiniteMana.js` holds the 72-tier ladder, 13 power systems, the 27-level universe stack, 27 races, 14 smaller ladders, key ideas and civilization names; saves v52 keep tiers by id; the default world is called Osmontian
   - [x] Zoom past the Multiverse (X) into the 19 higher levels, each with its own 3D view and 2D map, a hidden realm and anomalies; other Cosmoses of a Reality can be entered
   - [x] Hidden realms, anomalies, Dyson spheres, cylinder habitats and band worlds on the space maps, in 3D and 2D, found by search
