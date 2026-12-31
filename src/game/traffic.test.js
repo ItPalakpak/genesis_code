@@ -633,11 +633,13 @@ describe('driving round a corner', () => {
     const end = curveSpot(traffic, after);
     expect(end.x).toBeCloseTo(20.5, 1);
     expect(end.yaw).toBeCloseTo(Math.PI / 2, 1);
-    // held up, it stands in its lane
-    expect(curveSpot(traffic, { ...v, v: 0 })).toEqual({ x: 19.01, y: 10.5, yaw: 0 });
+    // held up, it stands where it is on its curve: it never slides back over into its lane
+    expect(curveSpot(traffic, { ...v, v: 0 })).toEqual(start);
+    const held = curveSpot(traffic, { ...v, p: 20.5, v: 0 });
+    expect(held).toEqual(corner);
   });
 
-  it('gives way to someone who has stepped off the round corner', () => {
+  it('gives way to someone who has stepped off the round corner, on its curve, without touching them', () => {
     const key = KEYS[0];
     const stop = (people) => {
       const traffic = makeTraffic(gen(0, key), key, 1);
@@ -648,19 +650,85 @@ describe('driving round a corner', () => {
       }
       return null;
     };
-    const begunWith = (off) =>
+    const RADIUS = 0.07; // half a person's width, tiles
+    const touches = (traffic, v, person) => {
+      const { x, y, yaw } = curveSpot(traffic, v);
+      const [len, , width] = VEHICLES[v.type].size;
+      const [dx, dy] = [person.x - x, person.y - y];
+      const along = dx * Math.cos(yaw) + dy * Math.sin(yaw);
+      const across = -dx * Math.sin(yaw) + dy * Math.cos(yaw);
+      return Math.abs(along) < len / 2 + RADIUS && Math.abs(across) < width / 2 + RADIUS;
+    };
+    const turnWith = (off) =>
       stop((traffic, v, t) => {
         const heading = (l) => (l.axis === 'ns' ? [0, l.dir] : [l.dir, 0]);
         const [from, on] = [heading(traffic.lanes[v.lane]), heading(traffic.lanes[v.plan.to])];
         const at = curveSpot(traffic, { ...v, plan: null, p: v.plan.at }); // where the two lanes cross
-        stepTraffic(traffic, t, 0.05, [
-          { x: at.x + off * (on[0] - from[0]), y: at.y + off * (on[1] - from[1]) },
-        ]);
-        return v.plan?.begun ?? true;
+        const person = { x: at.x + off * (on[0] - from[0]), y: at.y + off * (on[1] - from[1]) };
+        let [touched, slid, was] = [false, 0, curveSpot(traffic, v)];
+        for (let k = 0; k < 60; k++) {
+          stepTraffic(traffic, t + k * 0.05, 0.05, [person]);
+          if (v.off) break;
+          const now = curveSpot(traffic, v);
+          // how far it moved sideways to the way it faces: never more than a hair (no stepping over to the side)
+          const [mx, my] = [now.x - was.x, now.y - was.y];
+          slid = Math.max(slid, Math.abs(-mx * Math.sin(was.yaw) + my * Math.cos(was.yaw)));
+          touched ||= touches(traffic, v, person);
+          was = now;
+        }
+        return { touched, slid };
       });
-    expect(begunWith(0.72)).toBe(false); // on the asphalt just inside the corner
-    expect(begunWith(1.2)).toBe(true); // up on the pavement
+    for (const off of [0.72, 1.2]) {
+      // on the asphalt just inside the corner, then up on the pavement
+      const { touched, slid } = turnWith(off);
+      expect(touched).toBe(false);
+      expect(slid).toBeLessThan(0.05);
+    }
   });
+});
+
+describe('turning at junctions', () => {
+  // Round every turn, at crossings, T's and where ramps come down, a vehicle drives one smooth curve: it never steps over sideways,
+  // never changes its mind once it has set off over the line, and never stands in a box with its turn not yet chosen.
+  it.each([KEYS[0], KEYS[1], KEYS[2], 'road/planet/19,5'])(
+    'drives one smooth curve from any lane to any lane, never stepping sideways (%s)',
+    (key) => {
+      const traffic = makeTraffic(gen(0, key), key, 2);
+      const was = new Map();
+      let turns = 0;
+      for (let t = 0; t < 120; t += 0.1) {
+        stepTraffic(traffic, t, 0.1);
+        for (const v of traffic.vehicles) {
+          if (v.off || v.parked) {
+            was.delete(v);
+            continue;
+          }
+          const now = {
+            ...curveSpot(traffic, v),
+            go: v.plan?.go && v.plan,
+            turn: v.plan?.turn,
+            aside: v.aside,
+          };
+          const before = was.get(v);
+          was.set(v, now);
+          if (!before) continue;
+          const [mx, my] = [now.x - before.x, now.y - before.y];
+          if (Math.hypot(mx, my) > 3) continue; // came back in somewhere else
+          if (now.aside || before.aside) continue; // changing lane: it drifts over on purpose
+          // (to the way it faces half-way through the step: round a curve the step's chord points that way)
+          const mid =
+            before.yaw + Math.atan2(Math.sin(now.yaw - before.yaw), Math.cos(now.yaw - before.yaw)) / 2;
+          const sideways = Math.abs(-mx * Math.sin(mid) + my * Math.cos(mid));
+          expect(sideways).toBeLessThan(0.09); // 0.9 tiles a second
+          if (before.go && v.plan === before.go) expect(now.turn).toBe(before.turn); // set off: it keeps to its turn
+          if (Math.abs(Math.atan2(Math.sin(now.yaw - before.yaw), Math.cos(now.yaw - before.yaw))) > 0.02)
+            turns++;
+        }
+      }
+      expect(turns).toBeGreaterThan(50);
+    },
+    30000,
+  );
 });
 
 describe('busyTiles', () => {

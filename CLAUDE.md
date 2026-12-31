@@ -127,7 +127,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider or keys `0`–`3` (0 = paused), `Esc` pauses and `Esc` again carries on at the last tempo (`game/tempo.js`; Esc first closes an open panel, dialog or the island viewer, then hides the HUD) · 3D view (drag rotate, wheel zooms to the cursor and on into the next layer (or out of this one), right-drag pan; click/double-click as in 2D; double-click a neighbouring street to walk across) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map) · `T` or the clock button skips to the next part of the day (streets only)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 1231 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 1235 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM; only the shapes in three/smoothNature.js, smoothGiants.js and smoothPark.js have some); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -256,6 +256,11 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   - People: `onRing` / `onFlat` (crowd.js) bend the pavement's lines round the curve and back to the crossing; `stretch` keeps their pace. A city road also has lines for its OTHER width, which run in the road: only lines that meet at a
     real corner count (`nextCorner`, `isInRoad`), or people walk through the middle of junctions.
   - Held up until late, a driver steers into the turn only where nobody stands (`someoneOnCurve`): it comes over sideways onto the curve, and did so onto someone beside it.
+  - Turning through a junction (Rex, 2026-12-31: no stopping mid-box to decide, no sidestep, no clipping): every driver books its whole way before the line (`bookBox`, `wayOf`;
+    others keep out of booked ways, `claimOf` in `nearBoxes`), then drives it in one go on one curve (`plan.go`, `isCommitted`, `roomRound`, `pathClear`). A turner that
+    stops stays on its curve (`curveSpot`); side-by-side turns are concentric (`over`); long vehicles' tails are checked; whoever ends up in a turner's way backs off
+    (`backsOff`) or drives on out of it. Ramp landers book too (`IN_BOX_WAIT`, `meetsBooked`, `inBookedWay`). Left turners in a steady stream are let through
+    (`lettingIn`, sticky `plan.letting`). Outcomes are chaotic: a small change moves which test street jams, so run all the jam tests after any change here.
   - `curveSpot`: `kerb` and `sweep` (radius driven) on plan and `turned`; a plan copied field by field must take them along. Long vehicles keep both axles on the curve, slow down for it (`turnSpeed`), stay on it when they have to
     stop, and leave the line only when the whole turn is free; after 5 s of green those coming the other way let a left-turner go (`lettingIn`): without that, whole streets locked up. `turned.lag` = catching up along the curve.
   - Everyone stops 1 m before the zebra's stripes; setting off needs `SPARE` room past the junction. Only people out on the road hold up a turn (`isOnRoad`): counting those on the pavement jammed a street.

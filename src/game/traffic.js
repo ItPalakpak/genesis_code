@@ -653,12 +653,21 @@ function turnTarget(traffic, lane, j, turn, strict = true, further = 0) {
   if (!ways.length) return null;
   if (isKerbLow(ways[0]) !== right) ways.reverse();
   if (further && rank + further >= ways.length) return null;
-  const target = ways[Math.min(rank + further, ways.length - 1)];
+  const over = Math.min(rank + further, ways.length - 1);
+  const target = ways[over];
   const to = traffic.lanes.indexOf(target);
   const at = travel(lane, target.tile + 0.5),
     entry = travel(target, lane.tile + 0.5);
   const bend = j.offset === null && { radius: bendRadius(traffic, target, j, lane) };
-  return { turn, to, at, entry, ...shapeOf(traffic, lane, j, target, { turn, at, entry }), ...bend };
+  return {
+    turn,
+    to,
+    at,
+    entry,
+    over,
+    ...shapeOf(traffic, lane, j, target, { turn, at, entry, over }),
+    ...bend,
+  };
 }
 // The kerb's radius at the block corner a driver on `lane` has on their right at junction j (corners.js).
 function kerbOnRight(traffic, lane, j) {
@@ -677,10 +686,11 @@ function kerbOnRight(traffic, lane, j) {
   return corner?.isMiddle ? corner.r : CORNER_R;
 }
 // The turn's own shape: `kerb` the radius of the kerb it goes round (to the right), `sweep` that of the vehicle's way: to the left as wide as
-// the junction gives room for without crossing the other lanes' stop line.
-function shapeOf(traffic, lane, j, target, { turn, at, entry }) {
+// the junction gives room for without crossing the other lanes' stop line. Lanes that turn side by side turn round one middle, each
+// `over` a lane further out, so two vehicles turning together never cut into each other's way.
+function shapeOf(traffic, lane, j, target, { turn, at, entry, over = 0 }) {
   const kerb = kerbOnRight(traffic, lane, j);
-  if (turn === 'right') return { kerb, ...(kerb > CORNER_R && { sweep: kerb + 0.5 }) };
+  if (turn === 'right') return { kerb, ...(kerb > CORNER_R && { sweep: kerb + 0.5 + over }) };
   const box = target.junctions.find((o) => entry >= o.start && entry < o.end);
   if (!box) return { kerb };
   return { kerb, sweep: Math.min(at - j.start, box.end - entry) + (j.before > ZEBRA ? 1.5 : 1) };
@@ -722,9 +732,7 @@ const turnsAside = (o, to) => o.plan?.turn === 'right' && to !== null && o.plan.
 // Whether o stands at its line to let someone turn (lettingIn).
 function isLettingBy(traffic, o) {
   const next = nextJunction(traffic.lanes[o.lane], o.p + o.len / 2);
-  return (
-    Boolean(next) && o.plan?.turn === 'straight' && Boolean(traffic.letIn?.get(o.lane)?.has(next.j.start))
-  );
+  return Boolean(next) && !o.plan?.go && Boolean(traffic.letIn?.get(o.lane)?.has(next.j.start));
 }
 
 // Whether o has a light ahead that isn't green.
@@ -736,7 +744,7 @@ function atRed(traffic, o) {
 
 // A left turn crosses every oncoming lane of the road (two on a main road), so it waits for traffic on any of them.
 const NEXT_LANES = 3; // tiles over that YIELD is meant for
-function oncomingNear(traffic, lane, at, yieldTo = YIELD, to = null) {
+function oncomingNear(traffic, lane, at, yieldTo = YIELD, to = null, within = Infinity) {
   const near = (other) => isSameRoad(other, lane) && other.dir === -lane.dir;
   // the further over their lane is, the longer it takes to get past it
   const yieldOn = (o) => yieldTo + Math.max(0, Math.abs(traffic.lanes[o.lane].tile - lane.tile) - NEXT_LANES);
@@ -752,10 +760,20 @@ function oncomingNear(traffic, lane, at, yieldTo = YIELD, to = null) {
     .filter(
       ({ o }) =>
         o.v < STOPPED &&
-        (o.plan?.turn === 'left' || turnsAside(o, to) || atRed(traffic, o) || isLettingBy(traffic, o)),
+        (o.plan?.turn === 'left' ||
+          turnsAside(o, to) ||
+          atRed(traffic, o) ||
+          isLettingBy(traffic, o) ||
+          o.stopsFor || // (nor anyone held up by someone across their way: a booked way keeps them there once v goes)
+          o.waitsFor),
     )
     .map(({ o }) => o);
-  return coming.some(({ o, d }) => d < yieldOn(o) && !waits.some((w) => w.lane === o.lane && w.p >= o.p));
+  // (past YIELD, only one who gets there `within` seconds at the speed they drive now: someone creeping along in a queue far off does
+  // not hold a turner at the line for good; whoever does come on stops short of the way it then books, as it checks then: bookBox)
+  const isOn = (o, d) => d < YIELD || d - o.len / 2 < o.v * within + 1;
+  return coming.some(
+    ({ o, d }) => d < yieldOn(o) && isOn(o, d) && !waits.some((w) => w.lane === o.lane && w.p >= o.p),
+  );
 }
 
 // Whether o, standing at the point of its planned turn, leaves v no place to land on the lane v means to turn onto.
@@ -825,51 +843,170 @@ function inBox(traffic, o, box) {
 
 // Vehicles on or near a junction box, with their bodies (map tiles) swept a little ahead: drivers there look out for
 // anyone across their path, not just the vehicle ahead on their own lane (set each step by stepTraffic).
-const NEAR_BOX = 3; // tiles from a junction box within which a vehicle counts as near it
+const NEAR_BOX = 3; // tiles from a junction box within which a vehicle counts as near it (coming up to it: NEAR_LINE more)
+const NEAR_LINE = 3;
 const SWEEP = 0.2; // seconds of travel each body is stretched ahead by, so two vehicles never meet within one step
 function nearBoxes(traffic) {
-  const out = (traffic.extras ?? []).map((e) => ({ o: e.o, x: e.x, y: e.y, hx: e.hx, hy: e.hy }));
+  const out = (traffic.extras ?? []).map((e) => ({
+    o: e.o,
+    x: e.x,
+    y: e.y,
+    hx: e.hx,
+    hy: e.hy,
+    body: { x: e.x, y: e.y, yaw: 0, hl: e.hx, hw: e.hy },
+    isRamp: true,
+  }));
   for (const o of traffic.vehicles) {
     if (!onRoad(o)) continue;
     const lane = traffic.lanes[o.lane];
     if (isCurved(lane)) continue; // no junction or ramp is near one
     const s = vehicleSpot(traffic, o);
-    const byBox = lane.junctions.some((j) => o.p > j.start - NEAR_BOX && o.p < j.end + NEAR_BOX);
+    // coming up to a box: from as far back as it needs to stop in comfort, so it sees anyone's turn in time
+    const before = Math.max(NEAR_BOX + NEAR_LINE, (o.v * o.v) / (2 * BRAKE) + o.len / 2 + 2);
+    const byBox = lane.junctions.some((j) => o.p > j.start - before && o.p < j.end + NEAR_BOX);
     const byRamp = (traffic.extras ?? []).some((e) => Math.abs(e.x - s.x) < 6 && Math.abs(e.y - s.y) < 6);
     if (!byBox && !byRamp) continue;
     const [len, , width] = VEHICLES[o.type].size;
     const reach = o.v * SWEEP;
-    const [dx, dy] = s.dir;
-    const [hx, hy] = dx !== 0 ? [(len + reach) / 2, width / 2] : [width / 2, (len + reach) / 2];
-    out.push({ o, x: s.x + (dx * reach) / 2, y: s.y + (dy * reach) / 2, hx, hy });
+    // round a turn a vehicle is where it is drawn, on its curve: that is where the others must keep clear of
+    const { x, y, yaw } = isOnTurn(traffic, o)
+      ? curveSpot(traffic, o)
+      : { ...s, yaw: Math.atan2(s.dir[1], s.dir[0]) };
+    const [c, n] = [Math.cos(yaw), Math.sin(yaw)];
+    const [hx, hy] = [
+      (Math.abs(c) * (len + reach) + Math.abs(n) * width) / 2,
+      (Math.abs(n) * (len + reach) + Math.abs(c) * width) / 2,
+    ];
+    // (its body stretched ahead by where it gets to in a moment, too: both may move before either sees the other has)
+    const body = {
+      x: x + (c * reach) / 2,
+      y: y + (n * reach) / 2,
+      yaw,
+      hl: (len + reach) / 2,
+      hw: width / 2,
+    };
+    out.push({ o, x: body.x, y: body.y, hx, hy, body });
+    if (o.booked)
+      out.push(...claimOf(traffic, o)); // its way through the box it has booked
+    // a bus or a truck waiting at the line to turn swings its tail out over the lane beside it: those coming up that lane keep out of
+    // its way still to come, or they would stand beside it at the line, and it could never go round
+    else if (isWaitingLong(traffic, o)) out.push(...claimOf(traffic, o).map((b) => ({ ...b, beside: true })));
   }
   return out;
+}
+// The rest of the way through a junction that a driver has booked (bookBox): those coming along the lanes it crosses, who have not, stop
+// short of it (clearAhead), so nobody is ever left standing in the middle of a junction with someone in their way.
+// Whether v comes up the lane beside o's, the same way, still behind o's front: it keeps out of o's way still to come (nearBoxes).
+function isComingUpBeside(traffic, v, o) {
+  const [a, b] = [traffic.lanes[v.lane], traffic.lanes[o.lane]];
+  if (v.booked || a.axis !== b.axis || a.dir !== b.dir || isCurved(a)) return false;
+  return v.p + v.len / 2 < o.p + o.len / 2;
+}
+const LONG_HELD = 50; // steps a bus or a truck waits at the line to turn before those beside it keep out of its way
+function isWaitingLong(traffic, o) {
+  const { plan } = o;
+  if (!isLong(o) || !plan || plan.turn === 'straight' || plan.go || o.v >= STOPPED || plan.j.offset === null)
+    return false;
+  if (!((plan.held ?? 0) > LONG_HELD)) return false; // (only once it has waited a while: most times those beside it go first)
+  const next = nextJunction(traffic.lanes[o.lane], o.p + o.len / 2);
+  return Boolean(next && next.j === plan.j && next.d <= stopLine(plan.j) + 0.5);
+}
+function claimOf(traffic, o) {
+  return wayOf(traffic, o).map((body) => {
+    const [c, n] = [Math.abs(Math.cos(body.yaw)), Math.abs(Math.sin(body.yaw))];
+    const [hx, hy] = [c * body.hl + n * body.hw + CLAIM_MARGIN, n * body.hl + c * body.hw + CLAIM_MARGIN];
+    return { o, x: body.x, y: body.y, hx, hy, claim: true, body };
+  });
+}
+const CLAIM_MARGIN = 0.15; // tiles round it, more than its driver keeps (pathClear): who stops short of it never stands in its way
+
+// Whether o is on the curve of a turn: steering into it, or not yet out of it.
+function isOnTurn(traffic, o) {
+  // (round a bend, where the road only turns, everyone keeps their place on it as before: lanes side by side, one middle)
+  if (o.plan?.begun && o.plan.turn !== 'straight') return o.plan.radius === undefined;
+  const { turned } = o;
+  if (turned?.lane !== o.lane || turned.radius !== undefined) return false;
+  return (
+    o.p - turned.entry - (turned.lag ?? 0) < (turned.radius ?? turnRadius(o, turned) + axlesOf(o, turned))
+  );
+}
+// Whether two bodies { x, y, yaw, hl, hw } come closer than `margin`: the separating axes of two rectangles.
+function bodiesMeet(a, b, margin = 0) {
+  if (Math.abs(a.x - b.x) > 6 || Math.abs(a.y - b.y) > 6) return false;
+  for (const t of [a.yaw, a.yaw + Math.PI / 2, b.yaw, b.yaw + Math.PI / 2]) {
+    const [c, n] = [Math.cos(t), Math.sin(t)];
+    const half = (o) => Math.abs(o.hl * Math.cos(o.yaw - t)) + Math.abs(o.hw * Math.sin(o.yaw - t));
+    if (Math.abs((b.x - a.x) * c + (b.y - a.y) * n) >= half(a) + half(b) + margin) return false;
+  }
+  return true;
 }
 
 // How far v may drive before its front meets the body of someone across its path near a junction (Infinity if
 // nobody). Bodies v already touches don't count, so two vehicles that touch can always drive apart.
 function clearAhead(traffic, v) {
-  const near = traffic.near;
-  if (!near || !near.some((b) => b.o === v)) return Infinity;
+  v.stopsFor = null;
+  if (!traffic.near || !(traffic.nearAt ?? gridOf(traffic.near)).owners.has(v)) return Infinity;
   const s = vehicleSpot(traffic, v);
+  const near = nearby(traffic, s.x, s.y, LOOK_AHEAD);
   const [len, , width] = VEHICLES[v.type].size;
   const [dx, dy] = s.dir;
+  const me = { x: s.x, y: s.y, yaw: Math.atan2(dy, dx), hl: len / 2, hw: width / 2 };
   let best = Infinity;
   for (const b of near) {
-    if (b.o === v || b.o.lane === v.lane) continue;
+    if (b.o === v || (b.o.lane === v.lane && !isOnTurn(traffic, b.o))) continue;
+    if (b.o.lane === v.lane && b.o.p < v.p) continue; // behind it on its lane, if just round a turn: it keeps clear of v
+    // nor does anyone keep clear of the way of one who turns onto their own lane, behind them or after them: they go on as on any lane
+    if (b.claim && (b.o.plan?.to === v.lane || b.o.lane === v.lane)) continue;
+    if (b.beside && !isComingUpBeside(traffic, v, b.o)) continue;
+    // nor the way still to come of one who waits for v to get out of it: v drives on out of it
+    // (only on its way out of that box: one still coming up to it would drive on into the turner's way)
+    if (b.claim && b.o.waitsFor === v && b.o.booked && !isBeforeBox(traffic, v, b.o.booked.j.box)) continue;
     // b's extent along v's heading and across it, from v's centre
     const [a0, a1] =
       dx !== 0
         ? [(b.x - s.x) * dx - b.hx, (b.x - s.x) * dx + b.hx]
         : [(b.y - s.y) * dy - b.hy, (b.y - s.y) * dy + b.hy];
     const [c0, c1] = dx !== 0 ? [b.y - b.hy - s.y, b.y + b.hy - s.y] : [b.x - b.hx - s.x, b.x + b.hx - s.x];
-    if (c1 <= -width / 2 || c0 >= width / 2 || a1 <= -len / 2) continue; // beside or behind v
-    if (a0 < len / 2) continue; // already touching: let them part
-    best = Math.min(best, a0 - len / 2 - CLEARANCE);
+    // beside or behind v: nothing of it reaches past v's front, so v only drives away from it
+    if (c1 <= -width / 2 || c0 >= width / 2 || a1 <= len / 2) continue;
+    // already touching: let them part (a body turned on its curve covers less than the square round it, so only if they really touch);
+    // but nobody drives on into someone's booked way, which is still to come
+    if (a0 < len / 2 && (b.claim ? v.booked || a0 + a1 <= 0 : bodiesMeet(me, b.body))) continue;
+    // someone's way through the box still to come: kept clear by everyone who has not booked a way through it themself
+    if (b.claim && v.booked) continue;
+    const gap = Math.max(0, a0 - len / 2 - CLEARANCE);
+    if (gap < best) v.stopsFor = b.o;
+    best = Math.min(best, gap);
   }
   return best;
 }
 const CLEARANCE = 0.1; // tiles kept between a front and a body across its path
+// The bodies near the boxes (nearBoxes) by the squares of the map they reach into, so each driver only looks at those around it.
+const CELL = 4; // tiles
+function gridOf(near) {
+  const cells = new Map();
+  const owners = new Set();
+  for (const b of near) {
+    owners.add(b.o);
+    for (let cx = Math.floor((b.x - b.hx) / CELL); cx <= Math.floor((b.x + b.hx) / CELL); cx++)
+      for (let cy = Math.floor((b.y - b.hy) / CELL); cy <= Math.floor((b.y + b.hy) / CELL); cy++) {
+        const key = cx * 4096 + cy;
+        if (!cells.has(key)) cells.set(key, []);
+        cells.get(key).push(b);
+      }
+  }
+  return { cells, owners };
+}
+// The bodies near the boxes that reach within `r` of (x, y), each once.
+function nearby(traffic, x, y, r) {
+  const grid = traffic.nearAt ?? gridOf(traffic.near ?? []);
+  const out = new Set();
+  for (let cx = Math.floor((x - r) / CELL); cx <= Math.floor((x + r) / CELL); cx++)
+    for (let cy = Math.floor((y - r) / CELL); cy <= Math.floor((y + r) / CELL); cy++)
+      for (const b of grid.cells.get(cx * 4096 + cy) ?? []) out.add(b);
+  return [...out];
+}
+const LOOK_AHEAD = 12; // tiles: further off than this a body across v's path does not slow it yet
 
 // Where on lane li a turn starting at p puts v, or null if there is no room: a gap to anyone ahead and to anyone
 // driving up behind, but a vehicle stopped behind (queued at the junction's stop line) only needs v's body clear of
@@ -881,11 +1018,11 @@ function landing(traffic, v, li, p) {
       at = Math.max(at, o.p + (v.len + o.len) / 2 + 2 * CLEARANCE);
   return at - p <= landReach(v) && landingGap(traffic, v, li, at) ? at : null;
 }
-const landingGap = (traffic, v, li, at) =>
+const landingGap = (traffic, v, li, at, spare = 0.5) =>
   onLane(traffic, li).every((o) => {
     if (o === v || !onRoad(o) || o.lane !== li) return true;
     const need = (v.len + o.len) / 2 + GAP;
-    if (o.p >= at) return o.p - at >= need + 0.5;
+    if (o.p >= at) return o.p - at >= need + spare - 1e-6;
     return o.v < STOPPED || at - o.p >= need + 0.5;
   });
 const STOPPED = 0.3; // tiles/s below which a vehicle counts as standing
@@ -895,10 +1032,12 @@ const landReach = (v) => Math.max(LAND_REACH, v.len / 2);
 // Where v's whole body fits on lane li for a turn starting at p, or null. Two vehicles side by side turning into the
 // same lane each cover the other's turn point: the one in front lands a little further on, clear of the other,
 // or both would wait for good. Nobody lands past a ramp's foot: the ramp only takes vehicles up from there.
-function turnSpot(traffic, v, { to: li, entry }, onward) {
+function turnSpot(traffic, v, { to: li, entry, go }, onward) {
   const { upAt } = traffic.lanes[li];
   const foot = upAt >= entry ? upAt : Infinity;
   const p = Math.min(entry + onward, foot);
+  // on its way round it lands just where it has got to, its body on its curve kept clear of everyone (pathClear)
+  if (go) return landingGap(traffic, v, li, p, 0) ? p : null;
   const from = landing(traffic, v, li, p);
   if (from === null) return null;
   const last = Math.min(p + landReach(v), foot);
@@ -942,13 +1081,22 @@ function bodyClear(traffic, v, li, p) {
 
 // Someone driving along the crossing road (or just turned onto it) still in junction j's box: lights change while
 // vehicles are in the box and left turns wait inside it, so a driver only goes in once the crossing traffic has left.
+// Whether o has not yet come to box: its front is short of where its own lane meets the box (on a wide road the box reaches past
+// some lanes' lines, and one waiting there crosses nobody).
+function isBeforeBox(traffic, o, box) {
+  const lane = traffic.lanes[o.lane];
+  if (isCurved(lane)) return false;
+  const next = nextJunction(lane, o.p + o.len / 2);
+  return Boolean(next && isSameBox(next.j.box, box) && next.d > 0);
+}
 const crossingInBox = (traffic, v, j) =>
   traffic.vehicles.some(
     (o) =>
       o !== v &&
       onRoad(o) &&
       traffic.lanes[o.lane].axis !== traffic.lanes[v.lane].axis &&
-      inBox(traffic, o, j.box),
+      inBox(traffic, o, j.box) &&
+      !isBeforeBox(traffic, o, j.box),
   ) ||
   (traffic.extras ?? []).some(
     (e) =>
@@ -1012,7 +1160,10 @@ function lettingIn(traffic) {
   const turning = traffic.vehicles.filter((v) => onRoad(v) && v.plan && v.plan.turn !== 'straight');
   for (const v of turning.sort((a, b) => (b.plan.waited ?? 0) - (a.plan.waited ?? 0))) {
     if (v.plan.waited > LEFT_AFTER && v.plan.turn === 'left') {
-      if (exitFull(traffic, v, v.plan.to, v.plan.entry, SPARE)) continue; // nor could it go if they stopped
+      // nor could it go if they stopped; once they have stopped for it they stay stopped until it is round, while its exit clears
+      // (else each one turning off into the lane it waits for would fill it again, and it would never go)
+      if (!v.plan.letting && exitFull(traffic, v, v.plan.to, v.plan.entry, SPARE)) continue;
+      v.plan.letting = true;
       // a long vehicle has waited at the line to turn left: those coming the other way stop at theirs until it is round
       // one side at a time: with both sides stopped for the other nobody would go
       if (lanes.get(v.lane)?.has(v.plan.j.start)) continue;
@@ -1049,6 +1200,23 @@ const isQueued = (traffic, v, j) =>
 
 // How far vehicle v's centre may move before it must have stopped: traffic ahead, red lights, people, road's end.
 function room(traffic, v, t, people) {
+  const { plan } = v;
+  if (plan && plan.turn !== 'straight' && !plan.go && plan.at >= v.p && plan.j.offset !== null) {
+    // already in the box with a turn it has not booked (it came down a ramp there): it books it, or waits where it is
+    // (after a moment it goes anyway, minding only the bodies round it (pathClear): standing in the box it is in everyone's way)
+    if (v.p + v.len / 2 > plan.j.start && v.booked?.j !== plan.j) {
+      plan.held = (plan.held ?? 0) + 1;
+      // (after a while it goes anyway, past those who only stand there; never into a way another has booked)
+      if (
+        !bookBox(traffic, v, plan.j, people) &&
+        (plan.held < IN_BOX_WAIT || meetsBooked(traffic, v, plan.j))
+      )
+        return 0;
+      v.booked ??= { j: plan.j, in: true };
+      plan.go = true;
+    }
+  }
+  if (isCommitted(v)) return roomRound(traffic, v, people);
   const lane = traffic.lanes[v.lane];
   const front = v.p + v.len / 2;
   let limit = runAhead(lane, front) - 0.05;
@@ -1071,7 +1239,14 @@ function room(traffic, v, t, people) {
       limit = Math.min(limit, o.p - v.p - (v.len + o.len) / 2 - GAP);
   for (const { o, at } of onNext(traffic, v.lane, v.p))
     if (at > v.p) limit = Math.min(limit, at - v.p - (v.len + o.len) / 2 - GAP);
-  limit = Math.min(limit, personAhead(lane, front, people) - GAP, clearAhead(traffic, v));
+  // not yet out of a turn it has made, it looks along its curve, where it is drawn, not along the lane
+  // (and one over the line on its way to a turn looks round the curve still to come: a long vehicle's tail swings out there)
+  const isGoing = v.plan?.go && v.plan.turn !== 'straight' && v.plan.at >= v.p;
+  const across =
+    (v.turned?.lane === v.lane && isOnTurn(traffic, v)) || isGoing
+      ? Math.min(pathClear(traffic, v), isGoing ? clearAhead(traffic, v) : Infinity)
+      : clearAhead(traffic, v);
+  limit = Math.min(limit, personAhead(lane, front, people) - GAP, across);
   if (lane.upAt !== undefined && v.p <= lane.upAt + 0.01) limit = Math.min(limit, lane.upAt - v.p); // the ramp takes it on
   if (v.trip && v.trip.gate.li === v.lane && v.trip.gate.p >= v.p - AT_GATE)
     limit = Math.min(limit, Math.max(0, v.trip.gate.p - v.p)); // pull up at the car park's gate
@@ -1098,12 +1273,9 @@ function room(traffic, v, t, people) {
     // Past the line already: on over the crossing where they can, also just after the light has changed (the other road's is still
     // red). To set off from the line they need room to spare, or it could be gone by the time they are on the crossing.
     const isPast = d < stopLine(j) - 0.15;
+    // (in the box already, it drives on out of it: those crossing keep clear of its body, and it of theirs: clearAhead)
+    const isInBox = d <= 0;
     const spare = isPast ? 0 : SPARE;
-    // A long vehicle sets off only when it can drive its whole turn, left or right: held up half-way it would have to swing round on the
-    // spot. To the left it would wait for ever on a busy road, so after a while it is let through (lettingIn).
-    const isHeldBack =
-      turning && !isPast && isSweeping(v) && turnNow(traffic, v, people, 0, SWEEP_YIELD) === null;
-    if (isHeldBack && light === 'green' && d < stopLine(j) + 0.5) v.plan.waited = (v.plan.waited ?? 0) + 1;
     const justRed = isPast && signalAt(j.offset, t - 1)[lane.axis] !== 'red';
     // Don't block the box: whichever way v goes, it needs room past the junction for the whole vehicle. Nobody crosses at a
     // bend: there the queue stands right round it.
@@ -1113,35 +1285,161 @@ function room(traffic, v, t, people) {
         ? exitFull(traffic, v, v.plan.to, v.plan.entry, spare)
         : exitFull(traffic, v, v.lane, (j.start + j.end) / 2, spare));
     if (boxBlocked) v.blocked = (v.blocked ?? 0) + 1;
-    if (boxBlocked && turning && !v.plan.begun && v.blocked % LOOK_AGAIN === 0) nextLane(traffic, v, j);
-    if (
+    if (boxBlocked && turning && !v.plan.go && v.blocked % LOOK_AGAIN === 0) nextLane(traffic, v, j);
+    // one who has waited at the line all the green to turn left goes as it turns amber, when those coming the other way stop
+    const isSneaking = turning && v.plan.turn === 'left' && v.plan.waited > 0 && d - stopLine(j) < 0.5;
+    const isStopped =
       (light === 'red' && !justRed) ||
-      (light === 'amber' && canStop) ||
+      (light === 'amber' && canStop && !isSneaking) ||
       boxBlocked ||
-      crossingInBox(traffic, v, j) ||
+      (!isInBox && crossingInBox(traffic, v, j)) ||
       facingLeft(traffic, v, j) ||
       rampTurnTaken(traffic, v) ||
-      isHeldBack ||
       (!isPast && isQueued(traffic, v, j)) ||
-      (!turning && traffic.letIn?.get(v.lane)?.has(j.start))
-    )
+      // (those turning off too: one turning right into the lane the left turner waits for would fill it for good)
+      (!v.plan?.go && traffic.letIn?.get(v.lane)?.has(j.start));
+    // Every driver books their way through a junction before they go over its line (bookBox), straight on or round a turn, left or right,
+    // and goes only if they can drive all of it in one go: nobody stops in the middle of a junction to see whether they can go, nor
+    // swings over sideways once they can, nor stands in the way of someone else's. To the left they would wait for ever on a busy road,
+    // so after a while they are let through (lettingIn). Once over the line the turn is theirs (`go`).
+    const isNearLine = d - stopLine(j) <= (v.v * v.v) / (2 * BRAKE) + 2;
+    let isHeldBack = false;
+    if (j.offset !== null && isNearLine) {
+      const isFree = !isStopped && (isPast || limit > d - stopLine(j));
+      if (!isFree && v.booked?.j === j && !isPast) v.booked = null; // stopped at its line after all: the way is anyone's again
+      if (isFree && v.booked?.j !== j) bookBox(traffic, v, j, people);
+      isHeldBack = !isStopped && v.booked?.j !== j;
+    }
+    if (isHeldBack && turning && d < stopLine(j) + 0.5) {
+      v.plan.held = (v.plan.held ?? 0) + 1;
+      if (light === 'green') v.plan.waited = (v.plan.waited ?? 0) + 1;
+    }
+    if (isStopped || isHeldBack)
       // held up past the line: at a big junction there is room for a car between the crossing and the junction
       limit = Math.min(limit, isPast && j.before > ZEBRA ? d - PAST_IT : d - stopLine(j));
   }
   return Math.max(0, limit);
 }
+// Whether v is on its way round a turn it set off on: from there it goes by its curve, not by the lane it leaves.
+const IN_BOX_WAIT = 10; // steps
+const isCommitted = (v) =>
+  Boolean(v.plan?.go && v.plan.begun && v.plan.turn !== 'straight' && v.plan.at >= v.p);
+function roomRound(traffic, v, people) {
+  let limit = Math.min(roundTheTurn(traffic, v, people), pathClear(traffic, v));
+  // (anyone ahead on the lane it leaves only up to where it turns off it: from there its curve keeps it clear of them, pathClear)
+  const toAt = v.plan.at - v.p;
+  for (const o of onLane(traffic, v.lane))
+    if (o !== v && onRoad(o) && o.lane === v.lane && o.p > v.p) {
+      const gap = o.p - v.p - (v.len + o.len) / 2 - GAP;
+      limit = Math.min(
+        limit,
+        gap >= toAt ? Infinity : Math.max(gap, Math.min(toAt, o.p - v.p - (v.len + o.len) / 2)),
+      );
+    }
+  return Math.max(0, limit);
+}
+// How far v may go on round its curve before its body would meet anyone else's (Infinity if nobody). Bodies it already touches
+// don't count, so two that touch can always drive apart.
+const PATH_STEP = 0.2;
+function pathClear(traffic, v) {
+  v.waitsFor = null;
+  if (!traffic.near?.length) return Infinity;
+  const ahead = Math.min(LOOK_ROUND + 1, (v.v * v.v) / (2 * BRAKE) + 1.5);
+  const pose = (s) =>
+    (v.plan?.begun || v.plan?.go) && v.plan.to !== undefined && v.plan.turn !== 'straight'
+      ? turnPose(traffic, v, v.p + s - v.plan.at)
+      : curveSpot(traffic, { ...v, p: v.p + s, v: 1 });
+  const at = (s) => ({ ...pose(s), hl: v.len / 2, hw: VEHICLES[v.type].size[2] / 2 });
+  const now = at(0);
+  const near = nearby(traffic, now.x, now.y, ahead + v.len).filter(
+    (b) => b.o !== v && b.o !== v.from && !b.claim,
+  );
+  if (!near.length) return Infinity;
+  // (anyone beside or behind it too: a long vehicle's tail swings out round a turn; but not one behind it still coming down a ramp,
+  // who keeps behind it and cannot back off)
+  const isBehind = (b) => (b.body.x - now.x) * Math.cos(now.yaw) + (b.body.y - now.y) * Math.sin(now.yaw) < 0;
+  const others = near.filter((b) => !(b.isRamp && isBehind(b)) && !bodiesMeet(now, b.body));
+  if (!others.length) return Infinity;
+  for (let s = PATH_STEP; s <= ahead + 1e-6; s += PATH_STEP) {
+    const then = at(s);
+    for (const b of others)
+      // (past one who cannot back off out of its way it squeezes by, as long as they do not touch)
+      if (bodiesMeet(then, b.body, b.o.stuckBack ? 0 : CLEARANCE / 2)) {
+        v.waitsFor = b.o;
+        return s - PATH_STEP;
+      }
+  }
+  return Infinity;
+}
 
-function decide(traffic, v) {
+// How far v may go on round the turn it has begun: as far as the one who turned before it, on round the same way into the same lane,
+// leaves room, and short of anyone who has stepped onto its way. It waits on its curve, facing the way it goes.
+const LOOK_ROUND = 3; // tiles of its way a turning driver looks along for people
+function roundTheTurn(traffic, v, people) {
+  const { plan } = v;
+  let limit = Infinity;
+  const toAt = plan.at - v.p;
+  if (toAt > (plan.radius ?? turnRadius(v, plan) + axlesOf(v, plan)) + 1) return limit;
+  limit = toAt + LOOK_ROUND + 2; // it lands at the point where the lanes cross; the lane it lands on has its own rules from there
+  for (const o of onLane(traffic, plan.to))
+    if (o !== v && onRoad(o) && o.lane === plan.to && o.p >= plan.entry && o.p - plan.entry < 8)
+      limit = Math.min(limit, toAt + (o.p - plan.entry) - (v.len + o.len) / 2 - GAP);
+  if (plan.begun && people.length) {
+    const ahead = Math.min(LOOK_ROUND, (v.v * v.v) / (2 * BRAKE) + 1);
+    // (not anyone it already stands over: they walk off from under it, as it drives off from them)
+    const here = turnPose(traffic, v, v.p - plan.at);
+    const others = people.filter((p) => !someoneAt(traffic, here, v, [p]));
+    for (let s = LAND_STEP; s <= ahead; s += LAND_STEP)
+      if (someoneAt(traffic, turnPose(traffic, v, v.p + s - plan.at), v, others)) {
+        limit = Math.min(limit, s - LAND_STEP);
+        break;
+      }
+  }
+  return limit;
+}
+
+function decide(traffic, v, people = []) {
+  const was = v.plan;
+  settle(traffic, v, people);
+  // a new mind before the line: the way it booked is not the one it means to take any more
+  // (also a first mind made up after it booked going straight on)
+  const isThere = v.booked && (v.booked.j === was?.j || v.booked.j === v.plan?.j);
+  if (v.plan !== was && isThere && !v.booked.in && !v.plan?.go) v.booked = null;
+}
+function settle(traffic, v, people) {
   const lane = traffic.lanes[v.lane];
   const next = nextJunction(lane, v.p + v.len / 2);
   if (!next || next.d > DECIDE) return;
-  if (v.plan?.j === next.j) {
-    if (v.blocked > DETOUR_STEPS) detour(traffic, v, next.j);
-    // no chance to turn left through a whole green light and more: on the way everyone else goes
-    if (v.plan.waited > TOO_LONG && !v.plan.mustTurn && straightFor(traffic, v, next.j))
-      v.plan = { j: next.j, turn: 'straight' };
+  // a turn not yet taken stays the plan, however close the next junction is: a long vehicle's nose is in it before it turns
+  if (v.plan && v.plan.turn !== 'straight' && v.plan.j !== next.j && v.plan.at >= v.p) return;
+  if (v.plan?.j !== next.j) {
+    makePlan(traffic, v, next);
+    if (next.d < stopLine(next.j) && next.j.offset !== null) mayTurnNow(traffic, v, people);
     return;
   }
+  if (v.plan.go) return; // set off on its turn: nobody changes their mind in the middle of a junction
+  // the road ends past this junction and the turn stays shut: after a while the other way instead, from the line
+  if (v.plan.mustTurn && v.plan.held >= MUST_WAIT) {
+    const other = turnFor(traffic, v, next.j, v.plan.turn === 'left' ? 'right' : 'left', false);
+    v.plan.held = 0;
+    if (other && other.at >= v.p) v.plan = { j: next.j, mustTurn: true, wait: 0, ...other };
+    return;
+  }
+  if (v.blocked > DETOUR_STEPS) detour(traffic, v, next.j);
+  // no chance to turn left through a whole green light and more: on the way everyone else goes
+  if (v.plan.waited > TOO_LONG && !v.plan.mustTurn && straightFor(traffic, v, next.j))
+    v.plan = { j: next.j, turn: 'straight' };
+}
+// Already over the line when it makes up its mind (it came onto the road there): a turn only if it can drive it now, all of it, else
+// straight on where it can.
+function mayTurnNow(traffic, v, people) {
+  const { plan } = v;
+  if (!plan || plan.turn === 'straight') return;
+  if (bookBox(traffic, v, plan.j, people)) plan.go = true;
+  else if (!plan.mustTurn && straightFor(traffic, v, plan.j)) v.plan = { j: plan.j, turn: 'straight' };
+}
+function makePlan(traffic, v, next) {
+  const lane = traffic.lanes[v.lane];
   v.blocked = 0; // steps the way past this junction has been full (see detour)
   const continues = straightFor(traffic, v, next.j);
   if (v.trip) {
@@ -1158,6 +1456,7 @@ function decide(traffic, v) {
         radius: hop.radius,
         kerb: hop.kerb,
         sweep: hop.sweep,
+        over: hop.over,
       };
       return;
     }
@@ -1203,6 +1502,7 @@ function decide(traffic, v) {
   v.plan = target ? { j: next.j, ...target } : { j: next.j, turn: 'straight' };
 }
 const UP_SHARE = 0.5;
+const MUST_WAIT = 60; // steps
 const DETOUR_STEPS = CYCLE / MAX_DT; // a whole signal cycle
 const TOO_LONG = 15 / MAX_DT; // steps at a green light
 
@@ -1218,13 +1518,14 @@ function detour(traffic, v, j) {
     !exitFull(traffic, v, v.lane, (j.start + j.end) / 2)
   ) {
     v.plan = { j, turn: 'straight' };
+    v.blocked = 0; // a whole cycle more before it changes its mind again
     return;
   }
   // where the road ends, from any lane: who is by the kerb may have no other way
   const target = ['right', 'left']
     .map((turn) => turnFor(traffic, v, j, turn, !mustTurn))
     .find((t) => t && !exitFull(traffic, v, t.to, t.entry));
-  if (target) v.plan = { ...v.plan, wait: 0, ...target };
+  if (target) Object.assign(v, { plan: { ...v.plan, wait: 0, ...target }, blocked: 0 });
 }
 
 // The lane v means to turn into is full: into the one beside it, if that has room.
@@ -1255,13 +1556,12 @@ function isOnRoad({ map }, x, y) {
   const [u, v] = [(c.x - (((x % w) + w) % w)) * c.dx, (c.y - (((y % h) + h) % h)) * c.dy];
   return Math.hypot(c.r - u, c.r - v) > c.r && u < c.r && v < c.r;
 }
-function peopleAlong(traffic, lane, from, to, people) {
+function peopleAlong(traffic, lane, from, to, people, aboutTo = ABOUT_TO) {
   return people.some(({ x, y }) => {
     const across = lane.axis === 'ns' ? x : y,
       along = lane.axis === 'ns' ? y : x;
     const isInLane = Math.floor(across) === lane.tile;
-    if (!isInLane && (Math.abs(across - lane.tile - 0.5) > ABOUT_TO || !isOnRoad(traffic, x, y)))
-      return false;
+    if (!isInLane && (Math.abs(across - lane.tile - 0.5) > aboutTo || !isOnRoad(traffic, x, y))) return false;
     const p = travel(lane, along);
     return p >= from - 0.5 && p <= to + 0.5;
   });
@@ -1298,15 +1598,248 @@ function someoneOnCurve(traffic, v, people) {
 // `yieldTo`: how near someone coming the other way may be.
 const SWEEP_YIELD = 11; // for a long vehicle still at the line
 const isSweeping = (v) => isLong(v) && Boolean(v.plan?.sweep);
-function turnNow(traffic, v, people, onward = 0, yieldTo = YIELD) {
+function turnNow(traffic, v, people, onward = 0, yieldTo = YIELD, within = Infinity) {
   const { plan } = v;
-  if (plan.turn === 'left' && oncomingNear(traffic, traffic.lanes[v.lane], plan.at, yieldTo, plan.to))
+  if (
+    plan.turn === 'left' &&
+    yieldTo > -Infinity &&
+    oncomingNear(traffic, traffic.lanes[v.lane], plan.at, yieldTo, plan.to, within)
+  )
     return null;
   const to = traffic.lanes[plan.to];
   const box = to.junctions.find((o) => plan.entry >= o.start && plan.entry < o.end);
   const reach = Math.max(CROSSING_REACH, box ? box.end - plan.entry + (box.after ?? ZEBRA) + 0.4 : 0);
-  if (peopleAlong(traffic, to, plan.entry - v.len, plan.entry + reach, people)) return null;
+  // on its way round already, it minds those on its curve (roundTheTurn) and then those ahead on its lane (room): it does not wait for
+  // anyone beside where it lands, who may themselves be waiting for it to go
+  if (!plan.go && peopleAlong(traffic, to, plan.entry - v.len, plan.entry + reach, people, ABOUT_TO))
+    return null;
   return turnSpot(traffic, v, plan, onward);
+}
+
+// Whether v, at the line, can drive its whole turn now: room to land, nobody coming the other way who would be there before it is
+// round (the further it has to go to where the lanes cross, the further off they must be), and nobody on its way round.
+const LINE_YIELD = 2; // tiles more an oncoming vehicle must be off for each tile the turner still has to go
+function turnClear(traffic, v, people) {
+  const { plan } = v;
+  const yieldTo = Math.max(
+    isSweeping(v) ? SWEEP_YIELD : YIELD,
+    YIELD + LINE_YIELD * Math.max(0, plan.at - v.p),
+  );
+  // the time it takes to get round from the line, setting off from standing
+  const within = Math.sqrt((2 * (Math.max(0, plan.at - v.p) + v.len)) / ACCEL) + 1;
+  if (turnNow(traffic, v, people, 0, yieldTo, within) === null) return false;
+  if (!people.length) return true;
+  return !wayOf(traffic, v).some((at) => someoneAt(traffic, at, v, people));
+}
+
+// v books its way through junction j, if it is free: nobody else's booked way there meets it, nor anyone standing (a long vehicle's turn
+// sweeps over the next road's line), and round a turn it can drive all of it now (turnClear). Ways that meet are never booked at once,
+// so whoever has booked can always drive theirs.
+function bookBox(traffic, v, j, people) {
+  const turning = v.plan?.j === j && v.plan.turn !== 'straight';
+  if (turning && !turnClear(traffic, v, people)) return false;
+  const mine = wayOf(traffic, v);
+  const [x, y] = [mine[0].x, mine[0].y];
+  // nor across the foot of a ramp where someone low on it is about to come down (they come down there whatever they find)
+  for (const e of traffic.extras ?? []) {
+    if (e.o === v.from || Math.abs(e.x - x) > 12 || Math.abs(e.y - y) > 12) continue;
+    const body = { x: e.x, y: e.y, yaw: 0, hl: e.hx, hw: e.hy };
+    // (one coming down behind it, close by already, it drives away from)
+    const now = mine[0];
+    const isBehind = (e.x - now.x) * Math.cos(now.yaw) + (e.y - now.y) * Math.sin(now.yaw) < 0;
+    if (isBehind && bodiesMeet(now, body, CLEARANCE)) continue;
+    if (mine.some((a) => bodiesMeet(a, body, CLEARANCE))) return false;
+  }
+  for (const o of traffic.vehicles) {
+    if (o === v || o === v.from || !onRoad(o)) continue;
+    const s = vehicleSpot(traffic, o);
+    if (Math.abs(s.x - x) > 12 || Math.abs(s.y - y) > 12) continue;
+    if (o.lane === v.lane && !isOnTurn(traffic, o)) continue; // on its own lane it follows (room)
+    const isBooked = o.booked && isSameBox(o.booked.j.box, j.box);
+    // one driving up keeps clear of v's way once v has booked it (clearAhead), if it can still stop short of it
+    if (!isBooked && o.v >= STOPPED) {
+      if (mine.some((a) => stoppingWay(traffic, o).some((b) => bodiesMeet(a, b, CLEARANCE)))) return false;
+      continue;
+    }
+    // (a bus or a truck sweeps over the line of the road it turns into: one standing there backs off out of its way, backsOff)
+    // (not one beside it, on a lane the same way as its own: the long vehicle's tail swings out over that lane, and would hit it)
+    const isAcross = traffic.lanes[o.lane].axis !== traffic.lanes[v.lane].axis;
+    if (
+      !isBooked &&
+      isLong(v) &&
+      turning &&
+      isAcross &&
+      o.lane !== v.plan.to &&
+      isBehindLine(traffic, o) &&
+      canBack(traffic, o)
+    )
+      continue;
+    const theirs = isBooked ? wayOf(traffic, o) : [bodyNow(traffic, o)];
+    if (mine.some((a) => theirs.some((b) => bodiesMeet(a, b, CLEARANCE)))) return false;
+  }
+  v.booked = { j, in: false };
+  return true;
+}
+// Whether v's way through box j meets the way anyone else has booked through it.
+function meetsBooked(traffic, v, j) {
+  const mine = wayOf(traffic, v);
+  return traffic.vehicles.some(
+    (o) =>
+      o !== v &&
+      onRoad(o) &&
+      o.booked &&
+      isSameBox(o.booked.j.box, j.box) &&
+      o.stopsFor !== v && // (one that already stands waiting for v to go does not count: v goes)
+      o.waitsFor !== v &&
+      mine.some((a) => wayOf(traffic, o).some((b) => bodiesMeet(a, b, CLEARANCE))),
+  );
+}
+// Whether v, standing where it is, would be in the way that anyone else has booked through a box.
+function inBookedWay(traffic, v) {
+  const me = bodyNow(traffic, v);
+  return traffic.vehicles.some(
+    (o) =>
+      o !== v &&
+      o !== v.from &&
+      o.booked &&
+      onRoad(o) &&
+      wayOf(traffic, o).some((b) => bodiesMeet(me, b, CLEARANCE)),
+  );
+}
+// Where o's body goes before it can stop, braking now, on its lane or round its curve (none on a curved lane: it keeps to its own way there).
+function stoppingWay(traffic, o) {
+  const lane = traffic.lanes[o.lane];
+  if (isCurved(lane)) return [];
+  const [len, , width] = VEHICLES[o.type].size;
+  const out = [];
+  const stop = (o.v * o.v) / (2 * BRAKE) + CLEARANCE;
+  // (round a turn, along its curve)
+  const isRound = isOnTurn(traffic, o) || o.plan?.begun;
+  const yaw = Math.atan2(headingOf(lane)[1], headingOf(lane)[0]);
+  for (let d = 0; d <= stop + 1e-6; d += WAY_STEP) {
+    const at = isRound ? curveSpot(traffic, { ...o, p: o.p + d, v: 1 }) : { ...laneSpot(lane, o.p + d), yaw };
+    out.push({ x: at.x, y: at.y, yaw: at.yaw, hl: len / 2, hw: width / 2 });
+  }
+  return out;
+}
+// Whether o has room to back off a little along its lane: nobody close behind it there, nor coming down a ramp behind it.
+const BACK_ROOM = 1; // tiles
+function canBack(traffic, o) {
+  const lane = traffic.lanes[o.lane];
+  if (isCurved(lane) || o.p - o.len / 2 - BACK_ROOM < 0) return false;
+  const isFree = onLane(traffic, o.lane).every(
+    (q) =>
+      q === o ||
+      !onRoad(q) ||
+      q.lane !== o.lane ||
+      q.p >= o.p ||
+      o.p - q.p >= (o.len + q.len) / 2 + BACK_ROOM,
+  );
+  const rear = laneSpot(lane, o.p - o.len / 2 - BACK_ROOM / 2);
+  const isRampFree = (traffic.extras ?? []).every(
+    (e) => Math.abs(e.x - rear.x) >= e.hx + BACK_ROOM / 2 || Math.abs(e.y - rear.y) >= e.hy + BACK_ROOM / 2,
+  );
+  return isFree && isRampFree;
+}
+// Whether o stands at the line of the next junction on its lane, not in it.
+function isBehindLine(traffic, o) {
+  const lane = traffic.lanes[o.lane];
+  if (isCurved(lane)) return false;
+  const next = nextJunction(lane, o.p + o.len / 2);
+  return Boolean(
+    next && next.j.offset !== null && next.d >= stopLine(next.j) - 0.2 && next.d < stopLine(next.j) + 4,
+  );
+}
+// o's body where it is now: { x, y, yaw, hl, hw }.
+function bodyNow(traffic, o) {
+  const [len, , width] = VEHICLES[o.type].size;
+  return { ...curveSpot(traffic, o), hl: len / 2, hw: width / 2 };
+}
+// The way o still has to go through the junction it has booked, or is coming to: its body every WAY_STEP of it, round its turn, or straight
+// on until its tail is out of the box (cached for the step).
+const WAY_STEP = 0.5;
+const TURN_STEP = 0.25; // tiles an end of the vehicle moves at most between two steps of its way round a turn
+function wayOf(traffic, o) {
+  // (kept for the step while it stays where it was and means to go the same way)
+  const known = traffic.rounds?.get(o);
+  if (known && known.lane === o.lane && known.p === o.p && known.plan === o.plan && known.turned === o.turned)
+    return known.out;
+  const [len, , width] = VEHICLES[o.type].size;
+  const lane = traffic.lanes[o.lane];
+  const body = (spot) => ({ x: spot.x, y: spot.y, yaw: spot.yaw, hl: len / 2, hw: width / 2 });
+  const out = [];
+  const { plan, turned } = o;
+  if (plan && plan.turn !== 'straight' && plan.at >= o.p) {
+    const reach = plan.radius ?? turnRadius(o, plan) + axlesOf(o, plan);
+    // a long vehicle round a tight corner swings its ends far for each step of its way
+    const step = Math.min(WAY_STEP, (TURN_STEP * reach) / len);
+    for (let d = Math.max(-reach, o.p - plan.at); d <= reach + len / 2; d += step)
+      out.push(body(turnPose(traffic, o, d)));
+  } else if (turned?.lane === o.lane && isOnTurn(traffic, o)) {
+    const reach = turned.radius ?? turnRadius(o, turned) + axlesOf(o, turned);
+    const step = Math.min(WAY_STEP, (TURN_STEP * reach) / len);
+    for (let s = 0; s <= reach - (o.p - turned.entry) + len / 2; s += step)
+      out.push(body(curveSpot(traffic, { ...o, p: o.p + s, v: 1 })));
+  } else if (!isCurved(lane)) {
+    const j = o.booked?.j ?? nextJunction(lane, o.p + len / 2)?.j ?? lane.junctions.find((b) => o.p < b.end);
+    const yaw = Math.atan2(headingOf(lane)[1], headingOf(lane)[0]);
+    if (j)
+      for (let p = o.p; p <= j.end + len / 2; p += WAY_STEP) out.push(body({ ...laneSpot(lane, p), yaw }));
+  }
+  if (!out.length) out.push(bodyNow(traffic, o));
+  traffic.rounds?.set(o, { lane: o.lane, p: o.p, plan: o.plan, turned: o.turned, out });
+  return out;
+}
+const BOOK_IDLE = 20; // steps
+// Each step: a booking ends once the vehicle is out of the box, and anyone found in a box without one (they came onto the road there)
+// has one, so the others keep clear of them.
+function keepBookings(traffic) {
+  for (const o of traffic.vehicles) {
+    if (!onRoad(o)) {
+      o.booked = null;
+      continue;
+    }
+    if (o.booked) {
+      const isIn = touchesBox(traffic, o, o.booked.j.box);
+      if (isIn) o.booked.in = true;
+      else if (o.booked.in) o.booked = null;
+      // one who booked but stands short of the box, held up by something else, gives the way up for now and books it again later
+      else if (o.v < STOPPED && (o.booked.idle = (o.booked.idle ?? 0) + 1) > BOOK_IDLE) o.booked = null;
+      continue;
+    }
+    const lane = traffic.lanes[o.lane];
+    if (isCurved(lane)) continue;
+    if (o.plan && o.plan.turn !== 'straight' && !o.plan.go && o.plan.at >= o.p) continue; // it books its turn itself (room)
+    const j = lane.junctions.find(
+      (b) => b.offset !== null && o.p + o.len / 2 > b.start && o.p - o.len / 2 < b.end,
+    );
+    if (j && touchesBox(traffic, o, j.box)) o.booked = { j, in: true };
+  }
+}
+// Whether o's body, where it is drawn, covers any of box (map tiles).
+function touchesBox(traffic, o, box) {
+  const { x, y, yaw } = curveSpot(traffic, o);
+  const [len, , width] = VEHICLES[o.type].size;
+  const [c, n] = [Math.abs(Math.cos(yaw)), Math.abs(Math.sin(yaw))];
+  const [hx, hy] = [(c * len + n * width) / 2, (n * len + c * width) / 2];
+  return x + hx > box.x0 && x - hx < box.x1 && y + hy > box.y0 && y - hy < box.y1;
+}
+// Where v is drawn at `d` tiles past the point where the lanes of its planned turn cross (curveSpot).
+function turnPose(traffic, v, d) {
+  const { plan } = v;
+  if (d < 0)
+    return curveSpot(traffic, { ...v, p: plan.at + d, v: 1, plan: { ...plan, begun: true }, turned: null });
+  const turned = { ...plan, lane: plan.to, lag: 0, dir: headingOf(traffic.lanes[v.lane]) };
+  return curveSpot(traffic, { ...v, lane: plan.to, p: plan.entry + d, v: 1, plan: null, turned });
+}
+// Whether anyone stands within v's body drawn at `pose`.
+function someoneAt(traffic, { x, y, yaw }, v, people) {
+  const [cos, sin] = [Math.cos(yaw), Math.sin(yaw)];
+  const [len, , width] = VEHICLES[v.type].size;
+  return people.some((p) => {
+    const [dx, dy] = [p.x - x, p.y - y];
+    return Math.abs(dx * cos + dy * sin) < len / 2 + FEET && Math.abs(dy * cos - dx * sin) < width / 2 + FEET;
+  });
 }
 
 function advance(traffic, v, moved, people = []) {
@@ -1314,30 +1847,38 @@ function advance(traffic, v, moved, people = []) {
   const plan = v.plan;
   if (plan && plan.turn !== 'straight') {
     const toTurn = plan.at - v.p;
+    // over the line the turn is the driver's: it was clear when they set off (room), and they drive it through
+    // (one who only came onto the road past the line, as off a ramp, was checked when it made up its mind: decide, rampPlan)
+    if (!plan.go && v.booked?.j === plan.j && v.p + v.len / 2 > plan.j.start - stopLine(plan.j) + 0.15)
+      plan.go = true;
     // steers into it (curveSpot) while it can turn; held up, it waits straight in its lane
     // (nor does it cut a corner where someone stands off the kerb: it turns sharp then, out in the road)
     const isNear = toTurn >= 0 && toTurn <= (plan.radius ?? turnRadius(v, plan) + axlesOf(v, plan));
-    // round a bend there is no other way: it follows the road also when held up
+    // round a bend there is no other way: it follows the road also when held up; nor once it has set off on its turn: it stays on its
+    // curve whatever comes, and waits there if it must (roundTheTurn)
     plan.begun =
       isNear &&
       (plan.radius !== undefined ||
+        plan.go ||
         (plan.begun && isSweeping(v)) || // once on its curve a long vehicle stays there
         (!(plan.turn === 'right' && someoneOffKerb(traffic, v, people)) &&
           (plan.begun || !someoneOnCurve(traffic, v, people)) &&
           turnNow(traffic, v, people) !== null));
-    if (toTurn >= 0 && toTurn <= moved + 1e-6) {
-      const p = turnNow(traffic, v, people, Math.max(0, moved - toTurn));
+    // (one standing right at its turn point, as off a ramp, turns only once it may drive on: room)
+    if (toTurn >= 0 && toTurn <= moved + 1e-6 && (plan.go || moved > 1e-9)) {
+      // half-way round it is past anyone coming the other way: they wait for it (clearAhead)
+      const p = turnNow(traffic, v, people, Math.max(0, moved - toTurn), plan.go ? -Infinity : YIELD);
       if (p !== null) {
-        const { to, entry, radius, kerb, sweep } = plan;
+        const { to, entry, radius, kerb, sweep, over } = plan;
         // the rules land it further on than it has driven: it is drawn that far behind (`lag`), on the curve, and makes it up (easeDrawn)
         const lag = Math.max(0, p - entry - (moved - toTurn));
         const turned = plan.begun
-          ? { lane: to, entry, radius, kerb, sweep, lag, turn: plan.turn, dir: headingOf(lane) }
+          ? { lane: to, entry, radius, kerb, sweep, over, lag, turn: plan.turn, dir: headingOf(lane) }
           : null;
         Object.assign(v, { lane: plan.to, p, plan: null, turned });
         return;
       }
-      if (plan.begun && isSweeping(v) && !plan.mustTurn) {
+      if (plan.go || (plan.begun && isSweeping(v) && !plan.mustTurn)) {
         v.p = plan.at;
         v.v = 0;
         return;
@@ -1411,6 +1952,7 @@ function standAtEnd(traffic, v) {
   goOff(traffic, v);
 }
 const STUCK_STEPS = 300; // steps (30 s) a vehicle stands at a road's end
+const EDGE_ROOM = 3; // tiles a vehicle coming in needs before a junction's line to stop for it
 
 // A vehicle off the street now and then drives in again at the start of a lane that has room for it.
 function comeBack(traffic, v, step) {
@@ -1419,6 +1961,10 @@ function comeBack(traffic, v, step) {
   const p = -v.len / 2; // just outside the edge, driving in
   if (traffic.lanes[li].isFed || !goesOn(traffic, li, 0, v.type) || !fits(traffic, li, p, v.len + GAP, v))
     return;
+  // nor where a junction starts right at the edge: it would come in past its line, into the box, unseen by whoever is on their way
+  // round a turn there
+  const j = traffic.lanes[li].junctions[0];
+  if (j && j.offset !== null && j.start - stopLine(j) < v.len + EDGE_ROOM) return;
   Object.assign(v, { lane: li, p, v: v.top / 2, off: false, plan: null, turned: null });
   v.trip = PARKS.has(v.type) ? pickTrip(traffic, v, li, p) : null;
 }
@@ -1520,6 +2066,9 @@ export function landFromRamp(traffic, foot, type, speed = 0, from = null) {
   const standsThere = Boolean(foot.j && from?.joining);
   if (!roomAhead(traffic, foot.li, foot.p, ghost.len)) return null;
   if (!standsThere && !bodyClear(traffic, ghost, foot.li, foot.p)) return null;
+  // nor in the way someone has booked through the box, round their turn or straight on
+  // (one let in too: someone may have booked their way across the foot before it came down this low)
+  if (foot.j && inBookedWay(traffic, ghost)) return null;
   let v =
     traffic.vehicles.find((o) => o.off && o.type === type) ??
     traffic.vehicles.find((o) => o.off && o.type !== 'bicycle');
@@ -1542,8 +2091,12 @@ export function landFromRamp(traffic, foot, type, speed = 0, from = null) {
     trip: null,
     turned: null,
     aside: 0,
+    booked: null,
   });
-  if (foot.j) v.plan = rampPlan(traffic, v, foot.j);
+  if (foot.j) {
+    v.plan = rampPlan(traffic, v, foot.j);
+    mayTurnNow(traffic, v, traffic.people ?? []);
+  }
   v.drawn = curveSpot(traffic, { ...v, plan: null }); // where it came down: it steers into its turn from there
   return v;
 }
@@ -1649,17 +2202,28 @@ function rampFor(traffic, v, lane) {
   return null;
 }
 
-// How fast v may go for the turn it is coming to or driving round: a long vehicle no faster than its passengers would like, slowing down for it
-// in time.
-const SIDEWAYS = 0.9; // tiles/s² (2.7 m/s²)
+// How fast v may go for the turn it is coming to or driving round, slowing down for it in time: no faster than its passengers would like
+// (a long vehicle gentler than a car), and no faster than it can swing its nose round, so it always faces the way it goes and never
+// slides sideways round a corner.
+const SIDEWAYS = 0.9; // tiles/s² (2.7 m/s²), a bus or a truck…
+const CAR_SIDEWAYS = 2.4; // …and anything smaller (7.2 m/s², a brisk turn)
+const ON_ARC = Math.PI / 4; // a turn's quarter circle is that share of the way the rules count for it (onCurve)
+const SWING = 0.8; // of the fastest it may turn its nose (TURN_RATE), with room to spare
 function turnSpeed(v) {
-  if (!isLong(v)) return Infinity;
   const { plan, turned } = v;
-  const speed = (way) => Math.max(1.2, Math.sqrt(SIDEWAYS * way.sweep));
-  if (turned?.sweep && turned.lane === v.lane && v.p - turned.entry < turned.sweep + (turned.lag ?? 0))
-    return speed(turned);
-  if (!plan?.sweep || plan.at < v.p) return Infinity;
-  const before = Math.max(0, plan.at - v.p - plan.sweep);
+  const long = isLong(v);
+  const speed = (way) => {
+    const r = way.radius ?? turnRadius(v, way);
+    const comfort = Math.sqrt((long ? SIDEWAYS : CAR_SIDEWAYS) * r) / ON_ARC;
+    const swing = (SWING * (long ? LONG_TURN_RATE : TURN_RATE) * r) / ON_ARC;
+    return Math.max(long ? 1.2 : 1.5, Math.min(comfort, swing));
+  };
+  if (turned?.lane === v.lane) {
+    const reach = (turned.radius ?? turnRadius(v, turned) + axlesOf(v, turned)) + (turned.lag ?? 0);
+    if (v.p - turned.entry < reach) return speed(turned);
+  }
+  if (!plan || plan.turn === 'straight' || plan.at < v.p) return Infinity;
+  const before = Math.max(0, plan.at - v.p - (plan.radius ?? turnRadius(v, plan) + axlesOf(v, plan)));
   return Math.sqrt(speed(plan) ** 2 + BRAKE * before);
 }
 
@@ -1672,6 +2236,10 @@ export function stepTraffic(traffic, t, dt, streetPeople = []) {
     const step = Math.min(MAX_DT, dt - done);
     traffic.t = t + done;
     traffic.near = nearBoxes(traffic);
+    traffic.nearAt = gridOf(traffic.near);
+    traffic.waitedOn = waitedOnBy(traffic);
+    traffic.rounds = new Map(); // wayOf
+    keepBookings(traffic);
     traffic.byLane = traffic.lanes.map(() => []);
     for (const v of traffic.vehicles) if (onRoad(v)) traffic.byLane[v.lane].push(v);
     traffic.letIn = lettingIn(traffic);
@@ -1685,6 +2253,7 @@ export function stepTraffic(traffic, t, dt, streetPeople = []) {
       if (now !== null) traffic.byLane[now].push(v);
     }
     traffic.byLane = null; // whatever comes between steps does not keep it up
+    traffic.rounds = null;
   }
 }
 // A station's lanes (portStations.js) have stops at its kerbs: a vehicle stands at each for a few seconds, dropping people off on the
@@ -1710,15 +2279,99 @@ function stepVehicle(traffic, v, t, step, people) {
     return comeBack(traffic, v, step);
   }
   if (v.parked) return leave(traffic, v, t);
-  decide(traffic, v);
+  decide(traffic, v, people);
   if (v.aside) v.aside = Math.sign(v.aside) * Math.max(0, Math.abs(v.aside) - DRIFT * step);
   else changeLane(traffic, v, step);
   const limit = Math.min(room(traffic, v, t, people), atKerb(traffic, v, t));
+  if (backsOff(traffic, v, step, limit)) return;
   v.v = Math.min(v.v + ACCEL * step, v.top, turnSpeed(v), Math.sqrt(2 * BRAKE * limit));
   advance(traffic, v, Math.min(v.v * step, limit), people);
   if (v.off) return;
   if (v.trip && v.lane === v.trip.gate.li && Math.abs(v.p - v.trip.gate.p) <= AT_GATE) arrive(traffic, v, t);
   else standAtEnd(traffic, v);
+}
+
+// Someone who came along after a driver had set off on a turn, and stopped right in its way: the turner waits for them, and they for
+// the turner, for good. After a moment they back off along their lane, slowly, as far as the one behind them lets them, until the turn
+// is free again.
+const BACK_AFTER = 5; // steps
+const FREE_AHEAD = 0.3; // tiles of room ahead in which one standing in a booked way drives on out of it rather than back
+const isWaitingTurner = (traffic, o) =>
+  o.v < STOPPED && onRoad(o) && (isCommitted(o) || isOnTurn(traffic, o));
+// who each turner standing on its curve waits for (pathClear), as the step begins
+function waitedOnBy(traffic) {
+  const out = new Map();
+  for (const o of traffic.vehicles) if (o.waitsFor && isWaitingTurner(traffic, o)) out.set(o.waitsFor, o);
+  return out;
+}
+const BACK_SPEED = 0.5; // tiles a second
+const YIELD_FOR = 60; // steps at most that one who backed off waits for the turner to get round
+function backsOff(traffic, v, step, limit = 0) {
+  const lane = traffic.lanes[v.lane];
+  const waits = (o) => o?.waitsFor === v && isWaitingTurner(traffic, o);
+  // once it has begun to back off it goes on until the turner can go round, and only then drives on again
+  if (v.yields && !waits(v.yields)) {
+    // the turner drives on round: v stays where it backed off to until it is out of the way, or it would drive back into it
+    const turner = v.yields;
+    const isRound = onRoad(turner) && (isCommitted(turner) || isOnTurn(traffic, turner));
+    if (isRound && v.yieldsFor > 0) {
+      v.yieldsFor--;
+      v.v = 0;
+      return true;
+    }
+    v.yields = null;
+  }
+  if (v.v >= STOPPED || isCurved(lane) || isCommitted(v)) {
+    v.backing = 0;
+    v.stuckBack = false;
+    return false;
+  }
+  const waitedOn = traffic.waitedOn?.get(v);
+  const turner = v.yields ?? (waits(v.stopsFor) ? v.stopsFor : waits(waitedOn) ? waitedOn : undefined);
+  // …and so does whoever stands right behind one who backs off, to make room for them
+  const ahead = onLane(traffic, v.lane).find(
+    (o) =>
+      o !== v &&
+      onRoad(o) &&
+      o.lane === v.lane &&
+      o.p > v.p &&
+      o.p - v.p < (v.len + o.len) / 2 + GAP + BACK_ROOM &&
+      o.backing > BACK_AFTER &&
+      o.stuckBack,
+  );
+  // …and whoever stands in the way still to come of a long vehicle's turn (it sweeps over the line of the road it turns into)
+  const [len, , width] = VEHICLES[v.type].size;
+  const body = (p) => ({ ...curveSpot(traffic, { ...v, p }), hl: len / 2, hw: width / 2 });
+  const now = body(v.p);
+  const around = nearby(traffic, now.x, now.y, v.len + 1);
+  const inWay =
+    !v.booked &&
+    around.some(
+      (b) => b.claim && b.o.lane !== v.lane && b.o.plan?.to !== v.lane && bodiesMeet(now, b.body, CLEARANCE),
+    );
+  // (standing in someone's way still to come with room ahead, it drives on out of it instead)
+  const isStuck = limit < FREE_AHEAD;
+  const isStandOff =
+    v.v < STOPPED && !isCurved(lane) && !isCommitted(v) && Boolean(turner || ((ahead || inWay) && isStuck));
+  v.backing = isStandOff ? (v.backing ?? 0) + 1 : 0;
+  v.stuckBack = false;
+  if (v.backing <= BACK_AFTER) return false;
+  if (turner) [v.yields, v.yieldsFor] = [turner, YIELD_FOR];
+  v.v = 0;
+  const back = v.p - BACK_SPEED * step;
+  const isFree = onLane(traffic, v.lane).every(
+    (o) =>
+      o === v || !onRoad(o) || o.lane !== v.lane || o.p >= v.p || back - o.p >= (v.len + o.len) / 2 + GAP / 2,
+  );
+  // nor into anyone behind it, on its lane or on their way round a turn onto it
+  const then = body(back);
+  // (one it touches already, as the turner it makes room for, it can only get further from; nobody else it comes close to)
+  const isClear = around.every(
+    (b) => b.claim || b.o === v || bodiesMeet(now, b.body) || !bodiesMeet(then, b.body, CLEARANCE),
+  );
+  if (isFree && isClear && back - v.len / 2 >= 0) v.p = back;
+  else v.stuckBack = true;
+  return true;
 }
 
 // Where vehicle v is on the traffic's own map: its centre in tile units and the way it faces ([dx, dy], one of the
@@ -1750,7 +2403,7 @@ const headingOf = (lane) => (lane.axis === 'ns' ? [0, lane.dir] : [lane.dir, 0])
 const TURN_R = CORNER_R + 0.5;
 const LONG = { len: 2.5, turn: 0.8, cut: 0.2 };
 const isLong = (v) => v.len > LONG.len;
-const turnRadius = (v, way) => way?.sweep ?? (isLong(v) ? LONG.turn : TURN_R);
+const turnRadius = (v, way) => way?.sweep ?? (isLong(v) ? LONG.turn : TURN_R) + (way?.over ?? 0);
 // A long vehicle keeps both axles on the curve (each this share of its length from its middle), or its nose would swing over the far kerb. Turning
 // right they lie closer to its middle: its side cuts in over the near kerb the further apart they are.
 const AXLE = { left: 0.36, right: 0.18 };
@@ -1766,9 +2419,8 @@ export function curveSpot(traffic, v) {
   const straight = { x: x - dir[1] * aside, y: y + dir[0] * aside, yaw: Math.atan2(dir[1], dir[0]) + nose };
   const isTurned = turned?.lane === v.lane;
   const bend = isTurned && turned.radius > v.p - turned.entry ? turned.radius : plan?.radius;
-  // a long vehicle stays on its curve when it has to stop on it: it would swing round on the spot otherwise
-  const isOnSweep = isLong(v) && (plan?.begun ? plan.sweep : isTurned && turned.sweep);
-  if (v.parked || (v.v < STOPPED && !bend && !isOnSweep)) return straight; // round a bend it stands where the road is
+  // whoever has to stop on a turn stays on its curve, facing the way it goes: it would slide over sideways otherwise
+  if (v.parked) return straight;
   const isAfter = isTurned && v.p - turned.entry < turnRadius(v, turned) + axlesOf(v, turned);
   const way = isAfter ? turned : plan;
   const radius = bend ?? turnRadius(v, way);
@@ -1802,12 +2454,16 @@ function onCurve(corner, from, to, radius, cut, d) {
     return { x: corner[0] + way[0] * d, y: corner[1] + way[1] * d, yaw: Math.atan2(way[1], way[0]) };
   }
   const a = ((d + radius) / (2 * radius)) * (Math.PI / 2);
-  const inward = cut * Math.sin(2 * a);
+  // (drawn in smoothly: no kink where the curve meets either lane, so the vehicle never crabs over sideways there)
+  const inward = cut * Math.sin(2 * a) ** 2;
   const [on, over] = [radius * (Math.sin(a) - 1) - inward, radius * (1 - Math.cos(a)) + inward];
+  // facing the way the curve goes, drawn-in part and all
+  const bend = 4 * cut * Math.sin(2 * a) * Math.cos(2 * a);
+  const [dOn, dOver] = [radius * Math.cos(a) - bend, radius * Math.sin(a) + bend];
   return {
     x: corner[0] + from[0] * on + to[0] * over,
     y: corner[1] + from[1] * on + to[1] * over,
-    yaw: Math.atan2(from[1] * Math.cos(a) + to[1] * Math.sin(a), from[0] * Math.cos(a) + to[0] * Math.sin(a)),
+    yaw: Math.atan2(from[1] * dOn + to[1] * dOver, from[0] * dOn + to[0] * dOver),
   };
 }
 
@@ -1927,10 +2583,44 @@ export function vehicleBoxes(traffic) {
       const box = { x: s.x + (dx * ahead) / 2, y: s.y + (dy * ahead) / 2, hx, hy };
       const drawn = drawnSpot(traffic, v);
       const isNear = Math.hypot(drawn.x - s.x, drawn.y - s.y) < JUMP; // else nobody draws it now (easeDrawn)
+      // round a turn it is on its curve, not in its lane, standing as well as driving: it covers that, stretched the way it faces
+      if (!v.parked && (v.plan?.begun || isOnTurn(traffic, v))) {
+        const c = curveSpot(traffic, v);
+        const [ox, oy] = traffic.origin ?? [0, 0];
+        const [cos, sin] = [Math.cos(c.yaw), Math.sin(c.yaw)];
+        const body = { x: c.x - ox + (cos * ahead) / 2, y: c.y - oy + (sin * ahead) / 2, yaw: c.yaw };
+        return isNear
+          ? both(body, len + ahead, drawn, len, width)
+          : both(body, len + ahead, body, len + ahead, width);
+      }
       return isNear ? around(box, drawn, len, width) : box;
     });
 }
 
+// A box round two bodies { x, y, yaw } of the same width, `parts` the two themselves (see around).
+function both(a, aLen, b, bLen, width) {
+  const ends = [
+    [a, aLen],
+    [b, bLen],
+  ].map(([o, len]) => {
+    const [cos, sin] = [Math.abs(Math.cos(o.yaw)), Math.abs(Math.sin(o.yaw))];
+    return [o, len, (cos * len + sin * width) / 2, (sin * len + cos * width) / 2];
+  });
+  const x0 = Math.min(...ends.map(([o, , hx]) => o.x - hx));
+  const x1 = Math.max(...ends.map(([o, , hx]) => o.x + hx));
+  const y0 = Math.min(...ends.map(([o, , , hy]) => o.y - hy));
+  const y1 = Math.max(...ends.map(([o, , , hy]) => o.y + hy));
+  const [mx, my] = [(x0 + x1) / 2, (y0 + y1) / 2];
+  const parts = ends.map(([o, len]) => ({
+    dx: o.x - mx,
+    dy: o.y - my,
+    hl: len / 2,
+    hw: width / 2,
+    cos: Math.cos(o.yaw),
+    sin: Math.sin(o.yaw),
+  }));
+  return { x: mx, y: my, hx: (x1 - x0) / 2, hy: (y1 - y0) / 2, parts };
+}
 // `box` made to cover the place a turning vehicle is drawn at too, when that is elsewhere (curveSpot). `parts`: the two themselves, turned
 // as they are, from the middle of it: half-way round a bend a bus takes far less room than the square round it.
 function around(box, { x, y, yaw }, len, width) {
