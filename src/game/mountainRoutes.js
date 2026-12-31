@@ -308,7 +308,7 @@ const hasMountain = (frame) =>
   planetGround(frame.base)[cellRow(frame.base, frame.gy0) * W + Math.floor(frame.gx0 / W)]?.n === NAMES.mtn;
 
 // How high a climb's surface is at (u, v), 0…1 across its tile.
-function surface({ from, to, into, out }, u, v) {
+export function surface({ from, to, into, out }, u, v) {
   if (into !== out) return from; // corners are level
   const along = [u, v, 1 - u, 1 - v][into];
   return from + (to - from) * along;
@@ -325,6 +325,7 @@ export function roadHeightAt(seed) {
     const t = tileOf(i, j);
     return t ? surface(t, x - i, y - j) : 0;
   };
+  height.tile = tileOf; // the climb's tile there, or undefined
   height.corners = (x, y) => {
     const t = tileOf(x, y);
     return t ? [surface(t, 0, 0), surface(t, 1, 0), surface(t, 0, 1), surface(t, 1, 1)] : [0, 0, 0, 0];
@@ -375,7 +376,20 @@ export function mountainStreet(g, seed, look, natural = false) {
   if (!hasMountain(frame)) return g;
   const rows = g.length / W;
   const lift = streetLift(seed, rows);
-  const road = { n: NAMES.road, ...(natural ? TRAIL : MOUNTAIN_ROAD), endsRoad: true };
+  // The climbs and a town's foot road are drawn along smooth curves over the ground (mountainRoads.js `ribbon`): their tiles are the
+  // mountainside's own ground (`lawn`) under them. A natural planet's foot trail is trodden ground, as its other trails are.
+  const lawnOf = (i) => look.park[i % look.park.length];
+  const climb = (i) => ({
+    n: NAMES.road,
+    ...(natural ? TRAIL : MOUNTAIN_ROAD),
+    endsRoad: true,
+    ribbon: true,
+    lawn: lawnOf(i),
+  });
+  const foot = (i) =>
+    natural
+      ? { n: NAMES.road, ...TRAIL }
+      : { n: NAMES.road, ...MOUNTAIN_ROAD, endsRoad: true, ribbon: true, lawn: lawnOf(i) };
   const wild = (i) => ({
     n: NAMES.grass,
     c: look.park[i % look.park.length],
@@ -414,7 +428,8 @@ export function mountainStreet(g, seed, look, natural = false) {
   };
   return g.map((cell, i) => {
     const [gx, gy] = [frame.gx0 + (i % W), frame.gy0 + Math.floor(i / W)];
-    if (climbAt(frame.base, gx, gy) || onFootRoad(frame.base, gx, gy)) return road;
+    if (climbAt(frame.base, gx, gy)) return climb(i);
+    if (onFootRoad(frame.base, gx, gy)) return foot(i);
     if (cell.n === NAMES.road) {
       // a trail runs on over the level land, to the foot road; past it, on the mountain, only the climbs go on
       if (natural && !lift?.[i] && insideMountain(frame.base, gx, gy) < 0) return cell;

@@ -52,6 +52,7 @@ import { parkingBoxes } from '../../game/parking.js';
 import { airportBoxes } from '../../game/airports.js';
 import { portBoxes } from '../../game/ports.js';
 import { stationFootprints } from '../../game/elevated.js';
+import { mountainRoadBoxes } from '../../game/mountainRoads.js';
 
 const PLANT_CUBE = 1 / 3; // plant cubes are a third of a tile, so a tree fits on its tile
 const PLAZA = ['stone', '#8a8a90']; // the paving under every structure
@@ -403,11 +404,12 @@ function keptOff(plants, seed, dx, dy, keepOff) {
 const terrainOf = (streets, outer, seed) =>
   streetTerrain(
     [
-      ...streets.map(({ view, dx, dy, groundOf, stations, roads, features, open }) => ({
+      ...streets.map(({ view, dx, dy, groundOf, roadAt, stations, roads, features, open }) => ({
         dx,
         dy,
         g: view.g,
         groundOf,
+        ramp: roadAt, // climbing roads: the ground under them rides them
         shut: open,
         built: new Set(stations.keys()),
         decks: roads.piers,
@@ -464,6 +466,9 @@ function addStreet(blocks, street, civ, terrain, sea) {
   addRoadBoxes(onGround, parkingBoxes(view.g, seed), rows); // car park bay lines
   addRoadBoxes(onGround, airportBoxes(seed, civ, rows), rows); // runway paint, lights, terminal, tower, hangars
   addRoadBoxes(onGround, portBoxes(seed, civ, rows), rows); // cranes, containers, tanks, terminal, lighthouse
+  // on the smooth ground, roads on a mountain run along smooth curves at their own heights (game/mountainRoads.js); as
+  // blocks they stay the tilted decks of their tiles
+  if (terrain && lift) addRoadBoxes(blocks, mountainRoadBoxes(seed, rows, civ === null), rows);
   if (terrain) return; // smoothPark draws the rest
   addPlants(onGround, view, seed, street);
   addFeatures(onGround, view, look, features);

@@ -138,7 +138,8 @@ const REACH = (MAX_WIDTH - SIDE_WIDTH) / 2; // tiles a wide road starts before a
 function buildLanes(g, frame, cols = W) {
   const rows = g.length / cols;
   const city = cityBase(frame); // city roads are wider (world.js roadWidthAt): their outer lanes run only in town
-  const isRoad = (x, y) => g[y * cols + x].n === NAMES.road;
+  // (a mountain road, drawn along its own curve over the ground, is no lane of the grid: cars turn round at the mountain's foot)
+  const isRoad = (x, y) => g[y * cols + x].n === NAMES.road && !g[y * cols + x].ribbon;
   const lanes = [];
   const add = (axis, tile, dir, length, at, road) => {
     const lane = { axis, tile, dir, road, length, open: [], junctions: [] };

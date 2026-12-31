@@ -5,6 +5,7 @@ import { W, H, T, NAMES, P } from '../game/world.js';
 import { streetTerrain } from '../game/streetTerrain.js';
 import { TRAIL } from '../game/streetLook.js';
 import { streetLift } from '../game/mountainRoutes.js';
+import { mountainRoadBoxes } from '../game/mountainRoads.js';
 import { grownPlants, groundHeights, plantStand } from '../game/solids.js';
 import { GIANT_CUBE, GIANT_FORMS, giantSize, plantLook } from '../game/space.js';
 import { featureCubes, parkFeatures, streetStructures } from '../game/structures.js';
@@ -49,9 +50,14 @@ export function* smoothCellSteps(view, around) {
   yield;
   paintTrails(ctx, terrain, g);
   paintPaved(ctx, terrain, g);
-  const boxes = [...streetRoads(g, seed, { past: ROAD_PAST }).boxes, ...parkingBoxes(g, seed)].filter(
-    isPaint,
-  );
+  const boxes = [
+    ...streetRoads(g, seed, { past: ROAD_PAST }).boxes,
+    ...parkingBoxes(g, seed),
+    // roads on a mountain, along their curves (flat on the map: their heights are the 3D view's)
+    ...(streetLift(seed)
+      ? mountainRoadBoxes(seed, H, civ === null).map((b) => ({ ...b, y: 0, h: 0.01 }))
+      : []),
+  ].filter(isPaint);
   const works = [
     ...airportBoxes(seed, g.some((cell) => cell.airport) ? 0 : null),
     ...portBoxes(seed, g.some((cell) => cell.port) ? 0 : null),

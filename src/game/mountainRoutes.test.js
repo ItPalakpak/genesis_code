@@ -94,7 +94,9 @@ describe('trails on a natural mountain', () => {
         trails++;
         const [x, y] = [i % W, Math.floor(i / W)];
         const [gx, gy] = [t.x * W + x, t.y * H + y];
-        expect(onFootRoad(VETO, gx, gy) || Boolean(climbAt(VETO, gx, gy))).toBe(true);
+        // (a trail on the level land before the mountain's winding foot runs on to the foot road)
+        const isOff = insideMountain(VETO, gx, gy) < 0;
+        expect(isOff || onFootRoad(VETO, gx, gy) || Boolean(climbAt(VETO, gx, gy))).toBe(true);
         const corners = height.corners(x, y);
         expect(Math.max(...corners) - Math.min(...corners)).toBeLessThanOrEqual(ROAD_GRADE);
       });
