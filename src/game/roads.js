@@ -194,6 +194,7 @@ export function streetRoads(g, seed, { live = false, past = 0 } = {}) {
           if (kind.bend) {
             turn.inner = cell.bendR ?? CORNER_R;
             turn.r = turn.inner + Math.min(turn.w, turn.h);
+            [turn.rx, turn.rz] = [turn.inner + turn.w, turn.inner + turn.h];
           }
           addOuterCorner(boxes, turn);
           if (kind.bend) {
@@ -426,23 +427,26 @@ function outerCorner(kindAt, x, y) {
 }
 
 // Pavement over the outer corner of an L, up to a round kerb that runs on into the pavement along both roads.
-function addOuterCorner(out, { x, y, dx, dy, r: outer }) {
-  const [cx, cz] = [x - dx * outer, y - dy * outer];
+// Where the two roads of a bend differ in width the kerb is a quarter of an ellipse, `rx` across and `rz` along, so it meets the outer
+// edge of both (Rex, 2026-12-31: a circle as wide as the narrow road laid pavement over the wide road's outer lanes).
+function addOuterCorner(out, { x, y, dx, dy, r, rx = r, rz = r }) {
+  const [cx, cz] = [x - dx * rx, y - dy * rz];
   const [mat, c] = KERB;
-  const steps = outer > BIG_R ? 2 * CORNER_STEPS : CORNER_STEPS;
+  const steps = Math.max(rx, rz) > BIG_R ? 2 * CORNER_STEPS : CORNER_STEPS;
   const step = Math.PI / 2 / steps;
-  const inner = outer + KERB_W / 2; // the fill reaches in under the kerb's middle
+  const half = KERB_W / 2; // the kerb's middle, and the fill reaches in under it
+  const at = (a, out) => [cx + dx * (rx + out) * Math.cos(a), cz + dy * (rz + out) * Math.sin(a)];
   const width = 0.1;
   for (let k = 0; k < steps; k++) {
     const a = (k + 0.5) * step;
-    const [cos, sin] = [Math.cos(a), Math.sin(a)];
-    const r = outer + KERB_W / 2;
-    const yaw = Math.atan2(dy * cos, -dx * sin);
-    const w = 2 * (outer + KERB_W) * Math.tan(step / 2);
-    out.push({ x: cx + dx * r * cos, y: 0, z: cz + dy * r * sin, w, h: KERB_H, d: KERB_W, yaw, mat, c });
+    const [px, pz] = at(a, half);
+    const yaw = Math.atan2(dy * (rz + half) * Math.cos(a), -dx * (rx + half) * Math.sin(a));
+    const [ax, az] = at(a - step / 2, KERB_W);
+    const [bx, bz] = at(a + step / 2, KERB_W);
+    out.push({ x: px, y: 0, z: pz, w: Math.hypot(bx - ax, bz - az), h: KERB_H, d: KERB_W, yaw, mat, c });
   }
-  for (let u = 0; u < outer; u += width) {
-    const len = outer - Math.sqrt(Math.max(0, inner ** 2 - (outer - u) ** 2));
+  for (let u = 0; u < rz; u += width) {
+    const len = rx - (rx + half) * Math.sqrt(Math.max(0, 1 - ((rz - u) / (rz + half)) ** 2));
     if (len <= 0) break;
     box(out, KERB, x - (dx * len) / 2, 0, y - dy * (u + width / 2), len, KERB_H, width);
   }
@@ -542,6 +546,17 @@ export function trimRoadStubs(g, seed, look, around = null) {
       dy = Math.floor(y / rows);
     return groundOf(dx, dy)?.[(y - dy * rows) * W + (x - dx * W)] ?? null;
   };
+  const isStub = stubTest(frame, cellAt);
+  const verge = (x, y) => ({ n: NAMES.grass, c: look.park[(x + y) % look.park.length], label: 'verge' });
+  const out = g.slice();
+  for (let y = 0; y < rows; y++) for (let x = 0; x < W; x++) if (isStub(x, y)) out[y * W + x] = verge(x, y);
+  return out;
+}
+
+// Whether the road on tile (x, y) of the street at `frame` is one trimRoadStubs takes away: `cellAt(x, y)` gives the ground
+// before its trimming there, past the street's edge too (null where nothing is known: the road carries on). Asked of a tile
+// past the edge it says what the next street does with it, so corners.js can go by the trimmed roads on both sides of a seam.
+export function stubTest(frame, cellAt) {
   const city = cityBase(frame);
   const junctions = new Map(); // tile → whether it is in one
   const junctionAt = (x, y) => {
@@ -584,28 +599,19 @@ export function trimRoadStubs(g, seed, look, around = null) {
       if (junction) return junction.bend && deadPastBend(cx, cy, [sx, sy], bends);
     }
   };
-  const verge = (x, y) => ({ n: NAMES.grass, c: look.park[(x + y) % look.park.length], label: 'verge' });
-  const out = g.slice();
-  for (let y = 0; y < rows; y++)
-    for (let x = 0; x < W; x++) {
-      if (g[y * W + x].n !== NAMES.road || g[y * W + x].endsRoad) continue;
+  const seen = new Map();
+  return (x, y) => {
+    const id = x + ',' + y;
+    if (seen.has(id)) return seen.get(id);
+    const cell = cellAt(x, y);
+    let isStub = false;
+    if (cell?.n === NAMES.road && !cell.endsRoad) {
       const kind = roadKind(frame.gx0 + x, frame.gy0 + y, city);
-      if (!kind) continue;
-      if (kind.dir === 'junction') {
-        if (kind.bend && deadPastBend(x, y)) out[y * W + x] = verge(x, y);
-        continue;
-      }
-      const steps =
-        kind.dir === 'ns'
-          ? [
-              [0, 1],
-              [0, -1],
-            ]
-          : [
-              [1, 0],
-              [-1, 0],
-            ];
-      if (steps.some((step) => deadEnd(x, y, step))) out[y * W + x] = verge(x, y);
+      if (kind?.dir === 'junction') isStub = Boolean(kind.bend) && deadPastBend(x, y);
+      else if (kind)
+        isStub = (kind.dir === 'ns' ? [[0, 1], [0, -1]] : [[1, 0], [-1, 0]]).some((step) => deadEnd(x, y, step)); // prettier-ignore
     }
-  return out;
+    seen.set(id, isStub);
+    return isStub;
+  };
 }
