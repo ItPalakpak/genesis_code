@@ -35,6 +35,7 @@ import {
   goTo,
   streetAt,
   goToStreet,
+  lookFrom,
 } from './actions.js';
 
 state.small = true; // streets of one cell (realms.js): these tests set people on exact tiles of it
@@ -194,6 +195,26 @@ describe('clicking the map', () => {
     npc.rel = 2;
     expect(clickTile(empty.x, empty.y)).toContain('strides off');
     expect([npc.tx, npc.ty]).toEqual([39, 25]);
+  });
+});
+
+describe('dragging the 3D view (Google Earth style)', () => {
+  it('makes the tile in the middle of the view the one the keys move on from, with nobody possessed', () => {
+    state.controlled = null;
+    state.eye = { x: 20, y: 13 };
+    lookFrom(7, 4);
+    expect(state.eye).toEqual({ x: 7, y: 4 });
+    move(1, 0);
+    expect(state.eye).toEqual({ x: 8, y: 4 });
+    lookFrom(-5, 999); // a hit past the edge stays on the map
+    expect(state.eye).toEqual({ x: 0, y: H - 1 });
+  });
+
+  it('leaves the eye alone while someone is possessed: the camera follows them', () => {
+    state.controlled = hero;
+    state.eye = { x: 20, y: 13 };
+    lookFrom(3, 3);
+    expect(state.eye).toEqual({ x: 20, y: 13 });
   });
 });
 

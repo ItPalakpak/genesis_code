@@ -228,6 +228,16 @@ function moveEye(dx, dy) {
   lookAt(state.eye);
 }
 
+// The camera was moved by hand (dragged or glided, as on Google Earth) and now looks at tile (x, y) of the realm in
+// sight: with nobody possessed the keys move on from there, and Z goes in there.
+export function lookFrom(x, y) {
+  if (state.controlled) return;
+  const [ox, oy] = originOf(state.view);
+  const { w, h } = groundOf(state.view);
+  state.eye = { x: clamp(x + ox, 0, w - 1), y: clamp(y + oy, 0, h - 1) };
+  lookAt(state.eye);
+}
+
 export function move(dx, dy) {
   const c = state.controlled;
   if (!c) return moveEye(dx, dy);

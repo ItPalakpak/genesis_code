@@ -47,6 +47,48 @@
       <button class="panel__fold" id="mapOut" type="button" aria-label="Zoom the map out">–</button>
     </div>
 
+    <!-- Google Earth's buttons for the 3D view (ui/earthNav.js): north, 2D / 3D, zoom -->
+    <div class="earthnav" id="earthNav" role="group" aria-label="Move the 3D view" hidden>
+      <button
+        class="earthnav__btn earthnav__north"
+        id="navNorth"
+        type="button"
+        title="Face north (N)"
+        aria-label="Face north (N)"
+      >
+        <span class="earthnav__needle" id="navNeedle" aria-hidden="true"
+          ><span class="earthnav__n">N</span></span
+        >
+      </button>
+      <button
+        class="earthnav__btn"
+        id="navTilt"
+        type="button"
+        title="Look straight down (O)"
+        aria-label="Look straight down (O)"
+      >
+        2D
+      </button>
+      <button
+        class="earthnav__btn"
+        id="navIn"
+        type="button"
+        title="Zoom in (Page Up or +)"
+        aria-label="Zoom in (Page Up or +)"
+      >
+        +
+      </button>
+      <button
+        class="earthnav__btn"
+        id="navOut"
+        type="button"
+        title="Zoom out (Page Down or −)"
+        aria-label="Zoom out (Page Down or −)"
+      >
+        –
+      </button>
+    </div>
+
     <button class="compass" id="compass" type="button" hidden title="Click to face north">
       <span class="compass__tape" id="compassTape" aria-hidden="true"></span>
       <span class="compass__read" id="compassRead" aria-live="off">N 0°</span>

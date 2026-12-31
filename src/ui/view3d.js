@@ -9,6 +9,7 @@ import { showHint, showStreetHint, showTip, clearHover } from './panels.js';
 import { $ } from './dom.js';
 import { bindCompass } from './compass.js';
 import { bindWheel } from './wheel.js';
+import { bindEarthNav } from './earthNav.js';
 
 const DRAG_PX = 5; // a press that moves further than this rotated the view; it is not a click
 
@@ -28,6 +29,7 @@ async function loadScene() {
     scene.bind3D($('c3'), show);
     bindCompass(scene);
     bindWheel($('c3'), scene);
+    bindEarthNav(scene);
   }
   return scene;
 }
@@ -49,8 +51,10 @@ async function start3D() {
 
 const wasDrag = (e) => !pressedAt || Math.hypot(e.clientX - pressedAt.x, e.clientY - pressedAt.y) > DRAG_PX;
 
-// Same behaviour as the 2D map: hover shows the hint and tooltip, click selects, double-click enters. On a
-// street, the streets round it (tiles with `street`) only take a double-click, which walks across into them.
+// As on the 2D map, hover shows the hint and tooltip and click selects. A double-click zooms in on the place, as on
+// Google Earth, and once the camera is as near as the layer allows it enters the tile (right double-click: out, and
+// at the furthest out of the realm: ui/three/earthControls.js). On a street, the streets round it (tiles with
+// `street`) only take a double-click, which walks across into them.
 // With a finger, a tap on the stars, the sky or a neighbouring street toggles the HUD (pickTile does the rest).
 function bindMouse(map) {
   map.addEventListener('pointerdown', (e) => {
@@ -80,8 +84,9 @@ function bindMouse(map) {
   map.addEventListener('dblclick', (e) => {
     cancelTap();
     const tile = scene.tileAt(e);
-    if (wasDrag(e) || !tile) return;
-    if (tile.street) return act(goToStreet)(tile.street.dx, tile.street.dy, tile.x, tile.y);
+    if (wasDrag(e)) return;
+    if (tile?.street) return act(goToStreet)(tile.street.dx, tile.street.dy, tile.x, tile.y);
+    if (scene.zoomAtPointer(e, true) || !tile || state.view.L === 0) return; // nothing lies below a street
     state.hover = tile;
     act(zoomIn)();
   });
