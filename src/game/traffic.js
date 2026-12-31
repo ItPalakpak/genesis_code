@@ -43,6 +43,7 @@ import {
   stationLanes,
 } from './curvedLanes.js';
 import { DWELL as KERB_DWELL } from './portStations.js';
+import { busStopsIn } from './busStops.js';
 
 export { junctionOffset };
 
@@ -258,6 +259,7 @@ function buildLanes(g, frame, cols = W) {
   const curved = curvedLanes(frame, cols, rows, (x, y) => g[y * cols + x].winding).concat(
     stationLanes(frame, cols, rows),
   );
+  addBusStopsTo(lanes, frame, cols, rows);
   joinLanes(curved, (x, y, dx, dy) => {
     const [axis, tile, along] = dx ? ['ew', Math.floor(y), x] : ['ns', Math.floor(x), y];
     const lane = lanes.find((l) => l.axis === axis && l.tile === tile && l.dir === dx + dy);
@@ -2256,6 +2258,49 @@ export function stepTraffic(traffic, t, dt, streetPeople = []) {
     traffic.rounds = null;
   }
 }
+// The bus stops on the kerb lanes of the main roads (busStops.js): `lane.busStops` [{ at (where a bus's nose stops, along the lane),
+// stop }], nearest first along the way it runs.
+function addBusStopsTo(lanes, frame, cols, rows) {
+  if (!frame.wrap) return;
+  for (const stop of busStopsIn(frame.base, frame.gx0, frame.gy0, cols, rows)) {
+    const [axis, tile, start] =
+      stop.axis === ROAD_EVERY_X
+        ? ['ns', stop.kerb - frame.gx0, frame.gy0]
+        : ['ew', stop.kerb - frame.gy0, frame.gx0];
+    const lane = lanes.find((l) => l.axis === axis && l.tile === tile && l.dir === stop.dir);
+    if (!lane) continue;
+    const at = travel(lane, stop.head - start) - BAY_NOSE;
+    const k = Math.floor(at);
+    if (k < 0 || k >= lane.length || !lane.open[k]) continue;
+    (lane.busStops ??= []).push({ at, stop });
+  }
+  for (const lane of lanes) lane.busStops?.sort((a, b) => a.at - b.at);
+}
+const BAY_NOSE = 0.3; // tiles a bus's nose stands back from its bay's front
+const BUS_DWELL = { stop: [6, 14], station: [12, 26] }; // seconds a bus stands at a stop while people get off and on
+
+// A bus stands at each stop on its lane while people get off and on (`v.atStop` { stop, since, until } meanwhile, for busLife.js).
+// How far it may go on before the next.
+function atBusStop(traffic, v, t) {
+  if (v.type !== 'bus') return Infinity;
+  const lane = traffic.lanes[v.lane];
+  if (!lane?.busStops) return Infinity;
+  const front = v.p + v.len / 2;
+  if (v.bus?.lane !== v.lane)
+    v.bus = { lane: v.lane, done: lane.busStops.filter(({ at }) => at < front - 0.5).length };
+  const next = lane.busStops[v.bus.done];
+  if (!next) return Infinity;
+  if (next.at - front > 0.05) return next.at - front;
+  if (!v.atStop) {
+    const [lo, hi] = BUS_DWELL[next.stop.kind];
+    v.atStop = { stop: next.stop, since: t, until: t + lo + v.r() * (hi - lo) };
+  }
+  if (t < v.atStop.until) return 0;
+  v.atStop = null;
+  v.bus.done++;
+  return atBusStop(traffic, v, t);
+}
+
 // A station's lanes (portStations.js) have stops at its kerbs: a vehicle stands at each for a few seconds, dropping people off on the
 // way in and picking others up on the way out. How far it may go on before the next.
 function atKerb(traffic, v, t) {
@@ -2282,7 +2327,7 @@ function stepVehicle(traffic, v, t, step, people) {
   decide(traffic, v, people);
   if (v.aside) v.aside = Math.sign(v.aside) * Math.max(0, Math.abs(v.aside) - DRIFT * step);
   else changeLane(traffic, v, step);
-  const limit = Math.min(room(traffic, v, t, people), atKerb(traffic, v, t));
+  const limit = Math.min(room(traffic, v, t, people), atKerb(traffic, v, t), atBusStop(traffic, v, t));
   if (backsOff(traffic, v, step, limit)) return;
   v.v = Math.min(v.v + ACCEL * step, v.top, turnSpeed(v), Math.sqrt(2 * BRAKE * limit));
   advance(traffic, v, Math.min(v.v * step, limit), people);

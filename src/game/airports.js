@@ -36,7 +36,7 @@ import {
 import { EVERY } from './highways.js';
 import { getPlanetSea } from './coastalLine.js';
 import { bestPortRoute, crossesRoute } from './portRoutes.js';
-import { stationBoxes, stationNear, stationCell } from './portStations.js';
+import { stationBoxes, stationNear, stationCell, entranceGap } from './portStations.js';
 import { PLANET_SIZES, planetSize } from './planetTypes.js';
 
 export const PLANET_W = W * W; // street tiles round the planet (it wraps east-west)
@@ -445,7 +445,7 @@ const COLOURS = {
 // from the ground, in blocks): runway and taxiway paint, lights, the terminal with its jet bridges, the control
 // tower, hangars, fuel tanks, a windsock and the fence. Cached per airport; every street takes its own slice.
 const fittingsCache = new Map();
-function airportFittings(a, base) {
+export function airportFittings(a, base) {
   const key = `${base}#${a.id}`;
   if (fittingsCache.has(key)) return fittingsCache.get(key);
   const out = [];
@@ -542,8 +542,10 @@ function airportFittings(a, base) {
   box(R.u[0] + 40.15, R.u[0] + 41.5, R.v[1] + 5.9, R.v[1] + 6.25, 1.6, 0.35, 'plain', COLOURS.sock);
   // car park bays in two rows, none in the mouth of the entrance road
   const CP = LAYOUT.parking;
-  const gate0 = mod(a.entrance.gx - a.gx, PLANET_W),
-    gate1 = gate0 + a.entrance.width;
+  // the way in: the station's whole width where a port highway comes in (open, under its arch), else the entrance road's
+  const gap = a.route ? entranceGap(a.route) : { lo: a.entrance.gx, hi: a.entrance.gx + a.entrance.width };
+  const gate0 = mod(gap.lo - a.gx, PLANET_W),
+    gate1 = gate0 + (gap.hi - gap.lo);
   for (let u = CP.u[0] + 1; u < CP.u[1]; u += 1) {
     paint(u, u + 0.06, CP.v[0] + 1, CP.v[0] + 3, WHITE);
     if (u < gate0 - 1 || u > gate1 + 1) paint(u, u + 0.06, CP.v[1] - 3, CP.v[1] - 1, WHITE);
@@ -561,8 +563,9 @@ function airportFittings(a, base) {
   const post = (u, v) => box(u - 0.05, u + 0.05, v - 0.05, v + 0.05, 0, 0.8, 'metal', COLOURS.post);
   for (let u = 0.15; u < a.w; u += 5)
     for (const v of [0.15, a.h - 0.15]) if (v < a.h / 2 || u < gate0 || u > gate1) post(u, v);
-  for (const u of [gate0 - 0.15, gate1 + 0.15])
-    box(u - 0.12, u + 0.12, a.h - 0.27, a.h - 0.03, 0, 1.2, 'metal', COLOURS.post); // gate posts
+  if (!a.route)
+    for (const u of [gate0 - 0.15, gate1 + 0.15])
+      box(u - 0.12, u + 0.12, a.h - 0.27, a.h - 0.03, 0, 1.2, 'metal', COLOURS.post); // gate posts
   for (let v = 0.15; v < a.h; v += 5) for (const u of [0.15, a.w - 0.15]) post(u, v);
   fittingsCache.set(key, out);
   return out;

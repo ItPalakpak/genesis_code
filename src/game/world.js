@@ -466,7 +466,7 @@ const HAS_TRAINS = { every: 16, at: 4 };
 // some way into the land.
 const OFF_SEA = 18;
 const OFF_ROCK = 8;
-function isDryLand(base, gx, gy) {
+export function isDryLand(base, gx, gy) {
   if (isInland(base, gx, gy)) return true;
   const cellAt = (dx, dy) => landUnder(base, gx + dx, gy + dy);
   for (const dy of [-1, 0, 1])

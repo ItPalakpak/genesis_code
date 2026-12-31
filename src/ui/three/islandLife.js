@@ -12,6 +12,7 @@ import { liveTraffic } from '../traffic.js';
 import { boxesOf, fleet } from './fleet.js';
 import { peopleMeshes } from './people.js';
 import { COLOURS, animalTurn, creatureMeshes } from './wildlife.js';
+import { islandVenueLife } from './venueLife.js';
 
 const FLOOR = 0.5; // the level ground of an island, from its top layer's middle
 const TRAFFIC_FROM = 650; // blocks from the camera to the island's nearest edge: past this a car is under two pixels
@@ -102,6 +103,7 @@ export function islandLifeGroup(isle, dressed, look, civ, isSmooth) {
   const flyers = fleets(traffic, life.flyers, SKY_PARTS, SKY_COLOURS, style);
   const walk = crowd(near, life.walks, isSmooth);
   const graze = herds(near, life.animals, isSmooth);
+  const games = islandVenueLife(near, dressed.venues, isSmooth); // matches and races at its venues
   const place = new THREE.Matrix4();
   const drive = ({ list, drawn }, spotAt, t) => {
     list.forEach((v, i) => {
@@ -124,6 +126,7 @@ export function islandLifeGroup(isle, dressed, look, civ, isSmooth) {
     if (!near.visible) return;
     walk(eye, t);
     graze(t);
+    games(t);
   };
   return group;
 }

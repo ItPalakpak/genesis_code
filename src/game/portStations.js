@@ -190,5 +190,49 @@ export function stationBoxes(route) {
   }
   box(u0 + 0.2, u0 + 0.4, -1.2, 1.2, 0.2, 2.6, 'metal', COLOURS.post); // the sign at the island's nose
   box(u0 + 0.15, u0 + 0.45, -1.1, 1.1, 1.9, 0.8, 'plain', COLOURS.sign);
+  entranceBoxes(route, box);
   return out;
+}
+
+// The way in from the station to the port (Rex, 2026-12-31: open where it meets the port highway, no gate and no fence): an
+// arch over the station's whole width at its far end, a guard's booth either side of the walkway through it and the guards
+// beside them. The fences of ports.js and airports.js leave the same width open (entranceGap).
+export const ARCH_AT = STATION_DEPTH - 0.8; // the arch's middle, from the road's end
+export const ARCH_H = 3.6;
+export const GUARDS = [-1.4, 1.4]; // where the guards stand across the way, at ARCH_AT - 1
+const ENTRANCE = { pillar: '#d8d2c4', beam: '#c9c1ae', booth: '#eeeae2', roof: '#3f4a56', uniform: '#24324a', cap: '#1a2230', skin: '#e0b894', band: '#e8b030' }; // prettier-ignore
+function entranceBoxes(route, box) {
+  const half = halfWidth(route) + 0.6;
+  const [a0, a1] = [ARCH_AT - 0.4, ARCH_AT + 0.4];
+  for (const side of [-1, 1]) {
+    const s = side * (half + 0.4);
+    box(a0, a1, s - 0.4, s + 0.4, 0, ARCH_H, 'stone', ENTRANCE.pillar);
+    box(a0 - 0.1, a1 + 0.1, s - 0.5, s + 0.5, 0, 0.3, 'stone', ENTRANCE.beam);
+  }
+  box(a0 - 0.05, a1 + 0.05, -half - 0.9, half + 0.9, ARCH_H, 0.7, 'stone', ENTRANCE.beam);
+  box(a0 - 0.12, a0 - 0.05, -half * 0.45, half * 0.45, ARCH_H + 0.15, 0.4, 'plain', COLOURS.sign);
+  box(a0 - 0.14, a0 - 0.12, -half * 0.4, half * 0.4, ARCH_H + 0.25, 0.2, 'glow', '#ffffff');
+  // the booths, their windows toward the walkway, and the guards
+  for (const side of [-1, 1]) {
+    const s = side * 2.6;
+    const [b0, b1] = [ARCH_AT - 1.9, ARCH_AT - 0.7];
+    box(b0, b1, s - 0.6, s + 0.6, 0, 0.95, 'plaster', ENTRANCE.booth);
+    box(b0 - 0.1, b1 + 0.1, s - 0.7, s + 0.7, 0.95, 0.1, 'metal', ENTRANCE.roof);
+    box(b0 + 0.15, b1 - 0.15, s - side * 0.62, s - side * 0.6, 0.45, 0.35, 'glass', COLOURS.glass);
+    box(b0 + 0.1, b1 - 0.1, s - side * 0.63, s - side * 0.61, 0.85, 0.06, 'plain', ENTRANCE.band);
+  }
+  for (const s of GUARDS) {
+    const u = ARCH_AT - 1.3;
+    box(u - 0.07, u + 0.07, s - 0.11, s + 0.11, 0, 0.3, 'plain', ENTRANCE.uniform); // legs
+    box(u - 0.09, u + 0.09, s - 0.14, s + 0.14, 0.3, 0.22, 'plain', ENTRANCE.uniform); // jacket
+    box(u - 0.07, u + 0.07, s - 0.07, s + 0.07, 0.52, 0.06, 'plain', ENTRANCE.skin); // face
+    box(u - 0.08, u + 0.08, s - 0.08, s + 0.08, 0.58, 0.05, 'plain', ENTRANCE.cap); // cap
+  }
+}
+// The planet-wide stretch of the port's or airport's edge left open for its station: { lo, hi } across the road, on the axis
+// along the edge (gx for a north-south road, gy for an east-west one).
+export function entranceGap(route) {
+  const middle = centreOf(route);
+  const half = halfWidth(route) + 1.8; // the arch's pillars too
+  return { lo: middle - half, hi: middle + half };
 }

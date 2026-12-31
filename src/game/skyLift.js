@@ -5,6 +5,8 @@
 // the street's live clock. Everything is in the street's 3D coordinates: x east and z south in blocks from the middle
 // of the street's middle cell, y up (as skyIslands.js places the islands). No DOM; nothing here is saved.
 import { W, H, NAMES, streetFrame, streetLayout, cellRow, rowCount, groundTop, groundEnd } from './world.js';
+import { venueRects } from './venues.js';
+const VENUE_REACH = 130; // tiles round a street that its lifts' bottom stations may stand in
 import { GROUND } from './space.js';
 import { CELL, DIRS, isUrban } from './islandLand.js';
 import { SIDEWALK_W } from './structures.js';
@@ -120,6 +122,9 @@ function newReader(seed, civ, groundAt) {
   const [ox, oz] = [frame.gx0 + W / 2, frame.gy0 + H / 2];
   const top = (x, z) => Math.max(GROUND, groundAt?.(x, z) ?? GROUND);
   const seen = new Map();
+  const taken = frame.wrap ? venueRects(seed, VENUE_REACH) : [];
+  const isOnVenue = (gx, gy) =>
+    taken.some((r) => gx >= r.gx && gx < r.gx + r.w && gy >= r.gy && gy < r.gy + r.h);
   return (x, z) => {
     const [gx, gy] = [Math.floor(ox + x), Math.floor(oz + z)];
     const id = gy * 4194304 + gx; // planet-wide tiles: gx < 2^22
@@ -138,6 +143,7 @@ function newReader(seed, civ, groundAt) {
       return { ...here, wet: tile?.n === NAMES.ocean || tile?.n === NAMES.water };
     if (hasAirports(civ) && airportColourAt(frame.base, gx, gy)) return here;
     if (hasPorts(civ) && portColourAt(frame.base, gx, gy)) return here;
+    if (isOnVenue(gx, gy)) return here; // a stadium, arena or race track (venues.js), or a roadside stop (roadside.js)
     const kind = streetLayout(frame, gx, gy);
     if (kind === 'water' || kind === 'winding') return { ...here, wet: kind === 'water' };
     return { ...here, ok: kind !== 'road', road: kind === 'road', building: kind === 'bld' };
