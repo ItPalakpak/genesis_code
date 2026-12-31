@@ -7,6 +7,12 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
+feat/ramp-joins-walking-favicon (asked by Rex, 2026-12-31, with a screenshot)
+- [x] Highway ramps meet the road below with no step: flush with it, in its grey, ending inside it
+- [x] Everyone faces the way they walk: passers-by (round corners, aside to stand about), footballers and the referee, bus riders; those waiting at a stop face the road
+- [x] A favicon: realms nested round a lit world (SVG, plus pictures for browsers and phones that take no SVG)
+  - [ ] Rex to check in a normal browser window: a ramp's foot at an access, the walkers at a corner and someone stepping aside to stand, a match, the tab's icon
+
 feat/infinite-mana-lore
 - [x] Roads round and up mountains drawn as roads (asked by Rex, 2027-01-01): the foot winds; natural foot trails are trodden like other trails; town foot roads asphalt with lines along the winding foot; climbs smooth rounded curves with smooth slopes in the 3D view and on the map; saves v54
 

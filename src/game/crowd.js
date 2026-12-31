@@ -1010,5 +1010,34 @@ export function stepCrowd(crowd, t, dt, others = [], vehicles = []) {
   }
 }
 
+// Turns everyone of the crowd to face the way they really go: p.face, a map angle (x east, y south) for the 3D figures. Rex
+// (2026-12-31): no sidesteps and no moonwalks. The way someone goes is judged from where they are drawn over a moment
+// (`GAIT`), so they face round a corner as they walk round it, and the way they drift across the pavement, but not every
+// little dodge; while they stand, wait or are held up they face the way their line runs (or the way they turned to stand
+// about). Turns swing round at `rate` radians a second, never snapping.
+const GAIT = 0.3; // seconds over which the way someone goes is judged
+const GOING = 0.15; // tiles a second: slower than this they are going nowhere
+const LEAP = 2.5; // tiles a second: faster than anyone walks, so a jump
+export function turnCrowd(crowd, dt, rate) {
+  const k = dt > 0 ? Math.min(1, dt / GAIT) : 0;
+  for (const p of crowd.people) {
+    const { x, y, dir } = spotOf(crowd, p);
+    const was = p.seen;
+    p.seen = { crowd, x, y };
+    const going = p.going ?? [0, 0];
+    // over to another crowd's tiles, or put a little back to wait at a corner: no step, so the way they went holds
+    if (k && was?.crowd === crowd && Math.hypot(x - was.x, y - was.y) < LEAP * dt) {
+      going[0] += ((x - was.x) / dt - going[0]) * k;
+      going[1] += ((y - was.y) / dt - going[1]) * k;
+    }
+    p.going = going;
+    const isGoing = p.walking && Math.hypot(going[0], going[1]) > GOING;
+    const target = isGoing ? Math.atan2(going[1], going[0]) : Math.atan2(dir[1], dir[0]);
+    if (p.face === undefined) p.face = target;
+    const off = Math.atan2(Math.sin(target - p.face), Math.cos(target - p.face));
+    p.face += Math.sign(off) * Math.min(Math.abs(off), rate * dt);
+  }
+}
+
 // Everyone on the street as { x, y } (for drivers, who stop for people in the road).
 export const crowdSpots = (crowd) => crowd.people.map((p) => spotOf(crowd, p));

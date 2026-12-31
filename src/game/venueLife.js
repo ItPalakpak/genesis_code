@@ -71,9 +71,28 @@ export function venueLifeLocal(kind, L, S, colours, id, t) {
 }
 
 // Football: a ball that wanders over the pitch, each side's keeper at its goal and ten more round their places, drawn toward the
-// ball (the nearest of each side on it), and a referee close by.
+// ball (the nearest of each side on it), and a referee close by. Players face the way they run (Rex, 2026-12-31: no moonwalks),
+// judged over the last `LOOK` seconds; one who hardly moves watches the ball.
+const LOOK = 0.25; // seconds
+const RUNS = 0.1; // tiles a second: slower than this a player stands and watches the ball
+const DASH = 3; // tiles a second: faster than anyone runs, so the nearest to the ball changed
 function match({ pitch }, colours, id, t, people, things) {
-  const { x0, x1, z0, z1 } = pitch;
+  const [now, then] = [matchAt(pitch, colours, id, t), matchAt(pitch, colours, id, t - LOOK)];
+  const { ball } = now;
+  things.push({ x: ball[0], z: ball[1], y: 0.05 + 0.15 * Math.abs(Math.sin(t * 2.3)), w: 0.12, h: 0.12, d: 0.12, yaw: 0, c: '#f6f6f2' }); // prettier-ignore
+  now.players.forEach((p, k) => {
+    if (p.face !== undefined) return people.push({ x: p.x, z: p.z, y: 0.03, face: p.face, walking: false, shirt: p.shirt }); // prettier-ignore
+    const was = then.players[k];
+    const [vx, vz] = [(p.x - was.x) / LOOK, (p.z - was.z) / LOOK];
+    const speed = Math.hypot(vx, vz);
+    const runs = speed > RUNS && speed < DASH;
+    const face = runs ? Math.atan2(vz, vx) : Math.atan2(ball[1] - p.z, ball[0] - p.x);
+    people.push({ x: p.x, z: p.z, y: 0.03, face, walking: runs, shirt: p.shirt });
+  });
+}
+// Where the ball and everyone on the pitch are at time t: { ball, players [{ x, z, shirt, face? }] }, `face` for the keepers, who
+// face the pitch whichever way they go along their line.
+function matchAt({ x0, x1, z0, z1 }, colours, id, t) {
   const [mx, mz, pw, pd] = [(x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0];
   const phase = unit(id) * 50;
   const ballAt = (s) => [
@@ -81,7 +100,7 @@ function match({ pitch }, colours, id, t, people, things) {
     mz + (pd / 2 - 0.8) * 0.8 * Math.sin(0.31 * s + 2 * phase),
   ];
   const ball = ballAt(t);
-  things.push({ x: ball[0], z: ball[1], y: 0.05 + 0.15 * Math.abs(Math.sin(t * 2.3)), w: 0.12, h: 0.12, d: 0.12, yaw: 0, c: '#f6f6f2' }); // prettier-ignore
+  const players = [];
   const shift = [(ball[0] - mx) * 0.5, (ball[1] - mz) * 0.45];
   const ROWS = [
     [0.18, [-0.3, -0.1, 0.1, 0.3]],
@@ -95,8 +114,7 @@ function match({ pitch }, colours, id, t, people, things) {
     const goal = side > 0 ? x0 + 0.5 : x1 - 0.5;
     // the keeper: on the line, following the ball across
     const kz = mz + Math.max(-1, Math.min(1, (ball[1] - mz) * 0.25));
-    const keeper = [goal + side * 0.5, kz];
-    people.push({ x: keeper[0], z: keeper[1], y: 0.03, face: side > 0 ? 0 : Math.PI, walking: false, shirt: '#2a2a2a' }); // prettier-ignore
+    players.push({ x: goal + side * 0.5, z: kz, shirt: '#2a2a2a', face: side > 0 ? 0 : Math.PI });
     const field = [];
     ROWS.forEach(([deep, lanes], row) =>
       lanes.forEach((lane, n) => {
@@ -118,14 +136,16 @@ function match({ pitch }, colours, id, t, people, things) {
         near = k;
     });
     field[near] = [ball[0] - side * 0.35, ball[1] + side * 0.15];
-    for (const p of field) {
-      const x = Math.max(x0 + 0.2, Math.min(x1 - 0.2, p[0]));
-      const z = Math.max(z0 + 0.2, Math.min(z1 - 0.2, p[1]));
-      people.push({ x, z, y: 0.03, face: Math.atan2(ball[1] - z, ball[0] - x), walking: true, shirt });
-    }
+    for (const p of field)
+      players.push({
+        x: Math.max(x0 + 0.2, Math.min(x1 - 0.2, p[0])),
+        z: Math.max(z0 + 0.2, Math.min(z1 - 0.2, p[1])),
+        shirt,
+      });
   }
   const ref = [ball[0] + 1.6 * Math.sin(t * 0.2), ball[1] + 1.4];
-  people.push({ x: ref[0], z: Math.min(z1 - 0.2, ref[1]), y: 0.03, face: Math.atan2(ball[1] - ref[1], ball[0] - ref[0]), walking: true, shirt: '#f0b429' }); // prettier-ignore
+  players.push({ x: ref[0], z: Math.min(z1 - 0.2, ref[1]), shirt: '#f0b429' });
+  return { ball, players };
 }
 
 // A race: eight cars lapping, each at its own pace that comes and goes, on its own line across the track.
@@ -167,9 +187,14 @@ export function stopLife(stop, t, bus) {
     const [x, z] = stopPoint(stop, along, s);
     people.push({ x, z, y: 0.05, face, walking });
   };
+  // someone `q` of the way from one place to another, facing the way they walk (not along the kerb while they cross the bay)
+  const walk = ([a0, s0], [a1, s1], q) => {
+    const [from, to] = [stopPoint(stop, a0, s0), stopPoint(stop, a1, s1)];
+    place(a0 + (a1 - a0) * q, s0 + (s1 - s0) * q, Math.atan2(to[1] - from[1], to[0] - from[0]), true);
+  };
   // facing the road: across toward it
-  const toRoad = stop.axis === 'x' ? (stop.out > 0 ? Math.PI : 0) : stop.out > 0 ? -Math.PI / 2 : Math.PI / 2;
-  const alongFace = (k) => (stop.axis === 'x' ? (k > 0 ? Math.PI / 2 : -Math.PI / 2) : k > 0 ? 0 : Math.PI); // along the road, + or −
+  const [kerb, back] = [stopPoint(stop, 0, 0), stopPoint(stop, 0, 1)];
+  const toRoad = Math.atan2(kerb[1] - back[1], kerb[0] - back[0]);
   const slot = Math.floor(t / 45);
   const waiting = 1 + (hs(`${stop.id}:wait${slot}`) % (station ? 9 : 4));
   const door = stop.dir > 0 ? len - 1.1 : 1.1; // along the bay: a bus's front door, behind its nose
@@ -187,8 +212,7 @@ export function stopLife(stop, t, bus) {
     const go = 2.5 + k * 1.1; // seconds after the bus stopped that this one sets off for its door
     if (e < go) place(along, s, toRoad, false);
     else if (e < go + 1.6) {
-      const q = (e - go) / 1.6;
-      place(along + (door - along) * q, s + (0.1 - s) * q, alongFace(door - along), true);
+      walk([along, s], [door, 0.1], (e - go) / 1.6);
     } // then on board
   }
   if (bus) {
@@ -196,9 +220,8 @@ export function stopLife(stop, t, bus) {
     for (let j = 0; j < off; j++) {
       const start = 0.4 + j * 0.9;
       if (e < start || e > start + 4) continue;
-      const q = (e - start) / 4;
       const away = door + (stop.dir > 0 ? -1 : 1) * (2 + j);
-      place(door + (away - door) * q, 0.1 + 0.3 * q, alongFace(away - door), true);
+      walk([door, 0.1], [away, 0.4], (e - start) / 4);
     }
   }
   return people;

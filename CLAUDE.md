@@ -25,6 +25,7 @@ Project notes live next to this file: PROJECT.md, PRD.md, TASKS.md (PRD = direct
 ```
 g_code/
 ├─ index.html              # markup; loads src/main.js as a module
+├─ public/                 # served as is: favicon.svg (realms nested round a lit world, in the Draftline ink, paper and blue), favicon-32.png and apple-touch-icon.png drawn from it
 ├─ src/
 │  ├─ main.js              # entry point only: binds the UI, boots, starts the loops
 │  ├─ game/                # rules and data. No DOM; everything here is unit-tested
@@ -194,6 +195,8 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   - Bus stops (busStops.js): one per kerb of every main road each `BUS_EVERY` 90 tiles where a bay fits `CLEAR` 16 from any crossing road; 1 in 4 a station (8 tiles, canopy, hall, kiosk). The lot tiles behind are paved (`cell.busStop`). traffic.js `lane.busStops` / `atBusStop`: a bus stands 6-14 s (station 12-26), `v.atStop` meanwhile; nobody else stops. A stop over a low deck or a ramp's way is not paved or drawn, but buses still stop.
   - Roadside (roadside.js): a try each `SITE_EVERY` 200 tiles of a main road's kerb; kind by town or country (`IN_TOWN`, `OUT_OF_TOWN`, else the smaller ones), needing lots or open land on the planet's layout all the way back. The first `FRONT` 4 rows are a car park (`CAR_PARK`) with two ways in and out near its ends (other tiles `noGate`, parking.js), so traffic drives in, parks and leaves; the rest paved (`cell.site`). `CLEAR` 30 from any crossing road: nearer, cars pulling out where the highway's ramps come down left drivers on the ramps standing over 90 s (highwayAccess and wideHighways jam tests); so most sites are out of town, where side roads have gaps. Trucks at a truck stop are boxes.
   - Life (venueLife.js, ui/three/venueLife.js): pure functions of the street's clock, drawn for the cells whose folk are out: a 4-4-2 match after a wandering ball, eight race cars (`trackPoint`), fans to the gates, people waiting at stops and getting off and on a bus with `v.atStop`, customers between bays and doors, a car through the car wash. Fans in the stands are boxes. Not checked in a real browser.
+    Everyone walking faces the way they go (Rex, 2026-12-31): players and the referee by where they were `LOOK` 0.25 s ago (`matchAt` gives the pitch at any time), watching the ball when they hardly move; keepers face the pitch;
+    bus riders face where they walk, also while crossing the bay, and those waiting face the road (`toRoad` from `stopPoint`; before, on north-south roads they faced along it).
   - Port gates (portStations.js `entranceBoxes`, `entranceGap`): an arch over the station's whole width at its far end, two booths and guards; the airport's fence and the port's landward fence leave that width open, the airport's gate posts went.
 - **Parks, lamps and benches, buildings by roads (2026-12-31, Rex's screenshots, saves v50):** `isBuildable` (world.js) lets a building stand only within `ALONG_ROAD` 9 (country) or
   `TOWN_ALONG_ROAD` 12 (town) of a grid road that is there (`isByRoad`), or beside a winding road; the middles of big town blocks are open land. `urbanParks.js` designs a park for each block
@@ -290,6 +293,9 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   - Rex's rule: always four ramps, two on each side, each on the right of the way it is for, leading the way its traffic drives, from that way's outer lane to the ground lane of the same way (a test checks all of it).
   - One way down and one up a side stays (Rex, 2026-12-29, after taking a way up for one facing back): arrows on each ramp (`pushArrow`, `rampArrows` on the 2D map), EXIT where one leaves the deck, SKYWAY ENTRANCE at the ground.
   - A cell must know of every ramp at a deck it draws, also one just past its edge (`BY_DECK`), or it closes the deck's wall over the ramp's mouth (6 of 72 ramps had that). 'a ramp joins up' tests it.
+  - Where a ramp comes down onto the road (Rex, 2026-12-31, a screenshot: a step over the road, another grey, a cut across the lane): a slip road's asphalt on the ground is the city road's grey (`SLIP_GREY`),
+    flush with the road (`FLUSH`, under its paint) wherever its middle line is over a road tile and `SLIP_TOP` over the land beside it, sloping between the two within a piece (`slipTop`); the first piece wholly on
+    the road is drawn too (`besideSlip`, `cover`; clearUnderHighways skips it), so the ramp ends inside the road. 'a ramp meets the road below' tests it.
   - Nobody walks on a ramp's low end (Rex, 2026-12-29): tiles under less than `WALK_ROOM` carry `rampWay` (closed in obstacles.js and crowd.js); the pavement line runs round behind the ramp (`wayAround`, `line.around`), and
     drivers on ramps see people (`ground.people`). At interchanges' slip roads and highway ends passers-by turn back instead.
 - **Big corners and stop lines (2026-12-29, Rex: long vehicles turned awkwardly, cars stood on crossings):** sizes in cornerShape.js, land in corners.js (`widenCorners`, real land only). A junction has 12 m curves (`BIG_R` 4) at all its
@@ -742,6 +748,9 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   - `joinCrowds([{ crowd, origin }])` links the cells that are out; at an edge `wayOver` finds the very same spot on the next cell's pavement and the person moves to its `people` (`p.crowd` = where they are, `p.home` = where
     they began, whose figures draw them). With no way on they turn back. Ask `wayAhead` what lies ahead: 'stub' = pavement that ends at water, a bush or a fence, where they turn round (`isEnd`).
   - `PAUSES` / `CHAT`: about 1 in 12 stands about at any time (phone, look round, stretch, two talking), beside the lots, never near a corner, crossing, gate, ramp or edge (`standAside`). Poses: poses.js.
+  - Facing (Rex, 2026-12-31: no sidesteps, no moonwalks): `turnCrowd` (called by ui/traffic.js each step) turns `p.face` to the way someone really goes, judged from where they are drawn over `GAIT` 0.3 s,
+    so they face round a big corner and aside to the spot where they stand about (before, they stepped there backwards: about 1 in 60 walking frames were a moonwalk); standing, waiting or held up
+    they face their line (or `pause.face`). Jumps (a step to the next cell's tiles, `WAIT_BACK`) don't count (`LEAP`). Turns swing at `STEP_RATE` 9 rad/s. 'turnCrowd' test.
   - ui/traffic.js: cells over `CLOSE` 14 tiles away step every 0.1 s; those left behind rest in `resting` and carry on when you come back. All still go when you leave the street.
   - Aren walks out of sight (`IN_SIGHT` 36 tiles) before he leaves a street you are looking at.
   - crowdStays.test.js counts everyone at every step over nine cells.

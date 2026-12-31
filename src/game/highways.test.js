@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { gen, NAMES, W, H, roadStart, streetFrame } from './world.js';
+import { gen, NAMES, P, W, H, roadStart, streetFrame } from './world.js';
 import { planetCityClusters } from './planetTypes.js';
 import { TRAIL, streetLook, dressStreet, seaField } from './streetLook.js';
 import { streetPlants, WALK_THROUGH, giantVoxels, plantVoxels } from './space.js';
@@ -295,9 +295,14 @@ describe('highwayBoxes', () => {
         const byRoad = [-1, 0, 1].some((dx) => [-1, 0, 1].some((dy) => isRoad(p.x + dx, p.y + dy)));
         if (!byRoad) expect(near('line', p.x, p.y, RAMP_W / 2 + 0.2)).toBe(true);
       }
+      // on the road, nothing stands over its asphalt: the slip road's end lies level with it, under its paint, in its grey
       const foot = down.pts.at(-1);
       const slab = boxes.some(
-        (b) => b.kind === 'asphalt' && b.y < 2.1 && Math.hypot(b.x - foot.x, b.z - foot.y) < 0.3,
+        (b) =>
+          b.kind === 'asphalt' &&
+          b.y < 2.1 &&
+          Math.hypot(b.x - foot.x, b.z - foot.y) < 0.3 &&
+          !(b.y === 2 && b.h < 0.01 && b.c === P.road[0]),
       );
       expect(isRoad(foot.x, foot.y) && slab, `slab on the road at ${foot.x}`).toBe(false);
     }
