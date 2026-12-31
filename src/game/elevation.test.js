@@ -97,15 +97,27 @@ describe('walking on mountain streets', () => {
 });
 
 describe('towns on mountains', () => {
-  it('stop at 50 blocks: above it buildings and stairways give way to mountainside, and only a climb goes on', () => {
+  it('stop at 50 blocks on the slopes: above it only level high ground keeps a town, and only a climb goes on', () => {
     let wild = 0;
     for (const key of mountainStreets) {
       const g = mountainStreet(gen(0, key), key, streetLook(key, 'earthlike', NAMES.mtn));
       const lift = streetLift(key);
+      // whether tile i and the tiles two round it stand at one height (a plateau's top, a broad summit)
+      const level = (i) => {
+        const [x, y] = [i % W, Math.floor(i / W)];
+        for (let dy = -2; dy <= 2; dy++)
+          for (let dx = -2; dx <= 2; dx++) {
+            const [u, v] = [x + dx, y + dy];
+            if (u >= 0 && v >= 0 && u < W && v < lift.length / W && lift[v * W + u] !== lift[i]) return false;
+          }
+        return true;
+      };
       g.forEach((cell, i) => {
-        if (lift[i] > URBAN_MAX) expect([NAMES.bld, 'stairs']).not.toContain(cell.label ?? cell.n);
+        if (lift[i] > URBAN_MAX && !level(i))
+          expect([NAMES.bld, 'stairs', 'lane']).not.toContain(cell.label ?? cell.n);
         if (lift[i] > URBAN_MAX && cell.n === NAMES.road) expect(cell.label).toBe('mountain road');
-        if (cell.label === MOUNTAINSIDE) wild++;
+        if ((cell.label ?? cell.n) === 'lane') expect(level(i)).toBe(true);
+        if (cell.label === MOUNTAINSIDE || cell.label === 'scree' || cell.label === 'snowfield') wild++;
       });
     }
     expect(wild).toBeGreaterThan(0);

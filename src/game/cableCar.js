@@ -142,9 +142,10 @@ function stationsOn(base, line, from, to, land) {
   return out;
 }
 
-// The least height the rope needs over tile k of a line: more than a cabin's, or just that beside a platform.
+// The least height the rope needs over tile k of a line: more than a cabin's, or just that beside a platform (the
+// whole tile within a tile of its edge: a steep rope runs past the tile's far side lower than over its middle).
 const clearance = (from, k, stations) =>
-  stations.some((s) => Math.abs(from + k + 0.5 - s.at) < STATION.half + 1) ? CABIN.hang + 0.1 : CLEAR;
+  stations.some((s) => Math.abs(from + k + 0.5 - s.at) < STATION.half + 0.5) ? CABIN.hang + 0.1 : CLEAR;
 
 // A line's stations, each lifted until a rope no steeper than `steep` clears the ground on its way out: a lift tower at
 // the foot of a cliff, like real valley stations.

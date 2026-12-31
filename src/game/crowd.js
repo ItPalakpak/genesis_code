@@ -176,6 +176,14 @@ const touchesVehicle = (at, vehicles) =>
       Math.abs(at.y - b.y) < b.hy + PERSON_HALF &&
       (!b.parts || b.parts.some((part) => isInPart(at.x - b.x - part.dx, at.y - b.y - part.dy, part))),
   );
+// Whether a step from `here` to `there`, both touching vehicles, takes a person further from every one they touch.
+const movesAway = (here, there, vehicles) =>
+  vehicles.every(
+    (b) =>
+      !touchesVehicle(there, [b]) ||
+      (touchesVehicle(here, [b]) &&
+        Math.hypot(there.x - b.x, there.y - b.y) > Math.hypot(here.x - b.x, here.y - b.y)),
+  );
 const isInPart = (x, y, { hl, hw, cos, sin }) =>
   Math.abs(x * cos + y * sin) < hl + PERSON_HALF && Math.abs(y * cos - x * sin) < hw + PERSON_HALF;
 
@@ -428,7 +436,9 @@ const onRoad = (crowd, p, pos) => {
 function clear(crowd, p, pos, others, vehicles) {
   const here = spotOf(crowd, p),
     there = spotOf(crowd, { ...p, pos });
-  if (touchesVehicle(there, vehicles)) return false;
+  // (someone a vehicle has stopped right against may always step away from it: it waits for them, and they for it, for
+  // good otherwise)
+  if (touchesVehicle(there, vehicles) && !movesAway(here, there, vehicles)) return false;
   if (bumps(crowd, there) && !bumps(crowd, here)) return false; // a pole or a wall
   // stepping into a corner's zone: only when nobody else is in it. Someone coming off the road doesn't wait for that:
   // held up, they would stay on the road, and the traffic with them
