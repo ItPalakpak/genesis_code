@@ -19,6 +19,7 @@ import { buildingBoxes, cellLots, cornerInset, edgesOf, farmBoxes, isOffCorners,
 import { BIG_CROSS, BIG_R, depthAt } from './cornerShape.js';
 import { planSkyLift, isOnLiftWay, isUnderFootprint, liftFootprints, LIFT_STATION, WAY } from './skyLift.js';
 import { planSkyFerry, ferryFootprints, PORT } from './skyFerry.js';
+import { designVenue, venueColours, VENUE_SIZES } from './venues.js';
 
 export { CELL };
 export const WIDER = 20; // sky islands are this many times wider than the old 15–30 block ones
@@ -150,6 +151,9 @@ const CAMP_ONE_IN = 60; // meadow cells of a natural island
 const RUIN_ONE_IN = 75;
 const HERD_ONE_IN = 45;
 const FARM_ONE_IN = 7; // fields
+const VENUE_ONE_IN = 4; // level park cells of a civilized island: a small stadium, arena or race track instead (venues.js)
+const ISLAND_VENUE_LEAST = 9; // blocks: the room's shorter side
+const ISLAND_NAMES = { metal: 'plain', [NAMES.road]: 'plain', [NAMES.grass]: 'plain' }; // drawn as plain boxes on an island
 const WIND_STEP = 1; // blocks: a winding road is laid in pieces this long
 
 // The roads as flat strips: pavement, asphalt, and paint where the ground has it: a yellow line down the middle of main
@@ -307,7 +311,8 @@ export function dressSkyIsland(isle, look, civ, sky = null) {
     plants = [],
     ground = [],
     herds = [];
-  const parts = { city: 0, town: 0, suburb: 0, park: 0, field: 0, woods: 0, pond: 0, meadow: 0, lift: 0, buildings: 0, camps: 0, ruins: 0, crops: new Set() }; // prettier-ignore
+  const parts = { city: 0, town: 0, suburb: 0, park: 0, field: 0, woods: 0, pond: 0, meadow: 0, lift: 0, buildings: 0, camps: 0, ruins: 0, venues: 0, crops: new Set() }; // prettier-ignore
+  const venues = []; // [{ kind, x, z (the venue's corner), L, S, along, floor, colours }] for islandLife
   const box = (x, y, z, sx, sy, sz, name, colour, variant = 0, part = null) =>
     boxes.push({ x, y, z, sx, sy, sz, name, colour, variant, part });
   const flat = (x, z, sx, sz, colour, level) => flats.push({ x, z, sx, sz, y: 0.5, colour, level });
@@ -395,6 +400,30 @@ export function dressSkyIsland(isle, look, civ, sky = null) {
       const [w, d] = [yard.x1 - yard.x0, yard.z1 - yard.z0];
       if (c.use === 'city') flat(x + yard.x0 + w / 2, z + yard.z0 + d / 2, w, d, park[0], FLAT.plot);
       if (Math.min(w, d) > 3) plant(1 + Math.floor((w * d) / 60), { x0: yard.x0 + 1.3, x1: yard.x1 - 1.3, z0: yard.z0 + 1.3, z1: yard.z1 - 1.3 }, [0.8, 1.3]); // prettier-ignore
+    } else if (c.use === 'park' && civ !== null && c.isLevel && oneIn(VENUE_ONE_IN, 'venue')) {
+      const room = inside(0.8);
+      const [w, d] = [room.x1 - room.x0, room.z1 - room.z0];
+      if (Math.min(w, d) < ISLAND_VENUE_LEAST) continue;
+      const along = w >= d ? 'x' : 'z';
+      const [L, S] = along === 'x' ? [w, d] : [d, w];
+      const kinds = Object.keys(VENUE_SIZES);
+      const kind = kinds[hs(seed + salt + 'venue kind') % kinds.length];
+      const colours = venueColours(rng(hs(seed + salt + 'venue look')));
+      for (const b of designVenue(kind, L, S, colours)) {
+        const [bx, bz, sx, sz] = along === 'x' ? [b.x, b.z, b.w, b.d] : [b.z, b.x, b.d, b.w];
+        box(
+          x + room.x0 + bx,
+          floor + b.y + b.h / 2,
+          z + room.z0 + bz,
+          sx,
+          b.h,
+          sz,
+          ISLAND_NAMES[b.mat] ?? b.mat,
+          b.c,
+        );
+      }
+      venues.push({ kind, x: x + room.x0, z: z + room.z0, L, S, along, floor, colours });
+      parts.venues++;
     } else if (c.use === 'park') {
       const room = inside(1.8);
       const [w, d] = [room.x1 - room.x0, room.z1 - room.z0];
@@ -460,7 +489,7 @@ export function dressSkyIsland(isle, look, civ, sky = null) {
     box(x, (top + bottom - 30) / 2, j * CELL, 2, top - bottom + 30, 4, NAMES.water, look.water, 0, 'fall');
     parts.fall = true;
   }
-  return { boxes, flats, plants: thinned(plants), parts, ground, herds, land, lift, ferry };
+  return { boxes, flats, plants: thinned(plants), parts, ground, herds, land, lift, ferry, venues };
 }
 
 // The way from the road to the sky lift's top station: the rim cell kept open (use 'lift': nothing is built or planted

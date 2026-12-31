@@ -27,7 +27,8 @@ import { PLANET_SIZES, planetSize } from './planetTypes.js';
 import { isOpenSea } from './seas.js';
 import { PLANET_W, planetAirports, oneToATile, sliceToStreet } from './airports.js';
 import { bestPortRoute, crossesRoute } from './portRoutes.js';
-import { stationBoxes, stationCell, stationNear } from './portStations.js';
+import { stationBoxes, stationCell, stationNear, entranceGap } from './portStations.js';
+import { useKeepOut } from './keepOut.js';
 
 // Streets along the quay: a full port's three berths take 4 side by side when it runs east-west (480 m), 6 when it
 // runs north-south (468 m); a short port's two berths take 2 (240 m) or 4 (312 m), where no full one fits. Both lie on the
@@ -188,6 +189,22 @@ function routeOut(base, p, isOther) {
 usePortRoutes((base) =>
   [...planetAirports(base), ...planetPorts(base)].map((site) => site.route).filter(Boolean),
 );
+
+// No stadium, arena, race track or roadside stop (venues.js, roadside.js) on an airport's or port's ground, its approach or its road.
+const RECT_MARGIN = 4;
+useKeepOut((base, rect) => {
+  const wide = { gx: rect.gx - RECT_MARGIN, gy: rect.gy - RECT_MARGIN, w: rect.w + 2 * RECT_MARGIN, h: rect.h + 2 * RECT_MARGIN }; // prettier-ignore
+  const airports = planetAirports(base);
+  const ports = planetPorts(base);
+  return (
+    airports.some(
+      (a) =>
+        overlaps(a, wide) ||
+        crossesRoute(a.route, wide) ||
+        overlaps({ gx: a.approach.gx0, gy: a.approach.gy0, w: a.approach.gx1 - a.approach.gx0, h: a.approach.gy1 - a.approach.gy0 }, wide), // prettier-ignore
+    ) || ports.some((q) => overlaps(q, wide) || crossesRoute(q.route, wide))
+  );
+});
 
 // The port whose rectangle holds planet-wide tile (gx, gy), or null.
 export function portAt(base, gx, gy) {
@@ -505,12 +522,27 @@ export function portFittings(p, base) {
   for (const b of plan.berths)
     for (const a of [b.a[0] + 4, (b.a[0] + b.a[1]) / 2, b.a[1] - 4]) worker(a, -1.4);
   if (plan.yard.container) for (const a of [6, 20, 34]) worker(a, -13);
-  // the fence along the landward edge
-  for (const y of [0.4, 0.75]) box(0, p.length, -D + 0.1, -D + 0.2, y, 0.03, 'metal', COLOURS.post);
-  for (let a = 0.15; a < p.length; a += 5)
-    box(a - 0.05, a + 0.05, -D + 0.1, -D + 0.2, 0, 0.8, 'metal', COLOURS.post);
+  // the fence along the landward edge, open where the port highway's station meets it (portStations.js entranceGap)
+  const gap = gapAlong(p);
+  const runs = gap ? [[0, gap.lo], [gap.hi, p.length]] : [[0, p.length]]; // prettier-ignore
+  for (const [r0, r1] of runs) {
+    if (r1 - r0 < 0.2) continue;
+    for (const y of [0.4, 0.75]) box(r0, r1, -D + 0.1, -D + 0.2, y, 0.03, 'metal', COLOURS.post);
+    for (let a = r0 + 0.15; a < r1; a += 5)
+      box(a - 0.05, a + 0.05, -D + 0.1, -D + 0.2, 0, 0.8, 'metal', COLOURS.post);
+  }
   fittingsCache.set(key, out);
   return out;
+}
+
+// Where along a port's front (its `a`) the fence is open for the station of its port highway: { lo, hi }, or null where the
+// highway leaves from one of its ends (no fence there).
+function gapAlong(p) {
+  const { route } = p;
+  if (!route || route.axis !== (p.along === 'ew' ? 'x' : 'y')) return null;
+  const { lo, hi } = entranceGap(route);
+  const a0 = p.along === 'ew' ? mod(lo - p.gx, PLANET_W) : lo - p.gy;
+  return { lo: Math.max(0, a0), hi: Math.min(p.length, a0 + (hi - lo)) };
 }
 
 // A street's slice of the ports round it, cut at its edges, in the roads.js box format.

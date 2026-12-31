@@ -110,7 +110,9 @@ import {
 // v52 adds `tiers`, the ids of the tier ladder the save's tier numbers count on: G_Code's tiers became the novel's
 // (lore/infiniteMana.js, 2026-12-31). A save's tiers are read by id, so a ladder that grows later keeps everyone's
 // level; v51 and older count on the old 30-step scale and are read through the setting's `legacy` codes.
-export const SAVE_VERSION = 52;
+// v53 has the same fields as v52; stadiums, arenas and race tracks took some blocks' middles, bus stops and roadside stops (gas
+// stations, motels, truck stops…) some lots along the main roads, and sky lifts' bottom stations keep off them (2026-12-31).
+export const SAVE_VERSION = 53;
 // The old 30-step scale, by index, for saves made before v52.
 const LEGACY_CODES = [
   '11-C',

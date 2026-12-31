@@ -11,23 +11,20 @@ import {
   W,
   H,
   NAMES,
-  SPAN,
   hs,
   rng,
   noise,
-  streetFrame,
-  streetLayout,
   isWindow,
+  streetLayout,
   isInTown,
-  landCell,
-  cellRow,
-  plainBase,
   roadFloor,
   roadPos,
   ROAD_PERIOD,
   landName,
 } from './world.js';
 import { BARK } from './pixelPatterns.js';
+import { realFrame, blockKinds, biggestRect, roomOf } from './blocks.js';
+import { venueOf } from './venues.js';
 
 export const PARK_LEAST = 12; // tiles: the shortest side of a park's open rectangle
 const PARK_MOST = 60; // …and the longest
@@ -57,17 +54,6 @@ export const PIECES = {
   gazebo: { size: [3, 3] },
 };
 
-// The planet-wide frame of a cell: its window's base, where its tiles lie in the window (gx0, gy0), its real first
-// column (`ox`, planet-wide), how far the real columns are from the window's (`offset`), and the name and width of the
-// planet for numbering blocks the same from every window.
-function realFrame(seed) {
-  const frame = streetFrame(seed);
-  const { base, gx0, gy0 } = frame;
-  if (!isWindow(base)) return { ...frame, ox: gx0, offset: 0, name: base, round: W * W };
-  const { col } = landCell(base, cellRow(base, gy0) * W + gx0 / W);
-  return { ...frame, ox: col * W, offset: col * W - gx0, name: plainBase(base), round: W * W * SPAN };
-}
-
 // The parks whose blocks reach into a cell (its seed): [{ X0, Y0 (the block's corner, real tiles), park }].
 export function parksIn(seed, rows = H, past = 0) {
   const f = realFrame(seed);
@@ -93,16 +79,17 @@ function parkOf(f, a, b) {
   return parks.get(cacheKey);
 }
 
-// The park of block (a, b), or null: only in a town or city, where the block has an open rectangle big enough.
+// The park of block (a, b), or null: only in a town or city, where the block has an open rectangle big enough and no
+// sports venue (venues.js) takes it.
 function planPark(f, a, b, id) {
-  const [X0, X1] = [roadPos(a, 'x'), roadPos(a + 1, 'x')];
-  const [Y0, Y1] = [roadPos(b, 'y'), roadPos(b + 1, 'y')];
-  const [w, h] = [X1 - X0, Y1 - Y0];
+  const [w, h] = [roadPos(a + 1, 'x') - roadPos(a, 'x'), roadPos(b + 1, 'y') - roadPos(b, 'y')];
   if (Math.min(w, h) < PARK_LEAST + 2 * KEEP_OFF) return null;
+  const X0 = roadPos(a, 'x');
+  const Y0 = roadPos(b, 'y');
   const gxOf = (u) => X0 + u - f.offset; // the window's column of block column u
   if (!isInTown(f.base, gxOf(w / 2), Y0 + h / 2)) return null;
-  const kinds = new Array(w * h);
-  for (let v = 0; v < h; v++) for (let u = 0; u < w; u++) kinds[v * w + u] = streetLayout(f, gxOf(u), Y0 + v);
+  if (venueOf(f, a, b)) return null;
+  const { kinds } = blockKinds(f, a, b);
   const kindAt = (u, v) => (u >= 0 && v >= 0 && u < w && v < h ? kinds[v * w + u] : null);
   // a pond of a tile or two the park takes in, as its own water; it keeps it
   const isPuddle = (u, v) => {
@@ -113,15 +100,7 @@ function planPark(f, a, b, id) {
     return wet <= 3;
   };
   const open = (u, v) => kindAt(u, v) === 'grass' || isPuddle(u, v);
-  const room = new Uint8Array(w * h);
-  for (let v = 0; v < h; v++)
-    for (let u = 0; u < w; u++) {
-      let ok = true;
-      for (let dv = -KEEP_OFF; dv <= KEEP_OFF && ok; dv++)
-        for (let du = -KEEP_OFF; du <= KEEP_OFF && ok; du++) ok = open(u + du, v + dv);
-      room[v * w + u] = ok ? 1 : 0;
-    }
-  const rect = biggestRect(room, w, h);
+  const rect = biggestRect(roomOf(w, h, open, KEEP_OFF), w, h);
   if (!rect || Math.min(rect.w, rect.h) < PARK_LEAST) return null;
   // the longest side kept to PARK_MOST, round the middle
   for (const [at, size] of [
@@ -144,32 +123,6 @@ function planPark(f, a, b, id) {
   for (let v = rect.v; v < rect.v + rect.h; v++)
     for (let u = rect.u; u < rect.u + rect.w; u++) if (isPuddle(u, v)) park.tiles.set(keyOf(u, v), 'lake');
   return park;
-}
-
-// The biggest rectangle of 1s in a grid (w × h), as { u, v, w, h }, or null.
-function biggestRect(grid, w, h) {
-  const heights = new Array(w).fill(0);
-  let best = null;
-  for (let v = 0; v < h; v++) {
-    for (let u = 0; u < w; u++) heights[u] = grid[v * w + u] ? heights[u] + 1 : 0;
-    const stack = [];
-    for (let u = 0; u <= w; u++) {
-      const ht = u < w ? heights[u] : 0;
-      let start = u;
-      while (stack.length && stack.at(-1)[1] >= ht) {
-        const [at, top] = stack.pop();
-        const width = u - at;
-        // the squarest of the big ones: a long strip makes a poor park
-        const score = Math.min(width, top) * 1000 + width * top;
-        if (top && (!best || score > best.score)) best = { u: at, v: v - top + 1, w: width, h: top, score };
-        start = at;
-      }
-      stack.push([start, ht]);
-    }
-  }
-  if (!best) return null;
-  const { u, v, w: bw, h: bh } = best;
-  return { u, v, w: bw, h: bh };
 }
 
 // A smooth line through `points` (Catmull-Rom), a point every SAMPLE tiles; `loop`: back round to the first.

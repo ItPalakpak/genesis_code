@@ -45,6 +45,7 @@ import { boxMeshes } from './rails.js';
 import { hasWaves } from '../../game/waves.js';
 import { farKeep } from '../../game/farLand.js';
 import { parkPathBoxes } from '../../game/urbanParks.js';
+import { venueBoxesIn } from '../../game/venues.js';
 import { levelLots } from '../../game/mountains.js';
 import { streetLift, roadHeightAt } from '../../game/mountainRoutes.js';
 import { parkingBoxes } from '../../game/parking.js';
@@ -506,6 +507,7 @@ function addFarStreet(blocks, { view, seed, dx, dy, gone, lift }, terrain, sea) 
   });
   addRoadBoxes(blocks, windingBoxes(view.g, seed, { isPainted: false, rise: FAR_ROAD }), H);
   addRoadBoxes(blocks, parkPathBoxes(view.g, seed, { rise: FAR_ROAD }), H);
+  addRoadBoxes(blocks, venueBoxesIn(view.g, seed), H); // stadiums, arenas and race tracks stand out from afar
 }
 const FAR_ROAD = 0.1; // blocks a far winding road lies above the lawn: less would flicker
 
