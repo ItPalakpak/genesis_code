@@ -116,7 +116,7 @@ export function carParks(g, cols, frame) {
     const gates = [];
     for (const t of tiles)
       for (const [dx, dy] of SIDES)
-        if (isLaneRoad(g, cols, frame, t.x + dx, t.y + dy))
+        if (!g[t.y * cols + t.x].noGate && isLaneRoad(g, cols, frame, t.x + dx, t.y + dy))
           gates.push({ x: t.x, y: t.y, road: { x: t.x + dx, y: t.y + dy } });
     if (!gates.length) return; // no lane beside it (its road was trimmed away): nobody can drive in
     // bays face the road their first gate opens onto, so the rows of cars line up

@@ -25,6 +25,7 @@ import { cabinGroup } from './cableCar.js';
 import { discard } from './discard.js';
 import { daylight } from './env.js';
 import { folkGroup } from './folk.js';
+import { venueLifeGroup } from './venueLife.js';
 import { shipTrafficGroup } from './shipTraffic.js';
 import { skyGroup } from './sky.js';
 import { farLandGroup, farStreets, fullStreet, horizonMesh, layFarStreet, layStreet, seeThrough, skyIslandGroup } from './street.js'; // prettier-ignore
@@ -312,7 +313,8 @@ export function* streetSteps(view, _key, { landOf, civ, artStyle, changed }) {
   const middleOf = ({ origin: [ox, oy] }) => new THREE.Vector3(ox - ORIGIN[0], 0, oy - ORIGIN[1]);
   const walkAtOf = ({ origin: [ox, oy] }) => (x, y) => walkAt(x + ox - ORIGIN[0], y + oy - ORIGIN[1]); // prettier-ignore
   const folk = folkGroup(middleOf, walkAtOf, isSmooth);
-  world.add(light, islands.group, vehicleGroup(ORIGIN, style), skyGroup(ORIGIN, style), folk);
+  const venueLife = venueLifeGroup(middleOf, isSmooth); // matches, races, bus riders, customers (game/venueLife.js)
+  world.add(light, islands.group, vehicleGroup(ORIGIN, style), skyGroup(ORIGIN, style), folk, venueLife);
   world.add(airTrafficGroup(seed, civ, H, style)); // planes landing, taxiing, parked and taking off
   world.add(shipTrafficGroup(seed, civ, H, style, { tide: () => tide, waveAt: cells.waveAt })); // ships coming in, alongside and going out, with their tugs
   yield;
@@ -342,6 +344,7 @@ export function* streetSteps(view, _key, { landOf, civ, artStyle, changed }) {
       const { i, j } = street.sight;
       if (street.ground.need(i, j).solids.warm(WARM_MS)) readyAround(street, WARM_MS, gaze());
       folk.update();
+      venueLife.update();
       const time = stepDayTime();
       moveSea(camera);
       const now = lightAt(time);

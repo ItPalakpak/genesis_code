@@ -30,6 +30,9 @@ import {
 import { LAMP_GLASS } from './pixelPatterns.js';
 import { windingBoxes } from './windingBoxes.js';
 import { parkPathBoxes } from './urbanParks.js';
+import { venueBoxesIn } from './venues.js';
+import { busStopBoxesIn } from './busStops.js';
+import { siteBoxesIn } from './roadside.js';
 import { BIG_CROSS, BIG_R, CORNER_R, WIDE_R, SETBACK, depthAt } from './cornerShape.js';
 
 export { CORNER_R, WIDE_R, BIG_R };
@@ -159,6 +162,9 @@ export function streetRoads(g, seed, { live = false, past = 0 } = {}) {
   const lawn = g.find((cell) => cell.n === NAMES.grass && !cell.tex && !cell.crop)?.c ?? LAWN;
   boxes.push(...windingBoxes(g, seed, { past }));
   boxes.push(...parkPathBoxes(g, seed, { past })); // the walkways of a town's parks (urbanParks.js)
+  boxes.push(...venueBoxesIn(g, seed, { past })); // stadiums, arenas and race tracks (venues.js)
+  boxes.push(...busStopBoxesIn(g, frame)); // bus stops and stations on the main roads (busStops.js)
+  boxes.push(...siteBoxesIn(g, frame)); // gas stations, motels, truck stops… beside them (roadside.js)
 
   g.forEach((cell, i) => {
     const x = i % W,
