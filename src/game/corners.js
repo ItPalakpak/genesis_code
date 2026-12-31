@@ -12,7 +12,7 @@ import {
   roadWidthAt,
   streetFrame,
 } from './world.js';
-import { KERB_W, roadKind } from './roads.js';
+import { KERB_W, roadKind, stubTest } from './roads.js';
 import { BIG_R, WIDE_R } from './cornerShape.js';
 
 const OPEN = [NAMES.grass, NAMES.bld, NAMES.sand];
@@ -34,10 +34,14 @@ export function widenCorners(g, seed, look, cellAt) {
   const frame = streetFrame(seed);
   const city = cityBase(frame);
   if (!city || g.some((cell) => cell.isWild || cell.label === 'trail')) return g;
+  // a road that trimRoadStubs takes back to its last junction is no arm (Rex, 2026-12-31: corners stood round a road that was gone),
+  // here or in the street next door, and its tiles are as free as the verge they become
+  const isStub = stubTest(frame, cellAt);
   const kindAt = (x, y) =>
-    cellAt(x, y)?.n === NAMES.road ? roadKind(frame.gx0 + x, frame.gy0 + y, city) : null;
+    cellAt(x, y)?.n === NAMES.road && !isStub(x, y) ? roadKind(frame.gx0 + x, frame.gy0 + y, city) : null;
   const isFree = (x, y) => {
     const cell = cellAt(x, y);
+    if (cell?.n === NAMES.road && isStub(x, y)) return !TAKEN.some((key) => cell[key]);
     return (OPEN.includes(cell?.n) || isPond(cell)) && !TAKEN.some((key) => cell[key]);
   };
   const rows = g.length / W;
@@ -60,13 +64,35 @@ export function widenCorners(g, seed, look, cellAt) {
       const low = roadStartAt(index, axis, u, city) - first;
       return [low, low + roadWidthAt(index, axis, u, city)];
     };
-    const across = {
+    // in the box, each half as wide as the junction there…
+    const boxAcross = {
       [-1]: sidesOf(i, ROAD_EVERY_X, my - 1, frame.gx0),
       1: sidesOf(i, ROAD_EVERY_X, my, frame.gx0),
     };
-    const down = {
+    const boxDown = {
       [-1]: sidesOf(j, ROAD_EVERY_Y, mx - 1, frame.gy0),
       1: sidesOf(j, ROAD_EVERY_Y, mx, frame.gy0),
+    };
+    // …and on each arm just past the box, where the corners meet the road: a road may be narrower there than in the box (Rex,
+    // 2026-12-31: a corner placed by the box's width left a strip of land between its curve and the narrower arm)
+    const [bx0, bx1] = [
+      Math.min(boxAcross[-1][0], boxAcross[1][0]),
+      Math.max(boxAcross[-1][1], boxAcross[1][1]),
+    ];
+    const [by0, by1] = [Math.min(boxDown[-1][0], boxDown[1][0]), Math.max(boxDown[-1][1], boxDown[1][1])];
+    // (where there is no arm, the box's own sides)
+    const isOut = (x, y) => {
+      const k = kindAt(x, y);
+      return Boolean(k) && k.dir !== 'junction';
+    };
+    const [cx, cy] = [mx - frame.gx0, my - frame.gy0];
+    const across = {
+      [-1]: isOut(cx, by0 - 1) ? sidesOf(i, ROAD_EVERY_X, frame.gy0 + by0 - 1, frame.gx0) : boxAcross[-1],
+      1: isOut(cx, by1) ? sidesOf(i, ROAD_EVERY_X, frame.gy0 + by1, frame.gx0) : boxAcross[1],
+    };
+    const down = {
+      [-1]: isOut(bx0 - 1, cy) ? sidesOf(j, ROAD_EVERY_Y, frame.gx0 + bx0 - 1, frame.gy0) : boxDown[-1],
+      1: isOut(bx1, cy) ? sidesOf(j, ROAD_EVERY_Y, frame.gx0 + bx1, frame.gy0) : boxDown[1],
     };
     const kind = kindAt(mx - frame.gx0, my - frame.gy0);
     if (kind?.dir !== 'junction') return;
@@ -86,7 +112,7 @@ export function widenCorners(g, seed, look, cellAt) {
     };
     // tile k of the arm on side sx (or sy), in its road's middle, counted from the box
     const armTile = (sx, sy, k) => {
-      const [low, high] = sx ? across[1] : down[1];
+      const [low, high] = sx ? boxAcross[1] : boxDown[1];
       if (sx) return [sx > 0 ? high + k : low - 1 - k, my - frame.gy0];
       return [mx - frame.gx0, sy > 0 ? high + k : low - 1 - k];
     };
@@ -147,9 +173,7 @@ export function widenCorners(g, seed, look, cellAt) {
       }
     if (isBend) {
       // the bend's own tiles know its inner curve, so its outer kerb and its lanes can run round the same middle
-      const [x0, x1] = [Math.min(across[-1][0], across[1][0]), Math.max(across[-1][1], across[1][1])];
-      const [y0, y1] = [Math.min(down[-1][0], down[1][0]), Math.max(down[-1][1], down[1][1])];
-      for (let x = x0; x < x1; x++) for (let y = y0; y < y1; y++) put(x, y, { bendR: BIG_R });
+      for (let x = bx0; x < bx1; x++) for (let y = by0; y < by1; y++) put(x, y, { bendR: BIG_R });
       return;
     }
     if (!isBig) return;
@@ -165,7 +189,7 @@ export function widenCorners(g, seed, look, cellAt) {
       for (let v = low; v < high; v++) {
         const half = v < (sx ? my - frame.gy0 : mx - frame.gx0) ? -1 : 1;
         const { v: lagV, h: lagH } = sx ? lagOf(sx, half) : lagOf(half, sy);
-        const [from, to] = sx ? across[half] : down[half];
+        const [from, to] = sx ? boxAcross[half] : boxDown[half];
         const lag = sx ? lagH : lagV;
         for (let k = 0; k < BIG_R + lag; k++) {
           const u = (sx || sy) > 0 ? to + k : from - 1 - k;

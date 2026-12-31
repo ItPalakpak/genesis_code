@@ -165,6 +165,39 @@ describe('an L where two roads meet with crossings', () => {
   });
 });
 
+describe('corners that meet their roads', () => {
+  const viewOf = (step) => {
+    const path = PLANET.concat(step);
+    return buildView(
+      { root: ORIGINAL, multiverses: [ORIGINAL], realms: {}, views: {}, path },
+      ORIGINAL,
+      path,
+    );
+  };
+
+  it('stand only round roads that are still there, not round one taken back to its junction', () => {
+    // the road north of this crossing ends in a field and is taken away: the main road just runs on
+    const view = viewOf({ x: 20, y: 13, i: 2, j: 4 });
+    expect([...roadCorners(view.g, view.seed).values()].filter((c) => c.r > CORNER_R)).toEqual([]);
+  });
+
+  it('meet a narrower arm at its own edge, with no strip of land between curve and road', () => {
+    // the main road east of this crossing has 2 lanes, west of it 4, and the box is as wide as the wider
+    const view = viewOf({ x: 32, y: 4, i: 10, j: 6 });
+    const corner = [...roadCorners(view.g, view.seed).values()].find(
+      (c) => c.x === 23 && c.dx === -1 && c.dy === 1,
+    );
+    expect(corner).toMatchObject({ y: 16, r: BIG_R });
+    // and every big corner's tile has road beside it on both sides
+    for (const c of roadCorners(view.g, view.seed).values()) {
+      if (c.r !== BIG_R) continue;
+      const [tx, ty] = [Math.floor(c.x - (c.dx + 1) / 2), Math.floor(c.y - (c.dy + 1) / 2)];
+      expect(view.g[ty * W + tx + c.dx].n).toBe('road');
+      expect(view.g[(ty + c.dy) * W + tx].n).toBe('road');
+    }
+  });
+});
+
 describe('piers', () => {
   it('stand on no crossing, nor in the way of who turns there', () => {
     let big = 0;
