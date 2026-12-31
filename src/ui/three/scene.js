@@ -1,4 +1,5 @@
-// The 3D map: one renderer, camera and orbit controls (drag to rotate, wheel to zoom, right-drag to pan).
+// The 3D map: one renderer, camera and controls that move as on Google Earth (earthControls.js: drag pans, Shift/Ctrl +
+// drag or the middle button tilts and turns, right-drag zooms; the wheel zooms to the pointer and on into the next layer).
 // It rebuilds the layer's objects whenever another place comes on screen; the game state itself stays the 2D grid.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -26,6 +27,9 @@ import { crossing, isSolidMap, thingsOn } from '../../game/zoom.js';
 import { discard } from './discard.js';
 import { closeUp, backOff, arrival, createPicture } from './crossing.js';
 import { veilFor, createVeil } from './veil.js';
+import { earthControls } from './earthControls.js';
+import { lookFrom } from '../../game/actions.js';
+import { KEY_ZOOM, KEY_TURN, KEY_TILT, CLICK_ZOOM, flatOrTilted } from '../../game/earthControls.js';
 
 // One builder per layer (L counts down: 0 = Street … 5 = Multiverse). A builder returns { world, stand(x, y) → { at, up }, size (character scale), look (sky, camera, spin),
 // later? (steps that go on once the player is there), update(seconds, the middle of what is in front of the camera, how far it looks, where it is)?, people? (how characters stand, if not by `stand`), pick(hit, pick)?, air()? (the sky's colour now), focus(x, y)? (where a moving thing on the tile is now) } and gives every clickable object `userData.pick(hit) → tile`.
@@ -38,7 +42,9 @@ const POINT_PICK = 0.35; // how near (world units) a click must be to a glowing 
 const WIDTH = 640;
 const HEIGHT = 416;
 
-let renderer, scene, camera, controls, layer, cast, edges;
+let renderer, scene, camera, controls, layer, cast, edges, earth;
+let bounds = null; // where the middle of the view may be dragged: { minX, maxX, minZ, maxZ }, or null (a globe; the island viewer)
+let lastTilt = null; // the tilt O goes back to from straight down
 let ticks = []; // userData.tick of every moving decoration in the layer (see bodies.js)
 const MAX_STEP = 0.1; // seconds: after a pause (hidden tab) things carry on instead of jumping
 let builtFor = null; // the place the current objects were built from (sceneOf)
@@ -77,6 +83,17 @@ function setup(canvas) {
   controls.zoomSpeed = ZOOM_SPEED;
   controls.zoomToCursor = true; // the wheel zooms toward what you point at, not the map centre
   controls.addEventListener('start', () => (controls.autoRotate = false)); // a spinning planet stops when grabbed
+  earth = earthControls(camera, controls, canvas, {
+    canDrag: () => on3D && Boolean(layer) && !leaving && !fly && !turn && !unveil,
+    layer: () => layer,
+    bounds: () => (sight >= 0 ? null : bounds),
+    pickPoint,
+    moved: eyeFromView,
+    rightDoubleClick: (e) => zoomAtPointer(e, false) || farOut(),
+    get calm() {
+      return calm.matches;
+    },
+  });
   cast = createCharacters(scene);
   holdTraffic(() => on3D && !isBuilt() && !stepping);
   picture = createPicture(canvas);
@@ -354,6 +371,28 @@ function show(made) {
   sight = -1;
   if (!layer.look.edges) edges.release();
   applyLook(layer.look);
+  bounds = boundsOf(layer);
+  earth.stop();
+}
+
+// Where the middle of the view may be dragged to: a street's ground, a flat map out to about as far as the camera may
+// pull back. A globe turns instead.
+function boundsOf(made) {
+  if (made.look.globe) return null;
+  if (made.people) {
+    const { origin, stand } = made.people;
+    const { w, h } = groundOf(state.view);
+    const [a, b] = [stand(-origin[0], -origin[1]).at, stand(w - 1 - origin[0], h - 1 - origin[1]).at];
+    return {
+      minX: Math.min(a.x, b.x),
+      maxX: Math.max(a.x, b.x),
+      minZ: Math.min(a.z, b.z),
+      maxZ: Math.max(a.z, b.z),
+    };
+  }
+  const [x, , z] = made.look.target;
+  const reach = made.look.distance[1] * 0.7;
+  return { minX: x - reach, maxX: x + reach, minZ: z - reach, maxZ: z + reach };
 }
 
 // The view changed. When one realm lies inside the other, the old layer stays a moment while the camera flies at the
@@ -540,6 +579,7 @@ function frame() {
   if (step !== null) goToSight(step);
   if (fly && !unveil) stepFlight(dt); // the flight in starts as the picture fades, not behind it
   if (turn) stepTurn(dt);
+  earth.step(dt);
   layer.update?.(dt, inFront.lerpVectors(controls.target, camera.position, 0.5), controls.getDistance(), camera.position); // prettier-ignore
   addLater(dt);
   if (layer.air) paintAir(layer.air());
@@ -581,11 +621,20 @@ raycaster.params.Points.threshold = POINT_PICK;
 const pointer = new THREE.Vector2();
 // The grid tile under the mouse: a character's own tile if the pointer is on their sprite, else what the
 // first clickable object under it says (a block, a planet, a star, a strand, the invisible floor…).
-export function tileAt(event) {
-  if (!on3D || !layer || leaving) return null; // the layer on screen is no longer the current one
+export const tileAt = (event) => tileAtPoint(ndcOf(event));
+
+function ndcOf(event) {
   const r = renderer.domElement.getBoundingClientRect();
-  pointer.set(((event.clientX - r.left) / r.width) * 2 - 1, -((event.clientY - r.top) / r.height) * 2 + 1);
-  raycaster.setFromCamera(pointer, camera);
+  return pointer.set(
+    ((event.clientX - r.left) / r.width) * 2 - 1,
+    -((event.clientY - r.top) / r.height) * 2 + 1,
+  );
+}
+
+// The tile at a point of the view (-1…1 each way, 0 0 the middle).
+function tileAtPoint(at) {
+  if (!on3D || !layer || leaving) return null; // the layer on screen is no longer the current one
+  raycaster.setFromCamera(at, camera);
   const who = raycaster.intersectObjects(cast.bodies(), false)[0];
   if (who) {
     const c = who.object.userData.character;
@@ -641,4 +690,104 @@ export function thingAt(event) {
     if (away < nearest) [best, nearest] = [tile, away];
   }
   return best;
+}
+
+// ---- Google Earth's controls (earthControls.js does the dragging; these are for the keys, the buttons and the clicks)
+
+// The ground (or whatever can be clicked) at a point of the view, in the world; null in empty space.
+function pickPoint(at) {
+  if (!layer) return null;
+  raycaster.setFromCamera(at, camera);
+  const hit = raycaster
+    .intersectObjects(layer.world.children, true)
+    .find((h) => h.object.userData.pick || h.object.userData.solid);
+  return hit ? hit.point.clone() : null;
+}
+
+// After a drag or a glide the view looks at another place: the tile in its middle becomes the one the keys move on
+// from and Z goes into, without the camera going anywhere for it.
+function eyeFromView() {
+  if (!on3D || !layer || leaving || state.controlled || sight >= 0) return;
+  const tile = tileAtPoint(new THREE.Vector2(0, 0));
+  if (!tile || tile.street) return;
+  lookFrom(tile.x, tile.y);
+  if (layer.people) followed = { c: null, at: eyePlace() };
+  else looked = { eye: state.eye, view: state.view };
+}
+
+let farOut = () => {}; // what a right double-click does once the camera is as far as it goes: out of the realm
+export const onFarOut = (fn) => (farOut = fn);
+
+// Whether the keys and buttons may move the view now.
+const canSteer = () => on3D && Boolean(layer) && isBuilt() && !leaving && !fly && !unveil;
+
+// A double-click (`inward`) or right double-click zooms the camera toward or away from the place pointed at. Returns
+// false when the camera is already as near (or far) as the layer allows, so the click goes into the tile (or out of
+// the realm) instead.
+export function zoomAtPointer(event, inward) {
+  const at = wheelLimits();
+  if (!at) return true; // a flight or crossing is under way: nothing more
+  if (inward ? at.near : at.far) return false;
+  const tile = state.view.L > 0 && !isSolidMap(state.view.L) ? thingAt(event) : null;
+  const place = tile ? placeOf(tile) : pickPoint(ndcOf(event).clone());
+  earth.zoomToward(inward ? CLICK_ZOOM : 1 / CLICK_ZOOM, place);
+  return true;
+}
+
+// Page Up / Page Down, + / − and the buttons: `way` 1 nearer, -1 further. Returns 'in' or 'out' when the camera is
+// already at the layer's limit, so the caller goes a layer in or out (as the wheel would), else null.
+export function zoomStep(way) {
+  if (!canSteer()) return null;
+  const at = wheelLimits();
+  if (at && (way > 0 ? at.near : at.far)) return way > 0 ? 'in' : 'out';
+  earth.nudge({ zoom: way > 0 ? KEY_ZOOM : 1 / KEY_ZOOM });
+  return null;
+}
+
+// Shift + arrows: turn (-1 / 1) and tilt (1 = toward the horizon).
+export function turnStep({ turn = 0, tilt = 0 }) {
+  if (!canSteer()) return;
+  earth.nudge({ turn: turn * KEY_TURN, tilt: tilt * KEY_TILT });
+}
+
+// N and the compass button: face north. A globe always has north up: it only stops turning.
+export function turnNorth() {
+  if (!canSteer()) return;
+  controls.autoRotate = false;
+  if (layer.look.globe) return earth.stop();
+  earth.aim({ theta: 0 });
+}
+
+// R: north up and looking straight down.
+export function resetView() {
+  if (!canSteer()) return;
+  controls.autoRotate = false;
+  if (layer.look.globe) return earth.stop();
+  earth.aim({ theta: 0, phi: 0 });
+}
+
+// O and the 2D / 3D button: straight down, or back to the last tilt. Returns a note when there is nothing to tilt.
+export function flipFlat() {
+  if (!canSteer()) return null;
+  if (layer.look.globe)
+    return 'A globe is always seen whole: tilt the view on its streets, or past it in space.';
+  const { to, keep } = flatOrTilted(earth.angles().phi, lastTilt, controls.maxPolarAngle);
+  lastTilt = keep;
+  earth.aim({ phi: to });
+  return null;
+}
+
+// Space: the slow spin and any glide stop.
+export function stopTurning() {
+  controls.autoRotate = false;
+  earth.stop();
+}
+
+// For the buttons: which way the camera faces (degrees from north, clockwise) and whether it looks straight down;
+// null when 3D is off.
+export function viewAngles() {
+  if (!on3D || !layer) return null;
+  const { theta, phi } = earth.angles();
+  const heading = ((((-theta * 180) / Math.PI) % 360) + 360) % 360;
+  return { heading: layer.look.globe ? 0 : heading, flat: phi < 0.05, globe: Boolean(layer.look.globe) };
 }

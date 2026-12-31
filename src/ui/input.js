@@ -1,5 +1,6 @@
 // Mouse on the map, keyboard (WASD/arrows, Z/X, F territory, U underground, I sky islands, T time of day, H the HUD,
-// 0–3 and Esc tempo) and the on-screen pad.
+// 0–3 and Esc tempo) and the on-screen pad. The 3D view's Google Earth keys (Shift + arrows, Page Up / Down, + / −,
+// N, R, O, Space, ?) are ui/earthNav.js, which hears them first.
 import { state, characterAt } from '../game/state.js';
 import { zoomIn, zoomOut, jumpTo, move, clickTile, goOnStreet } from '../game/actions.js';
 import { tileFromEvent, toggleTerritory, zoomMap } from './canvas.js';

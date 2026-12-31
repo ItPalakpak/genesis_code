@@ -136,11 +136,77 @@
   bottom: calc(var(--hud-bottom, 77px) + var(--minimap-w) * 0.65 + 12px);
 }
 
+/* Google Earth's buttons for the 3D view (earthNav.js): a compass needle (click = north), 2D / 3D, + and −, in a
+   column left of the minimap */
+.earthnav {
+  position: fixed;
+  z-index: 6;
+  right: calc(var(--minimap-w) + 24px);
+  bottom: var(--hud-bottom, 77px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.earthnav[hidden] {
+  display: none;
+}
+.earthnav__btn {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  font: inherit;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+  cursor: pointer;
+}
+.earthnav__btn:hover:enabled {
+  color: var(--paper);
+  background: var(--ink);
+}
+.earthnav__btn:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+.earthnav__north {
+  border-radius: 50%;
+}
+.earthnav__needle {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: start center;
+}
+.earthnav__needle::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 2px;
+  height: 9px;
+  margin-left: -1px;
+  background: var(--muted);
+}
+.earthnav__n {
+  font-size: 0.65rem;
+  line-height: 1;
+  margin-top: 3px;
+  color: var(--accent);
+}
+
 /* The HUD starts hidden (hud.js): only the realm view shows until the corner button, H or a tap on the map brings
    it up. visibility, not display, so the panels keep their size and --hud-top/--hud-bottom stay right. */
 .hud,
 .compass,
 .mapzoom,
+.earthnav,
 .hud-page[data-minimap] #c {
   transition:
     opacity 0.15s,
@@ -149,6 +215,7 @@
 .hud-page[data-hud-hidden] .hud,
 .hud-page[data-hud-hidden] .compass,
 .hud-page[data-hud-hidden] .mapzoom,
+.hud-page[data-hud-hidden] .earthnav,
 .hud-page[data-hud-hidden][data-minimap] #c {
   opacity: 0;
   visibility: hidden;
@@ -157,6 +224,7 @@
   .hud,
   .compass,
   .mapzoom,
+  .earthnav,
   .hud-page[data-minimap] #c {
     transition: none;
   }
@@ -536,6 +604,12 @@
   .hudhint {
     top: 14px;
     left: 58px;
+  }
+  /* under the minimap, which sits top-right on phones */
+  .earthnav {
+    right: 8px;
+    bottom: auto;
+    top: calc(var(--hud-top, 98px) + var(--minimap-w, 38vw) * 0.65 + 16px);
   }
   /* left of the minimap, which sits top-right on phones */
   .compass {
