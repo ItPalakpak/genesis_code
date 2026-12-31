@@ -18,6 +18,7 @@ import {
 import { glow, starfield, distantSky } from './env.js';
 import { deadPlanet, comet, rockRing, dustCloud, hotStar } from './bodies.js';
 import { systemCivGroup } from './spaceCiv.js';
+import { oddityOn, isDrawnOddity, sunBand, planetBand, dysonStar } from './oddities.js';
 
 const SPACE = 0x05060f;
 const SUN = '#ffd24a';
@@ -67,6 +68,11 @@ function planet(cell, x, y, seed) {
     ring.rotation.x = -Math.PI / 2 + 0.4;
     ring.userData.pick = () => tile;
     group.add(ring);
+  }
+  const strip = h % 4 === 0 ? null : planetBand(seed, x, y, radius); // a band world round its middle
+  if (strip) {
+    strip.traverse((o) => o.isMesh && (o.userData.pick = () => tile));
+    group.add(strip);
   }
   const orbit = orbitOf(x, y);
   return {
@@ -168,6 +174,9 @@ export function buildSystem(view, seed, { civ = 0 } = {}) {
   const centre = { x: W / 2, y: H / 2 };
   const hasSun = cellAt(view.g, centre.x, centre.y).n === NAMES.sun;
   if (hasSun) world.add(star(SUN_RADIUS));
+  if (hasSun && view.from === 'dyson') world.add(dysonStar(SUN_RADIUS * 1.6, seed)); // the shell seen from the galaxy
+  const ringWorld = sunBand(seed, pickDisc);
+  if (ringWorld) world.add(ringWorld);
 
   const planets = [];
   const beltTiles = [];
@@ -179,7 +188,10 @@ export function buildSystem(view, seed, { civ = 0 } = {}) {
         planets.push(p);
         world.add(p.group, orbitLine(p.orbit.r, p.tilt));
       } else if (cell.n === NAMES.belt) beltTiles.push({ x, y });
-      else if (cell.n === NAMES.sun && orbitOf(x, y).r > SUN_RADIUS) {
+      else if (isDrawnOddity(cell)) {
+        const p = discPos(x, y, SYSTEM_ROW);
+        world.add(oddityOn(cell, { x, y }, new THREE.Vector3(p.x, 0.4, p.z), seed, 0.9));
+      } else if (cell.n === NAMES.sun && orbitOf(x, y).r > SUN_RADIUS) {
         const s = star(STAR_RADIUS);
         const p = discPos(x, y, SYSTEM_ROW);
         s.position.set(p.x, 0, p.z);

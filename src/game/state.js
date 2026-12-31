@@ -6,13 +6,16 @@ import { newChronicle, record } from './story.js';
 import { newBook } from './book.js';
 import { W, H } from './world.js';
 import { powerSystem, UNALIGNED_COLOUR } from './factions.js';
+import { isBeyondRoot } from './beyondMap.js';
+import { HERO_TIER, LORE } from './lore.js';
 
 export const hero = {
   id: 'hero',
   name: 'Aren the Wanderer',
   hero: 1,
   f: -1,
-  t: 10,
+  t: HERO_TIER, // from the setting (lore/infiniteMana.js)
+  race: LORE.hero.race,
   x: 20,
   y: 13,
   rel: 0,
@@ -33,7 +36,8 @@ export const state = {
     { x: 19, y: 9, n: 'star' },
     { x: 23, y: 12, n: 'planet' },
   ],
-  root: ORIGINAL, // the multiverse on screen
+  root: ORIGINAL, // the multiverse on screen; past it '^' + the multiverse whose stack it is (beyondMap.js)
+  cosmoses: {}, // multiverses found in a Reality: id → { stack, steps, secret } (realms.js frameOf)
   multiverses: [ORIGINAL], // ids, in the order they were made
   realms: {}, // player edits on top of the generated world (game/realms.js)
   views: {}, // every visited view, keyed by realmKey(root, path); of a street the whole one (street.js)
@@ -72,7 +76,7 @@ export const tileRealmName = (tile) => realmName(state, state.root, state.path.c
 
 export function currentView() {
   const key = keyOf(state.path.length);
-  if (state.path.length < TOP || state.small)
+  if (state.path.length < TOP || state.small || isBeyondRoot(state.root))
     return (state.views[key] ??= buildView(state, state.root, state.path));
   const street = (state.views[key] ??= makeStreet(state, state.root, state.path));
   for (const other of Object.values(state.views)) if (other !== street && other.sight) leave(other);

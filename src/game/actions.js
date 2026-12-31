@@ -25,6 +25,9 @@ import { stepMotion } from './behaviour.js';
 import * as realms from './realms.js';
 import { PACE } from './motion.js';
 import { civLevel, civLabel, civAbout } from './civilization.js';
+import { novelLevel, novelKind } from './beyond.js';
+import { LORE, TOP_LAYER } from './lore.js';
+import { isBeyondRoot, beyondRoot, stackOfRoot, homeSteps, cosmosId } from './beyondMap.js';
 import { oceanTileMode } from './planetTypes.js';
 
 const CENTRE = { x: 20, y: 13 };
@@ -95,7 +98,9 @@ function stepInto(p) {
   if (v.L === 0) return 'Street is the finest layer in this prototype.';
   const cell = v.g[p.y * W + p.x];
   if (cell.erased) return 'That realm was erased; there is nothing left to enter.';
+  if (cell.closed) return closedNote(cell);
   if (!canEnter(cell)) return 'That is a sun. Nothing can live inside it, so there is nothing to enter.';
+  if (v.L === TOP_LAYER + 1 && isBeyondRoot(state.root)) return intoCosmos(p, cell);
   if (v.L === 1 && cell.n === NAMES.ocean) {
     const civ = civLevel(state.root, state.path, state.realms);
     const key = realms.realmKey(state.root, state.path);
@@ -116,17 +121,54 @@ export function glideIn(tile) {
 }
 
 export function glideOut() {
-  if (!state.path.length) return 'Already at the topmost layer.';
-  const p = state.path.pop();
+  const p = stepOut();
+  if (typeof p === 'string') return p;
   settleIn(p.x, p.y);
   return null;
 }
 
 export function zoomOut() {
-  if (!state.path.length) return 'Already at the topmost layer.';
-  const p = state.path.pop();
-  return enter(p.x, p.y);
+  const p = stepOut();
+  return typeof p === 'string' ? p : enter(p.x, p.y);
 }
+
+// One layer up: the path's last step, or from the top of a multiverse into the Reality round it. Returns the tile to
+// look at, or why not.
+function stepOut() {
+  if (state.path.length) return state.path.pop();
+  if (isBeyondRoot(state.root))
+    return (
+      'Already at the topmost realm: the Megaverses, as far as the novel has gone (chapter ' +
+      LORE.upTo +
+      ').'
+    );
+  const { stack, steps } = realms.frameOf(state, state.root);
+  if (state.controlled) state.controlled = null; // nobody rises past the Multiverse with you: you watch from here on
+  state.root = beyondRoot(stack);
+  state.path = steps.slice(0, -1).map(({ x, y }) => ({ x, y }));
+  return steps.at(-1);
+}
+
+// From a Reality into one of its Cosmoses, which is a multiverse: the stack's own, or one found there.
+function intoCosmos(p, cell) {
+  const stack = stackOfRoot(state.root);
+  const steps = state.path.map(({ x, y }) => ({ x, y })).concat({ x: p.x, y: p.y });
+  const home = homeSteps(stack);
+  const own = steps.every((s, i) => s.x === home[i].x && s.y === home[i].y);
+  let id = stack;
+  if (!own) {
+    id = cosmosId(stack, steps);
+    state.cosmoses[id] ??= { stack, steps, ...(cell.secret && { secret: true }) };
+  }
+  state.root = id;
+  state.path = [];
+  return null;
+}
+
+const closedNote = (cell) =>
+  cell.kind === 'anomaly'
+    ? `That is ${cell.label || cell.n}, an anomaly: it can be seen, but there is nothing in it to enter.`
+    : `That is ${cell.label || cell.n}: there is no realm in it to enter.`;
 
 // Path bar link: climb straight to `depth` (0 = top), landing on the tile that leads back down, like zooming out.
 export function jumpTo(depth) {
@@ -340,7 +382,7 @@ export function scaleNote() {
 const realmPathName = (path) => realms.realmName(state, state.root, path);
 
 export function switchMultiverse(id) {
-  if (!state.multiverses.includes(id)) return 'That multiverse does not exist.';
+  if (!state.multiverses.includes(id) && !state.cosmoses[id]) return 'That multiverse does not exist.';
   state.root = id;
   state.path = [];
   return enter(CENTRE.x, CENTRE.y);
@@ -418,7 +460,10 @@ export function describeRealm(path) {
   return {
     name: realmPathName(path),
     desc: rec?.desc || '',
-    layer: LAYERS[realms.TOP - path.length],
+    L: realms.layerAt(state.root, path),
+    layer: LAYERS[realms.layerAt(state.root, path)],
+    novel: novelLevel(realms.layerAt(state.root, path)).name, // what the novel calls a realm of that size
+    kind: novelKind(realms.layerAt(state.root, path), realms.seedKey(state.realms, state.root, path)),
     civ: civLabel(civLevel(state.root, path, state.realms)),
     civAbout: civAbout(civLevel(state.root, path, state.realms)),
     civSet: rec?.civ ?? 'random',
@@ -460,7 +505,11 @@ function watch({ x, y }) {
 // Opens a realm anywhere (search results): switches multiverse if needed, enters it (at `tile` when given, e.g. a
 // place found by search, else the centre), and optionally selects someone.
 export function goTo(root, path, select = null, tile = null) {
-  if (!state.multiverses.includes(root)) return 'That multiverse no longer exists.';
+  const known =
+    state.multiverses.includes(root) ||
+    Boolean(state.cosmoses[root]) ||
+    (isBeyondRoot(root) && state.multiverses.includes(stackOfRoot(root)));
+  if (!known) return 'That multiverse no longer exists.';
   if (realms.isErased(state, root, path)) return 'That realm was erased; there is nothing left to open.';
   if (realms.realmKey(root, path) === realms.realmKey(state.root, state.path)) {
     // already here: nobody has to arrive again, and a possession carries on
@@ -478,7 +527,7 @@ export function goTo(root, path, select = null, tile = null) {
   }
   state.root = root;
   let near = tile;
-  const isStreet = path.length === realms.TOP && !state.small;
+  const isStreet = path.length === realms.TOP && !state.small && !isBeyondRoot(root);
   if (isStreet && !tile && select) {
     const { i, j } = cellAtTile(select.x, select.y); // beside them, wherever on the street they are
     const { x, y } = path.at(-1);

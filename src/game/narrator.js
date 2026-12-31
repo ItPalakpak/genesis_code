@@ -209,6 +209,8 @@ const SCENERY = [
     ],
   },
 ];
+// Past the Multiverse the story speaks of it as of the Multiverse: the lines for the topmost layer that has them.
+const upTo = (table, layer) => table[Math.min(layer, table.length - 1)];
 const mood = (tension) => (tension < 25 ? 'quiet' : tension < 60 ? 'uneasy' : 'dread');
 
 // What factions are up to, in the past tense, by layer (same order as FLAV in world.js).
@@ -710,7 +712,7 @@ function narrateArrival(ch, beat, look, opening) {
     ? 'The Wanderer'
     : returning
       ? `Return to ${place.name}`
-      : CHAPTER_TITLES[place.layer](place.name);
+      : upTo(CHAPTER_TITLES, place.layer)(place.name);
   const parts = [];
   if (opening)
     parts.push(
@@ -769,8 +771,8 @@ function narrateAmbient(ch, beat, look) {
   n.lastAmbient = beat.t;
   const place = look.place(beat);
   const m = mood(ch.tension);
-  const parts = [choose(ch, beat, `scene-${place.layer}-${m}`, SCENERY[place.layer][m])(place.name)];
-  const doing = AMBITIONS[place.layer]?.[beat.flavour];
+  const parts = [choose(ch, beat, `scene-${place.layer}-${m}`, upTo(SCENERY, place.layer)[m])(place.name)];
+  const doing = upTo(AMBITIONS, place.layer)?.[beat.flavour];
   if (doing)
     parts.push(
       choose(ch, beat, 'faction', [

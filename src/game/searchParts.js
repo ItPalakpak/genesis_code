@@ -315,7 +315,7 @@ const SPACE = { 1: planetParts, 2: systemParts, 3: galaxyParts, 4: universeParts
 // takes tally()'s `add`. `key` is the realm key, `civ` its civilization level, `built` streetBuilt() of a street.
 export function partSteps(view, key, civ, built) {
   const steps = [(add) => addGround(add, view)];
-  if (view.L > 0) return [...steps, (add) => SPACE[view.L](add, view, key, civ)];
+  if (view.L > 0) return SPACE[view.L] ? [...steps, (add) => SPACE[view.L](add, view, key, civ)] : steps;
   steps.push(
     (add) => addBuildings(add, built),
     (add) => addPark(add, view, built),

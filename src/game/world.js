@@ -3,39 +3,22 @@ import { factionsFor, joinFactions } from './factions.js';
 import { planetTypeOfSeed, floodedKind } from './planetKinds.js';
 import { PART, planSquare, SQUARE } from './roadPlan.js';
 import { STUB, eachTileBy, winder } from './countryRoads.js';
-// Tier index t is what the game compares; codes follow the VS Battles style, names are what players see.
-export const TIERS = [
-  ['11-C', 'Microscopic'],
-  ['11-B', 'Insect'],
-  ['11-A', 'Small Animal'],
-  ['10-C', 'Below Average Human'],
-  ['10-B', 'Human'],
-  ['10-A', 'Athlete'],
-  ['9-C', 'Street'],
-  ['9-B', 'Wall'],
-  ['9-A', 'Small Building'],
-  ['8-C', 'Building'],
-  ['8-B', 'City Block'],
-  ['8-A', 'Multi-City Block'],
-  ['7-C', 'Town'],
-  ['7-B', 'City'],
-  ['7-A', 'Mountain'],
-  ['6-C', 'Island'],
-  ['6-B', 'Country'],
-  ['6-A', 'Continent'],
-  ['5-C', 'Moon'],
-  ['5-B', 'Planet'],
-  ['5-A', 'Large Planet'],
-  ['4-C', 'Star'],
-  ['4-B', 'Solar System'],
-  ['4-A', 'Multi-Solar System'],
-  ['3-C', 'Galaxy'],
-  ['3-B', 'Multi-Galaxy'],
-  ['3-A', 'Universe'],
-  ['2-C', 'Low Multiverse'],
-  ['2-B', 'Multiverse'],
-  ['2-A', 'High Multiverse'],
-].map(([code, name]) => ({ code, name }));
+import {
+  TIERS,
+  BASE_TIERS,
+  LAYER_NAMES,
+  HOME_NAME,
+  TOP_LAYER,
+  OUTER_TOP,
+  STACK,
+  LAYER_RANK,
+} from './lore.js';
+import { settingOf } from './settings.js';
+import { genBeyond, beyondName } from './beyondMap.js';
+import { addOddities } from './oddities.js';
+// Tiers, layer names and base tiers come from the novel G_Code follows (lore.js, lore/infiniteMana.js). Tier index t
+// is what the game compares; each tier's id is what saves keep.
+export { TIERS } from './lore.js';
 export const tierLabel = (t) => TIERS[t].name + ' level';
 // A view's seed key is its zoom path: 'root' at the top, then 'x,y/x,y/...'.
 export const keyP = (a) => a.map((p) => p.x + ',' + p.y).join('/') || 'root';
@@ -44,8 +27,8 @@ export const duel = (ta, tb, roll) => {
   const d = ta - tb;
   return { aWins: d + (roll * 3 - 1.5) > 0, big: Math.abs(d) >= 3 };
 };
-export const LAYERS = ['Street', 'Planet', 'Star System', 'Galaxy', 'Universe', 'Multiverse'];
-export const BASE = [6, 12, 18, 21, 24, 27],
+export const LAYERS = LAYER_NAMES;
+export const BASE = BASE_TIERS,
   W = 40,
   H = 26,
   T = 16;
@@ -1064,6 +1047,7 @@ function windowCities(g, base, civ) {
 }
 
 export function gen(L, seed) {
+  if (L > TOP_LAYER) return genBeyond(L, seed);
   if (L === 1 && isWindow(seed)) return windowMap(seed);
   const g = [],
     R = (x, y, k) => hs(seed + k + x + '_' + y),
@@ -1149,7 +1133,7 @@ export function gen(L, seed) {
       }
       g.push({ c, n, ...(isOpen && { noTree: true }), ...(isWinding && { winding: true }) });
     }
-  return g;
+  return L >= 2 ? addOddities(g, L, seed) : g; // hidden realms, anomalies and megastructures in space
 }
 export const SYL = ['ka', 'ri', 'to', 've', 'lun', 'mar', 'zel', 'dra', 'si', 'or', 'ex', 'an', 'thu', 'vi'],
   FC = ['#e0533d', '#3d8be0', '#e0c13d', '#8e5be0', '#3dc98e', '#e07fb0'];
@@ -1161,6 +1145,14 @@ export const FLAV = [
   ['watch a galactic cluster drift apart', 'feel dark matter ripple through their archives'],
   ['feel their universe flicker', 'notice timelines brushing against their own'],
 ];
+// Past the Multiverse each layer's flavour comes from its level of the stack: its medium and the realms in it.
+for (let L = FLAV.length; L <= OUTER_TOP; L++) {
+  const [level, child] = [STACK[LAYER_RANK[L]], STACK[LAYER_RANK[L - 1]]];
+  FLAV.push([
+    `feel the ${level.medium} stir beneath their claims`,
+    `watch a hidden ${child.name} surface and sink again`,
+  ]);
+}
 export const PS = [
     ['Quarter', 'Ward', 'Row'],
     ['Prime', 'Terra', 'World'],
@@ -1186,7 +1178,10 @@ export const PS = [
     'The old gods sleep lightly',
     'No one climbs alone',
   ];
+// The default world (the original multiverse's top) goes by the name the setting gives it.
 export function placeName(L, key) {
+  if (L === TOP_LAYER && key === 'root') return HOME_NAME;
+  if (L > TOP_LAYER) return beyondName(L, key);
   const r = rng(hs(key + 'pn'));
   let s = '';
   for (let i = 0; i < 2 + (r() < 0.5); i++) s += SYL[Math.floor(r() * 14)];
@@ -1238,5 +1233,13 @@ export function mk(L, key, { map = true } = {}) {
     });
   }
   joinFactions(npcs, fac, L, key);
-  return { L, seed: key, g: map ? gen(L, key) : null, npcs, fac, name: placeName(L, key) };
+  return {
+    L,
+    seed: key,
+    g: map ? gen(L, key) : null,
+    npcs,
+    fac,
+    name: placeName(L, key),
+    setting: settingOf(L, key),
+  };
 }

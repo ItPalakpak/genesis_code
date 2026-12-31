@@ -7,6 +7,13 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
+feat/infinite-mana-lore
+- [x] G_Code follows *Infinite Mana In The Apocalypse* (asked by Rex, 2026-12-31): one data file `src/game/lore/infiniteMana.js` holds the 72-tier ladder, 13 power systems, the 27-level universe stack, 27 races, 14 smaller ladders, key ideas and civilization names; saves v52 keep tiers by id; the default world is called Osmontian
+  - [x] Zoom past the Multiverse (X) into the 19 higher levels, each with its own 3D view and 2D map, a hidden realm and anomalies; other Cosmoses of a Reality can be entered
+  - [x] Hidden realms, anomalies, Dyson spheres, cylinder habitats and band worlds on the space maps, in 3D and 2D, found by search
+  - [ ] Rex to check in a normal browser window: the World tab's lore lists, the Realm tab's Beyond this multiverse, a dossier (race, bloodline, Halo…), zooming out past Osmontian, a band world in a star system
+  - [ ] When the novel moves on: edit the data file as LORE.md says, run `npm test`
+
 feat/parks-lamps-town-links (asked by Rex, 2026-12-31, with screenshots)
 - [x] No tree, crystal or wood grows into a sky lift's stations or a sky port: crowns kept off the top station on the island, and plants and park things off the bottom station and its road on the drawn streets
 - [x] Lamps and benches only along the walkways of town parks (and the lamps along roads); none out in the wild

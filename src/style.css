@@ -990,3 +990,29 @@
 .sres__item .small {
   overflow-wrap: anywhere;
 }
+
+/* The novel's lore: the frame round the multiverse (Realm panel) and the reference (World panel). */
+.lore {
+  margin-top: 10px;
+}
+.lore__part > .lore__part {
+  margin-left: 10px;
+}
+.lore__head {
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  padding: 3px 0;
+}
+.lore__list {
+  margin: 4px 0 8px;
+  padding-left: 18px;
+  font-size: 0.6rem;
+  line-height: 1.45;
+}
+.lore__item + .lore__item {
+  margin-top: 3px;
+}
+.lore__about {
+  margin: 4px 0;
+}

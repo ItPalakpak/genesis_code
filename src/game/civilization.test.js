@@ -25,7 +25,7 @@ describe('civilization levels', () => {
       'Type IV',
       'Type V',
     ]);
-    expect(civLabel(2)).toBe('Type II · stellar civilization');
+    expect(civLabel(2)).toBe('Type II · Realm Power · stellar civilization');
     expect(civLabel(null)).toBe('No civilization · natural');
     for (const level of [0, 1, 2, 3, 4, 5]) expect(civAbout(level).length).toBeGreaterThan(30);
     expect(civAbout(null)).toBe(NATURAL.about);

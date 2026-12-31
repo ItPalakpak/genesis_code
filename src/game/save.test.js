@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { snapshot, restore, SAVE_VERSION } from './save.js';
-import { keyP, mk, W, H, SPAN, MIDDLE } from './world.js';
+import { keyP, mk, W, H, SPAN, MIDDLE, TIERS, BASE } from './world.js';
 import { makeStreet, PEOPLE } from './street.js';
 import { decorate } from './custom.js';
+import { homeSteps, cosmosId } from './beyondMap.js';
 import { newChronicle, record, advance } from './story.js';
 import { ORIGINAL, addMultiverse, addRealm, editRealm, deleteRealm, realmKey, buildView } from './realms.js';
 
@@ -256,7 +257,8 @@ describe('restore rejects bad files', () => {
     ['an unknown version', (d) => ({ ...d, version: SAVE_VERSION + 1 })],
     ['a path step off the grid', (d) => ({ ...d, path: [{ x: 40, y: 0 }] })],
     ['a path deeper than Street', (d) => ({ ...d, path: Array(6).fill({ x: 1, y: 1 }) })],
-    ['a tier above High Multiverse', (d) => ({ ...d, hero: { ...d.hero, t: 30 } })],
+    ['a tier above the ladder', (d) => ({ ...d, hero: { ...d.hero, t: d.tiers.length } })],
+    ['a ladder that is not a list of ids', (d) => ({ ...d, tiers: [1, 2] })],
     ['a stat above 99', (d) => ({ ...d, hero: { ...d.hero, st: { ...d.hero.st, pow: 100 } } })],
     ['a fractional position', (d) => ({ ...d, hero: { ...d.hero, x: 1.5 } })],
     ['a view key that is not a zoom path', (d) => ({ ...d, views: { __proto__x: [] } })],
@@ -553,5 +555,83 @@ describe('saves on the wide land of a street', () => {
     const data = saved({ x: 4, y: 5 });
     data.views[`${KEY}~2,9`] = data.views[KEY];
     expect(() => restore(data)).toThrow(/^Save rejected: /);
+  });
+});
+
+describe('tiers in saves (v52: by id)', () => {
+  const at = (id) => TIERS.findIndex((t) => t.id === id);
+
+  it('keeps the ids of the ladder the tier numbers count on', () => {
+    expect(validSave().tiers).toEqual(TIERS.map((t) => t.id));
+  });
+
+  it('reads saves of v51 and older on the old 30-step scale', () => {
+    const data = validSave();
+    data.version = 51;
+    delete data.tiers;
+    data.hero.t = 10; // City Block, where Aren started
+    data.views[keyP(startPath())][0].t = 29; // High Multiverse, the old top
+    const r = restore(data);
+    expect(r.hero.t).toBe(at('b'));
+    expect(r.views[keyP(startPath())].npcs[0].t).toBe(at('cosmic-filament'));
+  });
+
+  it('maps every old layer base tier to the new one', () => {
+    const OLD_BASE = [6, 12, 18, 21, 24, 27];
+    OLD_BASE.forEach((old, L) => {
+      const data = validSave();
+      data.version = 51;
+      data.hero.t = old;
+      expect(restore(data).hero.t).toBe(BASE[L]);
+    });
+  });
+
+  it('keeps a level when the ladder grows, and drops one that is gone to the tier below it', () => {
+    const data = validSave();
+    data.tiers = ['made-up-low', ...data.tiers.slice(0, 5), 'gone-tier', ...data.tiers.slice(5)];
+    data.hero.t = data.tiers.indexOf('epic');
+    expect(restore(data).hero.t).toBe(at('epic'));
+    data.hero.t = data.tiers.indexOf('gone-tier');
+    expect(restore(data).hero.t).toBe(4); // the tier saved just below it
+    data.hero.t = 0;
+    expect(restore(data).hero.t).toBe(0);
+  });
+});
+
+describe('saves past the Multiverse (v52)', () => {
+  const steps = homeSteps('root');
+  const other = steps.map((s, k) => (k === steps.length - 1 ? { x: (s.x + 3) % W, y: s.y } : s));
+  const id = cosmosId('root', other);
+  const save = (root, path) => {
+    const s = playedState();
+    const world = {
+      ...worldOf(s),
+      root,
+      path,
+      views: {},
+      cosmoses: { [id]: { stack: 'root', steps: other } },
+    };
+    return JSON.parse(JSON.stringify(snapshot(world, s.hero))); // Aren stays in his multiverse
+  };
+
+  it('round-trips a place in the stack above the multiverses', () => {
+    const r = restore(save('^root', steps.slice(0, 5)));
+    expect(r.root).toBe('^root');
+    expect(r.path.map(({ x, y }) => ({ x, y }))).toEqual(steps.slice(0, 5).map(({ x, y }) => ({ x, y })));
+  });
+
+  it('round-trips another Cosmos found in the Reality, and refuses one that is not listed', () => {
+    const r = restore(save(id, []));
+    expect(r.root).toBe(id);
+    expect(r.cosmoses[id]).toEqual({ stack: 'root', steps: other });
+    const bad = save(id, []);
+    bad.cosmoses = {};
+    expect(() => restore(bad)).toThrow(/^Save rejected: /);
+  });
+
+  it('refuses a path deeper than the stack allows', () => {
+    const bad = save('^root', steps.slice(0, 5));
+    bad.path = [...steps, ...steps].map(({ x, y }) => ({ x, y }));
+    expect(() => restore(bad)).toThrow(/^Save rejected: /);
   });
 });

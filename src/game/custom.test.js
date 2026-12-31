@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { checkCustom, esc, NAME_MAX } from './custom.js';
+import { TIERS } from './world.js';
 
 const valid = () => ({
   name: '  Rex  ',
@@ -21,7 +22,8 @@ describe('checkCustom', () => {
   });
 
   it('accepts Independent (faction -1) and the top tier', () => {
-    expect(checkCustom({ ...valid(), f: -1, t: 29 })).toMatchObject({ f: -1, t: 29 });
+    const top = TIERS.length - 1;
+    expect(checkCustom({ ...valid(), f: -1, t: top })).toMatchObject({ f: -1, t: top });
   });
 
   it('keeps HTML-looking names as plain text (escaping happens on display)', () => {
@@ -36,7 +38,7 @@ describe('checkCustom', () => {
     ['a name that is not text', (v) => ({ ...v, name: 42 })],
     ['a colour that is not #rrggbb', (v) => ({ ...v, col: 'red' })],
     ['a colour with CSS tricks', (v) => ({ ...v, col: '#000;background:url(x)' })],
-    ['a tier above the scale', (v) => ({ ...v, t: 30 })],
+    ['a tier above the scale', (v) => ({ ...v, t: TIERS.length })],
     ['a stat of 0', (v) => ({ ...v, st: { ...v.st, pow: 0 } })],
     ['a missing stat', (v) => ({ ...v, st: { pow: 50 } })],
     ['a faction out of range', (v) => ({ ...v, f: 3 })],

@@ -8,43 +8,11 @@
 // whatever surrounds it, and the realms inside it build on it as usual.
 import { hs } from './world.js';
 import { realmKey } from './realms.js';
+import { CIVILIZATIONS } from './lore.js';
 
-export const KARDASHEV = [
-  {
-    type: 'Type 0',
-    reach: 'pre-planetary',
-    about:
-      'Still powered by what it can dig up and burn. Towns and roads, but no control of its planet yet; it has not left its world.',
-  },
-  {
-    type: 'Type I',
-    reach: 'planetary',
-    about:
-      'Uses all the energy reaching its planet. Megacities, military bases and spaceports cover the land, satellites ring the sky.',
-  },
-  {
-    type: 'Type II',
-    reach: 'stellar',
-    about:
-      'Harvests its whole star. A Dyson swarm circles the sun, an orbital ring and space elevators girdle its worlds, cities hover above the clouds.',
-  },
-  {
-    type: 'Type III',
-    reach: 'galactic',
-    about:
-      'Commands the power of a galaxy. Stars are caged in Dyson spheres, a ringworld turns round one, warships as long as planets keep watch.',
-  },
-  {
-    type: 'Type IV',
-    reach: 'universal',
-    about: 'Reaches across a whole universe. Star-gates on the cosmic web carry its fleets between galaxies.',
-  },
-  {
-    type: 'Type V',
-    reach: 'multiversal',
-    about: 'Spans many universes. A lattice of links joins the bubble universes of its multiverse.',
-  },
-];
+// The six levels' words (type, the novel's name for it, reach, about) come from the setting (lore.js). What the game
+// builds for each level is decided by the level's number elsewhere (planetCiv.js, spaceCiv.js, traffic…).
+export const KARDASHEV = CIVILIZATIONS;
 export const NATURAL = {
   label: 'No civilization · natural',
   about: 'Untouched by any civilization: whatever lives here has built nothing that reaches beyond itself.',
@@ -100,5 +68,7 @@ export function civLevel(root, path, realms = {}) {
 }
 
 export const civLabel = (level) =>
-  level === null ? NATURAL.label : `${KARDASHEV[level].type} · ${KARDASHEV[level].reach} civilization`;
+  level === null
+    ? NATURAL.label
+    : `${KARDASHEV[level].type} · ${KARDASHEV[level].name} · ${KARDASHEV[level].reach} civilization`;
 export const civAbout = (level) => (level === null ? NATURAL.about : KARDASHEV[level].about);

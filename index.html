@@ -258,6 +258,10 @@
               <button class="btn" id="tile-del" type="button">Delete</button>
             </div>
           </div>
+          <details class="box realm__card lore">
+            <summary class="k">Beyond this multiverse <span id="beyond-stack"></span></summary>
+            <ol class="lore__list" id="beyond-list"></ol>
+          </details>
         </section>
         <section class="tabpane" id="pane-world" role="tabpanel" aria-labelledby="tab-world">
           <div class="btnrow">
@@ -267,6 +271,7 @@
             <button class="btn" id="new" type="button">New world</button>
             <input type="file" id="imp-file" accept=".json,application/json" hidden />
           </div>
+          <div class="box lore" id="lore"></div>
         </section>
       </div>
     </aside>

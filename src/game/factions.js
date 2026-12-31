@@ -2,21 +2,17 @@
 // one of the 3 factions a layer up. All of it comes from its own seeded streams (`fx`, `fl`, `fm`), so adding it
 // left mk()'s names, NPC places and stats exactly as they were.
 import { hs, rng, cap, SYL, FC, CR } from './world.js';
+import { POWER, LAYER_RANK } from './lore.js';
+import { dressLineage } from './lineage.js';
+import { novelFactions } from './settings.js';
 
-// Every system climbs the same tier scale. `ceiling` is the highest layer (index into LAYERS) its users can perceive
-// or explore, so a faction only trains a system whose ceiling reaches its own layer. `words` name its factions.
-export const POWER_SYSTEMS = [
-  { id: 'ki', name: 'Ki', ceiling: 1, words: ['Dojo', 'Fist', 'School'] },
-  { id: 'prana', name: 'Prana', ceiling: 2, words: ['Ashram', 'Path', 'Breath'] },
-  { id: 'aura', name: 'Aura', ceiling: 2, words: ['Lodge', 'Guard', 'Halo'] },
-  { id: 'mana', name: 'Mana', ceiling: 3, words: ['Circle', 'Conclave', 'Tower'] },
-  { id: 'psi', name: 'Psionics', ceiling: 3, words: ['Choir', 'Lattice', 'Mindhall'] },
-  { id: 'qi', name: 'Cultivation', ceiling: 4, words: ['Sect', 'Pavilion', 'Palace'] },
-  { id: 'div', name: 'Divinity', ceiling: 5, words: ['Pantheon', 'Church', 'Covenant'] },
-  { id: 'void', name: 'Void', ceiling: 5, words: ['Abyss', 'Eclipse', 'Hollow'] },
-];
+// The novel's power systems (lore.js). `from` and `ceiling` are levels of the universe stack: a faction only trains
+// a system whose range holds its own layer's level, and `ceiling` is the highest level its users perceive or
+// explore. `words` name its factions.
+export const POWER_SYSTEMS = POWER;
 export const powerSystem = (id) => POWER_SYSTEMS.find((p) => p.id === id) || null;
-export const systemsFor = (L) => POWER_SYSTEMS.filter((p) => p.ceiling >= L);
+export const systemsFor = (L) =>
+  POWER_SYSTEMS.filter((p) => p.from <= LAYER_RANK[L] && LAYER_RANK[L] <= p.ceiling);
 export const UNALIGNED_COLOUR = '#9a9a9a';
 const UNALIGNED_CHANCE = 1 / 6;
 const SWEAR_CHANCE = 2 / 3;
@@ -46,7 +42,8 @@ export function factionsFor(L, key) {
     colours.push(k);
     fac.push({ n, c: FC[k], m: pickFrom(r, CR), ps: ps.id, parent: null });
   }
-  return fac;
+  const trains = (id) => systems.some((p) => p.id === id);
+  return novelFactions(fac, L, key, trains, (rr, id) => factionName(rr, powerSystem(id)));
 }
 
 // Swears some of `fac` to factions of the layer above (`upper`, from factionsFor). A faction prefers a patron that
@@ -79,5 +76,5 @@ export function joinFactions(npcs, fac, L, key) {
       npc.ps = own.id;
     } else npc.ps = fac[npc.f].ps;
   }
-  return npcs;
+  return dressLineage(npcs, L, key);
 }

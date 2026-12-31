@@ -44,7 +44,7 @@ describe('keys and seeds', () => {
       'Exdrathu Expanse',
       'Veto Prime',
     ]);
-    expect(realmName(w, ORIGINAL, [])).toBe('Drathu Multiverse');
+    expect(realmName(w, ORIGINAL, [])).toBe('Osmontian'); // the setting's name for the default world
   });
 
   it('round-trips keys through parseKey', () => {
@@ -65,7 +65,7 @@ describe('multiverses', () => {
     const id = addMultiverse(w, { name: '', desc: '' });
     expect(id).toBe('mv2');
     expect(w.multiverses).toEqual([ORIGINAL, 'mv2']);
-    expect(realmName(w, id, [])).not.toBe('Drathu Multiverse');
+    expect(realmName(w, id, [])).not.toBe('Osmontian');
     expect(buildView(w, id, []).g).not.toEqual(buildView(w, ORIGINAL, []).g);
     const named = addMultiverse(w, { name: 'Home Cosmos', desc: 'Mine' });
     expect(named).toBe('mv3');

@@ -16,6 +16,7 @@ import { bindSearch } from './ui/search.js';
 import { bindView3D } from './ui/view3d.js';
 import { bindHud } from './ui/hud.js';
 import { render, onRender } from './ui/panels.js';
+import { renderLore } from './ui/lore.js';
 import { report } from './ui/story.js';
 import { $, isTyping } from './ui/dom.js';
 import { TICK_MS, markTick } from './ui/clock.js';
@@ -35,6 +36,7 @@ bindRealmPanel({ onChange: saveNow });
 onRender(renderRealmPanel);
 
 boot();
+renderLore();
 setInterval(() => {
   tick(tempo());
   markTick();

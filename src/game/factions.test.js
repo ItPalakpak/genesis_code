@@ -9,6 +9,8 @@ import {
   UNALIGNED_COLOUR,
 } from './factions.js';
 import { ORIGINAL, buildView } from './realms.js';
+import { STACK, LAYER_RANK } from './lore.js';
+import { homeSteps } from './beyondMap.js';
 
 const freshWorld = () => ({ root: ORIGINAL, multiverses: [ORIGINAL], realms: {}, views: {}, path: [] });
 const START = [
@@ -19,19 +21,31 @@ const START = [
 ];
 
 describe('power systems', () => {
-  it('have unique ids and a ceiling on a real layer', () => {
+  it('have unique ids and a range inside the universe stack', () => {
     expect(new Set(POWER_SYSTEMS.map((p) => p.id)).size).toBe(POWER_SYSTEMS.length);
-    for (const p of POWER_SYSTEMS) expect(LAYERS[p.ceiling]).toBeDefined();
+    for (const p of POWER_SYSTEMS) {
+      expect(STACK[p.from]).toBeDefined();
+      expect(STACK[p.ceiling]).toBeDefined();
+      expect(p.from).toBeLessThanOrEqual(p.ceiling);
+    }
   });
 
-  it('only offer systems whose ceiling reaches the layer', () => {
-    expect(systemsFor(0)).toHaveLength(POWER_SYSTEMS.length);
-    expect(systemsFor(5).map((p) => p.id)).toEqual(['div', 'void']);
-    expect(systemsFor(3).some((p) => p.id === 'ki')).toBe(false);
+  it('only offer systems whose range holds the layer', () => {
+    expect(systemsFor(0).map((p) => p.id)).toEqual(['system', 'cultivation', 'bloodline', 'mana']);
+    expect(systemsFor(5).map((p) => p.id)).toEqual([
+      'bloodline',
+      'mana',
+      'origin',
+      'edicts',
+      'extremity',
+      'existence',
+    ]);
+    expect(systemsFor(3).some((p) => p.id === 'system')).toBe(false);
+    LAYERS.forEach((_, L) => expect(systemsFor(L).length).toBeGreaterThanOrEqual(L <= 5 ? 3 : 1)); // past the Cosmos fewer reach
   });
 
   it('look up by id, and an unknown id gives null', () => {
-    expect(powerSystem('qi').name).toBe('Cultivation');
+    expect(powerSystem('edicts').name).toBe('Nomological Edicts');
     expect(powerSystem('nope')).toBeNull();
   });
 });
@@ -44,7 +58,7 @@ describe('factionsFor', () => {
         expect(fac).toHaveLength(3);
         expect(new Set(fac.map((f) => f.n)).size).toBe(3);
         expect(new Set(fac.map((f) => f.c)).size).toBe(3);
-        for (const f of fac) expect(powerSystem(f.ps).ceiling).toBeGreaterThanOrEqual(L);
+        for (const f of fac) expect(powerSystem(f.ps).ceiling).toBeGreaterThanOrEqual(LAYER_RANK[L]);
       }
     });
   });
@@ -57,7 +71,9 @@ describe('factionsFor', () => {
   it('names a faction with a word from its own system', () => {
     for (let i = 0; i < 30; i++)
       for (const f of factionsFor(1, 'w' + i))
-        expect(powerSystem(f.ps).words.some((w) => f.n.split(' ').includes(w))).toBe(true);
+        expect(
+          f.novel ? f.n.startsWith(f.novel) : powerSystem(f.ps).words.some((w) => f.n.split(' ').includes(w)),
+        ).toBe(true);
   });
 });
 
@@ -107,9 +123,12 @@ describe('membership in mk', () => {
 });
 
 describe('buildView', () => {
-  it('links factions to the layer above, but not at the top', () => {
+  it('links factions to the layer above, the top to its Reality', () => {
     const world = freshWorld();
-    expect(buildView(world, ORIGINAL, []).fac.every((f) => f.parent === null)).toBe(true);
+    const reality = buildView(world, '^root', homeSteps('root').slice(0, -1)).fac.map((f) => f.n);
+    expect(
+      buildView(world, ORIGINAL, []).fac.every((f) => f.parent === null || reality.includes(f.parent.n)),
+    ).toBe(true);
     const parents = START.flatMap((_, d) => buildView(world, ORIGINAL, START.slice(0, d + 1)).fac)
       .map((f) => f.parent)
       .filter(Boolean);
@@ -131,15 +150,15 @@ describe('powerOf', () => {
     expect(powerOf(hero, view)).toBeNull();
     expect(powerOf({ f: 0, custom: 1 }, view).id).toBe(view.fac[0].ps);
     expect(powerOf({ f: -1, custom: 1 }, view)).toBeNull();
-    const alone = { f: -1, ps: 'void' };
-    expect(powerOf(alone, view).name).toBe('Void');
+    const alone = { f: -1, ps: 'extremity' };
+    expect(powerOf(alone, view).name).toBe('Extremity');
   });
 });
 
 describe('linkParents ceilings', () => {
   it('never swears a faction to a patron who cannot perceive as far', () => {
-    const fac = [{ n: 'Tovi Eclipse', ps: 'void', parent: null }];
-    const upper = [{ n: 'Tothuzel Dojo', ps: 'ki' }];
+    const fac = [{ n: 'Tovi Haven', ps: 'extremity', parent: null }];
+    const upper = [{ n: 'Tothuzel Guild', ps: 'system' }];
     for (let i = 0; i < 20; i++)
       expect(linkParents(structuredClone(fac), upper, 1, 'c' + i)[0].parent).toBeNull();
   });

@@ -2,6 +2,7 @@
 // bulging core, a halo of old stars and globular clusters around it, other galaxies far off, the map's star tiles
 // as bright clickable stars and nebula haze on the dust tiles. The camera circles slowly.
 import * as THREE from 'three';
+import { oddityOn, isDrawnOddity } from './oddities.js';
 import { NAMES, W, H, hs, rng } from '../../game/world.js';
 import {
   GALAXY_ROW,
@@ -166,6 +167,7 @@ export function buildGalaxy(view, seed, { civ = 0 } = {}) {
       const cell = view.g[y * W + x];
       if (cell.n === NAMES.star) world.add(star(cell, x, y, seed));
       else if (cell.n === NAMES.dust) world.add(haze(x, y, seed));
+      else if (isDrawnOddity(cell)) world.add(oddityOn(cell, { x, y }, onDisc(seed, x, y), seed, 0.7));
     }
   const stars = [];
   view.g.forEach((cell, i) => cell.n === NAMES.star && stars.push({ x: i % W, y: Math.floor(i / W) }));

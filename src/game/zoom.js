@@ -1,5 +1,6 @@
 // How two places in the world relate, for the camera that flies between them (ui/three/scene.js). Pure: no DOM.
 import { NAMES, W } from './world.js';
+import { ODD } from './oddities.js';
 const sameTile = (a, b) => a.x === b.x && a.y === b.y;
 const startsWith = (path, head) => head.length < path.length && head.every((p, i) => sameTile(p, path[i]));
 
@@ -17,14 +18,18 @@ export function crossing(from, to) {
 // What the wheel may enter on each layer: things you can see, not the empty space between them (Z enters any tile).
 // On a planet and in a multiverse every tile is part of something, so there the tile under the pointer counts.
 const THINGS = {
-  2: [NAMES.planet],
-  3: [NAMES.star],
-  4: [NAMES.clus, NAMES.fil],
+  2: [NAMES.planet, ODD.hiddenWorld],
+  3: [NAMES.star, ODD.hiddenStar, ODD.dyson],
+  4: [NAMES.clus, NAMES.fil, ODD.hiddenCluster],
 };
-export const isSolidMap = (layer) => !THINGS[layer];
+// Past the Multiverse (layers above 5) the things are the realms on the map and the hidden ones, not the medium.
+const BEYOND_FROM = 6;
+const isThing = (cell, L) =>
+  L >= BEYOND_FROM ? cell.kind === 'realm' || cell.kind === 'secret' : THINGS[L]?.includes(cell.n);
+export const isSolidMap = (layer) => layer < BEYOND_FROM && !THINGS[layer];
 export const thingsOn = (view) =>
   view.g.flatMap((cell, i) =>
-    !cell.erased && THINGS[view.L]?.includes(cell.n) ? [{ x: i % W, y: Math.floor(i / W) }] : [],
+    !cell.erased && isThing(cell, view.L) ? [{ x: i % W, y: Math.floor(i / W) }] : [],
   );
 
 const PUSH = 300; // wheel travel past a layer's limit that crosses to the next: about 3 notches
