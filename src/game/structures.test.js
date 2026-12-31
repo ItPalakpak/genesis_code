@@ -106,7 +106,7 @@ describe('streetStructures', () => {
 });
 
 describe('park features', () => {
-  it('puts fountains, lamps and benches only on park tiles without a plant', () => {
+  it('puts fountains only on park tiles without a plant, and no lamps or benches out of a town park', () => {
     const kinds = new Set();
     for (const key of streets) {
       const g = gen(0, key);
@@ -118,7 +118,7 @@ describe('park features', () => {
         kinds.add(f.kind);
       }
     }
-    expect([...kinds].sort()).toEqual(['bench', 'fountain', 'lamp']);
+    expect([...kinds].sort()).toEqual(['fountain']);
   });
 
   it('puts 1 to 3 fountains in a street block, also across cells and in open country', () => {

@@ -17,8 +17,8 @@ import { OUTER_HALF } from './viewRange.js';
 import { CELL, DIRS, armsOf, islandLand, isUrban, nodeAt } from './islandLand.js';
 import { buildingBoxes, cellLots, cornerInset, edgesOf, farmBoxes, isOffCorners, styleOf, yardOf } from './islandLots.js'; // prettier-ignore
 import { BIG_CROSS, BIG_R, depthAt } from './cornerShape.js';
-import { planSkyLift, isOnLiftWay, LIFT_STATION, WAY } from './skyLift.js';
-import { planSkyFerry, PORT } from './skyFerry.js';
+import { planSkyLift, isOnLiftWay, isUnderFootprint, liftFootprints, LIFT_STATION, WAY } from './skyLift.js';
+import { planSkyFerry, ferryFootprints, PORT } from './skyFerry.js';
 
 export { CELL };
 export const WIDER = 20; // sky islands are this many times wider than the old 15–30 block ones
@@ -110,6 +110,31 @@ export function skyIslands(key, typeName, groundAt = null) {
   for (const isle of list) delete isle.gap; // only placement needs it
   return list;
 }
+
+// The islands round a street and the way down from each, planned once for both styles and before the street's ground is
+// drawn (ui/three/wideStreet.js keeps trees off the stations: `skyFootprints`): { isles, plans [{ land, lift, ferry }] }.
+// It yields after each island. `groundAt` as for skyIslands (game/mountains.js terrainHeightAt).
+const linkPlans = new Map(); // the last two streets'
+export function* planSkyLinks(seed, look, civ, groundAt = null) {
+  const id = [seed, civ, look.typeName, look.biome, Boolean(groundAt)].join('|');
+  if (linkPlans.has(id)) return linkPlans.get(id);
+  const isles = skyIslands(seed, look.typeName || 'earthlike', groundAt);
+  const plans = [];
+  for (const [index, isle] of isles.entries()) {
+    const land = islandLand(isle.seed, isle.shape, look, civ);
+    const sky = { seed, groundAt, isles, index };
+    const lift = planSkyLift(isle, land, civ, sky);
+    plans.push({ land, lift, ferry: lift ? null : planSkyFerry(isle, land, civ, sky) });
+    yield;
+  }
+  if (linkPlans.size >= 2) linkPlans.delete(linkPlans.keys().next().value);
+  const planned = { isles, plans };
+  linkPlans.set(id, planned);
+  return planned;
+}
+// What the ways down take of the ground, as turned rectangles (skyLift.js isUnderFootprint), in the street's coordinates.
+export const skyFootprints = ({ plans }) =>
+  plans.flatMap(({ lift, ferry }) => (lift ? liftFootprints(lift).ground : ferry ? ferryFootprints(ferry).ground : [])); // prettier-ignore
 
 const TOP_KIND = { [NAMES.sand]: NAMES.sand, [NAMES.ice]: NAMES.ice, [NAMES.mtn]: NAMES.mtn };
 const PLAZA = '#8a8a90'; // the paving between city buildings, as on the ground
@@ -288,17 +313,21 @@ export function dressSkyIsland(isle, look, civ, sky = null) {
   const flat = (x, z, sx, sz, colour, level) => flats.push({ x, z, sx, sz, y: 0.5, colour, level });
   const patch = (points, colour, level) =>
     flats.push({ x: points[0][0], z: points[0][1], points, y: 0.5, colour, level });
-  const land = islandLand(seed, shape, look, civ);
-  const lift = sky ? planSkyLift(isle, land, civ, sky) : null;
+  // planned before (planSkyLinks), or here
+  const { plan } = sky ?? {};
+  const land = plan?.land ?? islandLand(seed, shape, look, civ);
+  const lift = sky ? (plan ? plan.lift : planSkyLift(isle, land, civ, sky)) : null;
   if (lift) layLiftWay(lift.way, flat);
-  const ferry = sky && !lift ? planSkyFerry(isle, land, civ, sky) : null; // airships where no rope fits
+  const ferry = sky && !lift ? (plan ? plan.ferry : planSkyFerry(isle, land, civ, sky)) : null; // airships where no rope fits
   if (ferry) layFerryPort(ferry.port, flat);
   const peak = Math.max(...shape.cells.map((c) => c.top));
   layRoads(land, civ, flat, patch, box);
-  // nothing stands on a winding road or its pavement, nor on the way to the sky lift
-  const isOnRoad = lift
-    ? (x, z, hx, hz) => land.isOnWinding(x, z, hx, hz) || isOnLiftWay(lift, x, z, hx, hz)
-    : land.isOnWinding;
+  // the top station or the sky port's pad, in the island's blocks: no crown reaches into it (Rex, 2026-12-31)
+  const tops = (lift ? liftFootprints(lift).top : ferry ? ferryFootprints(ferry).top : []).map((r) => ({ ...r, x: r.x - isle.x, z: r.z - isle.z })); // prettier-ignore
+  const isNearLink = (x, z, reach) =>
+    isUnderFootprint(tops, x, z, reach) || Boolean(lift && isOnLiftWay(lift, x, z, reach, reach));
+  // nothing stands on a winding road or its pavement, nor on the way to the sky lift or its station
+  const isOnRoad = (x, z, hx, hz) => land.isOnWinding(x, z, hx, hz) || isNearLink(x, z, Math.max(hx, hz));
 
   for (const c of land.cells) {
     const x = c.i * CELL,
@@ -340,7 +369,9 @@ export function dressSkyIsland(isle, look, civ, sky = null) {
         const kind = trees[Math.floor(r() * trees.length)];
         const [u, v] = [x0 + r() * (x1 - x0), z0 + r() * (z1 - z0)];
         const size = least + r() * (most - least);
-        if (!isOnRoad(x + u, z + v, 0.6, 0.6)) plants.push({ kind, seed: seed + salt + ':t' + n, x: x + u, y: floor, z: z + v, size }); // prettier-ignore
+        const own = seed + salt + ':t' + n;
+        const crown = 0.85 * plantLook(kind, own).scale * size + 0.3; // how far its leaves reach
+        if (!isOnRoad(x + u, z + v, 0.6, 0.6) && !isNearLink(x + u, z + v, crown)) plants.push({ kind, seed: own, x: x + u, y: floor, z: z + v, size }); // prettier-ignore
       }
     };
     const edges = edgesOf(c).map((e, n) => (c.bent[n] ? 0 : e)); // a winding road has left the cell's edge

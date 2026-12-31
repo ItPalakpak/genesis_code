@@ -398,6 +398,36 @@ function station(add, lift, at, floor, base, isTop) {
   add(at + back * (half - 1.2), 0, rope - 0.05, 1.2, 0.1, 2 * LIFT_ROPE + 0.4, 'station', LOOK.dark); // the wheel
 }
 
+// What a sky lift takes of the land at both ends, as turned rectangles { x, z (middle), dir [dx, dz] (its long way), half
+// (along), wide (across) } in the street's 3D coordinates: on the ground the bottom station with its forecourt and the road to
+// it; on the island the top station. Nothing may grow or stand there (`isUnderFootprint`).
+export function liftFootprints(lift) {
+  const { half, wide } = LIFT_STATION;
+  const [bx, bz] = liftPoint(lift, 0);
+  const ground = [{ x: bx, z: bz, dir: lift.dir, half: half + 1, wide: wide + 1 }];
+  if (lift.road) ground.push(roadFootprint(lift.road));
+  const [tx, tz] = liftPoint(lift, lift.length);
+  return { ground, top: [{ x: tx, z: tz, dir: lift.dir, half: half + 0.4, wide: wide + 0.4 }] };
+}
+// The rectangle of a short straight road { from, to, width }.
+export function roadFootprint({ from: [x0, z0], to: [x1, z1], width }) {
+  const long = Math.hypot(x1 - x0, z1 - z0) || 1;
+  return {
+    x: (x0 + x1) / 2,
+    z: (z0 + z1) / 2,
+    dir: [(x1 - x0) / long, (z1 - z0) / long],
+    half: long / 2 + 0.2,
+    wide: width / 2,
+  };
+}
+// Whether anything reaching `reach` from spot (x, z) would be inside one of the rectangles.
+export function isUnderFootprint(rects, x, z, reach = 0) {
+  return rects.some(({ x: cx, z: cz, dir: [dx, dz], half, wide }) => {
+    const [ox, oz] = [x - cx, z - cz];
+    return Math.abs(ox * dx + oz * dz) < half + reach && Math.abs(oz * dx - ox * dz) < wide + reach;
+  });
+}
+
 // What a cabin is made of, as [forward, up from its floor, length, height, width, colour] boxes about its middle, in
 // tiles and blocks; `stripe` takes the lift's colour.
 export const LIFT_CABIN_PARTS = [

@@ -3,7 +3,15 @@ import { W, H, windowBase, streetFrame, streetLayout } from './world.js';
 import { OUTER_HALF } from './viewRange.js';
 import { terrainHeightAt } from './mountains.js';
 import { streetLook } from './streetLook.js';
-import { skyIslands, dressSkyIsland, describeSkyIsland, CELL } from './skyIslands.js';
+import {
+  skyIslands,
+  dressSkyIsland,
+  describeSkyIsland,
+  planSkyLinks,
+  skyFootprints,
+  CELL,
+} from './skyIslands.js';
+import { plantLook } from './space.js';
 import {
   liftPoint,
   liftRopeAt,
@@ -12,11 +20,13 @@ import {
   isOnLiftWay,
   groundReader,
   isInIsland,
+  isUnderFootprint,
+  liftFootprints,
   LIFT_CABIN,
   LIFT_ROPE,
   LIFT_STATION,
 } from './skyLift.js';
-import { ferryShipsAt, skyFerryBoxes, PORT, SEA_TOP } from './skyFerry.js';
+import { ferryShipsAt, ferryFootprints, skyFerryBoxes, PORT, SEA_TOP } from './skyFerry.js';
 
 // streets where islands get sky lifts, sky ferries over land and sky ferries landing on the sea
 const STREETS = [
@@ -154,6 +164,35 @@ describe('sky lifts', () => {
       expect(lift.way.cells.at(-1).use).toBe('lift');
       expect(isle.shape.cells.length).toBeGreaterThan(0);
     }
+  });
+
+  it('keep every tree and crystal clear of the top station and the sky port, crowns and all (Rex, 2026-12-31)', () => {
+    for (const { isle, dressed } of [...LIFTS, ...FERRIES]) {
+      const { top } = dressed.lift ? liftFootprints(dressed.lift) : ferryFootprints(dressed.ferry);
+      const here = top.map((r) => ({ ...r, x: r.x - isle.x, z: r.z - isle.z }));
+      for (const p of dressed.plants) {
+        const crown = 0.85 * plantLook(p.kind, p.seed).scale * p.size;
+        expect(isUnderFootprint(here, p.x, p.z, crown), `${p.kind} at ${p.x},${p.z}`).toBe(false);
+      }
+      for (const b of dressed.boxes)
+        if (b.part === 'woods') expect(isUnderFootprint(here, b.x, b.z, b.sx / 2 - 0.1)).toBe(false);
+    }
+  });
+
+  it('are planned once for the street, before its ground is drawn, and tell what they take of the ground', () => {
+    const [{ seed, look, isles }] = LIFTS;
+    const steps = planSkyLinks(seed, look, CIV, terrainHeightAt(seed));
+    let done;
+    while (!(done = steps.next()).done);
+    const planned = done.value;
+    expect(planned.isles.map((i) => i.seed)).toEqual(isles.map((i) => i.seed));
+    expect(planSkyLinks(seed, look, CIV, terrainHeightAt(seed)).next().value).toBe(planned); // kept
+    const rects = skyFootprints(planned);
+    const lift = planned.plans.find((p) => p.lift).lift;
+    expect(rects.length).toBeGreaterThan(0);
+    expect(isUnderFootprint(rects, ...liftPoint(lift, 0))).toBe(true); // the bottom station
+    expect(isUnderFootprint(rects, ...liftPoint(lift, 0, LIFT_STATION.wide + 6))).toBe(false);
+    expect(isUnderFootprint(rects, ...liftPoint(lift, 0, LIFT_STATION.wide + 2), 2)).toBe(true); // a crown reaching in
   });
 
   it('give both stations, the ropes and the road as boxes', () => {

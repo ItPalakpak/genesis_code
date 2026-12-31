@@ -38,7 +38,13 @@ export const fieldSize = (r) => ({
 
 // Open park land nothing else has a claim on: no ramp over it, no label (interchange greens, verges, wild land).
 const free = (cell) =>
-  cell?.n === NAMES.grass && !cell.label && !cell.noPlant && !cell.noTree && !cell.noFeature && !cell.crop;
+  cell?.n === NAMES.grass &&
+  !cell.label &&
+  !cell.noPlant &&
+  !cell.noTree &&
+  !cell.noFeature &&
+  !cell.crop &&
+  !cell.park;
 
 // The street map with up to five crop fields laid on its open park land. None at sea or in a city street.
 export function addFields(g, seed, look) {

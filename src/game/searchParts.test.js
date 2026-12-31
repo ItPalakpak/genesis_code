@@ -36,13 +36,11 @@ describe('everything in a realm, by kind', () => {
     expect(byName.get('Hills').count).toBe(hills.length);
   });
 
-  it('lists a city street down to its benches, lamps, crossings and signs', () => {
+  it('lists a city street down to its fountains, lamps, crossings and signs', () => {
     const { view, level, parts } = at(STREET);
     const byName = named(parts);
     for (const name of [
-      'Bench',
       'Fountain',
-      'Park lamp',
       'Street lamp',
       'Zebra crossing',
       'Sidewalk',
@@ -52,6 +50,8 @@ describe('everything in a realm, by kind', () => {
       'Canal',
     ])
       expect(byName.has(name), name).toBe(true);
+    // lamps and benches stand only in a town's parks (urbanParks.js), which a small planet of the old kind has none of
+    for (const name of ['Bench', 'Park lamp']) expect(byName.has(name), name).toBe(false);
     expect([...byName.keys()].some((n) => n.startsWith('Highway sign'))).toBe(true);
     expect([...byName.keys()].some((n) => /Line \d+$/.test(n))).toBe(true);
     const lamps = streetRoads(view.g, view.seed).parts.filter((p) => p.name === 'Street lamp');

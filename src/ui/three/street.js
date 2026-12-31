@@ -11,13 +11,14 @@ import {
   streetHeight,
   tileToWorld,
   plantLook,
+  giantSize,
 } from '../../game/space.js';
 import { streetStructures, parkFeatures, featureCubes } from '../../game/structures.js';
 import { fieldTile } from '../../game/fields.js';
 import { streetRoads, BRIDGE_DECK } from '../../game/roads.js';
 import { windingBoxes } from '../../game/windingBoxes.js';
 import { crownFit, groundHeights, grownPlants, plantPlacer, plantStand, setBack } from '../../game/solids.js';
-import { skyIslands, dressSkyIsland, describeSkyIsland, groundNear } from '../../game/skyIslands.js';
+import { planSkyLinks, dressSkyIsland, describeSkyIsland, groundNear } from '../../game/skyIslands.js';
 import { SOIL, tileVariant } from '../../game/pixelPatterns.js';
 import { streetTerrain } from '../../game/streetTerrain.js';
 import { blockSet, addPlant } from './blocks.js';
@@ -43,6 +44,7 @@ import { transportGroup } from './horizon.js';
 import { boxMeshes } from './rails.js';
 import { hasWaves } from '../../game/waves.js';
 import { farKeep } from '../../game/farLand.js';
+import { parkPathBoxes } from '../../game/urbanParks.js';
 import { levelLots } from '../../game/mountains.js';
 import { streetLift, roadHeightAt } from '../../game/mountainRoutes.js';
 import { parkingBoxes } from '../../game/parking.js';
@@ -153,13 +155,13 @@ function smoothPark(streets, ground, look, outlines) {
 // It yields once an island is planned, and again once it is drawn.
 export function* skyIslandGroup(seed, look, civ, groundAt, isSmooth) {
   const m = new THREE.Matrix4();
-  const isles = skyIslands(seed, look.typeName || 'earthlike', groundAt);
+  const { isles, plans } = yield* planSkyLinks(seed, look, civ, groundAt);
   const sights = [];
   const group = new THREE.Group();
   const blocks = blockSet();
   const links = []; // each island's sky lift or sky ferry down to this street's ground
   for (const [i, isle] of isles.entries()) {
-    const dressed = dressSkyIsland(isle, look, civ, { seed, groundAt, isles, index: i });
+    const dressed = dressSkyIsland(isle, look, civ, { seed, groundAt, isles, index: i, plan: plans[i] });
     links.push({ lift: dressed.lift, ferry: dressed.ferry });
     yield;
     const depth = -Math.min(...isle.shape.cells.map((c) => c.bottom));
@@ -355,7 +357,9 @@ function addPierTile(blocks, p, tile, water, colour, variant) {
 // Works out what stands where on a street, `dx, dy` streets away, before any of it is drawn: its structures (`tops` =
 // the standing heights on them), how far its tiles rise (`lift`, `roadAt`), its subway, roads, plants and park features. The
 // roads come with traffic lights, whose bulbs signalGroup switches (traffic.js).
-export function layStreet({ view, dx, dy }, civ) {
+// `keepOff(x, z, reach)`: whether something reaching that far from that spot (the street's 3D place, from the middle of its middle
+// cell) would stand in a sky lift's station or a sky port (game/skyIslands.js skyFootprints): no plant or park thing is there.
+export function layStreet({ view, dx, dy }, civ, keepOff = null) {
   const { look, seed } = view;
   const subway = streetSubway(view.g, seed, civ);
   const open = subway.openings; // tiles dug out down to a station: its stairs and skylights fill them
@@ -371,9 +375,27 @@ export function layStreet({ view, dx, dy }, civ) {
   const groundOf = groundHeights(view, lift, roadAt);
   const stations = stationFootprints(view.g, seed, civ);
   const roads = streetRoads(view.g, seed, { live: true });
-  const { plants, taken } = grownPlants(view, look, new Set([...open, ...stations.keys()]));
-  const features = parkFeatures(view.g, view.seed, taken);
+  const grown = grownPlants(view, look, new Set([...open, ...stations.keys()]));
+  const plants = keptOff(grown.plants, view.seed, dx, dy, keepOff);
+  const features = parkFeatures(view.g, view.seed, grown.taken).filter(
+    ({ x, y }) => !keepOff?.(...placeOf(dx, dy, x, y), 0.5),
+  );
   return { view, g: view.g, seed, dx, dy, look, rows, subway, structures, tops, lift, roadAt, groundOf, stations, roads, plants, features, open }; // prettier-ignore
+}
+
+// Where tile (x, y) of the cell dx, dy cells from the middle one lies in the street's 3D coordinates.
+const placeOf = (dx, dy, x, y) => [dx * W + x + 0.5 - W / 2, dy * H + y + 0.5 - H / 2];
+// The plants whose leaves would reach into what `keepOff` keeps clear.
+function keptOff(plants, seed, dx, dy, keepOff) {
+  if (!keepOff) return plants;
+  return plants.filter(({ x, y, kind, size = 1, giant }) => {
+    const reach = giant
+      ? giantSize(kind, `${seed}:${x},${y}`).reach + 1
+      : WALK_THROUGH.has(kind)
+        ? 0.3
+        : 0.85 * plantLook(kind, `${seed}:${x},${y}`).scale * size + 0.3;
+    return !keepOff(...placeOf(dx, dy, x, y), reach);
+  });
 }
 
 // The laid streets' natural ground as one smooth surface (game/streetTerrain.js).
@@ -483,6 +505,7 @@ function addFarStreet(blocks, { view, seed, dx, dy, gone, lift }, terrain, sea) 
     blocks.add('plain', colour, 0, m.makeScale(1, h, 1).setPosition(p.x, h / 2, p.z), { x, y });
   });
   addRoadBoxes(blocks, windingBoxes(view.g, seed, { isPainted: false, rise: FAR_ROAD }), H);
+  addRoadBoxes(blocks, parkPathBoxes(view.g, seed, { rise: FAR_ROAD }), H);
 }
 const FAR_ROAD = 0.1; // blocks a far winding road lies above the lawn: less would flicker
 
@@ -512,7 +535,7 @@ function* farBuildings(street) {
 // What a far street needs worked out before it is drawn: its buildings, the lots of those that no longer stand (`gone`),
 // and how far its tiles rise; its trees, thinning out like the buildings, and the ground's heights;
 // and for smooth ground `g`, where a lot without its building is land again.
-export function layFarStreet({ view, dx, dy }, civ) {
+export function layFarStreet({ view, dx, dy }, civ, keepOff = null) {
   const { seed } = view;
   const { structures } = streetStructures(view.g, seed, civ);
   const gone = new Set();
@@ -536,7 +559,7 @@ export function layFarStreet({ view, dx, dy }, civ) {
     g: view.g.map((cell, i) => (gone.has(i) ? { n: NAMES.grass, c: bare } : cell)),
     groundOf: groundHeights(view, lift, lift ? roadHeightAt(view.seed) : null),
     port: view.g.some((cell) => cell.port) ? portBoxes(seed, civ) : [],
-    plants: grownPlants(view, view.look, new Set()).plants.filter(
+    plants: keptOff(grownPlants(view, view.look, new Set()).plants, seed, dx, dy, keepOff).filter(
       ({ x, y, kind }) =>
         !WALK_THROUGH.has(kind) && kind !== 'bush' && farKeep(dx, dy, { x, y, w: 1, h: 1 }, seed),
     ),

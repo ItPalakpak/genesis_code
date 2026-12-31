@@ -8,7 +8,7 @@ import { W, H } from './world.js';
 import { CELL, DIRS, isUrban } from './islandLand.js';
 import { OUTER_HALF } from './viewRange.js';
 import { FAR_STREETS } from './farLand.js';
-import { groundReader, isInIsland, LIFT_COLOURS } from './skyLift.js';
+import { groundReader, isInIsland, roadFootprint, LIFT_COLOURS } from './skyLift.js';
 
 export const AIRSHIP = { len: 7.4, wide: 3, tall: 3, gondola: 1.4 }; // tiles and blocks; `gondola` = its cabin's height
 export const PORT = { half: 6, wide: 5, berth: 2.7 }; // the pad: tiles along and across from its middle; berths from it
@@ -301,6 +301,14 @@ export function skyFerryBoxes(ferry) {
     yaw: Math.atan2(z1 - z0, x1 - x0),
   });
   return out;
+}
+
+// What a sky ferry takes of the land, as skyLift.js liftFootprints: the ground pad and its road, and the island's pad.
+export function ferryFootprints(ferry) {
+  const pad = (p) => ({ x: p.x, z: p.z, dir: ferry.along, half: PORT.half + 0.5, wide: PORT.wide + 0.5 });
+  const ground = ferry.mode === 'sea' ? [] : [pad(ferry.bottom)];
+  if (ferry.road) ground.push(roadFootprint(ferry.road));
+  return { ground, top: [pad(ferry.top)] };
 }
 
 // An airship, as [forward, up from its gondola's floor, length, height, width, colour, shape?] boxes about its middle:
