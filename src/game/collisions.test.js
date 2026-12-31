@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { gen, W, H, NAMES, roadStart } from './world.js';
 import { streetThrough } from './testStreets.js';
 import { streetLook, dressStreet, seaField } from './streetLook.js';
-import { makeTraffic, stepTraffic, streetSpot, regionOf, rampFoot, VEHICLES } from './traffic.js';
+import { makeTraffic, stepTraffic, curveSpot, regionOf, rampFoot, VEHICLES } from './traffic.js';
 import { streetHighways, interchangeLand, SPEED } from './highways.js';
 import {
   makeHighwayTraffic,
@@ -36,13 +36,15 @@ const near = (key, rings, map = landOf) => {
 };
 
 // A vehicle's body seen from above, with its height band: { x, y, yaw, hl, hw, h0, h1 } in street tiles.
+// Round a turn that is where the vehicle is on its curve (curveSpot), not on either lane.
 const groundBody = (traffic, v) => {
-  const s = streetSpot(traffic, v);
+  const [ox, oy] = traffic.origin ?? [0, 0];
+  const s = curveSpot(traffic, v);
   const [len, height, width] = VEHICLES[v.type].size;
   return {
-    x: s.x,
-    y: s.y,
-    yaw: Math.atan2(s.dir[1], s.dir[0]),
+    x: s.x - ox,
+    y: s.y - oy,
+    yaw: s.yaw,
     hl: len / 2,
     hw: width / 2,
     h0: 0,
