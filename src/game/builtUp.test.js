@@ -36,7 +36,8 @@ describe('built-up land', () => {
         .map(({ view }) => streetStructures(view.g, view.seed, 1).structures.length);
     expect(count(true).length).toBeGreaterThan(8);
     expect(count(false).length).toBeGreaterThan(8);
-    expect(mean(count(true))).toBeGreaterThan(30);
+    // buildings stand only along roads (world.js isBuildable): the middles of big blocks are parks now
+    expect(mean(count(true))).toBeGreaterThan(25);
     expect(mean(count(false))).toBeLessThan(mean(count(true)) / 2);
     const people = (town) =>
       Math.max(

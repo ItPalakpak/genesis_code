@@ -5,6 +5,7 @@
 import { W, H, NAMES, planetCityClusters, streetFrame, hs } from './world.js';
 import { streetStructures, parkFeatures } from './structures.js';
 import { RUIN_KINDS } from './ruins.js';
+import { PIECES } from './urbanParks.js';
 import { streetRoads } from './roads.js';
 import { streetBoats } from './streetLook.js';
 import { grownPlants } from './solids.js';
@@ -41,6 +42,9 @@ const BUILDING_NAMES = {
   lBlock: 'L-shaped building',
   courtyard: 'Courtyard building',
   hoverBlock: 'Raised block',
+  bigFountain: 'Park fountain',
+  playground: 'Playground',
+  gazebo: 'Gazebo',
 };
 const PLANT_NAMES = {
   snowpine: 'Snow pine',
@@ -107,7 +111,7 @@ function addBuildings(add, built) {
       BUILDING_NAMES[kind] ?? words(kind),
       { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 },
       1,
-      RUIN_KINDS.includes(kind) ? 'ruins' : 'building',
+      RUIN_KINDS.includes(kind) ? 'ruins' : PIECES[kind] ? 'park' : 'building',
     );
 }
 

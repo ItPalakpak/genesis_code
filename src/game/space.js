@@ -543,6 +543,11 @@ export const WALK_THROUGH = new Set([
 ]);
 export const GIANT_CUBE = 0.5; // a giant tree's cubes, in tiles: small enough to keep a tree's detail at tower height
 const BIG_SHARE = 0.12; // of trees with room round them, grown 2–4 times the usual size
+// How a park tile's roll is read (trees below 0.35, small plants below 0.5): a wood is mostly trees, a lawn mostly open.
+const PARK_ROLL = {
+  grove: (roll) => roll * 0.4,
+  lawn: (roll) => (roll < 0.1 ? roll * 3.5 : roll < 0.2 ? 0.35 + (roll - 0.1) * 1.5 : 1),
+};
 const WIDE = new Set(['palm', 'acacia']); // reach two cubes out from the trunk, the rest one
 export function streetPlants(g, seed, look = plainLook(seed)) {
   const r = rng(hs(landName(seed) + ':plants'));
@@ -605,11 +610,16 @@ export function streetPlants(g, seed, look = plainLook(seed)) {
     for (let x = 0; x < W; x++) {
       const cell = g[y * W + x];
       if (cell.n !== NAMES.grass || cell.noPlant || cell.crop || taken.has(y * W + x)) continue;
-      const roll = r();
+      let roll = r();
       const pick = r();
       let kind = null;
       let size = 1;
-      if (cell.noTree) {
+      // in a town park (urbanParks.js): a small wood is thick with trees, a lawn has a few, a bed is all flowers
+      if (cell.park) roll = PARK_ROLL[cell.park]?.(roll) ?? roll;
+      if (cell.park === 'bed') {
+        const flowers = soft.filter((k) => k !== 'reeds' && k !== 'tallgrass' && k !== 'fern');
+        kind = (flowers.length ? flowers : soft)[Math.floor(pick * (flowers.length || soft.length))] ?? null;
+      } else if (cell.noTree) {
         // Under spirals and ramps: keep clear of trees and high bushes so they never phase through the roadway
         if (roll < 0.35 && soft.length) kind = soft[Math.floor(pick * soft.length)];
       } else if (roll < 0.35) {

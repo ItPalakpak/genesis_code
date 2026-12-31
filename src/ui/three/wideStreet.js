@@ -9,6 +9,8 @@ import { gaze } from '../../game/state.js';
 import { groundInSight } from '../../game/ground.js';
 import { readyAround } from '../../game/street.js';
 import { farLand } from '../../game/farLand.js';
+import { planSkyLinks, skyFootprints } from '../../game/skyIslands.js';
+import { isUnderFootprint } from '../../game/skyLift.js';
 import { SHORE, rideOn, wavePace } from '../../game/waves.js';
 import { farGround } from '../../game/farGround.js';
 import { horizonTerrain, terrainHeightAt } from '../../game/mountains.js';
@@ -39,6 +41,7 @@ const ORIGIN = [MIDDLE * W, MIDDLE * H]; // the corner of the middle cell, in st
 const BOAT = { len: 0.6, beam: 0.4 }; // tiles of water a rowboat or a swimmer rests on
 
 const idOf = ({ dx, dy }) => dx + ',' + dy;
+const GIANT_ROOM = 12; // tiles: a giant tree's crown, and more, round what is kept clear
 
 // The cells of the street in the scene. `land`: their views as they are made (ui/outerStreets.js); `changed()`: called
 // when what is drawn has changed.
@@ -51,6 +54,7 @@ function cellsOf(world, land, scenery, changed) {
   const [laid, laidFar] = [new Map(), new Map()];
   let from = null; // the cell the camera is over
   let isUnder = false; // the underground view is on
+  const stale = new Set(); // cells drawn in full that are to be drawn again (keepOff)
 
   // What the smooth ground of the cell drawn in full at a spot answers (game/streetTerrain.js).
   function askGround(what, x, y, tide) {
@@ -60,12 +64,13 @@ function cellsOf(world, land, scenery, changed) {
   const isHere = (cell) => land.has(idOf(cell));
   function laidFull(cell) {
     const id = idOf(cell);
-    if (!laid.has(id)) laid.set(id, layStreet({ view: land.need(id), ...cell }, civ));
+    if (!laid.has(id)) laid.set(id, layStreet({ view: land.need(id), ...cell }, civ, scenery.keepOff));
     return laid.get(id);
   }
   function simple(cell) {
     const id = idOf(cell);
-    if (!laidFar.has(id)) laidFar.set(id, layFarStreet({ view: land.need(id), ...cell }, civ));
+    if (!laidFar.has(id))
+      laidFar.set(id, layFarStreet({ view: land.need(id), ...cell }, civ, scenery.keepOff));
     return laidFar.get(id);
   }
   const besideOf = (some) => {
@@ -182,6 +187,19 @@ function cellsOf(world, land, scenery, changed) {
     // Never ends: full detail follows the camera first, then the batches still missing are drawn.
     *keepUp() {
       while (true) {
+        if (stale.size) {
+          for (const id of [...stale]) {
+            stale.delete(id);
+            const cell = full.get(id)?.group.userData.cell;
+            if (!cell) continue;
+            laidFull(cell);
+            yield;
+            put(full, id, yield* drawFull(cell));
+            yield;
+          }
+          changed();
+          continue;
+        }
         const now = cells.filter((cell) => full.has(idOf(cell)));
         const wanted = fullCells(from, now).filter(isHere);
         const isNew = wanted.length !== now.length || wanted.some((cell) => !full.has(idOf(cell)));
@@ -198,6 +216,25 @@ function cellsOf(world, land, scenery, changed) {
         const until = performance.now() + LOOK_EVERY;
         const seen = from;
         while (performance.now() < until && from === seen) yield WAIT;
+      }
+    },
+    // Keeps plants and park things out of what the sky lifts and sky ports take of the ground (game/skyIslands.js
+    // skyFootprints), which is known once the islands are planned: the cells under them are laid and drawn again.
+    keepOff(rects) {
+      if (!rects.length) return;
+      scenery.keepOff = (x, z, reach) => isUnderFootprint(rects, x, z, reach);
+      const under = (cell) =>
+        rects.some((r) => {
+          const reach = r.half + r.wide + GIANT_ROOM;
+          return Math.abs(r.x - cell.dx * W) < W / 2 + reach && Math.abs(r.z - cell.dy * H) < H / 2 + reach;
+        });
+      for (const cell of cells.filter(under)) {
+        const id = idOf(cell);
+        laid.delete(id);
+        laidFar.delete(id);
+        if (full.has(id)) stale.add(id);
+        const batch = far.get(batchOf(cell));
+        if (batch) batch.isWhole = false;
       }
     },
     lookFrom(cell) {
@@ -253,6 +290,7 @@ export function* streetSteps(view, _key, { landOf, civ, artStyle, changed }) {
   if (terrain) world.add(horizonMesh(terrain, isSmooth));
   yield;
   const islands = yield* skyIslandGroup(seed, look, civ, terrainHeightAt(seed), isSmooth);
+  cells.keepOff(skyFootprints(yield* planSkyLinks(seed, look, civ, terrainHeightAt(seed)))); // planned already: no tree in a station
   yield;
   const light = daylight();
   const range = tideRange(plainBase(streetFrame(seed).base), look.liquid);

@@ -27,6 +27,7 @@ import { layCountryRoads } from './countryLand.js';
 import { widenCorners } from './corners.js';
 import { addCarParks } from './parking.js';
 import { addFields } from './fields.js';
+import { addParks } from './urbanParks.js';
 import { clearSpot, settle } from './obstacles.js';
 import { withPeaks } from './space.js';
 import { mountainStreet } from './mountainRoutes.js';
@@ -237,6 +238,7 @@ function streetGround(world, root, path) {
   if (civ === null) g = addRuin(addCamp(g, seed), seed, look);
   if (civ !== null) g = cableLand(g, seed, look); // nothing stands in a cable car's way
   g = addCarParks(g, seed, civ);
+  if (civ !== null) g = addParks(g, seed, look, civ); // the open middles of town blocks
   if (civ !== null) g = addFields(g, seed, look); // farmland outside the cities; nobody farms a natural planet
   g = airportLand(g, seed, civ); // an airfield's slice clears whatever was there
   g = portLand(g, seed, civ, look); // a port's yard and basin, likewise

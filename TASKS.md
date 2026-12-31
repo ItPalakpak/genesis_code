@@ -7,6 +7,13 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
+feat/parks-lamps-town-links (asked by Rex, 2026-12-31, with screenshots)
+- [x] No tree, crystal or wood grows into a sky lift's stations or a sky port: crowns kept off the top station on the island, and plants and park things off the bottom station and its road on the drawn streets
+- [x] Lamps and benches only along the walkways of town parks (and the lamps along roads); none out in the wild
+- [x] Parks in the open middles of town blocks: winding walkways in one of five designs with ways out to the roads, a plaza with a big fountain, a lake, a small wood, a playground, a gazebo, flower beds, benches facing the walkways and lamps; saves v50
+- [x] Every building stands along a road (towns too): no more buildings deep inside a block with no road to them
+  - [ ] Rex to check in a normal browser window, both art styles: a town's park up close and from above, a sky lift's bottom station in town, the country with no lamps or benches
+
 feat/sky-island-links
 - [x] Every sky island of a civilized world has a way to the ground (asked by Rex, 2026-12-30): a sky lift (aerial tramway, two cabins) where a rope fits, otherwise a sky ferry (two airships between sky ports); stations or ports with a road at both ends; natural worlds have none
   - [ ] Rex to check in a normal browser window, both art styles: an island's lift or ferry (I flies to it), the cabins and airships moving, the ground end beside a road

@@ -25,6 +25,7 @@ import { BARK, LAMP_GLASS } from './pixelPatterns.js';
 import { ELEVATED_FROM, stationFootprints } from './elevated.js';
 import { storeysFor } from './engineering.js';
 import { streetRuins } from './ruins.js';
+import { streetParkPieces } from './urbanParks.js';
 
 const MAX_SIDE = 5; // no rectangle wider than this, so big lots hold several structures
 const EPS = 1e-6;
@@ -966,30 +967,24 @@ export function streetStructures(g, key, civ = 0) {
     }
     structures.push({ kind, rect, ...built });
   }
-  return { structures: structures.concat(streetRuins(g, key)), tops };
+  return { structures: structures.concat(streetRuins(g, key), streetParkPieces(g, key)), tops };
 }
 
 // Park features on park tiles that have no plant: fountains, lamp posts and benches, and on wild streets the things of a
 // camp (wilds.js), which are turned by `turn` quarters. { x, y, kind, turn, cloth? } per tile.
-// Lamps and benches go by a roll per tile. Fountains are few: 1 to 3 to a street block (`blockFountains`).
-const FEATURES = [
-  ['lamp', 0.12],
-  ['bench', 0.18],
-];
-const NO_FEATURE = 0.05; // rolls below this once were fountains; those tiles stay open
+// Lamps and benches stand only along the walkways of the parks in towns (urbanParks.js `parkThing`), benches facing the
+// walkway; out in the country there are none (Rex, 2026-12-31), besides the lamps along the roads (roads.js).
+// Fountains outside the parks are few: 1 to 3 to a street block (`blockFountains`); a park has its own big one.
 export function parkFeatures(g, key, planted) {
   const out = [];
   const taken = new Set();
   const isOpen = (cell) =>
-    cell.n === NAMES.grass && !cell.noFeature && !cell.noPlant && !cell.crop && !cell.camp;
+    cell.n === NAMES.grass && !cell.noFeature && !cell.noPlant && !cell.crop && !cell.camp && !cell.park;
   g.forEach((cell, i) => {
     const [x, y] = [i % W, Math.floor(i / W)];
     if (cell.camp) return out.push({ x, y, ...cell.camp });
-    if (!isOpen(cell) || planted.has(i)) return;
-    const roll = (hs(landName(key) + ':feature:' + i) % 1000) / 1000;
-    const hit = roll >= NO_FEATURE && FEATURES.find(([, upTo]) => roll < upTo);
-    if (!hit) return;
-    out.push({ x, y, kind: hit[0], turn: 0 });
+    if (!cell.parkThing || cell.noFeature || planted.has(i)) return;
+    out.push({ x, y, kind: cell.parkThing.kind, turn: cell.parkThing.turn });
     taken.add(i);
   });
   // each fountain on the open tile nearest its spot, in this cell and its own block
@@ -997,6 +992,13 @@ export function parkFeatures(g, key, planted) {
   for (const spot of blockFountains(key, rows)) {
     const [y0, y1] = [Math.max(spot.y - REACH, spot.top, 0), Math.min(spot.y + REACH, spot.bottom, rows - 1)];
     const [x0, x1] = [Math.max(spot.x - REACH, spot.left, 0), Math.min(spot.x + REACH, spot.right, W - 1)];
+    if (
+      g.some(
+        (cell, i) =>
+          cell.park && i % W >= x0 && i % W <= x1 && Math.floor(i / W) >= y0 && Math.floor(i / W) <= y1,
+      )
+    )
+      continue; // a park's own fountain will do
     let best = null;
     for (let y = y0; y <= y1; y++)
       for (let x = x0; x <= x1; x++) {

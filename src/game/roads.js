@@ -29,6 +29,7 @@ import {
 } from './world.js';
 import { LAMP_GLASS } from './pixelPatterns.js';
 import { windingBoxes } from './windingBoxes.js';
+import { parkPathBoxes } from './urbanParks.js';
 import { BIG_CROSS, BIG_R, CORNER_R, WIDE_R, SETBACK, depthAt } from './cornerShape.js';
 
 export { CORNER_R, WIDE_R, BIG_R };
@@ -157,6 +158,7 @@ export function streetRoads(g, seed, { live = false, past = 0 } = {}) {
   const corners = roadCorners(g, seed);
   const lawn = g.find((cell) => cell.n === NAMES.grass && !cell.tex && !cell.crop)?.c ?? LAWN;
   boxes.push(...windingBoxes(g, seed, { past }));
+  boxes.push(...parkPathBoxes(g, seed, { past })); // the walkways of a town's parks (urbanParks.js)
 
   g.forEach((cell, i) => {
     const x = i % W,

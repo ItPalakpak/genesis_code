@@ -164,7 +164,7 @@ describe('search: everything else', () => {
 
   it('finds the smallest things on a street by kind, with a count and a tile', () => {
     const w = cityWorld();
-    for (const q of ['bench', 'street lamp', 'manhole', 'zebra crossing', 'palm tree', 'highway sign'])
+    for (const q of ['fountain', 'street lamp', 'manhole', 'zebra crossing', 'palm tree', 'highway sign'])
       expect(things(w, q)[0], q).toMatchObject({
         path: STREET,
         tile: expect.any(Object),
@@ -174,7 +174,7 @@ describe('search: everything else', () => {
 
   it('understands plurals, and other words for a thing', () => {
     const w = cityWorld();
-    expect(things(w, 'benches')[0].name).toBe('Bench');
+    expect(things(w, 'fountains')[0].name).toBe('Fountain'); // lamps and benches stand only in town parks now
     expect(things(w, 'street lamps')[0].name).toBe('Street lamp');
     const crossing = things(w, 'crosswalk')[0];
     expect(crossing.name).toBe('Zebra crossing');
@@ -205,9 +205,9 @@ describe('search: everything else', () => {
     const other = PLANET.concat({ x: 1, y: 5 });
     w.views[realmKey(ORIGINAL, other)] = buildView(w, ORIGINAL, other);
     indexPlaces(w, Infinity);
-    expect(things(w, 'bench')).toHaveLength(2);
-    expect(things(w, 'bench')[0].path).toEqual(STREET);
-    const named = things(w, `bench ${w.views[realmKey(ORIGINAL, other)].name}`);
+    expect(things(w, 'fountain')).toHaveLength(2);
+    expect(things(w, 'fountain')[0].path).toEqual(STREET);
+    const named = things(w, `fountain ${w.views[realmKey(ORIGINAL, other)].name}`);
     expect(named.map((r) => r.path)).toEqual([other]);
   });
 

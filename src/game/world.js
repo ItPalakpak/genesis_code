@@ -800,17 +800,22 @@ export function streetLayout({ base, wrap }, gx, gy) {
   const kind = wildLayout({ base, wrap }, gx, gy);
   return kind === 'bld' && isWindow(base) && !isBuildable(base, gx, gy, winding) ? 'grass' : kind;
 }
-// Whether a building may stand there: anywhere in a town, but in the country only along a road.
+// Whether a building may stand there: only along a road, so every building is reached by one (Rex, 2026-12-31: towns had
+// buildings deep inside big blocks with no road to them). In a town a lot may reach a little deeper; the middle of a big
+// block is left open, and urbanParks.js lays a park there.
 const ALONG_ROAD = 9; // tiles from the road's middle: a house deep
+export const TOWN_ALONG_ROAD = 12; // in a town: a deeper house and its yard
 const VERGE = 1.6; // tiles beside a winding road where nothing is built
 function isBuildable(base, gx, gy, winding) {
   if (winding) return winding.far > winding.width / 2 + VERGE;
-  if (isInTown(base, gx, gy)) return true;
+  return isByRoad(base, gx, gy, isInTown(base, gx, gy) ? TOWN_ALONG_ROAD : ALONG_ROAD);
+}
+// Whether planet-wide tile (gx, gy) lies within `reach` tiles of the middle of a grid road that is there.
+export function isByRoad(base, gx, gy, reach) {
   const isBeside = (v, axis, u) => {
     const near = roadFloor(v, axis);
     return [near, near + 1].some(
-      (index) =>
-        Math.abs(centreOf(index, axis) - v - 0.5) <= ALONG_ROAD && roadWidthAt(index, axis, u, base) > 0,
+      (index) => Math.abs(centreOf(index, axis) - v - 0.5) <= reach && roadWidthAt(index, axis, u, base) > 0,
     );
   };
   return isBeside(gx, ROAD_EVERY_X, gy) || isBeside(gy, ROAD_EVERY_Y, gx);
