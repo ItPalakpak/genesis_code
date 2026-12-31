@@ -2,6 +2,7 @@
 // ring or saddle; see universeShape). Filament tiles are glowing strands joined to their neighbours, cluster tiles are
 // bright galaxy clusters, voids stay empty.
 import * as THREE from 'three';
+import { oddityOn, isDrawnOddity } from './oddities.js';
 import { NAMES, W, H, hs, rng } from '../../game/world.js';
 import {
   universeAt,
@@ -157,6 +158,7 @@ export function buildUniverse(view, seed, { civ = 0 } = {}) {
       const cell = view.g[y * W + x];
       if (cell.n === NAMES.fil) filaments.push({ x, y, c: cell.c });
       else if (cell.n === NAMES.clus) world.add(cluster(cell, x, y, seed));
+      else if (isDrawnOddity(cell)) world.add(oddityOn(cell, { x, y }, at(seed, x, y), seed, 0.8));
     }
   world.add(
     strands(filaments, seed),

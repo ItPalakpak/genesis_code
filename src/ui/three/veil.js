@@ -2,6 +2,7 @@
 // of a planet's air, a star or a cluster, the skin of a universe's bubble. Painted once per crossing and moved by CSS,
 // so it hides the wait while the next layer is built. Nothing here is clickable.
 import * as THREE from 'three';
+import { isBeyondRoot } from '../../game/beyondMap.js';
 import { hs, rng } from '../../game/world.js';
 import { realmKey } from '../../game/realms.js';
 import { planetType, PLANET_TYPES } from '../../game/planetTypes.js';
@@ -23,6 +24,7 @@ const KINDS = {
 // Which veil lies between a realm and the one inside it. `path` is the inner realm's path; `colour` its tile's on the
 // outer map.
 export function veilFor(root, path, colour) {
+  if (isBeyondRoot(root)) return { kind: 'glow', colour }; // past the Multiverse: the light of the realm passed into
   if (path.length < PLANET_STEPS) return { kind: path.length === 1 ? 'bubble' : 'glow', colour };
   const key = realmKey(root, path.slice(0, PLANET_STEPS));
   const type = PLANET_TYPES[planetType(key)];

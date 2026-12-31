@@ -3,6 +3,7 @@ import { TIERS, BASE, W, H, MIDDLE, SPAN } from './world.js';
 import { state, hero, currentView, lookAt } from './state.js';
 import { MAX_CUSTOM } from './custom.js';
 import { ORIGINAL, isErased } from './realms.js';
+import { homeSteps } from './beyondMap.js';
 import { newChronicle } from './story.js';
 import { NATURAL } from './civilization.js';
 import {
@@ -62,8 +63,24 @@ beforeEach(() => {
 });
 
 describe('zooming', () => {
-  it('refuses to climb above the top layer', () => {
-    expect(zoomOut()).toBe('Already at the topmost layer.');
+  it("climbs out of the multiverse into the novel's stack, up to the Megaverses and no further", () => {
+    expect(zoomOut()).toContain('Osmontian Reality');
+    expect(state.root).toBe('^root');
+    for (let k = 0; k < 30 && state.path.length; k++) zoomOut();
+    expect(state.view.L).toBe(24);
+    expect(zoomOut()).toMatch(/^Already at the topmost realm: the Megaverses/);
+    for (const step of homeSteps('root')) {
+      state.hover = step; // back down the home chain, to the multiverse it began in
+      zoomIn();
+    }
+    expect(state.root).toBe(ORIGINAL);
+    expect(state.view.L).toBe(5);
+    state.hover = null;
+    zoomOut();
+    while (state.path.length > 2) zoomOut();
+    for (let k = 0; k < 17; k++) zoomIn(); // down the middle every time: another Cosmos of the stack
+    expect(state.view.L).toBe(5);
+    expect(state.cosmoses[state.root]).toMatchObject({ stack: 'root' });
   });
 
   it('dives into the hovered tile and puts the hero in the centre', () => {
@@ -149,7 +166,7 @@ describe('actions on another character', () => {
 
   it('empower stops at the top tier and stats stop at 99', () => {
     const npc = (state.selected = state.view.npcs[0]);
-    for (let i = 0; i < 40; i++) empower();
+    for (let i = 0; i < TIERS.length + 10; i++) empower();
     expect(npc.t).toBe(TIERS.length - 1);
     expect(Object.values(npc.st).every((v) => v === 99)).toBe(true);
   });
@@ -286,9 +303,12 @@ describe('realm panel helpers', () => {
   it('describes a realm: name, description, layer, civilization, and whether it can be edited', () => {
     addRealmOnTile({ x: 2, y: 3 }, { name: 'Mine', desc: 'Notes here', kind: 'universe' });
     expect(describeRealm([{ x: 2, y: 3 }])).toEqual({
+      L: 4,
+      kind: 'a Universe',
       name: 'Mine',
       desc: 'Notes here',
       layer: 'Universe',
+      novel: 'Universe',
       civ: expect.stringMatching(/civilization/),
       civAbout: expect.any(String),
       civSet: 'random',
@@ -297,7 +317,12 @@ describe('realm panel helpers', () => {
     });
     deleteRealmAt([{ x: 2, y: 3 }]);
     expect(describeRealm([{ x: 2, y: 3 }])).toMatchObject({ erased: true, layer: 'Universe' });
-    expect(describeRealm([])).toMatchObject({ layer: 'Multiverse', erased: false, edited: false });
+    expect(describeRealm([])).toMatchObject({
+      layer: 'Multiverse',
+      novel: 'Cosmos',
+      erased: false,
+      edited: false,
+    });
   });
 });
 
@@ -522,7 +547,9 @@ describe('passing through by wheel', () => {
     expect(glideOut()).toBe(null);
     expect(state.path).toEqual([]);
     expect(Math.abs(hero.x - 12) + Math.abs(hero.y - 8)).toBeLessThan(4);
-    expect(glideOut()).toBe('Already at the topmost layer.');
+    expect(glideOut()).toBe(null); // on out of the multiverse, into the Reality round it
+    expect(state.root).toBe('^root');
+    expect(state.view.L).toBe(6);
   });
 
   it('refuses what cannot be entered and stays put', () => {

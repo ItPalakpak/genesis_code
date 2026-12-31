@@ -8,6 +8,8 @@ import { civLevel } from '../game/civilization.js';
 import { runSteps } from '../game/steps.js';
 import { planetSteps } from './planetMap.js';
 import { paintSystem, paintGalaxy, paintUniverse, paintMultiverse } from './spaceMaps.js';
+import { paintBeyond } from './beyondMap.js';
+import { paintOddities } from './oddityMap.js';
 
 const PAINT_MS = 8; // of a frame
 const [WIDE, HIGH] = [W * T, H * T];
@@ -19,7 +21,8 @@ function* paint(view, seed, civ) {
   const canvas = newCanvas(WIDE, HIGH);
   const ctx = canvas.getContext('2d');
   yield; // the frame a realm is entered in has enough to do
-  yield* PAINTERS[view.L](ctx, view, seed, civ);
+  yield* (PAINTERS[view.L] ?? paintBeyond)(ctx, view, seed, civ); // past the Multiverse: one painter, by look
+  if (view.L >= 2 && view.L <= 5) yield* paintOddities(ctx, view, seed); // hidden realms, anomalies, megastructures
   drawErased(ctx, view.g);
   return canvas;
 }

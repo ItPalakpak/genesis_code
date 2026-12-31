@@ -40,8 +40,28 @@ import { layTrails, withoutRoads } from './trails.js';
 import { civLevel, isCivSetting } from './civilization.js';
 import { factionsFor, linkParents } from './factions.js';
 import { planetType, tintPlanet, oceanTileMode } from './planetTypes.js';
+import {
+  isBeyondRoot,
+  beyondLayer,
+  beyondRoot,
+  homeSteps,
+  stackOfRoot,
+  cosmosId,
+  STEPS_TO_COSMOS,
+} from './beyondMap.js';
 
 export const ORIGINAL = 'root';
+// Where multiverse `root` sits past the Multiverse: { stack, steps } (beyondMap.js). A multiverse found in a Reality
+// (`world.cosmoses[id]`) remembers it; any other one sits at its own stack's home.
+export function frameOf(world, root) {
+  const found = world.cosmoses?.[root];
+  return found ? { stack: found.stack, steps: found.steps } : { stack: root, steps: homeSteps(root) };
+}
+// The seed key of the Reality that multiverse `root` floats in.
+function realityKeyOf(world, root) {
+  const { stack, steps } = frameOf(world, root);
+  return seedKey(world.realms, beyondRoot(stack), steps.slice(0, -1));
+}
 export const TOP = 5; // layer index of a multiverse
 export const NAME_MAX = 40;
 export const DESC_MAX = 240;
@@ -65,7 +85,8 @@ const prefix = (root) => (root === ORIGINAL ? '' : root + ':');
 // Places nothing can live in, so there is no realm inside them to enter.
 const UNINHABITABLE = new Set([NAMES.sun]);
 // Whether a tile has a realm inside it you can zoom into.
-export const canEnter = (cell) => !cell.erased && !UNINHABITABLE.has(cell.n);
+// Closed tiles (the medium between realms past the Multiverse, anomalies, megastructures) hold nothing to enter either.
+export const canEnter = (cell) => !cell.erased && !cell.closed && !UNINHABITABLE.has(cell.n);
 
 export const realmKey = (root, path) => prefix(root) + keyP(path);
 
@@ -86,11 +107,12 @@ export function homeStep(step, small = false) {
   const home = { x: Math.floor(col / SPAN), y: Math.floor(row / SPAN) };
   return i === MIDDLE && j === MIDDLE ? home : { ...home, i, j };
 }
-const homePath = (path, small) =>
-  path.length < TOP ? path : path.slice(0, -1).concat(homeStep(path.at(-1), small));
+// A path past the Multiverse (root '^…', beyondMap.js) never ends on a street.
+const homePath = (path, small, root) =>
+  path.length < TOP || isBeyondRoot(root) ? path : path.slice(0, -1).concat(homeStep(path.at(-1), small));
 // What a view is known by: its realm's key, and on a street which cell when it is not the middle one.
 export function placeKey(root, path) {
-  const home = homePath(path);
+  const home = homePath(path, false, root);
   const { i, j } = home.at(-1) ?? {};
   return realmKey(root, home) + (i === undefined ? '' : `~${i},${j}`);
 }
@@ -117,7 +139,9 @@ export function seedKey(realms, root, path) {
   return prefix(root) + (steps.length ? steps.join('/') : 'root');
 }
 
-const layerOf = (path) => TOP - path.length;
+// The layer of the realm at `path`: down from the Multiverse in a multiverse, down from the Megaverses past it.
+export const layerAt = (root, path) => (isBeyondRoot(root) ? beyondLayer(path) : TOP - path.length);
+const layerOf = (path, root) => layerAt(root, path);
 
 // The path with each step's (cosmetic) tile name from the generated parent map, as zoomIn records it.
 export function withTileNames(world, root, path) {
@@ -125,13 +149,20 @@ export function withTileNames(world, root, path) {
     ...(s.i === undefined ? {} : { i: s.i, j: s.j }),
     x: s.x,
     y: s.y,
-    n: gen(TOP - i, seedKey(world.realms, root, path.slice(0, i)))[s.y * W + s.x].n,
+    n: gen(layerAt(root, path.slice(0, i)), seedKey(world.realms, root, path.slice(0, i)))[s.y * W + s.x].n,
   }));
 }
 
 export function realmName(world, root, path) {
+  // a Reality's tile holds a Cosmos, which is a multiverse with a name of its own
+  if (isBeyondRoot(root) && path.length === STEPS_TO_COSMOS) {
+    const stack = stackOfRoot(root);
+    const own = path.every((s, i) => s.x === homeSteps(stack)[i].x && s.y === homeSteps(stack)[i].y);
+    return realmName(world, own ? stack : cosmosId(stack, path), []);
+  }
   return (
-    world.realms[realmKey(root, path)]?.name || placeName(layerOf(path), seedKey(world.realms, root, path))
+    world.realms[realmKey(root, path)]?.name ||
+    placeName(layerOf(path, root), seedKey(world.realms, root, path))
   );
 }
 
@@ -171,11 +202,17 @@ function decorate(world, view, root, path) {
 // The map of a realm above the streets, without making its people.
 export function realmMap(world, root, path) {
   const key = realmKey(root, path);
-  if (world.views[key]) return world.views[key].g;
-  const map = gen(layerOf(path), seedKey(world.realms, root, path));
-  const view = { g: layerOf(path) === 1 ? tintPlanet(map, planetType(key)) : map };
+  if (world.views?.[key]) return world.views[key].g;
+  const map = gen(layerOf(path, root), seedKey(world.realms, root, path));
+  const view = { g: layerOf(path, root) === 1 ? tintPlanet(map, planetType(key)) : map };
   decorate(world, view, root, path);
   return view.g;
+}
+
+// The tile a realm sits on, on the map one layer up.
+function tileAbove(world, root, path) {
+  const { x, y } = path.at(-1);
+  return realmMap(world, root, path.slice(0, -1))[y * W + x];
 }
 
 // A street's planet type, the kind of planet tile it sits on (after the type's flooding, or as the player made it)
@@ -217,7 +254,7 @@ const landSeed = ({ base, col, row }) => `${base}/${col % W},${row}`;
 const groundCache = new Map();
 function streetGround(world, root, path) {
   const seed = landSeed(landOf(world, root, path));
-  const home = homePath(path, world.small);
+  const home = homePath(path, world.small, root);
   const civ = civLevel(root, home, world.realms);
   const id = [seed, civ].join('|'); // a civilization set by the player changes the ground
   if (groundCache.has(id)) return groundCache.get(id);
@@ -271,7 +308,7 @@ function pathBeside(world, root, path, dx, dy) {
   const row = world.small ? step.y : cellOf(step).row;
   if (row < 0 || row >= (world.small ? H : LAND_ROWS)) return null;
   const at = path.slice(0, -1).concat(step);
-  return isErased(world, root, homePath(at, world.small)) ? null : at;
+  return isErased(world, root, homePath(at, world.small, root)) ? null : at;
 }
 
 // The look of the street dx, dy streets from the one at `path`, or null where there is none (as groundBeside), without
@@ -286,22 +323,21 @@ export function lookBeside(world, root, path, dx, dy) {
 // A realm's view. On a street: of one of its cells, with the street's name and factions; the people of the middle cell
 // are those the street has always had.
 export function buildView(world, root, where) {
-  const path = homePath(where, world.small);
+  const path = homePath(where, world.small, root);
   const realmSeed = seedKey(world.realms, root, path);
-  const isStreet = layerOf(path) === 0;
-  const view = mk(layerOf(path), realmSeed, { map: !isStreet });
+  const isStreet = layerOf(path, root) === 0;
+  const view = mk(layerOf(path, root), realmSeed, { map: !isStreet });
   const seed = isStreet ? landSeed(landOf(world, root, where)) : realmSeed;
   if (path.at(-1)?.i !== undefined) view.npcs = []; // a street's people: street.js
   view.seed = seed;
+  const from = path.length && view.L >= 1 && view.L <= 4 ? tileAbove(world, root, path) : null;
+  if (from?.kind) view.from = from.kind; // a hidden realm, or a system whose star a Dyson sphere cages
   const key = world.small ? realmKey(root, path) : placeKey(root, path);
-  if (path.length) {
+  if (path.length || (view.L === TOP && !isBeyondRoot(root))) {
+    // a multiverse's factions swear to those of the Reality round it, as any realm's to the one above
     const upperL = view.L + 1;
-    linkParents(
-      view.fac,
-      factionsFor(upperL, seedKey(world.realms, root, path.slice(0, -1))),
-      upperL,
-      realmSeed,
-    );
+    const upperKey = path.length ? seedKey(world.realms, root, path.slice(0, -1)) : realityKeyOf(world, root);
+    linkParents(view.fac, factionsFor(upperL, upperKey), upperL, realmSeed);
   }
   // Same key as the 3D view, so the 2D and 3D maps agree.
   if (view.L === 0) {
@@ -423,8 +459,9 @@ export function deleteMultiverse(world, id) {
 
 // Creates (or re-creates) the realm on `tile` of the map at `path`. Its interior is regenerated from a new seed.
 export function addRealm(world, root, path, tile, input) {
-  const layer = layerOf(path);
+  const layer = layerOf(path, root);
   if (layer === 0) fail('A Street is the finest layer; there is nothing below it to add.');
+  if (!KINDS[layer]) fail('Realms past the Multiverse grow by themselves; nothing can be added there.');
   if (isErased(world, root, path)) fail('This realm was erased.');
   if (!KINDS[layer].includes(input?.kind)) fail('Kind must be one of: ' + KINDS[layer].join(', ') + '.');
   const clean = checkRealmInput(input);

@@ -2,6 +2,7 @@
 // its own height with tiny galaxies inside, faint light along the membranes, folds of space and wormholes between
 // neighbours, pocket dimensions in the gaps and far bubbles all round. Clicking a bubble enters the tile under that spot.
 import * as THREE from 'three';
+import { oddityOn, isDrawnOddity } from './oddities.js';
 import { W, H, hs, rng } from '../../game/world.js';
 import {
   MULTIVERSE_ROW,
@@ -139,6 +140,12 @@ export function buildMultiverse(view, seed, { civ = 0 } = {}) {
   const world = new THREE.Group();
   const list = bubbles(seed);
   for (const b of list) world.add(bubble(b, seed));
+  view.g.forEach((cell, i) => {
+    if (!isDrawnOddity(cell)) return;
+    const [x, y] = [i % W, Math.floor(i / W)];
+    const p = discPos(x, y, MULTIVERSE_ROW);
+    world.add(oddityOn(cell, { x, y }, new THREE.Vector3(p.x, 0.5, p.z), seed, 1.4));
+  });
   world.add(membranes(view), starfield(seed), pickFloor(), decorations(list, seed));
   world.add(multiverseCivGroup(civ, list)); // Type V lattice between the bubbles
   return {

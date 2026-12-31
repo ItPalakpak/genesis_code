@@ -7,8 +7,10 @@
 // words of the query spread over the name, those facts and the realm it is in ("bench veto prime").
 // Erased realms are left out.
 import { W, H, LAYERS, tierLabel } from './world.js';
-import { realmKey, parseKey, realmName, isErased, TOP } from './realms.js';
+import { realmKey, parseKey, realmName, isErased, seedKey, layerAt } from './realms.js';
 import { civLevel, civLabel } from './civilization.js';
+import { novelKind } from './beyond.js';
+import { isBeyondRoot } from './beyondMap.js';
 import { powerSystem } from './factions.js';
 import { territoryOf, seatsOf } from './territory.js';
 import { cellAtTile, gather } from './street.js';
@@ -249,10 +251,12 @@ function eachRealm(world, found) {
     const key = realmKey(root, path);
     if (seen.has(key) || isErased(world, root, path)) return;
     seen.add(key);
-    const layer = LAYERS[TOP - path.length];
-    const kind = path.length === TOP - 1 ? `${planetType(key)} planet` : cell ? cell.label || cell.n : '';
+    const L = layerAt(root, path);
+    const layer = LAYERS[L];
+    const kind = L === 1 ? `${planetType(key)} planet` : cell ? cell.label || cell.n : '';
     const tags = [world.realms[key]?.desc || ''];
     if (known) tags.push(civLabel(civLevel(root, path, world.realms)));
+    tags.push(novelKind(L, seedKey(world.realms, root, path))); // "a Demon World"
     found(
       {
         type: path.length ? 'Realm' : 'Multiverse',
@@ -266,10 +270,12 @@ function eachRealm(world, found) {
     );
   };
   for (const id of world.multiverses) add(id, [], true);
+  for (const id of Object.keys(world.cosmoses ?? {})) add(id, [], true); // found in a Reality
   for (const key of Object.keys(world.views)) add(...rootAndPath(key), true);
   for (const [key, rec] of Object.entries(world.realms)) {
     const [root, path] = rootAndPath(key);
-    if (!rec.deleted && world.multiverses.includes(root)) add(root, path, true);
+    if (!rec.deleted && (world.multiverses.includes(root) || isBeyondRoot(root) || world.cosmoses?.[root]))
+      add(root, path, true);
   }
   for (const [key, view] of Object.entries(world.views)) {
     if (view.L === 0) continue; // Street maps have no realms on their tiles

@@ -71,6 +71,8 @@ Rex, for fun and exploration. No outside users, no deadline.
 - **Design:** Draftline, copied 1:1 from arsenic_rf_project (tokens, fonts, theme panel, layout kit). See ADR [[0006-g-code-draftline-redesign-and-module-split]].
 
 ## Tier scale (built in slice 2)
+> Replaced on 2026-12-31: tiers, power systems and the universe stack now follow the webnovel *Infinite Mana In The Apocalypse* (see LORE.md). The table below is the old scale, kept for old saves (v49 and older).
+
 30 steps. Codes follow VS Battles style; names are ours (some recalled from the wiki, UNVERIFIED; that no longer matters since these are our labels).
 
 | Group | Steps |

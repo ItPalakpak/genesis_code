@@ -88,14 +88,16 @@ describe('gen', () => {
   });
 
   it('keeps the maps of every layer exactly as they are (if this fails on purpose, bump SAVE_VERSION)', () => {
-    const prints = LAYERS.map((_, L) => ['root', '12,8', 'a/b'].map((k) => hs(JSON.stringify(gen(L, k)))));
+    const prints = LAYERS.slice(0, 6).map((_, L) =>
+      ['root', '12,8', 'a/b'].map((k) => hs(JSON.stringify(gen(L, k)))),
+    );
     expect(prints).toEqual([
       [2247391925, 2357160044, 1756924025], // streets: random 16/32/64-tile blocks, main road every 8th (save v14)
       [2430361419, 1011884198, 3503533619],
-      [947744050, 1251058558, 814167260],
-      [600398284, 1785118434, 895788014],
-      [181892383, 1337721661, 3791299112],
-      [3125350158, 4224494772, 2452232825],
+      [4165064200, 361233118, 814167260], // from here up: with hidden realms, anomalies and megastructures (save v52)
+      [1988250278, 1785118434, 1620481296],
+      [181892383, 1337721661, 4001393730],
+      [3125350158, 4224494772, 789216583],
     ]);
   });
 
@@ -112,7 +114,8 @@ describe('gen', () => {
 
 describe('names (golden values: these match the starting breadcrumb)', () => {
   it('keeps the starting place names stable', () => {
-    expect(placeName(5, 'root')).toBe('Drathu Multiverse');
+    expect(placeName(5, 'root')).toBe('Osmontian'); // the setting's name for the default world
+    expect(placeName(5, 'mv2:root')).not.toBe('Osmontian');
     expect(placeName(4, '12,8')).toBe('Mardra Universe');
   });
 });
@@ -134,12 +137,12 @@ describe('mk', () => {
     const v = mk(0, 'road/planet/3,5');
     expect(v.npcs).toHaveLength(10);
     expect(v.npcs.slice(0, 6).map((n) => [n.name, n.x, n.y, n.t, n.f, n.ps, n.st.pow])).toEqual([
-      ['Lunthu', 9, 16, 8, 0, 'aura', 32],
-      ['Exvivi', 9, 19, 8, 1, 'qi', 69],
-      ['Vedra', 37, 24, 8, 2, 'ki', 31],
-      ['Kari', 29, 17, 7, 0, 'aura', 47],
-      ['Viri', 21, 18, 7, 1, 'qi', 71],
-      ['Orexri', 30, 23, 6, -1, 'ki', 77],
+      ['Lunthu', 9, 16, 3, 0, 'cultivation', 32],
+      ['Exvivi', 9, 19, 3, 1, 'bloodline', 69],
+      ['Vedra', 37, 24, 3, 2, 'system', 31],
+      ['Kari', 29, 17, 2, 0, 'cultivation', 47],
+      ['Viri', 21, 18, 2, 1, 'bloodline', 71],
+      ['Orexri', 30, 23, 1, -1, 'system', 77],
     ]);
   });
 
@@ -149,22 +152,22 @@ describe('mk', () => {
 });
 
 describe('tiers', () => {
-  it('has 30 unique codes from Microscopic to High Multiverse', () => {
-    expect(TIERS).toHaveLength(30);
-    expect(new Set(TIERS.map((t) => t.code)).size).toBe(30);
-    expect(tierLabel(0)).toBe('Microscopic level');
-    expect(tierLabel(12)).toBe('Town level');
-    expect(tierLabel(TIERS.length - 1)).toBe('High Multiverse level');
+  it('follow the novel: 72 unique ids from Unawakened to Megaversal', () => {
+    expect(TIERS).toHaveLength(72);
+    expect(new Set(TIERS.map((t) => t.id)).size).toBe(TIERS.length);
+    expect(tierLabel(0)).toBe('Unawakened level');
+    expect(tierLabel(1)).toBe('F-Rank level');
+    expect(tierLabel(TIERS.length - 1)).toBe('Megaversal level');
   });
 
-  it('starts each layer at its agreed tier group (PRD slice 2)', () => {
-    expect(BASE.map(tierLabel)).toEqual([
-      'Street level',
-      'Town level',
-      'Moon level',
-      'Star level',
+  it('starts each layer at its tier from the novel', () => {
+    expect(BASE.slice(0, 6).map(tierLabel)).toEqual([
+      'F-Rank level',
+      'Epic level',
+      'World level',
+      'Black Hole level',
       'Galaxy level',
-      'Low Multiverse level',
+      'Universal Filament level',
     ]);
   });
 

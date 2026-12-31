@@ -64,6 +64,8 @@ import { TIERS, W, H, SPAN, NPCS, npcCount, liquidOf, UNSAFE_LIQUIDS } from './w
 import { clearSpot } from './obstacles.js';
 import { makeStreet, cornerOf, cellAtTile, STREET } from './street.js';
 import { checkCustom, decorate, MAX_CUSTOM, STATS } from './custom.js';
+import { tierNow, legacyTier } from './lore.js';
+import { isBeyondRoot, stackOfRoot, STEPS_TO_COSMOS } from './beyondMap.js';
 import {
   ORIGINAL,
   KINDS,
@@ -105,7 +107,44 @@ import {
 // stand only along their walkways (2026-12-31).
 // v51 has the same fields as v50; corners keep off roads taken back to their junction and meet a narrower arm at its own edge, and the
 // lots there moved (2026-12-31).
-export const SAVE_VERSION = 51;
+// v52 adds `tiers`, the ids of the tier ladder the save's tier numbers count on: G_Code's tiers became the novel's
+// (lore/infiniteMana.js, 2026-12-31). A save's tiers are read by id, so a ladder that grows later keeps everyone's
+// level; v51 and older count on the old 30-step scale and are read through the setting's `legacy` codes.
+export const SAVE_VERSION = 52;
+// The old 30-step scale, by index, for saves made before v52.
+const LEGACY_CODES = [
+  '11-C',
+  '11-B',
+  '11-A',
+  '10-C',
+  '10-B',
+  '10-A',
+  '9-C',
+  '9-B',
+  '9-A',
+  '8-C',
+  '8-B',
+  '8-A',
+  '7-C',
+  '7-B',
+  '7-A',
+  '6-C',
+  '6-B',
+  '6-A',
+  '5-C',
+  '5-B',
+  '5-A',
+  '4-C',
+  '4-B',
+  '4-A',
+  '3-C',
+  '3-B',
+  '3-A',
+  '2-C',
+  '2-B',
+  '2-A',
+];
+const MAX_TIERS = 1000;
 const MAX_RECORDS = 5000;
 const MAX_PAGES = 150; // same as game/book.js
 const MAX_STORY_BEATS = 200; // same as game/story.js
@@ -136,6 +175,7 @@ export function snapshot(world, hero) {
   }
   return {
     version: SAVE_VERSION,
+    tiers: TIERS.map((t) => t.id),
     path: bare(path),
     eye: { x: world.eye.x, y: world.eye.y },
     hero: { ...body(hero), at: { root: hero.at.root, path: bare(hero.at.path) } },
@@ -143,6 +183,7 @@ export function snapshot(world, hero) {
     custom,
     root: world.root,
     multiverses: [...world.multiverses],
+    cosmoses: JSON.parse(JSON.stringify(world.cosmoses ?? {})),
     realms: JSON.parse(JSON.stringify(world.realms)),
     // v4: the story so far. Pages are shown with textContent, so their text can't inject HTML.
     story: world.chronicle
@@ -165,9 +206,31 @@ const cell = (p, what, { w, h } = MAP) => (
   obj(p, what),
   { x: int(p.x, 0, w - 1, what + '.x'), y: int(p.y, 0, h - 1, what + '.y') }
 );
+// A saved tier number → today's tier. Set by restore() for the save it reads (its version and `tiers`).
+let tierOf = (t, what) => int(t, 0, TIERS.length - 1, what);
+function tierReader(data) {
+  if (data.version < 52)
+    return (t, what) => legacyTier(LEGACY_CODES[int(t, 0, LEGACY_CODES.length - 1, what)]);
+  const ids = data.tiers;
+  if (
+    !Array.isArray(ids) ||
+    !ids.length ||
+    ids.length > MAX_TIERS ||
+    ids.some((id) => typeof id !== 'string')
+  )
+    fail('tiers must be a list of up to ' + MAX_TIERS + ' tier ids');
+  return (t, what) => {
+    // a tier taken out of the ladder since: the nearest one below it that is still there
+    for (let i = int(t, 0, ids.length - 1, what); i >= 0; i--) {
+      const now = tierNow(ids[i]);
+      if (now >= 0) return now;
+    }
+    return 0;
+  };
+}
 const readBody = (b, what, size) => ({
   ...cell(b, what, size),
-  t: int(b.t, 0, TIERS.length - 1, what + '.t'),
+  t: tierOf(b.t, what + '.t'),
   st: Object.fromEntries(STATS.map((k) => [k, int(obj(b.st, what + '.st')[k], 0, 99, what + '.st.' + k)])),
 });
 // tx == null means "no target". Saves made before the arrival fix can still hold a stale ty, so ignore it.
@@ -196,26 +259,60 @@ const readStep = (s, isStreet, what) => ({
 function readPlace(data, world, path) {
   if (data.version < 35) return { root: world.root, path };
   const { root, path: his } = obj(obj(data.hero, 'hero').at, 'hero.at');
-  if (!world.multiverses.includes(root)) fail('hero.at.root must be one of the multiverses');
+  if (!world.multiverses.includes(root) && !world.cosmoses?.[root])
+    fail('hero.at.root must be one of the multiverses');
   return { root, path: readPath(his, { ...world, root }) };
 }
 
 function readPath(p, world) {
-  if (!Array.isArray(p) || p.length > MAX_DEPTH) fail('path must be a list of up to ' + MAX_DEPTH + ' steps');
-  const path = p.map((s, i) => readStep(s, i === MAX_DEPTH - 1, 'path[' + i + ']'));
+  const beyond = isBeyondRoot(world.root);
+  const most = beyond ? STEPS_TO_COSMOS - 1 : MAX_DEPTH;
+  if (!Array.isArray(p) || p.length > most) fail('path must be a list of up to ' + most + ' steps');
+  const path = p.map((s, i) => readStep(s, !beyond && i === MAX_DEPTH - 1, 'path[' + i + ']'));
   if (isErased(world, world.root, path)) fail('path goes through an erased realm');
   return withTileNames(world, world.root, path); // tile names are recomputed, not read from the file
 }
 
-const KEY = /^(?:(mv\d{1,4}):)?(root|\d+,\d+(?:\/\d+,\d+){0,4}|\d+,\d+(?:\/\d+,\d+){4}~\d+,\d+)$/;
+const KEY =
+  /^(?:(mv\d{1,4}|c[0-9a-z]{1,9}):)?(root|\d+,\d+(?:\/\d+,\d+){0,4}|\d+,\d+(?:\/\d+,\d+){4}~\d+,\d+)$/;
+// Past the Multiverse (v52): '^' + a multiverse, then up to 18 steps down from the Megaverses.
+const BEYOND_KEY = /^\^(root|mv\d{1,4}):(root|\d+,\d+(?:\/\d+,\d+){0,17})$/;
+// Which roots a save may name: its multiverses, the ones found in a Reality, and the stacks past them.
+const isKnownRoot = (root, multiverses, cosmoses) =>
+  multiverses.includes(root) ||
+  Boolean(cosmoses[root]) ||
+  (isBeyondRoot(root) && multiverses.includes(stackOfRoot(root)));
 
 // A view or realm key: optional 'mvN:' multiverse prefix + zoom path. Returns { root, path }.
-function readKey(key, multiverses) {
-  if (!KEY.test(key)) fail('key "' + key.slice(0, 40) + '" is not a zoom path');
+function readKey(key, multiverses, cosmoses = {}) {
+  const beyond = BEYOND_KEY.test(key);
+  if (!beyond && !KEY.test(key)) fail('key "' + key.slice(0, 40) + '" is not a zoom path');
   const parsed = parseKey(key);
-  if (!multiverses.includes(parsed.root)) fail('key "' + key.slice(0, 40) + '" names an unknown multiverse');
-  parsed.path.forEach((step, i) => readStep(step, i === MAX_DEPTH - 1, 'key step ' + i));
+  if (!isKnownRoot(parsed.root, multiverses, cosmoses))
+    fail('key "' + key.slice(0, 40) + '" names an unknown multiverse');
+  parsed.path.forEach((step, i) => readStep(step, !beyond && i === MAX_DEPTH - 1, 'key step ' + i));
   return parsed;
+}
+
+// The multiverses found in a Reality: id → { stack, steps (the 19 tiles down to it), secret? }.
+function readCosmoses(list, multiverses) {
+  const entries = Object.entries(obj(list ?? {}, 'cosmoses'));
+  if (entries.length > MAX_RECORDS) fail('too many cosmoses');
+  const out = {};
+  for (const [id, c] of entries) {
+    const what = 'cosmos ' + id.slice(0, 20);
+    if (!/^c[0-9a-z]{1,9}$/.test(id)) fail(what + ' has no valid id');
+    obj(c, what);
+    if (!multiverses.includes(c.stack)) fail(what + ' names an unknown multiverse');
+    if (!Array.isArray(c.steps) || c.steps.length !== STEPS_TO_COSMOS)
+      fail(what + ' needs its ' + STEPS_TO_COSMOS + ' steps');
+    out[id] = {
+      stack: c.stack,
+      steps: c.steps.map((st, i) => cell(st, what + ' step ' + i)),
+      ...(c.secret === true && { secret: true }),
+    };
+  }
+  return out;
 }
 
 function readMultiverses(list) {
@@ -226,13 +323,13 @@ function readMultiverses(list) {
   return [...list];
 }
 
-function readRealms(records, multiverses) {
+function readRealms(records, multiverses, cosmoses = {}) {
   const entries = Object.entries(obj(records, 'realms'));
   if (entries.length > MAX_RECORDS) fail('too many realm records');
   const out = {};
   for (const [key, rec] of entries) {
     const what = 'realm ' + key.slice(0, 40);
-    const { path } = readKey(key, multiverses);
+    const { path } = readKey(key, multiverses, cosmoses);
     obj(rec, what);
     const clean = {};
     let text;
@@ -263,7 +360,7 @@ function readCustom(c, what, home, id, size) {
   obj(c, what);
   let clean;
   try {
-    clean = checkCustom(c);
+    clean = checkCustom({ ...c, t: 0 }); // its tier is read (by the save's ladder) in readBody
   } catch (e) {
     fail(what + ': ' + e.message.replace(/\.$/, ''));
   }
@@ -331,15 +428,18 @@ export function restore(data) {
   obj(data, 'save');
   if (!Number.isInteger(data.version) || data.version < 1 || data.version > SAVE_VERSION)
     fail('unknown save version ' + data.version);
+  tierOf = tierReader(data);
   const v3 = data.version >= 3;
   const multiverses = v3 ? readMultiverses(data.multiverses) : [ORIGINAL];
+  const cosmoses = data.version >= 52 ? readCosmoses(data.cosmoses, multiverses) : {};
   const root = v3 ? data.root : ORIGINAL;
-  if (!multiverses.includes(root)) fail('root must be one of the multiverses');
-  const realms = v3 ? readRealms(data.realms, multiverses) : {};
-  const world = { root, multiverses, realms, views: {} };
+  if (typeof root !== 'string' || !isKnownRoot(root, multiverses, cosmoses))
+    fail('root must be one of the multiverses');
+  const realms = v3 ? readRealms(data.realms, multiverses, cosmoses) : {};
+  const world = { root, multiverses, cosmoses, realms, views: {} };
   const isWide = data.version >= 34; // streets in street tiles
   let path = readPath(data.path, world);
-  const onStreetNow = path.length === MAX_DEPTH;
+  const onStreetNow = path.length === MAX_DEPTH && !isBeyondRoot(root);
   const at = readPlace(data, world, path);
   const sizeOf = (p) => (isWide && p.length === MAX_DEPTH ? STREET : MAP);
   let hero = readBody(obj(data.hero, 'hero'), 'hero', sizeOf(at.path));
@@ -352,10 +452,10 @@ export function restore(data) {
   const views = world.views;
   // A key's view, and the cell of a street it names (only in saves of v33).
   const getView = (key) => {
-    const k = readKey(key, multiverses);
+    const k = readKey(key, multiverses, cosmoses);
     if (isErased(world, k.root, k.path)) fail('view ' + key + ' is inside an erased realm');
     const id = realmKey(k.root, k.path);
-    const make = k.path.length === MAX_DEPTH ? makeStreet : buildView;
+    const make = k.path.length === MAX_DEPTH && !isBeyondRoot(k.root) ? makeStreet : buildView;
     return { v: (views[id] ??= make(world, k.root, k.path)), step: k.path.at(-1) };
   };
   for (const [key, npcs] of Object.entries(obj(data.views, 'views'))) {
@@ -402,5 +502,5 @@ export function restore(data) {
   const here = views[realmKey(root, path)];
   if (here && !onStreetNow && data.version < 35) Object.assign(hero, placed(here, hero, data.version));
   const story = data.version >= 4 && data.story !== null ? readStory(data.story) : null; // older saves: new story
-  return { path, eye, hero: { ...hero, at }, views, root, multiverses, realms, story };
+  return { path, eye, hero: { ...hero, at }, views, root, multiverses, cosmoses, realms, story };
 }

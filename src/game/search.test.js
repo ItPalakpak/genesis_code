@@ -100,7 +100,7 @@ describe('search', () => {
     const w = world();
     const npc = w.views[realmKey(ORIGINAL, START)].npcs[0];
     const tileRealm = realmName(w, ORIGINAL, [{ x: 0, y: 0 }]); // a tile of the seen top map
-    expect(find(w, 'drathu')[0]).toMatchObject({ type: 'Multiverse', name: 'Drathu Multiverse' });
+    expect(find(w, 'osmontian')[0]).toMatchObject({ type: 'Multiverse', name: 'Osmontian' });
     expect(find(w, 'veto prime')[0]).toMatchObject({ type: 'Realm', name: 'Veto Prime', path: START });
     expect(find(w, tileRealm).some((r) => r.name === tileRealm && r.type === 'Realm')).toBe(true);
     expect(find(w, npc.name).some((r) => r.type === 'Character' && r.char === npc)).toBe(true);
@@ -136,9 +136,7 @@ describe('search', () => {
     const w = world();
     const results = find(w, 'veto prime');
     expect(results[0].name).toBe('Veto Prime');
-    expect(results[0].trail).toBe(
-      'Drathu Multiverse ▸ Mardra Universe ▸ Exor Veil ▸ Exdrathu Expanse ▸ Veto Prime',
-    );
+    expect(results[0].trail).toBe('Osmontian ▸ Mardra Universe ▸ Exor Veil ▸ Exdrathu Expanse ▸ Veto Prime');
   });
 
   it('returns nothing for an empty or one-letter query, and at most MAX_RESULTS', () => {

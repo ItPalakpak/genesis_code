@@ -4,6 +4,8 @@ import { realmKey } from '../game/realms.js';
 import { esc } from '../game/custom.js';
 import { state, placeNameAt, tileRealmName, colourOf, factionName, powerOf } from '../game/state.js';
 import { powerSystem } from '../game/factions.js';
+import { levelPhrase, race, stageOf, TIERS } from '../game/lore.js';
+import { markLines } from '../game/lineage.js';
 import { territoryOf, holderAt } from '../game/territory.js';
 import { scaleNote, canEnter } from '../game/actions.js';
 import { civLevel } from '../game/civilization.js';
@@ -35,17 +37,30 @@ export function dossier(c) {
     `<b class="dossier__name">${esc(c.name)}</b><br>` +
     `<span class="dossier__meta">${esc(factionName(c))} · ${tierLabel(c.t)} · ${c.hero ? 'protagonist' : 'relation ' + c.rel}</span><br>` +
     `<span class="dossier__power">${powerLine(c)}${sworn}</span><br>` +
+    `<span class="muted">${novelLines(c)}</span>` +
     `<span class="muted">Trait: ${esc(c.trait)}<br>Goal: ${esc(c.goal)}<br>Home: ${esc(c.home)}</span>` +
     `<div class="bars bars--mini">${bars}</div>` +
     motto
   );
 }
 
-// The ceiling is the highest layer a system's users can perceive or explore. The hero is bound by none.
+// The ceiling is the highest level of the universe stack a system's users can perceive or explore. The hero is
+// bound by none.
 function powerLine(c) {
   if (c.hero) return 'Power: Unbound · perceives every layer';
   const ps = powerOf(c);
-  return ps ? `Power: ${ps.name} · perceives up to ${LAYERS[ps.ceiling]}` : 'Power: Untrained';
+  return ps ? `Power: ${ps.name} · perceives up to ${levelPhrase(ps.ceiling)}` : 'Power: Untrained';
+}
+
+// What the novel says of them: tier stage, race, the steps of their smaller ladders and Infinite Mana.
+function novelLines(c) {
+  const tier = TIERS[c.t];
+  const lines = [`${tier.name}: ${tier.about || 'a tier of the novel'} (${stageOf(c.t).name})`];
+  const r = race(c.race);
+  if (r) lines.push('Race: ' + r.name);
+  lines.push(...markLines(c.marks));
+  if (c.infinite) lines.push('Infinite Mana: their mana never runs out');
+  return lines.map(esc).join('<br>') + '<br>';
 }
 
 // The realm's factions: name, system and the faction a layer up they answer to.
@@ -56,7 +71,7 @@ function factionList() {
     const sworn = f.parent ? ` · sworn to ${esc(f.parent.n)}` : '';
     return (
       `<li class="factions__item"><span class="dossier__swatch" style="background:${f.c}"></span>` +
-      `<b>${esc(f.n)}</b><br><span class="muted">${ps.name}, up to ${LAYERS[ps.ceiling]}${sworn}<br>` +
+      `<b>${esc(f.n)}</b><br><span class="muted">${ps.name}, up to ${levelPhrase(ps.ceiling)}${sworn}<br>` +
       `holds ${Math.round(share[i] * 100)}% of the realm</span></li>`
     );
   });
@@ -128,11 +143,16 @@ export function showHint(tile) {
     (holder < 0 ? ' · unclaimed' : ' · held by ' + v.fac[holder].n) +
     (t.erased
       ? ' – nothing left to enter'
-      : !canEnter(t)
-        ? ' – too hot for life, nothing to enter'
-        : v.L
-          ? ' – double-click or Z to enter ' + tileRealmName(tile)
-          : ' – finest layer');
+      : t.kind === 'anomaly'
+        ? ' – an anomaly: it can be seen, not entered'
+        : t.closed
+          ? ' – no realm in it to enter'
+          : !canEnter(t)
+            ? ' – too hot for life, nothing to enter'
+            : v.L
+              ? (t.secret ? ' – hidden: double-click or Z to enter ' : ' – double-click or Z to enter ') +
+                tileRealmName(tile)
+              : ' – finest layer');
 }
 
 // Hint for a neighbouring street under the mouse in 3D (from streetAt; null when there is none).

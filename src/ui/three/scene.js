@@ -15,6 +15,7 @@ import { buildSystem } from './system.js';
 import { buildGalaxy } from './galaxy.js';
 import { buildUniverse } from './universe.js';
 import { buildMultiverse } from './multiverse.js';
+import { buildBeyond } from './beyond.js';
 import { createCharacters } from './characters.js';
 import { fineEdges } from './fineEdges.js';
 import { setWindowLight } from './windows.js';
@@ -283,7 +284,7 @@ function startBuild() {
     civ: civLevel(root, path, state.realms), // null: a natural realm with no civilization
     artStyle: artStyle(),
   };
-  const build = BUILDERS[view.L];
+  const build = BUILDERS[view.L] ?? buildBeyond; // past the Multiverse: one builder, drawn by each level's look
   const key = view.L === 0 ? view.seed : keyOf(path.length); // a street's land has a seed of its own
   building = {
     place: sceneOf(view),

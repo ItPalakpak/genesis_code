@@ -16,6 +16,8 @@ import {
   targetTile,
 } from '../game/actions.js';
 import { render } from './panels.js';
+import { isBeyondRoot } from '../game/beyondMap.js';
+import { renderBeyond } from './lore.js';
 import { report } from './story.js';
 import { $ } from './dom.js';
 
@@ -27,12 +29,14 @@ let submit = null; // what the open realm dialog does with { name, desc, kind, c
 const CIV_CHOICES = [
   ['random', 'Random (rolled)'],
   [CIV_NATURAL, 'Natural · no civilization'],
-  ...KARDASHEV.map((k, level) => [String(level), `${k.type} · ${k.reach}`]),
+  ...KARDASHEV.map((k, level) => [String(level), `${k.type} · ${k.name}`]),
 ];
 const civValue = (v) => (v === 'random' || v === CIV_NATURAL ? v : Number(v));
 
 function fillMultiverseSelect() {
-  const names = state.multiverses.map((id) => [id, realmName(state, id, [])]);
+  // a Cosmos found in a Reality, or the stack past it, is listed while you are there
+  const here = state.multiverses.includes(state.root) ? [] : [state.root];
+  const names = [...state.multiverses, ...here].map((id) => [id, realmName(state, id, [])]);
   const signature = JSON.stringify(names);
   if (signature !== lastOptions) {
     // Rebuild only on change, so an open dropdown is not reset by the refresh.
@@ -52,13 +56,16 @@ function showRealm(prefix, info) {
 
 export function renderRealmPanel() {
   fillMultiverseSelect();
+  renderBeyond(state, state.root);
   const onlyOne = state.multiverses.length === 1;
+  const beyond = isBeyondRoot(state.root);
   $('mv-del').disabled = onlyOne;
 
   const here = describeRealm(state.path);
   showRealm('here', here);
-  $('here-layer').textContent = `${here.layer} · ${here.civ}` + (here.edited ? ' · edited by you' : '');
-  if (!state.path.length) $('here-del').disabled = onlyOne; // the top of a multiverse is the multiverse
+  $('here-layer').textContent =
+    `${here.layer} (${here.kind}) · ${here.civ}` + (here.edited ? ' · edited by you' : '');
+  if (!state.path.length) $('here-del').disabled = onlyOne || beyond; // the top of a multiverse is the multiverse
 
   // Street maps have no realms on their tiles, so the tile card is hidden there.
   const onStreet = state.view.L === 0;
@@ -70,8 +77,10 @@ export function renderRealmPanel() {
   $('tile-xy').textContent = `(${tile.x}, ${tile.y})`;
   const terrain = state.view.g[tile.y * W + tile.x].n;
   $('tile-meta').textContent =
-    `${info.layer} · on ${terrain} · ${info.civ}` + (info.edited && !info.erased ? ' · edited by you' : '');
+    `${info.layer} (${info.kind}) · on ${terrain} · ${info.civ}` +
+    (info.edited && !info.erased ? ' · edited by you' : '');
   $('tile-add').textContent = info.erased ? 'Restore as new realm' : 'Add realm here';
+  $('tile-add').disabled = !KINDS[state.view.L]; // past the Multiverse realms grow by themselves
 }
 
 // --- realm dialog (shared by New multiverse, Edit, Add realm) ---
