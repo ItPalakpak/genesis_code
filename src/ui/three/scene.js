@@ -833,5 +833,6 @@ export const playWheel = (notches) => play.wheel(notches);
 export const playCamera = () => play.switchCamera();
 export const playFly = () => play.flip();
 export const playEnter = () => play.enter();
+export const playEmote = (n) => play.emote(n);
 export const onPlayStatus = (fn) => play.onStatus(fn);
 export const playLookChanged = () => play.restyle();

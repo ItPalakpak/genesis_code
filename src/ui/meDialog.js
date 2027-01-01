@@ -1,5 +1,5 @@
 // The character maker (K or the Character button): name, body, height, skin, hair and its colour, outfit and its
-// colours, with a picture of the look as it changes. Save keeps it in state.me (saved with the game, v56) and, while
+// colours, with a picture of the look as it changes: the lifelike body in 3D once Three.js has loaded, a flat one before. Save keeps it in state.me (saved with the game, v56) and, while
 // playing, draws the character again at once.
 import { state } from '../game/state.js';
 import {
@@ -19,6 +19,7 @@ import { $, isTyping } from './dom.js';
 
 const COLOURS = ['hair', 'top', 'bottom', 'shoes', 'accent'];
 let scene = null; // ui/three/scene.js once 3D has loaded
+let preview = null; // the 3D picture (three/avatarPreview.js), or false when it cannot be drawn
 export const bindMeScene = (s) => (scene = s);
 
 const options = (list) => list.map((v) => new Option(LABELS[v] ?? v, v));
@@ -57,9 +58,34 @@ function showLook(form, look) {
   redraw(form);
 }
 
+let waiting = false;
 function redraw(form) {
-  const look = { ...DEFAULT_LOOK, ...readForm(form) };
-  drawLook($('me-pic'), look);
+  if (waiting) return; // a colour dragged round asks many times a frame: once is enough
+  waiting = true;
+  requestAnimationFrame(() => {
+    waiting = false;
+    const look = { ...DEFAULT_LOOK, ...readForm(form) };
+    if (preview) preview.show(look);
+    else drawLook($('me-pic'), look);
+  });
+}
+
+// The 3D picture, when Three.js is there (it loads with the 3D view).
+async function start3D(form) {
+  if (preview === false || !scene) return;
+  try {
+    if (!preview) {
+      const { createPreview } = await import('./three/avatarPreview.js');
+      preview = createPreview($('me-3d'));
+    }
+    $('me-3d').hidden = false;
+    $('me-pic').hidden = true;
+    redraw(form);
+    preview.start();
+  } catch (error) {
+    console.error('The 3D picture of your character could not be drawn:', error);
+    preview = false;
+  }
 }
 
 function open() {
@@ -67,6 +93,7 @@ function open() {
   $('me-err').textContent = '';
   showLook(form, state.me.look);
   $('me-dlg').showModal();
+  start3D(form);
 }
 
 export function bindMeDialog({ onSaved }) {
@@ -82,6 +109,7 @@ export function bindMeDialog({ onSaved }) {
   $('me-random').onclick = () => showLook(form, randomLook(undefined, form.elements.name.value || DEFAULT_LOOK.name)); // prettier-ignore
   $('me-reset').onclick = () => showLook(form, { ...DEFAULT_LOOK, name: form.elements.name.value || DEFAULT_LOOK.name }); // prettier-ignore
   $('me-cancel').onclick = () => $('me-dlg').close();
+  $('me-dlg').addEventListener('close', () => preview?.stop());
   form.onsubmit = (e) => {
     e.preventDefault();
     let look;

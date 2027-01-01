@@ -1,5 +1,5 @@
-// The character maker's picture: the look seen from the front, drawn flat from the same figure data as the 3D one
-// (game/figure.js FIGURE_PARTS and game/avatar.js's outfit and hair pieces), back pieces first.
+// The character maker's flat picture, until the 3D one (three/avatarPreview.js) can be drawn: the look from the front,
+// drawn from the block figure (game/figure.js FIGURE_PARTS and game/avatar.js's outfit and hair pieces), back pieces first.
 import { FIGURE_PARTS, FIGURE_HEIGHT } from '../game/figure.js';
 import { OUTFIT_PARTS, HAIR_PARTS, baseHair, lookColours, bodyScale } from '../game/avatar.js';
 

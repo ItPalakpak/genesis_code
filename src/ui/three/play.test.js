@@ -16,9 +16,18 @@ vi.mock('../../game/actions.js', () => ({
   lookFrom: (x, y) => calls.push(['lookFrom', x, y]),
 }));
 
+vi.mock('../../game/state.js', async (orig) => ({ ...(await orig()), characterAt: () => null }));
 vi.mock('../../game/ground.js', async (orig) => ({
   ...(await orig()),
-  groundOf: () => ({ w: 240, h: 156 }),
+  groundOf: () => ({
+    w: 240,
+    h: 156,
+    standing: () => 2,
+    isBlocked: (x, y) => x === 100 && y === 60, // one tree, a little north of the start
+    isPlanted: () => true,
+    cell: () => ({}),
+    way: () => ({}),
+  }),
   originOf: () => [80, 52],
 }));
 
@@ -81,11 +90,18 @@ describe('playing as your own character', () => {
     play.start();
     expect(play.on()).toBe(true);
     expect(camera.near).toBeCloseTo(0.08);
+    play.press('shift', true);
     play.press('w', true);
-    for (let i = 0; i < 60; i++) play.frame(1 / 60);
+    for (let i = 0; i < 60 * 4; i++) play.frame(1 / 60);
     play.press('w', false);
+    play.press('shift', false);
+    expect(calls.some(([kind, text]) => kind === 'report' && text === 'You run into a tree.')).toBe(true);
+    for (let i = 0; i < 60; i++) play.frame(1 / 60);
+    play.emote(1);
+    expect(play.status().line).toBe('Dance');
+    play.emote(1);
     const s1 = play.status();
-    expect(s1.line).toBe('Walking');
+    expect(s1.line).toBe('Standing');
     expect(camera.position.y).toBeGreaterThan(2);
     play.switchCamera();
     expect(state.me.cam).toBe('first');

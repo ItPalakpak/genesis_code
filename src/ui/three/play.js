@@ -5,16 +5,20 @@
 // below. V switches first and third person. The game's rules are game/play.js; this draws them and moves the camera.
 // scene.js hands it the camera and the layer on screen and skips its own camera work while it plays.
 import * as THREE from 'three';
-import { state } from '../../game/state.js';
+import { state, characterAt } from '../../game/state.js';
 import { W, H } from '../../game/world.js';
 import { originOf, groundOf } from '../../game/ground.js';
 import { zoomIn, zoomOut, lookFrom } from '../../game/actions.js';
 import { thingsOn, isSolidMap } from '../../game/zoom.js';
 import { globeTile } from '../../game/globeTerrain.js';
 import { otherCamera } from '../../game/avatar.js';
+import { EMOTES, emoteDone } from '../../game/moves.js';
 import {
   walkStep,
   flyStep,
+  moveOf,
+  gaitOf,
+  WALK,
   streetFlySpeed,
   spaceFlySpeed,
   leavesStreet,
@@ -42,6 +46,16 @@ const REFUSED_WAIT = 1.5; // seconds before another try at a way that was refuse
 const PLACES_EVERY = 0.4; // seconds between looks for the nearest place to enter
 const ENTER_REACH = 1.4; // times a space map's nearest view: how near something must be for E
 const METRES = 3; // a block
+const DEEP = 0.9; // blocks from the water's surface down to the bed, where one must swim
+const TOLD_EVERY = 2.5; // seconds between two notes of a bump
+const BUMPS = {
+  wall: 'You run into a wall.',
+  tree: 'You run into a tree.',
+  fence: 'You run into a railing.',
+  traffic: 'You bump into the traffic. Careful!',
+  private: 'Private ground: the fence stops you.',
+  something: 'You run into something in the way.',
+};
 
 // `scene`: { scene, camera, controls, layer() (the one on screen), ready() (built, no crossing or flight under way),
 // done(at) (play stopped: the view carries on looking at `at`) }.
@@ -61,6 +75,9 @@ export function createPlay({ scene, camera, controls, layer, ready, done }) {
   let jump = false;
   let places = { at: -Infinity, best: null }; // the nearest thing E enters
   let lastTile = null;
+  let lastW = -Infinity; // when W was last pressed: twice quickly sprints
+  let sprinting = false;
+  let toldBump = -Infinity;
   const held = new Set();
   const listeners = new Set();
   const tell = () => listeners.forEach((fn) => fn(status()));
@@ -99,7 +116,13 @@ export function createPlay({ scene, camera, controls, layer, ready, done }) {
     const made = layer();
     const { people } = made;
     const [tx, ty] = [Math.floor(x + W / 2), Math.floor(z + H / 2)];
-    let ground = people.solids.standing(tx, ty) !== undefined ? people.stand(tx, ty).at.y : null;
+    let ground = null;
+    if (people.solids.standing(tx, ty) !== undefined) {
+      const spot = people.stand(tx, ty);
+      ground = spot.water
+        ? spot.at.y - DEEP
+        : spot.at.y + (people.solids.kerbAt?.(x + W / 2, z + H / 2) ?? 0);
+    }
     ground ??= made.terrainAt?.(x, z) ?? 2;
     for (const isle of made.sights ?? []) {
       if (Math.abs(x - isle.x) > isle.reach || Math.abs(z - isle.z) > isle.reach) continue;
@@ -115,6 +138,47 @@ export function createPlay({ scene, camera, controls, layer, ready, done }) {
   function globeGround(p) {
     const tile = globeTile(p);
     return { tile, ground: layer().stand(tile.x, tile.y).at.length() };
+  }
+
+  // The street's water where one must swim: its surface, or null.
+  function streetWater(x, z) {
+    const { people } = layer();
+    const [tx, ty] = [Math.floor(x + W / 2), Math.floor(z + H / 2)];
+    if (people.solids.standing(tx, ty) === undefined) return null;
+    const spot = people.stand(tx, ty);
+    return spot.water ? spot.at.y : null;
+  }
+
+  // What stands in the way stepping from one street tile into the next: a tree or a fountain, a railing or a fence,
+  // private ground, traffic and passers-by, or someone (by name). Walls are the rise itself (game/play.js).
+  function streetBlock(fx, fz, tx, tz) {
+    const { origin } = layer().people;
+    const [a, b] = [Math.floor(fx + W / 2) + origin[0], Math.floor(fz + H / 2) + origin[1]];
+    const [c, d] = [Math.floor(tx + W / 2) + origin[0], Math.floor(tz + H / 2) + origin[1]];
+    if (a === c && b === d) return null;
+    const ground = groundOf(state.view);
+    if (ground.standing(c, d) === undefined) return null; // not ready yet: out where nothing stands in the way
+    if (ground.isBlocked(c, d))
+      return ground.isPlanted(c, d) ? 'tree' : ground.cell(c, d)?.private ? 'private' : 'something';
+    const [ox, oy] = originOf(state.view);
+    const [vx, vy] = [c - ox, d - oy];
+    if (vx >= 0 && vy >= 0 && vx < W && vy < H) {
+      const who = characterAt(vx, vy);
+      if (who) return who.name;
+      if (state.busy?.has(vy * W + vx)) return 'traffic';
+    }
+    const level = Math.abs((ground.standing(c, d) ?? 0) - (ground.standing(a, b) ?? 0)) <= WALK.step;
+    if (level && Math.abs(a - c) + Math.abs(b - d) === 1 && ground.way(a, b, c, d) === null) return 'fence';
+    return null;
+  }
+
+  function streetWorld(y) {
+    return {
+      groundAt: (x, z) => streetGround(x, z, y),
+      waterAt: streetWater,
+      blocked: streetBlock,
+      height: avatar.height(size()),
+    };
   }
 
   // ---- Starting and stopping
@@ -229,7 +293,13 @@ export function createPlay({ scene, camera, controls, layer, ready, done }) {
   function press(key, down) {
     if (down) held.add(key);
     else held.delete(key);
+    if (key === 'w' && !down) sprinting = false;
     if (!down || !on) return;
+    if (key === 'w') {
+      const now = performance.now() / 1000;
+      sprinting = now - lastW < DOUBLE_TAP;
+      lastW = now;
+    }
     if (key === ' ') {
       const now = performance.now() / 1000;
       if (now - lastSpace < DOUBLE_TAP) flip();
@@ -244,6 +314,8 @@ export function createPlay({ scene, camera, controls, layer, ready, done }) {
     up: has(' ') ? 1 : 0,
     down: has('c') ? 1 : 0,
     run: has('shift'),
+    sprint: sprinting,
+    faceLook: state.me.cam === 'first',
     jump,
   });
 
@@ -276,6 +348,17 @@ export function createPlay({ scene, camera, controls, layer, ready, done }) {
       me = { ...me, flying: false, vy: 0 };
       report('You stop flying and fall to the ground (F flies again).');
     } else return report('Nothing to stand on out here: you keep flying. Fly down onto a planet to land.');
+    tell();
+  }
+
+  // Keys 1 to 6: an emote, on the ground; the same key again, or moving, ends it.
+  function emote(n) {
+    if (!on || !me) return;
+    const e = EMOTES[n];
+    if (!e) return;
+    if (me.flying || me.swimming || !me.onGround || !isStreet())
+      return report('Stand on the ground first to do that (keys 1 to 6).');
+    me = { ...me, emote: me.emote?.name === e.name ? null : { name: e.name, t: 0 }, still: 0 };
     tell();
   }
 
@@ -370,8 +453,14 @@ export function createPlay({ scene, camera, controls, layer, ready, done }) {
     if (me.flying) {
       const speed = streetFlySpeed(y - streetGround(me.x, me.z));
       me = flyStep(me, keys, dt, speed, groundAt);
-      if (me.landed) report('You land.');
-    } else me = walkStep(me, keys, dt, groundAt);
+      if (me.landed)
+        me = { ...me, land: { kind: -me.vy >= WALK.landHard ? 'landHard' : 'land', t: 0 }, vy: 0 };
+    } else me = walkStep(me, keys, dt, streetWorld(y));
+    if (me.bump?.t === 0 && clock - toldBump > TOLD_EVERY) {
+      toldBump = clock;
+      report(BUMPS[me.bump.what] ?? `You bump into ${me.bump.what}. "Sorry!"`);
+    }
+    if (me.emote && emoteDone(me.emote.name, me.emote.t)) me = { ...me, emote: null };
     followOnMap();
     if (me.flying && leavesStreet(me.y, streetGround(me.x, me.z))) goOut();
   }
@@ -420,11 +509,12 @@ export function createPlay({ scene, camera, controls, layer, ready, done }) {
   const at = new THREE.Vector3();
   function draw(dt) {
     const s = size();
-    avatar.root.visible = state.me.cam !== 'first';
+    const first = state.me.cam === 'first';
+    avatar.firstPerson(first);
     avatar.root.position.set(me.x, me.y, me.z);
-    avatar.root.rotation.set(0, me.yaw + Math.PI, 0); // the figure's front is +z; the character looks along −z at yaw 0
+    avatar.root.rotation.set(0, (first ? me.yaw : (me.facing ?? me.yaw)) + Math.PI, 0); // the figure's front is +z; yaw 0 looks along −z
     avatar.root.scale.setScalar(s);
-    avatar.pose(dt, { pace: me.pace ?? 0, flying: me.flying, pitch: me.pitch });
+    avatar.pose(dt, moveOf(me), { lookPitch: me.pitch, speed: me.pace ?? 0 });
     const view = cameraFor(me, state.me.cam, avatar.eyes(s), share * avatar.height(s));
     if (isStreet())
       view.eye.y = Math.max(view.eye.y, streetGround(view.eye.x, view.eye.z, view.eye.y) + 0.12);
@@ -439,7 +529,14 @@ export function createPlay({ scene, camera, controls, layer, ready, done }) {
   function status() {
     if (!on || !me) return null;
     const made = layer();
-    let line = me.flying ? 'Flying' : 'Walking';
+    const gait = gaitOf(Math.hypot(me.vx ?? 0, me.vz ?? 0));
+    const doing = me.emote ? EMOTES.find((e) => e.name === me.emote.name)?.label : null;
+    let line = me.flying
+      ? 'Flying'
+      : me.swimming
+        ? 'Swimming'
+        : (doing ?? { walk: 'Walking', run: 'Running', sprint: 'Sprinting' }[gait] ?? 'Standing');
+    if (!me.flying && (me.stamina ?? 1) < 0.99) line += ` · breath ${Math.round((me.stamina ?? 1) * 100)}%`;
     if (made?.people && me.flying) {
       const up = me.y - streetGround(me.x, me.z);
       line += ` · ${Math.round(up * METRES)} m up (space at ${(STREET_SKY * METRES) / 1000} km)`;
@@ -465,6 +562,7 @@ export function createPlay({ scene, camera, controls, layer, ready, done }) {
     switchCamera,
     flip,
     enter,
+    emote,
     frame,
     status,
     onStatus: (fn) => listeners.add(fn),
