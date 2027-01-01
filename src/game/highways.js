@@ -75,7 +75,8 @@ export const HIGHWAY_FROM = 1;
 export const LEVEL = { ns: 6.6, ew: 8.4 };
 export const DECK = { slab: 0.2, asphalt: 0.04, parapet: 0.15, barrier: 0.25, lane: RAMP_W };
 const FLUSH = 0.008; // asphalt level with the city road's
-const SLIP_TOP = 0.055; // a slip road's asphalt on the ground, just over the city road's
+const SLIP_TOP = 0.055; // a slip road's asphalt on the ground, just over the land beside the city road
+const SLIP_GREY = P.road[0]; // a slip road on the ground is the city road's asphalt: one surface where they meet
 export const ROAD_CLEAR = 23; // streets other than the two main roads are taken out this close to a crossing
 export const SPEED = { main: 7, ramp: 3.5 }; // tiles a second: about 75 and 40 km/h
 // In roads: north-south highways every 16th road (3 round the planet), east-west ones every 8th (the planet is only
@@ -2294,6 +2295,7 @@ export function clearUnderHighways(g, seed, civ) {
   for (const b of highwayBoxes(hw, g, seed, 0, { detail: false }).boxes) {
     if (!['deck', 'asphalt', 'pylon', 'wall'].includes(b.kind)) continue;
     if (b.y === 0 && b.h === FLUSH) continue; // a ramp's level end, flush with the junction: kerbs go beside it
+    if (b.cover) continue; // a slip road's end on the city road itself
     const [cos, sin] = [Math.cos(b.yaw ?? 0), Math.sin(b.yaw ?? 0)];
     const low = Math.max(0, b.y - (Math.abs(Math.sin(b.pitch ?? 0)) * b.w) / 2);
     const [rx, ry] = [
@@ -3999,6 +4001,30 @@ export function highwayBoxes(
       );
     });
 
+  // Both edges of a piece of slip road on the ground, corner to corner with the next piece's, and whether each is on the
+  // city road (but for a sliver).
+  const slipEdges = (seg) => {
+    const { a, b, nx, ny } = seg;
+    return [-1, 1].map((s) => {
+      const [x0, y0] = [a.x + seg.nA[0] * s * (RAMP_W / 2), a.y + seg.nA[1] * s * (RAMP_W / 2)];
+      const [x1, y1] = [b.x + seg.nB[0] * s * (RAMP_W / 2), b.y + seg.nB[1] * s * (RAMP_W / 2)];
+      const [x, y] = [(x0 + x1) / 2, (y0 + y1) / 2];
+      const onRoad = cellAt(x - nx * s * 0.12, y - ny * s * 0.12)?.n === NAMES.road;
+      return { s, x, y, onRoad, len: Math.hypot(x1 - x0, y1 - y0), yaw: Math.atan2(y1 - y0, x1 - x0) };
+    });
+  };
+  const isGroundSeg = (seg) => seg && seg.avgH < 0.04;
+  // Whether a piece wholly on the road lies next to one that is not: it is drawn too, to close the slip road's end.
+  const besideSlip = (segs, seg) =>
+    [segs[seg.i - 2], segs[seg.i]].some(
+      (other) => isGroundSeg(other) && !slipEdges(other).every((e) => e.onRoad),
+    );
+  // How high a slip road's asphalt is at a point of its middle line: level with the city road over it, a little over the land.
+  const slipTop = (p) => {
+    const cell = cellAt(p.x, p.y);
+    return cell?.n === NAMES.road || cell?.rampArm ? FLUSH : SLIP_TOP;
+  };
+
   for (const ramp of ramps) {
     if (ramp.part === 'trunk' || ramp.inCoastalCurve) continue;
     const segs = rampSegsByRamp.get(ramp) ?? [];
@@ -4009,15 +4035,11 @@ export function highwayBoxes(
       if (atGround) {
         const midCell = cellAt(mx, my);
         const onWater = Boolean(midCell && midCell.n === NAMES.water);
-        // both edges of this piece of slip road, corner to corner with the next piece's
-        const edges = [-1, 1].map((s) => {
-          const [x0, y0] = [a.x + seg.nA[0] * s * (RAMP_W / 2), a.y + seg.nA[1] * s * (RAMP_W / 2)];
-          const [x1, y1] = [b.x + seg.nB[0] * s * (RAMP_W / 2), b.y + seg.nB[1] * s * (RAMP_W / 2)];
-          const [x, y] = [(x0 + x1) / 2, (y0 + y1) / 2];
-          const onRoad = cellAt(x - nx * s * 0.12, y - ny * s * 0.12)?.n === NAMES.road; // but for a sliver
-          return { s, x, y, onRoad, len: Math.hypot(x1 - x0, y1 - y0), yaw: Math.atan2(y1 - y0, x1 - x0) };
-        });
-        if (edges.every((e) => e.onRoad)) continue; // on the city road: its own asphalt and markings carry on
+        const edges = slipEdges(seg);
+        // on the city road: its own asphalt and markings carry on. The piece that crosses the road's edge is drawn
+        // whole, and so is the first one wholly on the road, so the slip road ends inside the road, not at a cut across it
+        const isCover = edges.every((e) => e.onRoad);
+        if (isCover && !besideSlip(segs, seg)) continue;
 
         if (onWater) {
           // Low culvert slab so slip roads never suffer missing chunks over canals or ungraded water edges
@@ -4035,16 +4057,23 @@ export function highwayBoxes(
         }
 
         const onArm = Boolean(midCell?.rampArm); // the junction's round corners join it there, level with it
+        // flush with the city road wherever it is over the road, a little over the land beside it, sloping between
+        // the two along a piece: no step where it meets the road. In the road's own grey, so the two are one surface
+        const [topA, topB] = onArm ? [FLUSH, FLUSH] : [slipTop(a), slipTop(b)];
+        const top = (topA + topB) / 2;
+        const tilt = Math.atan2(topB - topA, Math.max(1e-4, len));
         push({
           x: mx,
           z: my,
           y: ground,
           w: segLen,
-          h: onArm ? FLUSH : SLIP_TOP,
+          h: top,
           d: RAMP_W,
           kind: 'asphalt',
+          c: SLIP_GREY,
           yaw,
-          pitch: 0,
+          pitch: tilt,
+          ...(isCover ? { cover: true } : {}),
         });
 
         for (const e of edges) {
@@ -4054,13 +4083,13 @@ export function highwayBoxes(
             push({
               x: e.x - nx * e.s * 0.09,
               z: e.y - ny * e.s * 0.09,
-              y: ground + SLIP_TOP,
+              y: ground + top,
               w: e.len + 0.02,
               h: 0.005,
               d: 0.035,
               kind: 'line',
               yaw: e.yaw,
-              pitch: 0,
+              pitch: tilt,
             });
           if (onWater || isNearRoad(e.x, e.y, 0.45)) continue;
           push({

@@ -16,7 +16,7 @@ import {
   busyTiles,
   vehicleBoxes,
 } from '../game/traffic.js';
-import { joinCrowds, makeCrowd, stepCrowd, spotOf, crowdSpots } from '../game/crowd.js';
+import { joinCrowds, makeCrowd, stepCrowd, crowdSpots, turnCrowd } from '../game/crowd.js';
 import { lowObstacles, obstacles } from '../game/obstacles.js';
 import { solidsOf } from '../game/solids.js';
 import { makeWildlife, stepWildlife, animalTiles, animalSpot } from '../game/wildlife.js';
@@ -67,18 +67,6 @@ const characterSpots = (view) =>
   spotsOf(view, (c) => !(c.act?.kind === 'fly' && c.act.phase === 'cruise')).filter(
     ({ x, y }) => x >= -1 && y >= -1 && x < W + 1 && y < H + 1,
   );
-
-// Ease each drawn heading (`face`, a map angle) toward the way its owner moves, so turns swing round instead of
-// snapping.
-function easeHeadings(list, spot, rate, dt) {
-  for (const o of list) {
-    const { dir } = spot(o);
-    const target = Math.atan2(dir[1], dir[0]);
-    if (o.face === undefined) o.face = target;
-    const diff = Math.atan2(Math.sin(target - o.face), Math.cos(target - o.face));
-    o.face += Math.sign(diff) * Math.min(Math.abs(diff), rate * dt);
-  }
-}
 
 // Whether `path` is a cell of land next to (or the same as) `before`'s, on the same planet: the globe wraps east-west.
 function nextDoor(before, path) {
@@ -182,7 +170,7 @@ const moved = (list, [dx, dy]) => (dx || dy ? list.map((o) => ({ ...o, x: o.x + 
 function stepFolk({ view, crowd, wildlife, birds }, dt, boxes) {
   const people = characterSpots(view);
   stepCrowd(crowd, live.t, dt, people, moved(boxes, shiftTo(view))); // people keep apart, and off cars
-  easeHeadings(crowd.people, (p) => spotOf(crowd, p), STEP_RATE, dt);
+  turnCrowd(crowd, dt, STEP_RATE); // they face the way they really go
   if (!wildlife) return;
   stepWildlife(wildlife, dt, people);
   const tiles = new Set(animalTiles(wildlife));

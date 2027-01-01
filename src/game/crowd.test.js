@@ -4,7 +4,7 @@ import { ORIGINAL, buildView } from './realms.js';
 import { lowObstacles } from './obstacles.js';
 import { streetThrough } from './testStreets.js';
 import { TRAIL } from './streetLook.js';
-import { makeCrowd, stepCrowd, spotOf, crowdSpots } from './crowd.js';
+import { makeCrowd, stepCrowd, spotOf, crowdSpots, turnCrowd } from './crowd.js';
 import { signalAt } from './traffic.js';
 import { junctionOffset } from './roads.js';
 
@@ -90,6 +90,41 @@ describe('stepCrowd', () => {
     const key = KEYS[0];
     const crowd = makeCrowd(gen(0, key), key, 0);
     expect(crowdSpots(crowd)).toHaveLength(crowd.people.length);
+  });
+});
+
+describe('turnCrowd', () => {
+  // Rex (2026-12-31): some took an awkward sidestep, or a diagonal moonwalk. Walking more than 100° away from the way they face for
+  // a fifth of a second or longer is a moonwalk; sliding round a corner or aside facing straight on was the sidestep.
+  it('turns everyone to face the way they really walk: no moonwalks, no sidesteps', () => {
+    const FRAME = 1 / 30;
+    for (const key of KEYS.slice(0, 2)) {
+      const crowd = makeCrowd(gen(0, key), key, 2);
+      const backwards = new Map(); // person → frames in a row walking backwards
+      let [walked, moonwalked, aslant] = [0, 0, 0];
+      for (let t = 0; t < 60; t += FRAME) {
+        const before = new Map(crowd.people.map((p) => [p, spotOf(crowd, p)]));
+        stepCrowd(crowd, t, FRAME);
+        turnCrowd(crowd, FRAME, 9);
+        for (const p of crowd.people) {
+          const [a, b] = [before.get(p), spotOf(crowd, p)];
+          const speed = a && Math.hypot(b.x - a.x, b.y - a.y) / FRAME;
+          if (!p.walking || !(speed > 0.3 && speed < 2.5)) {
+            backwards.set(p, 0);
+            continue;
+          }
+          walked++;
+          const way = Math.atan2(b.y - a.y, b.x - a.x);
+          const off = Math.abs(Math.atan2(Math.sin(p.face - way), Math.cos(p.face - way)));
+          if (off > Math.PI / 2) aslant++;
+          backwards.set(p, off > (100 / 180) * Math.PI ? backwards.get(p) + 1 : 0);
+          if (backwards.get(p) >= 6) moonwalked++;
+        }
+      }
+      expect(walked).toBeGreaterThan(10000);
+      expect(moonwalked / walked).toBeLessThan(0.001); // facing only along the line, about 1 in 60
+      expect(aslant / walked).toBeLessThan(0.005);
+    }
   });
 });
 

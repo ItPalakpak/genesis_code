@@ -5,7 +5,7 @@ import { W, H, streetFrame } from './world.js';
 import { ORIGINAL, buildView } from './realms.js';
 import { realFrame } from './blocks.js';
 import { venuesIn, venueBoxesIn, designVenue, venueColours, trackPoint, lapOf, venueShape, VENUE_SIZES } from './venues.js'; // prettier-ignore
-import { busStopsIn, busStopBoxes, STOP_LENGTH } from './busStops.js';
+import { busStopsIn, busStopBoxes, stopPoint, STOP_LENGTH } from './busStops.js';
 import { sitesIn, siteBoxes, SITES, FRONT } from './roadside.js';
 import { venueLife, stopLife, siteLife } from './venueLife.js';
 import { stationBoxes, entranceGap, ARCH_AT } from './portStations.js';
@@ -96,6 +96,25 @@ describe('stadiums, arenas and race tracks', () => {
         expect(r).toBeGreaterThanOrEqual(shape.R - shape.tw - 1e-6);
       }
   });
+  it('players run the way they face, and watch the ball while they hardly move (no moonwalks)', () => {
+    let [running, checked] = [0, 0];
+    for (const { venue } of found.values()) {
+      if (venue.kind !== 'stadium') continue;
+      for (let t = 50; t < 110; t += 0.5) {
+        const [now, next] = [venueLife(venue, t), venueLife(venue, t + 0.05)];
+        now.people.slice(0, 23).forEach((p, k) => {
+          const q = next.people[k]; // the players and the referee come first, the fans after them
+          const speed = Math.hypot(q.x - p.x, q.z - p.z) / 0.05;
+          if (!p.walking || speed < 0.2 || speed > 3) return;
+          running++;
+          const way = Math.atan2(q.z - p.z, q.x - p.x);
+          if (Math.abs(Math.atan2(Math.sin(p.face - way), Math.cos(p.face - way))) < Math.PI / 3) checked++;
+        });
+      }
+    }
+    expect(running).toBeGreaterThan(100);
+    expect(checked / running).toBeGreaterThan(0.97);
+  });
   it('a match, a race and the fans move with the clock', () => {
     for (const { venue } of found.values()) {
       const [a, b] = [venueLife(venue, 100), venueLife(venue, 101)];
@@ -133,6 +152,27 @@ describe('bus stops', () => {
     expect(arriving.some((p) => p.walking)).toBe(true);
     const later = stopLife(stop, 40, { since: 10 }); // half a minute on: everyone waiting has got on
     expect(later.length).toBeLessThan(waiting.length + 1);
+  });
+  it('those waiting face the road, and those walking face the way they go', () => {
+    for (const stop of stops) {
+      // the kerb as a line: waiting people step toward it
+      const [k0, k1] = [stopPoint(stop, 0, 0), stopPoint(stop, 1, 0)];
+      const fromKerb = ([x, z]) => Math.abs((k1[0] - k0[0]) * (z - k0[1]) - (k1[1] - k0[1]) * (x - k0[0]));
+      for (const p of stopLife(stop, 10, null)) {
+        const ahead = [p.x + Math.cos(p.face) * 0.1, p.z + Math.sin(p.face) * 0.1];
+        expect(fromKerb(ahead)).toBeLessThan(fromKerb([p.x, p.z]));
+      }
+      for (let e = 0; e < 20; e += 0.5) {
+        const [now, next] = [stopLife(stop, 10 + e, { since: 10 }), stopLife(stop, 10.05 + e, { since: 10 })];
+        if (now.length !== next.length) continue;
+        now.forEach((p, k) => {
+          const q = next[k];
+          if (!p.walking || !q.walking || Math.hypot(q.x - p.x, q.z - p.z) < 1e-4) return;
+          const way = Math.atan2(q.z - p.z, q.x - p.x);
+          expect(Math.abs(Math.atan2(Math.sin(p.face - way), Math.cos(p.face - way)))).toBeLessThan(0.05);
+        });
+      }
+    }
   });
 });
 

@@ -1,6 +1,6 @@
 // Ramps between the elevated highways and the ground roads, on real land.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { W, H, SPAN, NAMES, cellRow, isInTown, landCell, rng, windowBase } from './world.js';
+import { W, H, P, SPAN, NAMES, cellRow, isInTown, landCell, rng, windowBase } from './world.js';
 import { ORIGINAL, buildView, neighbourStreets, seedKey } from './realms.js';
 import { accessRamps } from './highwayAccess.js';
 import { LANE, RAMP_ANGLE } from './interchange.js';
@@ -250,6 +250,50 @@ describe('a ramp joins up', () => {
     },
     20000,
   );
+});
+
+// Rex (2026-12-31, a screenshot): where a ramp came down onto the road below, its end stood a step over the road, in another grey, cut
+// straight across the lane.
+describe('a ramp meets the road below', () => {
+  const PAINT = 0.01; // the road's painted lines are this high (roads.js)
+  const covers = (b, px, py) => {
+    const [cos, sin] = [Math.cos(b.yaw ?? 0), Math.sin(b.yaw ?? 0)];
+    const [u, v] = [(px - b.x) * cos + (py - b.z) * sin, (py - b.z) * cos - (px - b.x) * sin];
+    return Math.abs(u) <= b.w / 2 && Math.abs(v) <= b.d / 2 ? u : null;
+  };
+  // both ends of a piece's middle line
+  const endsOf = (b) =>
+    [-1, 1].map((i) => [
+      b.x + ((i * b.w) / 2) * Math.cos(b.yaw ?? 0),
+      b.z + ((i * b.w) / 2) * Math.sin(b.yaw ?? 0),
+    ]);
+  it.each(PLACES)('level with it, in its grey, and ending inside it (%s %i,%i #%i)', (planet, x, y, n) => {
+    const { view } = viewAt(planet, x, y, accessesIn(planet, x, y)[n]);
+    const hw = streetHighways(view.g, view.seed, 1);
+    const { boxes } = highwayBoxes(hw, view.g, view.seed, 0, { past: 0 });
+    const slabs = boxes.filter((b) => b.kind === 'asphalt' && b.y === 0); // a slip road on the ground
+    const isRoad = (px, py) =>
+      px >= 0 && py >= 0 && px < W && py < H && view.g[Math.floor(py) * W + Math.floor(px)].n === NAMES.road;
+    let met = 0;
+    for (const ramp of hw.ramps.filter(isAccess)) {
+      const onRoad = ramp.pts.filter((p) => p.h < 0.04 && isRoad(p.x, p.y));
+      if (!onRoad.length) continue;
+      met++;
+      for (const p of onRoad)
+        for (const b of slabs) {
+          const u = covers(b, p.x, p.y);
+          if (u === null) continue;
+          expect(b.c).toBe(P.road[0]);
+          expect(b.h + Math.tan(b.pitch ?? 0) * u).toBeLessThan(PAINT); // under the paint, so the lines show
+        }
+      // a piece wholly over the road closes its end, rather than a cut across the lane
+      const closes = onRoad.some((p) =>
+        slabs.some((b) => covers(b, p.x, p.y) !== null && endsOf(b).every(([ex, ey]) => isRoad(ex, ey))),
+      );
+      expect(closes, ramp.id).toBe(true);
+    }
+    expect(met).toBeGreaterThan(1);
+  });
 });
 
 // Two bodies seen from above, with their height bands, overlapping by more than a hair.
