@@ -40,6 +40,8 @@ function load(data) {
   state.multiverses = r.multiverses;
   state.cosmoses = r.cosmoses;
   state.realms = r.realms;
+  state.me = r.me;
+  state.playing = false;
   Object.assign(hero, r.hero, { step: null, act: null, hurt: 0 }); // nothing carries over from the world before
   hero.awake = false; // he gets a place clear of any tree that grew there since
   state.controlled = null;

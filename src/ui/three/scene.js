@@ -28,6 +28,7 @@ import { discard } from './discard.js';
 import { closeUp, backOff, arrival, createPicture } from './crossing.js';
 import { veilFor, createVeil } from './veil.js';
 import { earthControls } from './earthControls.js';
+import { createPlay } from './play.js';
 import { lookFrom } from '../../game/actions.js';
 import { KEY_ZOOM, KEY_TURN, KEY_TILT, CLICK_ZOOM, flatOrTilted } from '../../game/earthControls.js';
 
@@ -42,7 +43,7 @@ const POINT_PICK = 0.35; // how near (world units) a click must be to a glowing 
 const WIDTH = 640;
 const HEIGHT = 416;
 
-let renderer, scene, camera, controls, layer, cast, edges, earth;
+let renderer, scene, camera, controls, layer, cast, edges, earth, play;
 let bounds = null; // where the middle of the view may be dragged: { minX, maxX, minZ, maxZ }, or null (a globe; the island viewer)
 let lastTilt = null; // the tilt O goes back to from straight down
 let ticks = []; // userData.tick of every moving decoration in the layer (see bodies.js)
@@ -84,7 +85,7 @@ function setup(canvas) {
   controls.zoomToCursor = true; // the wheel zooms toward what you point at, not the map centre
   controls.addEventListener('start', () => (controls.autoRotate = false)); // a spinning planet stops when grabbed
   earth = earthControls(camera, controls, canvas, {
-    canDrag: () => on3D && Boolean(layer) && !leaving && !fly && !turn && !unveil,
+    canDrag: () => on3D && Boolean(layer) && !leaving && !fly && !turn && !unveil && !play?.on(),
     layer: () => layer,
     bounds: () => (sight >= 0 ? null : bounds),
     pickPoint,
@@ -93,6 +94,14 @@ function setup(canvas) {
     get calm() {
       return calm.matches;
     },
+  });
+  play = createPlay({
+    scene,
+    camera,
+    controls,
+    layer: () => layer,
+    ready: () => on3D && Boolean(layer) && isBuilt() && !leaving && !fly && !unveil && sight < 0,
+    done: stoppedPlaying,
   });
   cast = createCharacters(scene);
   holdTraffic(() => on3D && !isBuilt() && !stepping);
@@ -373,6 +382,7 @@ function show(made) {
   applyLook(layer.look);
   bounds = boundsOf(layer);
   earth.stop();
+  play.arrived(layer);
 }
 
 // Where the middle of the view may be dragged to: a street's ground, a flat map out to about as far as the camera may
@@ -450,11 +460,11 @@ function arrive(made) {
   const plan = crossing(builtAt, state); // asked again: the player may have gone further meanwhile
   const { view } = leaving;
   leaving = null;
-  controls.enabled = true;
+  controls.enabled = !play.on();
   show(made);
   if (view) camera.position.copy(controls.target).add(view); // the land goes on, so the player looks on the same way
   unveil = 2; // the first frame also prepares the new layer's materials, which takes a while
-  if (!plan) return;
+  if (!plan || play.on()) return; // playing, the camera is the character's
   const { from, to } = arrival(layer, plan);
   freeLimits(0);
   camera.position.copy(from.at);
@@ -576,20 +586,25 @@ function frame() {
   if (layer.underground && undergroundShown() !== seeThroughOn)
     layer.underground((seeThroughOn = undergroundShown()));
   const step = takeSightRequest();
-  if (step !== null) goToSight(step);
+  if (step !== null && !play.on()) goToSight(step);
+  else if (step !== null)
+    showSight(null, 'The island viewer waits while you play: fly over to them instead.');
   if (fly && !unveil) stepFlight(dt); // the flight in starts as the picture fades, not behind it
   if (turn) stepTurn(dt);
-  earth.step(dt);
+  if (!play.on()) earth.step(dt);
   layer.update?.(dt, inFront.lerpVectors(controls.target, camera.position, 0.5), controls.getDistance(), camera.position); // prettier-ignore
   addLater(dt);
   if (layer.air) paintAir(layer.air());
   pullBack(layer.look);
   for (const tick of ticks) tick(dt, camera);
   cast.sync(state.view, layer);
-  if (layer.people) follow();
-  else lookAlong();
-  controls.update();
-  keepOver();
+  if (play.on()) play.frame(dt);
+  else {
+    if (layer.people) follow();
+    else lookAlong();
+    controls.update();
+    keepOver();
+  }
   draw();
   if (unveil && --unveil === 0) {
     picture.fade();
@@ -652,7 +667,7 @@ const AT_LIMIT = 1.02; // within 2% of a limit counts as being there
 // Whether the camera is as near or as far as this layer lets the wheel go, or null while the wheel cannot cross:
 // a crossing or flight under way, or the island viewer.
 export function wheelLimits() {
-  if (!on3D || !isBuilt() || leaving || unveil || fly || sight >= 0) return null;
+  if (!on3D || !isBuilt() || leaving || unveil || fly || sight >= 0 || play.on()) return null;
   const distance = controls.getDistance();
   return {
     near: distance <= controls.minDistance * AT_LIMIT,
@@ -707,7 +722,7 @@ function pickPoint(at) {
 // After a drag or a glide the view looks at another place: the tile in its middle becomes the one the keys move on
 // from and Z goes into, without the camera going anywhere for it.
 function eyeFromView() {
-  if (!on3D || !layer || leaving || state.controlled || sight >= 0) return;
+  if (!on3D || !layer || leaving || state.controlled || sight >= 0 || play.on()) return;
   const tile = tileAtPoint(new THREE.Vector2(0, 0));
   if (!tile || tile.street) return;
   lookFrom(tile.x, tile.y);
@@ -791,3 +806,32 @@ export function viewAngles() {
   const heading = ((((-theta * 180) / Math.PI) % 360) + 360) % 360;
   return { heading: layer.look.globe ? 0 : heading, flat: phi < 0.05, globe: Boolean(layer.look.globe) };
 }
+
+// ---- Playing as your own character (play.js): ui/playKeys.js passes on the keys, the drags and the wheel.
+
+// Play stopped: the usual camera carries on from where it is, looking at where the character was.
+function stoppedPlaying(at) {
+  if (!layer) return;
+  applyLimits(layer.look);
+  controls.target.copy(at);
+  controls.update();
+  followed = null;
+  looked = { eye: state.eye, view: state.view };
+}
+
+export const isPlaying = () => Boolean(play?.on());
+// P: start or stop. Returns a note when 3D is off.
+export function togglePlay() {
+  if (!on3D) return 'Playing as yourself happens in the 3D view: switch it on first.';
+  play.start();
+  return null;
+}
+export const stopPlay = () => play.stop();
+export const playKey = (key, down) => play.press(key, down);
+export const playDrag = (dx, dy) => play.drag(dx, dy);
+export const playWheel = (notches) => play.wheel(notches);
+export const playCamera = () => play.switchCamera();
+export const playFly = () => play.flip();
+export const playEnter = () => play.enter();
+export const onPlayStatus = (fn) => play.onStatus(fn);
+export const playLookChanged = () => play.restyle();

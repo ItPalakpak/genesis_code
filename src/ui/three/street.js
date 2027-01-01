@@ -18,7 +18,13 @@ import { fieldTile } from '../../game/fields.js';
 import { streetRoads, BRIDGE_DECK } from '../../game/roads.js';
 import { windingBoxes } from '../../game/windingBoxes.js';
 import { crownFit, groundHeights, grownPlants, plantPlacer, plantStand, setBack } from '../../game/solids.js';
-import { planSkyLinks, dressSkyIsland, describeSkyIsland, groundNear } from '../../game/skyIslands.js';
+import {
+  planSkyLinks,
+  dressSkyIsland,
+  describeSkyIsland,
+  groundNear,
+  landUnder,
+} from '../../game/skyIslands.js';
 import { SOIL, tileVariant } from '../../game/pixelPatterns.js';
 import { streetTerrain } from '../../game/streetTerrain.js';
 import { blockSet, addPlant } from './blocks.js';
@@ -174,6 +180,7 @@ export function* skyIslandGroup(seed, look, civ, groundAt, isSmooth) {
       depth,
       reach: isle.reach,
       groundAt: groundNear(isle.shape),
+      landAt: landUnder(isle.shape), // for walking on it
       label: describeSkyIsland(i, isles.length, isle, dressed, look),
     });
     if (isSmooth) group.add(smoothSkyIsland(isle, dressed, look));

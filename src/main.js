@@ -9,6 +9,7 @@ import { startDrawing } from './ui/canvas.js';
 import { bindInput } from './ui/input.js';
 import { bindControls, tempo } from './ui/controls.js';
 import { bindAddDialog } from './ui/addDialog.js';
+import { bindMeDialog } from './ui/meDialog.js';
 import { bindRealmPanel, renderRealmPanel } from './ui/realmPanel.js';
 import { bindThemePanel } from './ui/theme.js';
 import { bindArtStyle } from './ui/artStyle.js';
@@ -32,6 +33,7 @@ bindSearch();
 bindControls();
 bindView3D();
 bindAddDialog({ onAdded: saveNow });
+bindMeDialog({ onSaved: saveNow });
 bindRealmPanel({ onChange: saveNow });
 onRender(renderRealmPanel);
 

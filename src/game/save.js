@@ -67,6 +67,7 @@ import { checkCustom, decorate, MAX_CUSTOM, STATS } from './custom.js';
 import { tierNow, legacyTier } from './lore.js';
 import { isBeyondRoot, stackOfRoot, STEPS_TO_COSMOS } from './beyondMap.js';
 import { K_TEXT, holdsMany } from './subRealms.js';
+import { checkLook, newMe, CAMERAS } from './avatar.js';
 import {
   ORIGINAL,
   KINDS,
@@ -121,7 +122,9 @@ import {
 // v54 has the same fields as v53; mountains' feet wind, so their foot roads and the land where they rise moved (2027-01-01).
 // v55: a step may say which of its tile's many realms it is (`k`, subRealms.js; keys 'x,y§k'), and star systems hold up
 // to 100 bodies, so their maps changed (2027-01-01).
-export const SAVE_VERSION = 55;
+// v56 adds `me`, the player's own character: its look from the character maker (avatar.js checkLook) and the camera
+// it is seen through ('third' or 'first'). Older saves get the default look (2027-01-01).
+export const SAVE_VERSION = 56;
 // The old 30-step scale, by index, for saves made before v52.
 const LEGACY_CODES = [
   '11-C',
@@ -172,7 +175,9 @@ const moves = (n) => ({ rel: n.rel, tx: n.tx, ty: n.ty });
 const bare = (path) =>
   path.map(({ x, y, i, j, k }) => ({ x, y, ...(i !== undefined && { i, j }), ...(k && { k }) }));
 
-// `world` is the game state: path, eye, views, root, multiverses, realms.
+const meOf = ({ look, cam }) => ({ look: { ...look }, cam });
+
+// `world` is the game state: path, eye, views, root, multiverses, realms, me.
 export function snapshot(world, hero) {
   const { path, views } = world;
   const vs = {},
@@ -197,6 +202,7 @@ export function snapshot(world, hero) {
     multiverses: [...world.multiverses],
     cosmoses: JSON.parse(JSON.stringify(world.cosmoses ?? {})),
     realms: JSON.parse(JSON.stringify(world.realms)),
+    me: meOf(world.me ?? newMe()),
     // v4: the story so far. Pages are shown with textContent, so their text can't inject HTML.
     story: world.chronicle
       ? JSON.parse(JSON.stringify({ chronicle: world.chronicle, book: world.book }))
@@ -429,6 +435,19 @@ function readPage(b, i) {
 
 // The chronicle's inner memory and arcs are only shape-checked: the narrator reads them, and its output is always
 // shown as plain text, so a hand-edited value can at worst make a sentence odd, never run code.
+// v56: the player's own character. The name is the only text, shown with textContent.
+function readMe(me) {
+  obj(me, 'me');
+  let look;
+  try {
+    look = checkLook(me.look);
+  } catch (e) {
+    fail('your character: ' + e.message.replace(/\.$/, ''));
+  }
+  if (!CAMERAS.includes(me.cam)) fail("your character's camera must be " + CAMERAS.join(' or '));
+  return { look, cam: me.cam };
+}
+
 function readStory(story) {
   obj(story, 'story');
   const ch = obj(story.chronicle, 'story.chronicle');
@@ -534,5 +553,6 @@ export function restore(data) {
   const here = views[realmKey(root, path)];
   if (here && !onStreetNow && data.version < 35) Object.assign(hero, placed(here, hero, data.version));
   const story = data.version >= 4 && data.story !== null ? readStory(data.story) : null; // older saves: new story
-  return { path, eye, hero: { ...hero, at }, views, root, multiverses, cosmoses, realms, story };
+  const me = data.version >= 56 ? readMe(data.me) : newMe();
+  return { path, eye, hero: { ...hero, at }, views, root, multiverses, cosmoses, realms, story, me };
 }

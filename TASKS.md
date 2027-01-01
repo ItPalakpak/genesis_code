@@ -7,6 +7,11 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
+feat/play-as-me (asked by Rex, 2027-01-01)
+- [x] Character maker (K or the Character button): name, body, height, skin, six hairstyles and their colour, six outfits (casual, hoodie, suit and tie, robe, armour, cape) and their colours, with a picture; saved with the game (saves v56)
+- [x] Play as that character (P): walk the streets, roofs and sky islands, jump, run; fly (F or Space twice) faster the higher you go, out past the street's sky over the planet and on past each map's edge up the whole stack to THE Megaverses; down onto a globe or E near something to go in
+- [x] One key (V) switches first and third person; the wheel moves the third-person camera nearer or further
+- [ ] Check it in a real browser and on a phone (touch can only look round so far)
 feat/sub-realms (asked by Rex, 2027-01-01)
 - [x] Every realm from the Galaxy up to THE Megaverses holds a huge number of smaller ones, built from a seed only when visited: each rolls its own size, a few thousand to about ten quintillion, not fixed by its level (Rex, 2027-01-01); Realm panel "Others like it here" (previous, next, random, go to a number) and keys `[` `]`; saves v55
 - [x] Star systems hold up to 100 planets and smaller stars round one giant sun; the old planets stay where they were
