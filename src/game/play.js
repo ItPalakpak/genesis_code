@@ -94,13 +94,13 @@ function stopper(world, x, z, y, dx, dz, climb) {
   const len = Math.hypot(dx, dz);
   if (!len) return null;
   const [tx, tz] = [x + dx + (dx / len) * WALK.radius, z + dz + (dz / len) * WALK.radius];
-  const what = world.blocked?.(x, z, tx, tz) ?? null;
+  const what = world.blocked?.(x, z, tx, tz, y) ?? null;
   if (what) return what;
   return world.groundAt(tx, tz) - y > climb ? 'wall' : null;
 }
 
 // One step on foot (or swimming). `world`: { groundAt(x, z) (how high the ground, a roof, a kerb stands there),
-// blocked(fromX, fromZ, toX, toZ) (what stands in the way, or null), waterAt(x, z) (the water's surface where one
+// blocked(fromX, fromZ, toX, toZ, y) (what stands in the way of the body's front at (toX, toZ), the feet at y, or null), waterAt(x, z) (the water's surface where one
 // must swim, or null), height (the body's, in world units) }. The body speeds up and slows down as people do, turns
 // toward where it goes (or where the player looks, `faceLook`), slides along what it cannot pass and bumps into it
 // when running. A jump goes half a metre up; a long fall ends bent-kneed or on one hand.

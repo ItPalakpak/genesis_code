@@ -23,7 +23,8 @@ vi.mock('../../game/ground.js', async (orig) => ({
     w: 240,
     h: 156,
     standing: () => 2,
-    isBlocked: (x, y) => x === 100 && y === 60, // one tree, a little north of the start
+    isBlocked: (x, y) => x === 100 && y === 60, // one tree, a little north of the start…
+    touches: (px, pz) => Math.hypot(px - 100.5, pz - 60.5) < 0.35, // …its trunk in the middle of its tile
     isPlanted: () => true,
     cell: () => ({}),
     way: () => ({}),
@@ -54,6 +55,37 @@ describe('playing as your own character', () => {
         a.pose(0.5, { pace: 1, flying: true, pitch: 0 });
         a.dispose();
       }
+  });
+
+  it('walks past a tree a step to its side without bumping into it', async () => {
+    const { state } = await import('../../game/state.js');
+    const { createPlay } = await import('./play.js');
+    const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 4000);
+    const controls = { target: new THREE.Vector3(), enabled: true };
+    const street = {
+      world: new THREE.Group(),
+      size: 0.39,
+      people: {
+        origin: [80, 52],
+        solids: { standing: () => 2 },
+        stand: (x, y) => ({ at: new THREE.Vector3(x - 19.5, 2, y - 12.5) }),
+      },
+      sights: [],
+      look: { distance: [8, 300], target: [0, 2, 0], camera: [0, 26, 30] },
+    };
+    state.eye = { x: 101, y: 65 }; // one tile east of the tree's
+    state.view = { L: 0, g: [], street: {} };
+    const play = createPlay({ scene: new THREE.Scene(), camera, controls, layer: () => street, ready: () => true, done: () => {} }); // prettier-ignore
+    calls.length = 0;
+    play.start();
+    play.press('shift', true);
+    play.press('w', true);
+    for (let i = 0; i < 60 * 4; i++) play.frame(1 / 60);
+    play.press('w', false);
+    play.press('shift', false);
+    expect(calls.some(([kind, text]) => kind === 'report' && /run into/.test(text))).toBe(false);
+    expect(controls.target.z).toBeLessThan(-5); // past it (its trunk is at −4.5)
+    play.stop();
   });
 
   it('walks, flies out of a street and lands on a globe', async () => {
@@ -97,6 +129,15 @@ describe('playing as your own character', () => {
     play.press('shift', false);
     expect(calls.some(([kind, text]) => kind === 'report' && text === 'You run into a tree.')).toBe(true);
     for (let i = 0; i < 60; i++) play.frame(1 / 60);
+    // in first person an emote is seen from in front
+    play.switchCamera();
+    for (let i = 0; i < 30; i++) play.frame(1 / 60);
+    expect(camera.position.z).toBeGreaterThan(controls.target.z); // looking ahead, −z
+    play.emote(0);
+    for (let i = 0; i < 40; i++) play.frame(1 / 60);
+    expect(camera.position.z).toBeLessThan(controls.target.z); // in front, looking back
+    play.switchCamera();
+    for (let i = 0; i < 200; i++) play.frame(1 / 60);
     play.emote(1);
     expect(play.status().line).toBe('Dance');
     play.emote(1);

@@ -28,6 +28,7 @@ import {
   cameraFor,
   zoomThird,
   lookAt,
+  forwardOf,
   clampPitch,
   THIRD,
   TURN_RATE,
@@ -48,6 +49,11 @@ const ENTER_REACH = 1.4; // times a space map's nearest view: how near something
 const METRES = 3; // a block
 const DEEP = 0.9; // blocks from the water's surface down to the bed, where one must swim
 const TOLD_EVERY = 2.5; // seconds between two notes of a bump
+const BODY_HALF = 0.1; // blocks: half the body's width from above, for what it touches (solids.js BODY.half is 0.13)
+const SOMEONE = 0.42; // blocks from the middle of their tile within which someone, or traffic, is in the way
+const ARM_GROW = 3; // heights a second: how fast the third-person camera moves back out after something pushed it in
+const SWITCH_TIME = 0.35; // seconds the camera takes to swing between first person, third person and the emote view
+const EMOTE_VIEW = 2.3; // heights in front of the character, the camera looking back at them during an emote
 const BUMPS = {
   wall: 'You run into a wall.',
   tree: 'You run into a tree.',
@@ -149,26 +155,28 @@ export function createPlay({ scene, camera, controls, layer, ready, done }) {
     return spot.water ? spot.at.y : null;
   }
 
-  // What stands in the way stepping from one street tile into the next: a tree or a fountain, a railing or a fence,
-  // private ground, traffic and passers-by, or someone (by name). Walls are the rise itself (game/play.js).
-  function streetBlock(fx, fz, tx, tz) {
+  // What stands in the way of the body's front at (tx, tz), the feet at y: a trunk, a fountain, a railing or a bench
+  // where it really stands (solids.js, not the whole tile), someone (by name) or traffic and passers-by near the
+  // middle of their tile, or private ground past its fence. Walls are the rise itself (game/play.js). Before, whole
+  // tiles and the walkers' routes counted, so a tree a step to the side stopped the player (Rex, 2027-01-02).
+  function streetBlock(fx, fz, tx, tz, y) {
     const { origin } = layer().people;
-    const [a, b] = [Math.floor(fx + W / 2) + origin[0], Math.floor(fz + H / 2) + origin[1]];
-    const [c, d] = [Math.floor(tx + W / 2) + origin[0], Math.floor(tz + H / 2) + origin[1]];
-    if (a === c && b === d) return null;
+    const [gx, gz] = [tx + W / 2 + origin[0], tz + H / 2 + origin[1]]; // street tiles, as floats
+    const [c, d] = [Math.floor(gx), Math.floor(gz)];
     const ground = groundOf(state.view);
     if (ground.standing(c, d) === undefined) return null; // not ready yet: out where nothing stands in the way
-    if (ground.isBlocked(c, d))
-      return ground.isPlanted(c, d) ? 'tree' : ground.cell(c, d)?.private ? 'private' : 'something';
+    const tall = avatar.height(size());
+    if (ground.touches?.(gx, gz, y + WALK.step, y + tall, BODY_HALF)) return ground.isPlanted(c, d) ? 'tree' : 'something'; // prettier-ignore
+    const moved = c !== Math.floor(fx + W / 2 + origin[0]) || d !== Math.floor(fz + H / 2 + origin[1]);
+    if (moved && ground.cell(c, d)?.private) return 'private';
+    const near = Math.hypot(gx - c - 0.5, gz - d - 0.5) < SOMEONE; // people and cars stand round their tile's middle
     const [ox, oy] = originOf(state.view);
     const [vx, vy] = [c - ox, d - oy];
-    if (vx >= 0 && vy >= 0 && vx < W && vy < H) {
+    if (near && vx >= 0 && vy >= 0 && vx < W && vy < H) {
       const who = characterAt(vx, vy);
       if (who) return who.name;
       if (state.busy?.has(vy * W + vx)) return 'traffic';
     }
-    const level = Math.abs((ground.standing(c, d) ?? 0) - (ground.standing(a, b) ?? 0)) <= WALK.step;
-    if (level && Math.abs(a - c) + Math.abs(b - d) === 1 && ground.way(a, b, c, d) === null) return 'fence';
     return null;
   }
 
@@ -507,17 +515,80 @@ export function createPlay({ scene, camera, controls, layer, ready, done }) {
   }
 
   const at = new THREE.Vector3();
+  let arm = null; // the third-person camera's distance now, once something has pushed it in
+  let mode = null; // the camera the last frame used: 'first', 'third' or 'emote'
+  let swing = null; // { from: { eye, at }, t }: the camera swinging from one to the other
+  let shown = null; // the last frame's { eye, at }
+
+  // Third person (and the emote view): the camera stays on this side of walls, roofs, trunks and the ground between it and
+  // the head, moving in at once when something comes between and back out smoothly, so turning round beside a building
+  // never throws it onto the roof (Rex, 2027-01-02).
+  function keepClear(head, view, want, dt) {
+    if (!isStreet()) return view.eye;
+    const { origin } = layer().people;
+    const blocked = (p) => {
+      if (p.y < streetGround(p.x, p.z, p.y) + 0.06) return true;
+      const ground = groundOf(state.view);
+      return Boolean(
+        ground.touches?.(p.x + W / 2 + origin[0], p.z + H / 2 + origin[1], p.y - 0.05, p.y + 0.05, 0.06),
+      );
+    };
+    const dir = new THREE.Vector3(view.eye.x - head.x, view.eye.y - head.y, view.eye.z - head.z);
+    const length = dir.length();
+    dir.divideScalar(length || 1);
+    let free = length;
+    const STEPS = 16;
+    for (let i = 1; i <= STEPS; i++) {
+      const d = (length * i) / STEPS;
+      if (blocked({ x: head.x + dir.x * d, y: head.y + dir.y * d, z: head.z + dir.z * d })) {
+        free = Math.max(0, d - length / STEPS);
+        break;
+      }
+    }
+    arm = arm === null || free < arm ? free : Math.min(free, arm + ARM_GROW * want * dt);
+    return { x: head.x + dir.x * arm, y: head.y + dir.y * arm, z: head.z + dir.z * arm };
+  }
+
   function draw(dt) {
     const s = size();
-    const first = state.me.cam === 'first';
-    avatar.firstPerson(first);
+    const height = avatar.height(s);
+    // in first person an emote is seen from in front, or the player would miss it (Rex, 2027-01-02)
+    const now = state.me.cam === 'first' ? (me.emote ? 'emote' : 'first') : 'third';
+    avatar.firstPerson(now === 'first');
     avatar.root.position.set(me.x, me.y, me.z);
-    avatar.root.rotation.set(0, (first ? me.yaw : (me.facing ?? me.yaw)) + Math.PI, 0); // the figure's front is +z; yaw 0 looks along −z
+    const facing = state.me.cam === 'first' && !me.emote ? me.yaw : (me.facing ?? me.yaw);
+    avatar.root.rotation.set(0, facing + Math.PI, 0); // the figure's front is +z; yaw 0 looks along −z
     avatar.root.scale.setScalar(s);
     avatar.pose(dt, moveOf(me), { lookPitch: me.pitch, speed: me.pace ?? 0 });
-    const view = cameraFor(me, state.me.cam, avatar.eyes(s), share * avatar.height(s));
-    if (isStreet())
-      view.eye.y = Math.max(view.eye.y, streetGround(view.eye.x, view.eye.z, view.eye.y) + 0.12);
+
+    const eyes = avatar.eyes(s);
+    const head = { x: me.x, y: me.y + eyes, z: me.z };
+    let view;
+    if (now === 'first') view = cameraFor(me, 'first', eyes, 0);
+    else if (now === 'third') {
+      view = cameraFor(me, 'third', eyes, share * height);
+      view.eye = keepClear(head, view, share * height, dt);
+    } else {
+      const f = forwardOf(facing);
+      const out = EMOTE_VIEW * height;
+      view = { eye: { x: me.x + f.x * out, y: me.y + eyes * 0.85 + out * 0.15, z: me.z + f.z * out }, at: { x: me.x, y: me.y + eyes * 0.7, z: me.z } }; // prettier-ignore
+      view.eye = keepClear(head, view, out, dt);
+    }
+    if (mode !== null && now !== mode && shown) swing = { from: shown, t: 0 };
+    if (now !== mode) arm = null;
+    mode = now;
+    if (swing) {
+      swing.t = Math.min(1, swing.t + dt / SWITCH_TIME);
+      const k = swing.t * swing.t * (3 - 2 * swing.t);
+      const mix = (a, b) => ({
+        x: a.x + (b.x - a.x) * k,
+        y: a.y + (b.y - a.y) * k,
+        z: a.z + (b.z - a.z) * k,
+      });
+      view = { eye: mix(swing.from.eye, view.eye), at: mix(swing.from.at, view.at) };
+      if (swing.t === 1) swing = null;
+    }
+    shown = { eye: { ...view.eye }, at: { ...view.at } };
     camera.up.set(0, 1, 0);
     camera.position.set(view.eye.x, view.eye.y, view.eye.z);
     at.set(view.at.x, view.at.y, view.at.z);

@@ -170,6 +170,13 @@ export function streetGround({ w, h, civ, cellAt, peek }) {
       const [ox, oy] = shift(x, y);
       return ready(x, y)?.solids.kerbAt(px - ox, pz - oy) ?? 0;
     },
+    // Whether a body of half width `half` at point (px, pz), from height y0 to y1, touches anything solid there: a
+    // trunk, a fountain, a railing, a bench (solids.js), exactly where it stands, not the whole tile.
+    touches(px, pz, y0, y1, half) {
+      const [x, y] = [Math.floor(px), Math.floor(pz)];
+      const [ox, oy] = shift(x, y);
+      return Boolean(ready(x, y)?.solids.touches(px - ox, pz - oy, y0, y1, false, half));
+    },
   };
 }
 
