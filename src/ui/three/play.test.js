@@ -88,6 +88,56 @@ describe('playing as your own character', () => {
     play.stop();
   });
 
+  it('flies up to a sky island, lands on it and walks there', async () => {
+    const { state } = await import('../../game/state.js');
+    const { createPlay } = await import('./play.js');
+    const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 4000);
+    const controls = { target: new THREE.Vector3(), enabled: true };
+    const isle = {
+      x: 0.5,
+      y: 40,
+      z: 0.5,
+      reach: 30,
+      surfaceAt: (x, z) => (Math.hypot(x, z) < 25 ? 1 : null),
+      trunkAt: (x, z, r) => Math.hypot(x, z + 3) < 0.16 + r, // a tree 3 blocks north of the middle
+      detail: () => {},
+    };
+    const street = {
+      world: new THREE.Group(),
+      size: 0.39,
+      people: {
+        origin: [80, 52],
+        solids: { standing: () => 2 },
+        stand: (x, y) => ({ at: new THREE.Vector3(x - 19.5, 2, y - 12.5) }),
+      },
+      sights: [isle],
+      look: { distance: [8, 300], target: [0, 2, 0], camera: [0, 26, 30] },
+    };
+    state.eye = { x: 100, y: 65 };
+    state.view = { L: 0, g: [], street: {} };
+    const play = createPlay({ scene: new THREE.Scene(), camera, controls, layer: () => street, ready: () => true, done: () => {} }); // prettier-ignore
+    calls.length = 0;
+    play.start();
+    play.flip();
+    play.press(' ', true);
+    for (let i = 0; i < 60 * 20 && controls.target.y < 45; i++) play.frame(1 / 60);
+    play.press(' ', false);
+    play.press('c', true);
+    for (let i = 0; i < 60 * 20 && play.status().line.startsWith('Flying'); i++) play.frame(1 / 60);
+    play.press('c', false);
+    for (let i = 0; i < 60; i++) play.frame(1 / 60);
+    expect(play.status().line).toBe('Standing');
+    expect(controls.target.y).toBeGreaterThan(40); // on the island, not fallen through it
+    // walking north runs into its tree
+    play.press('shift', true);
+    play.press('w', true);
+    for (let i = 0; i < 60 * 3; i++) play.frame(1 / 60);
+    play.press('w', false);
+    play.press('shift', false);
+    expect(calls.some(([kind, text]) => kind === 'report' && text === 'You run into a tree.')).toBe(true);
+    play.stop();
+  });
+
   it('walks, flies out of a street and lands on a globe', async () => {
     const { state } = await import('../../game/state.js');
     const { createPlay } = await import('./play.js');

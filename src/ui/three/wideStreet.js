@@ -345,6 +345,10 @@ export function* streetSteps(view, _key, { landOf, civ, artStyle, changed }) {
       if (street.ground.need(i, j).solids.warm(WARM_MS)) readyAround(street, WARM_MS, gaze());
       folk.update();
       venueLife.update();
+      for (const isle of islands.sights) {
+        const near = Math.hypot(camera.x - isle.x, camera.z - isle.z) < isle.reach * 1.4 && Math.abs(camera.y - isle.y) < isle.reach; // prettier-ignore
+        isle.detail?.(near); // an island drawn in full only close up
+      }
       const time = stepDayTime();
       moveSea(camera);
       const now = lightAt(time);

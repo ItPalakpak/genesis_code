@@ -23,7 +23,7 @@ import {
   dressSkyIsland,
   describeSkyIsland,
   groundNear,
-  landUnder,
+  islandGround,
 } from '../../game/skyIslands.js';
 import { SOIL, tileVariant } from '../../game/pixelPatterns.js';
 import { streetTerrain } from '../../game/streetTerrain.js';
@@ -173,6 +173,28 @@ export function* skyIslandGroup(seed, look, civ, groundAt, isSmooth) {
     links.push({ lift: dressed.lift, ferry: dressed.ferry });
     yield;
     const depth = -Math.min(...isle.shape.cells.map((c) => c.bottom));
+    const walk = islandGround(dressed); // for walking on it
+    const trees = dressed.plants.map(({ kind, seed: own, x, y, z, size }) => {
+      const s = PLANT_CUBE * plantLook(kind, own).scale * size;
+      return { kind, seed: own, matrix: new THREE.Matrix4().makeScale(s, s, s).setPosition(x, y - 0.1, z) };
+    });
+    const onIt = new THREE.Group();
+    const farWood = farTrees(trees, isSmooth);
+    let nearWood = null; // the trees in full, once someone comes close
+    // Close up (someone on it, or the camera over it), its trees drawn in full, as on the street below; far off the
+    // simple ones. Smooth style only: the block style's are boxes either way.
+    const detail = (on) => {
+      if (!isSmooth || on === Boolean(nearWood?.visible)) return;
+      if (on && !nearWood) {
+        nearWood = plantGroup(trees, { outlines: true });
+        nearWood.traverse((o) => {
+          if (o.material) for (const mat of [o.material].flat()) mat.fog = false;
+        });
+        onIt.add(nearWood);
+      }
+      nearWood.visible = on;
+      farWood.visible = !on;
+    };
     sights.push({
       x: isle.x,
       y: isle.y,
@@ -180,7 +202,9 @@ export function* skyIslandGroup(seed, look, civ, groundAt, isSmooth) {
       depth,
       reach: isle.reach,
       groundAt: groundNear(isle.shape),
-      landAt: landUnder(isle.shape), // for walking on it
+      surfaceAt: walk.surfaceAt,
+      trunkAt: walk.trunkAt,
+      detail,
       label: describeSkyIsland(i, isles.length, isle, dressed, look),
     });
     if (isSmooth) group.add(smoothSkyIsland(isle, dressed, look));
@@ -193,15 +217,10 @@ export function* skyIslandGroup(seed, look, civ, groundAt, isSmooth) {
           m.makeScale(b.sx, b.sy, b.sz).setPosition(isle.x + b.x, isle.y + b.y, isle.z + b.z),
           null,
         );
-    const onIt = new THREE.Group();
     onIt.position.set(isle.x, isle.y, isle.z);
-    const trees = dressed.plants.map(({ kind, seed: own, x, y, z, size }) => {
-      const s = PLANT_CUBE * plantLook(kind, own).scale * size;
-      return { kind, seed: own, matrix: new THREE.Matrix4().makeScale(s, s, s).setPosition(x, y - 0.1, z) };
-    });
     onIt.add(
       flatsGroup(dressed.flats, isSmooth),
-      farTrees(trees, isSmooth),
+      farWood,
       islandLifeGroup(isle, dressed, look, civ, isSmooth),
     );
     group.add(onIt);
