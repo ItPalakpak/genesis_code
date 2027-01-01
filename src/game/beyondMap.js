@@ -7,7 +7,7 @@
 // A place past the Multiverse is { root: '^' + stack, path }: `stack` is the multiverse whose universe stack it is
 // (the original one's is Osmontian), `path` the tiles from the Megaverses down. Each multiverse sits in its own stack at
 // `homeSteps(stack)`; a Reality's other Cosmoses are multiverses of their own (`cosmosId`).
-import { hs, rng, cap, SYL, W, H } from './world.js';
+import { hs, rng, cap, SYL, W, H, stepKey, MANY_MARK } from './world.js';
 import { STACK, LAYER_RANK, OUTER_TOP, TOP_LAYER, HOME_NAME } from './lore.js';
 
 export const BEYOND_MARK = '^';
@@ -124,8 +124,7 @@ function mix(hex, light) {
   return `rgb(${ch(16)},${ch(8)},${ch(0)})`;
 }
 
-const keyOf = (stack, steps) =>
-  beyondRoot(stack) + ':' + (steps.map((s) => s.x + ',' + s.y).join('/') || 'root');
+const keyOf = (stack, steps) => beyondRoot(stack) + ':' + (steps.map(stepKey).join('/') || 'root');
 
 // The tile a realm's own home lies on in the map with seed `seed`: the middle of the realm nearest the map's middle.
 function homeTile(L, seed) {
@@ -152,7 +151,9 @@ export function homeSteps(stack) {
   }
   return homes.get(stack);
 }
-const sameSteps = (a, b) => a.length <= b.length && a.every((s, i) => s.x === b[i].x && s.y === b[i].y);
+// A step with a `k` is another realm of its tile than the first (subRealms.js), so never the home's.
+const sameSteps = (a, b) =>
+  a.length <= b.length && a.every((s, i) => s.x === b[i].x && s.y === b[i].y && !s.k);
 // Whether these steps from the Megaverses lead along the stack's own home.
 export const isHomeChain = (stack, steps) => sameSteps(steps, homeSteps(stack));
 
@@ -188,8 +189,9 @@ export function beyondName(L, key) {
     rest === 'root'
       ? []
       : rest.split('/').map((s) => {
-          const [x, y] = s.split(/[,@]/).map(Number);
-          return { x, y };
+          const [place, k] = s.replace(/@.*$/, '').split(MANY_MARK);
+          const [x, y] = place.split(',').map(Number);
+          return k ? { x, y, k } : { x, y };
         });
   if (!key.includes('@') && isHomeChain(stack, steps)) return homeLevelName(level, stack);
   const r = rng(hs(key + 'pn'));

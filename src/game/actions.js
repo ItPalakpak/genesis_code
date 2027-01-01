@@ -27,8 +27,9 @@ import { PACE } from './motion.js';
 import { civLevel, civLabel, civAbout } from './civilization.js';
 import { novelLevel, novelKind } from './beyond.js';
 import { LORE, TOP_LAYER } from './lore.js';
-import { isBeyondRoot, beyondRoot, stackOfRoot, homeSteps, cosmosId } from './beyondMap.js';
+import { isBeyondRoot, beyondRoot, stackOfRoot, cosmosId, isHomeChain } from './beyondMap.js';
 import { oceanTileMode } from './planetTypes.js';
+import { stepAt, stepBy, randomIndex, readPlace, grouped, sayCount } from './subRealms.js';
 
 const CENTRE = { x: 20, y: 13 };
 const TALK_TOPICS = ['old wars', 'the stars above', 'debts owed', 'a shared enemy', 'the price of power'];
@@ -145,24 +146,60 @@ function stepOut() {
   const { stack, steps } = realms.frameOf(state, state.root);
   if (state.controlled) state.controlled = null; // nobody rises past the Multiverse with you: you watch from here on
   state.root = beyondRoot(stack);
-  state.path = steps.slice(0, -1).map(({ x, y }) => ({ x, y }));
+  state.path = steps.slice(0, -1).map(bareStep);
   return steps.at(-1);
 }
 
 // From a Reality into one of its Cosmoses, which is a multiverse: the stack's own, or one found there.
 function intoCosmos(p, cell) {
   const stack = stackOfRoot(state.root);
-  const steps = state.path.map(({ x, y }) => ({ x, y })).concat({ x: p.x, y: p.y });
-  const home = homeSteps(stack);
-  const own = steps.every((s, i) => s.x === home[i].x && s.y === home[i].y);
-  let id = stack;
-  if (!own) {
-    id = cosmosId(stack, steps);
-    state.cosmoses[id] ??= { stack, steps, ...(cell.secret && { secret: true }) };
-  }
-  state.root = id;
+  const steps = state.path.map(bareStep).concat({ x: p.x, y: p.y });
+  state.root = cosmosAt(stack, steps, cell.secret);
   state.path = [];
   return null;
+}
+// The multiverse at the end of `steps` from the Megaverses: the stack's own, or a Cosmos found there (kept).
+function cosmosAt(stack, steps, secret = false) {
+  if (isHomeChain(stack, steps)) return stack;
+  const id = cosmosId(stack, steps);
+  state.cosmoses[id] ??= { stack, steps, ...(secret && { secret: true }) };
+  return id;
+}
+const bareStep = ({ x, y, k }) => (k ? { x, y, k } : { x, y });
+
+// --- the many realms of one tile (subRealms.js) ---
+// The tile the realm on screen lies in: how many realms it holds and which of them this is.
+export const manyHere = () => realms.manyHere(state, state.root, state.path);
+export const manyInHere = () => realms.manyIn(state, state.root, state.path);
+// The next (`by` 1) or previous (-1) realm of the same tile.
+export const browse = (by) => goAmong((many) => stepBy({ k: kText(many.index) }, by, many.count));
+export const browseRandom = () => goAmong((many) => ({ k: kText(randomIndex(many.count)) }));
+// The realm of the tile with the number the player typed (from 1).
+export const browseTo = (text) =>
+  goAmong((many) => {
+    const i = readPlace(text, many.count);
+    return i === null ? null : { k: kText(i) };
+  });
+const kText = (i) => (i > 0n ? i.toString() : undefined);
+
+function goAmong(pick) {
+  const many = manyHere();
+  if (!many || many.count < 2n) return 'This realm is the only one of its kind where it lies.';
+  const to = pick(many);
+  if (!to) return `There is no such ${many.word} here: give a number from 1 to ${grouped(many.count)}.`;
+  const i = to.k ? BigInt(to.k) : 0n;
+  if (i === many.index) return `You are already in ${many.word} No. ${grouped(i + 1n)}.`;
+  const left = { root: state.root, path: state.path.slice() };
+  if (state.path.length) state.path = state.path.slice(0, -1).concat(stepAt(state.path.at(-1), i));
+  else {
+    // another multiverse of the same Reality tile: Aren never leaves his own, so whoever you possess stays
+    if (state.controlled) state.controlled = null;
+    const { stack, steps } = realms.frameOf(state, state.root);
+    state.root = cosmosAt(stack, steps.slice(0, -1).concat(stepAt(bareStep(steps.at(-1)), i)));
+  }
+  realms.forgetLeft(state, left, [hero.at, here()]);
+  const line = enter(CENTRE.x, CENTRE.y);
+  return `${line} It is ${many.word} No. ${grouped(i + 1n)} of ${sayCount(many.count)} in this part of ${many.where}.`;
 }
 
 const closedNote = (cell) =>

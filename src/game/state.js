@@ -64,7 +64,12 @@ export function isHeroHere() {
   return (
     root === state.root &&
     path.length === state.path.length &&
-    path.every((step, k) => step.x === state.path[k].x && step.y === state.path[k].y)
+    path.every(
+      (step, d) =>
+        step.x === state.path[d].x &&
+        step.y === state.path[d].y &&
+        (step.k ?? '') === (state.path[d].k ?? ''),
+    )
   );
 }
 // What the player's view is about, { x, y }: the character they possess, else the tile they look at.

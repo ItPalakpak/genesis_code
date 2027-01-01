@@ -66,6 +66,7 @@ import { makeStreet, cornerOf, cellAtTile, STREET } from './street.js';
 import { checkCustom, decorate, MAX_CUSTOM, STATS } from './custom.js';
 import { tierNow, legacyTier } from './lore.js';
 import { isBeyondRoot, stackOfRoot, STEPS_TO_COSMOS } from './beyondMap.js';
+import { K_TEXT, holdsMany } from './subRealms.js';
 import {
   ORIGINAL,
   KINDS,
@@ -118,7 +119,9 @@ import {
 // stations, motels, truck stops…) some lots along the main roads, and sky lifts' bottom stations keep off them (2026-12-31).
 
 // v54 has the same fields as v53; mountains' feet wind, so their foot roads and the land where they rise moved (2027-01-01).
-export const SAVE_VERSION = 54;
+// v55: a step may say which of its tile's many realms it is (`k`, subRealms.js; keys 'x,y§k'), and star systems hold up
+// to 100 bodies, so their maps changed (2027-01-01).
+export const SAVE_VERSION = 55;
 // The old 30-step scale, by index, for saves made before v52.
 const LEGACY_CODES = [
   '11-C',
@@ -166,7 +169,8 @@ const placed = (v, c, version) => (version < 34 ? clearSpot(v, c.x, c.y) : outOf
 const body = (c) => ({ x: c.x, y: c.y, t: c.t, st: { ...c.st } });
 const moves = (n) => ({ rel: n.rel, tx: n.tx, ty: n.ty });
 
-const bare = (path) => path.map(({ x, y, i, j }) => (i === undefined ? { x, y } : { x, y, i, j }));
+const bare = (path) =>
+  path.map(({ x, y, i, j, k }) => ({ x, y, ...(i !== undefined && { i, j }), ...(k && { k }) }));
 
 // `world` is the game state: path, eye, views, root, multiverses, realms.
 export function snapshot(world, hero) {
@@ -256,8 +260,16 @@ const onStreet = (c, [ox, oy]) => ({
 });
 
 // Which cell of a street (realms.js placeKey), only ever on a path's last step.
-const readStep = (s, isStreet, what) => ({
+// Which of its tile's many realms (subRealms.js), only on a step onto a map from the Galaxy up.
+const readK = (s, many, what) => {
+  if (s.k === undefined) return {};
+  if (!many || typeof s.k !== 'string' || !K_TEXT.test(s.k))
+    fail(what + '.k must be a whole number as text, on a step from a galaxy, universe or larger map');
+  return { k: s.k };
+};
+const readStep = (s, isStreet, what, many = false) => ({
   ...cell(s, what),
+  ...readK(s, many, what),
   ...(isStreet && s.i !== undefined
     ? { i: int(s.i, 0, SPAN - 1, what + '.i'), j: int(s.j, 0, SPAN - 1, what + '.j') }
     : {}),
@@ -276,15 +288,22 @@ function readPath(p, world) {
   const beyond = isBeyondRoot(world.root);
   const most = beyond ? STEPS_TO_COSMOS - 1 : MAX_DEPTH;
   if (!Array.isArray(p) || p.length > most) fail('path must be a list of up to ' + most + ' steps');
-  const path = p.map((s, i) => readStep(s, !beyond && i === MAX_DEPTH - 1, 'path[' + i + ']'));
+  const path = p.map((s, i) =>
+    readStep(s, !beyond && i === MAX_DEPTH - 1, 'path[' + i + ']', isMany(beyond, i)),
+  );
   if (isErased(world, world.root, path)) fail('path goes through an erased realm');
   return withTileNames(world, world.root, path); // tile names are recomputed, not read from the file
 }
 
-const KEY =
-  /^(?:(mv\d{1,4}|c[0-9a-z]{1,9}):)?(root|\d+,\d+(?:\/\d+,\d+){0,4}|\d+,\d+(?:\/\d+,\d+){4}~\d+,\d+)$/;
+// A step of a key: its tile, perhaps with which of the tile's realms it is (v55, '§k'); readStep checks where.
+const S = '\\d+,\\d+(?:§[1-9]\\d{0,99})?';
+const KEY = new RegExp(
+  `^(?:(mv\\d{1,4}|c[0-9a-z]{1,9}):)?(root|${S}(?:\\/${S}){0,4}|${S}(?:\\/${S}){4}~\\d+,\\d+)$`,
+);
 // Past the Multiverse (v52): '^' + a multiverse, then up to 18 steps down from the Megaverses.
-const BEYOND_KEY = /^\^(root|mv\d{1,4}):(root|\d+,\d+(?:\/\d+,\d+){0,17})$/;
+const BEYOND_KEY = new RegExp(`^\\^(root|mv\\d{1,4}):(root|${S}(?:\\/${S}){0,17})$`);
+// Whether step i of a path lies on a map from the Galaxy up (in a multiverse: the first three; past it: all).
+const isMany = (beyond, i) => beyond || holdsMany(TOP - i);
 // Which roots a save may name: its multiverses, the ones found in a Reality, and the stacks past them.
 const isKnownRoot = (root, multiverses, cosmoses) =>
   multiverses.includes(root) ||
@@ -298,7 +317,9 @@ function readKey(key, multiverses, cosmoses = {}) {
   const parsed = parseKey(key);
   if (!isKnownRoot(parsed.root, multiverses, cosmoses))
     fail('key "' + key.slice(0, 40) + '" names an unknown multiverse');
-  parsed.path.forEach((step, i) => readStep(step, !beyond && i === MAX_DEPTH - 1, 'key step ' + i));
+  parsed.path.forEach((step, i) =>
+    readStep(step, !beyond && i === MAX_DEPTH - 1, 'key step ' + i, isMany(beyond, i)),
+  );
   return parsed;
 }
 
@@ -316,7 +337,10 @@ function readCosmoses(list, multiverses) {
       fail(what + ' needs its ' + STEPS_TO_COSMOS + ' steps');
     out[id] = {
       stack: c.stack,
-      steps: c.steps.map((st, i) => cell(st, what + ' step ' + i)),
+      steps: c.steps.map((st, i) => ({
+        ...cell(st, what + ' step ' + i),
+        ...readK(st, true, what + ' step ' + i),
+      })),
       ...(c.secret === true && { secret: true }),
     };
   }

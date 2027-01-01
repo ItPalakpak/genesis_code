@@ -2,7 +2,7 @@
 // Buttons are static markup and every text is set with textContent, so the 700 ms refresh never replaces a button
 // mid-click and player-typed names can't inject HTML.
 import { W, NAMES } from '../game/world.js';
-import { KINDS, TOP, realmName } from '../game/realms.js';
+import { KINDS, TOP, realmName, seedKey } from '../game/realms.js';
 import { state } from '../game/state.js';
 import { KARDASHEV, CIV_NATURAL } from '../game/civilization.js';
 import {
@@ -14,7 +14,13 @@ import {
   deleteRealmAt,
   describeRealm,
   targetTile,
+  manyHere,
+  manyInHere,
+  browse,
+  browseRandom,
+  browseTo,
 } from '../game/actions.js';
+import { heldBy, sayCount, grouped, childWord } from '../game/subRealms.js';
 import { render } from './panels.js';
 import { isBeyondRoot } from '../game/beyondMap.js';
 import { renderBeyond } from './lore.js';
@@ -66,6 +72,8 @@ export function renderRealmPanel() {
   $('here-layer').textContent =
     `${here.layer} (${here.kind}) · ${here.civ}` + (here.edited ? ' · edited by you' : '');
   if (!state.path.length) $('here-del').disabled = onlyOne || beyond; // the top of a multiverse is the multiverse
+  $('here-holds').textContent = holdsText(manyInHere());
+  showAmong(manyHere());
 
   // Street maps have no realms on their tiles, so the tile card is hidden there.
   const onStreet = state.view.L === 0;
@@ -79,9 +87,47 @@ export function renderRealmPanel() {
   $('tile-meta').textContent =
     `${info.layer} (${info.kind}) · on ${terrain} · ${info.civ}` +
     (info.edited && !info.erased ? ' · edited by you' : '');
+  const held = heldBy(
+    state.view.L,
+    state.view.g[tile.y * W + tile.x],
+    seedKey(state.realms, state.root, state.path),
+    tile.x,
+    tile.y,
+  );
+  $('tile-holds').textContent =
+    held > 1n
+      ? `This part holds ${grouped(held)} ${childWord(state.view.L)}; the one shown is the first.`
+      : '';
   $('tile-add').textContent = info.erased ? 'Restore as new realm' : 'Add realm here';
   $('tile-add').disabled = !KINDS[state.view.L]; // past the Multiverse realms grow by themselves
 }
+
+// What the realm on screen holds: so many realms, or a star system's bodies round its sun.
+function holdsText(many) {
+  if (!many) return '';
+  if (many.count === undefined) {
+    const { planets, companions } = many;
+    const stars = companions ? ` and ${companions} smaller ${companions === 1 ? 'star' : 'stars'}` : '';
+    return `${planets} ${planets === 1 ? 'planet' : 'planets'}${stars} round one giant sun (100 bodies at most).`;
+  }
+  return `Holds ${sayCount(many.count)} ${many.word}, each built only when you visit it.`;
+}
+
+// The others of the tile this realm lies in: which one this is, and the buttons to move among them.
+let amongAt = '';
+function showAmong(many) {
+  const shown = Boolean(many && many.count > 1n);
+  $('among').hidden = !shown;
+  if (!shown) return;
+  $('among-text').textContent =
+    `${cap(many.word)} No. ${grouped(many.index + 1n)} of ${sayCount(many.count)} in this part of ${many.where}.`;
+  const at = many.where + many.count;
+  if (at !== amongAt) {
+    $('among-num').placeholder = `1 to ${grouped(many.count)}`;
+    amongAt = at;
+  }
+}
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
 
 // --- realm dialog (shared by New multiverse, Edit, Add realm) ---
 function openDialog({ title, note, ok, name = '', desc = '', kinds = null, civ = 'random', onSubmit }) {
@@ -117,6 +163,16 @@ export function bindRealmPanel({ onChange }) {
   afterChange = onChange;
 
   $('mv-select').onchange = (e) => done(switchMultiverse(e.target.value));
+  $('among-prev').onclick = () => done(browse(-1));
+  $('among-next').onclick = () => done(browse(1));
+  $('among-rand').onclick = () => done(browseRandom());
+  $('among').onsubmit = (e) => {
+    e.preventDefault();
+    const box = $('among-num');
+    done(browseTo(box.value));
+    box.value = '';
+    box.blur(); // game keys pause while a text field has focus
+  };
   $('mv-add').onclick = () =>
     openDialog({
       title: 'New multiverse',

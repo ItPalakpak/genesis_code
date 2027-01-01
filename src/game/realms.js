@@ -6,6 +6,8 @@
 // Seeds: same as the key, except a realm re-made with "Add realm" carries '@gen', so its whole subtree is regenerated.
 import {
   keyP,
+  stepKey,
+  MANY_MARK,
   mk,
   gen,
   placeName,
@@ -33,7 +35,7 @@ import { addVenues } from './venues.js';
 import { addBusStops } from './busStops.js';
 import { addRoadside } from './roadside.js';
 import { clearSpot, settle } from './obstacles.js';
-import { withPeaks } from './space.js';
+import { withPeaks, SYSTEM_ROW } from './space.js';
 import { mountainStreet } from './mountainRoutes.js';
 import { cableLand } from './cableCar.js';
 import { getPlanetSea } from './coastalLine.js';
@@ -44,6 +46,7 @@ import { layTrails, withoutRoads } from './trails.js';
 import { civLevel, isCivSetting } from './civilization.js';
 import { factionsFor, linkParents } from './factions.js';
 import { planetType, tintPlanet, oceanTileMode } from './planetTypes.js';
+import { heldBy, heldIn, indexOf, childWord } from './subRealms.js';
 import {
   isBeyondRoot,
   beyondLayer,
@@ -51,6 +54,7 @@ import {
   homeSteps,
   stackOfRoot,
   cosmosId,
+  isHomeChain,
   STEPS_TO_COSMOS,
 } from './beyondMap.js';
 
@@ -129,8 +133,10 @@ export function parseKey(key) {
     rest === 'root'
       ? []
       : rest.split('/').map((step) => {
-          const [x, y, i, j] = step.split(/[,~]/).map(Number);
-          return i === undefined ? { x, y } : { x, y, i, j };
+          const [place, k] = step.split(MANY_MARK);
+          const [x, y, i, j] = place.split(/[,~]/).map(Number);
+          const at = i === undefined ? { x, y } : { x, y, i, j };
+          return k ? { ...at, k } : at;
         });
   return { root, path };
 }
@@ -138,7 +144,7 @@ export function parseKey(key) {
 export function seedKey(realms, root, path) {
   const steps = path.map((p, i) => {
     const gen = realms[realmKey(root, path.slice(0, i + 1))]?.gen;
-    return p.x + ',' + p.y + (gen ? '@' + gen : '');
+    return stepKey(p) + (gen ? '@' + gen : '');
   });
   return prefix(root) + (steps.length ? steps.join('/') : 'root');
 }
@@ -151,6 +157,7 @@ const layerOf = (path, root) => layerAt(root, path);
 export function withTileNames(world, root, path) {
   return path.map((s, i) => ({
     ...(s.i === undefined ? {} : { i: s.i, j: s.j }),
+    ...(s.k && { k: s.k }),
     x: s.x,
     y: s.y,
     n: gen(layerAt(root, path.slice(0, i)), seedKey(world.realms, root, path.slice(0, i)))[s.y * W + s.x].n,
@@ -161,7 +168,7 @@ export function realmName(world, root, path) {
   // a Reality's tile holds a Cosmos, which is a multiverse with a name of its own
   if (isBeyondRoot(root) && path.length === STEPS_TO_COSMOS) {
     const stack = stackOfRoot(root);
-    const own = path.every((s, i) => s.x === homeSteps(stack)[i].x && s.y === homeSteps(stack)[i].y);
+    const own = isHomeChain(stack, path);
     return realmName(world, own ? stack : cosmosId(stack, path), []);
   }
   return (
@@ -197,6 +204,7 @@ function decorate(world, view, root, path) {
   view.baseG ||= view.g; // a view made by plain mk() has no decorations yet
   view.g = view.baseG.slice();
   for (const { tile, rec } of childRecords(world, root, path)) {
+    if (tile.k) continue; // one of the tile's many others (subRealms.js): the tile still holds the rest
     const i = tile.y * W + tile.x;
     if (rec.deleted) view.g[i] = ERASED_TILE;
     else if (rec.kind) view.g[i] = { c: P[rec.kind][0], n: NAMES[rec.kind] };
@@ -211,6 +219,40 @@ export function realmMap(world, root, path) {
   const view = { g: layerOf(path, root) === 1 ? tintPlanet(map, planetType(key)) : map };
   decorate(world, view, root, path);
   return view.g;
+}
+
+// The realms of the tile the realm at `path` lies in (subRealms.js): { count, index, word, where }, or null for
+// the Megaverses, which lie in nothing. A multiverse's tile is its tile in the Reality round it.
+export function manyHere(world, root, path) {
+  if (path.length) return manyAt(world, root, path.slice(0, -1), path.at(-1));
+  if (isBeyondRoot(root)) return null;
+  const { stack, steps } = frameOf(world, root);
+  return manyAt(world, beyondRoot(stack), steps.slice(0, -1), steps.at(-1));
+}
+function manyAt(world, root, parent, step) {
+  const L = layerAt(root, parent);
+  const cell = realmMap(world, root, parent)[step.y * W + step.x];
+  return {
+    count: heldBy(L, cell, seedKey(world.realms, root, parent), step.x, step.y),
+    index: indexOf(step),
+    word: childWord(L, false),
+    where: realmName(world, root, parent),
+  };
+}
+// How many realms the map of the realm at `path` holds in all, and what they are called; for a star system its
+// planets and companion stars (the tiles between them are empty space); null on a planet or a street.
+export function manyIn(world, root, path) {
+  const L = layerAt(root, path);
+  const g = realmMap(world, root, path);
+  if (L === 2) {
+    const off = (i) => Math.hypot((i % W) - W / 2, (Math.floor(i / W) - H / 2) * SYSTEM_ROW) > 2.2;
+    return {
+      planets: g.filter((c) => c.n === NAMES.planet).length,
+      companions: g.filter((c, i) => c.n === NAMES.sun && off(i)).length,
+    };
+  }
+  if (L < 3) return null;
+  return { count: heldIn(L, g, seedKey(world.realms, root, path), W), word: childWord(L) };
 }
 
 // The tile a realm sits on, on the map one layer up.
@@ -408,6 +450,25 @@ function dropSubtree(world, root, path) {
   dropViews(world, root, path);
   for (const k of Object.keys(world.realms)) if (inside(k)) delete world.realms[k];
 }
+
+// After moving on to another realm of the same tile (subRealms.js): the one left behind and everything inside it
+// are forgotten, views and all, so browsing a billion star systems never fills the memory or the save. Kept: where
+// any of `keep` ({ root, path }) is, views with the player's own characters, and the player's records. A multiverse
+// found in a Reality is forgotten too once nothing of it is left.
+export function forgetLeft(world, left, keep) {
+  const { root, path } = left;
+  const inside = insideOf(root, path);
+  const key = realmKey(root, path);
+  const isIn = (k) => k.replace(/~.*$/, '') === key || inside(k);
+  const kept = keep.some((at) => at.root === root && isIn(realmKey(root, at.path)));
+  const mine = Object.entries(world.views).some(([k, v]) => isIn(k) && v.npcs?.some((n) => n.custom));
+  if (kept || mine) return;
+  dropViews(world, root, path);
+  const found = world.cosmoses?.[root];
+  if (!path.length && found && !keep.some((at) => at.root === root) && !hasRecords(world, root))
+    delete world.cosmoses[root];
+}
+const hasRecords = (world, root) => Object.keys(world.realms).some((k) => parseKey(k).root === root);
 
 // Removes the cached views of a realm and everything inside it; their records stay.
 function dropViews(world, root, path) {
