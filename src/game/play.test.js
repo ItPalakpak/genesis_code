@@ -19,6 +19,9 @@ import {
   lookAt,
   clampPitch,
   PITCH_MAX,
+  moveOf,
+  gaitOf,
+  turnToward,
 } from './play.js';
 
 const still = { forward: 0, side: 0, up: 0, down: 0, jump: false, run: false };
@@ -39,7 +42,6 @@ const run = (p, keys, n, step) => {
   for (let i = 0; i < n; i++) p = step(p, keys, 1 / 60);
   return p;
 };
-const walk = (ground) => (p, keys, dt) => walkStep(p, keys, dt, ground);
 
 describe('which way is which', () => {
   it('faces −z at yaw 0, with +x on the right', () => {
@@ -58,56 +60,163 @@ describe('which way is which', () => {
   });
 });
 
+const M = 1 / 3; // a metre, in blocks
+const world = (ground = flat, more = {}) => ({ groundAt: ground, height: 0.58, ...more });
+const walk = (ground, more) => (p, keys, dt) => walkStep(p, keys, dt, world(ground, more));
+const speedOf = (p) => Math.hypot(p.vx, p.vz);
+
 describe('walking', () => {
-  it('walks forward at walking pace, faster running, and stays on flat ground', () => {
-    const p = run(standing(), { ...still, forward: 1 }, 60, walk(flat));
-    expect(p.z).toBeCloseTo(-WALK.speed, 1);
-    expect(p.y).toBe(2);
-    expect(p.onGround).toBe(true);
-    const r = run(standing(), { ...still, forward: 1, run: true }, 60, walk(flat));
-    expect(r.z).toBeCloseTo(-WALK.run, 1);
+  it('gets up to walking pace, running pace and sprinting pace as people do', () => {
+    const w = run(standing(), { ...still, forward: 1 }, 120, walk(flat));
+    expect(speedOf(w)).toBeCloseTo(WALK.speed, 3);
+    expect(w.z).toBeLessThan(0); // forward is −z
+    expect(w.y).toBe(2);
+    expect(run(standing(), { ...still, forward: 1, run: true }, 120, walk(flat)).vz).toBeCloseTo(
+      -WALK.run,
+      3,
+    );
+    expect(run(standing(), { ...still, forward: 1, sprint: true }, 120, walk(flat)).vz).toBeCloseTo(-WALK.sprint, 3); // prettier-ignore
+    expect(WALK.speed).toBeCloseTo(1.5 * M); // metres a second, as blocks
+    expect(WALK.sprint).toBeCloseTo(7.5 * M);
+  });
+
+  it('takes a moment to get going and to stop', () => {
+    const first = walkStep(standing(), { ...still, forward: 1, run: true }, 1 / 60, world());
+    expect(speedOf(first)).toBeLessThan(WALK.run * 0.2);
+    const going = run(standing(), { ...still, forward: 1, run: true }, 120, walk(flat));
+    const stopping = walkStep(going, still, 1 / 60, world());
+    expect(speedOf(stopping)).toBeGreaterThan(0);
+    expect(speedOf(run(going, still, 60, walk(flat)))).toBe(0);
   });
 
   it('goes no faster diagonally', () => {
-    const p = run(standing(), { ...still, forward: 1, side: 1 }, 60, walk(flat));
-    expect(Math.hypot(p.x, p.z)).toBeCloseTo(WALK.speed, 1);
+    const p = run(standing(), { ...still, forward: 1, side: 1 }, 120, walk(flat));
+    expect(speedOf(p)).toBeCloseTo(WALK.speed, 3);
+  });
+
+  it('turns the body toward where it goes, or where the player looks in first person', () => {
+    const right = run(standing(), { ...still, side: 1 }, 60, walk(flat));
+    expect(right.facing).toBeCloseTo(-Math.PI / 2, 1); // facing +x
+    const first = run(standing(), { ...still, side: 1, faceLook: true }, 60, walk(flat));
+    expect(first.facing).toBeCloseTo(0);
+  });
+
+  it('runs out of breath sprinting, and gets it back', () => {
+    let p = standing();
+    for (let i = 0; i < 60 * (WALK.sprintFor + 2); i++)
+      p = walkStep(p, { ...still, forward: 1, sprint: true }, 1 / 60, world());
+    expect(p.tired).toBe(true);
+    expect(speedOf(p)).toBeLessThanOrEqual(WALK.speed + 1e-9); // down to a walk
+    p = run(p, still, 60 * WALK.breathBack, walk(flat));
+    expect(p.stamina).toBe(1);
+    expect(p.tired).toBe(false);
   });
 
   it('climbs a kerb but not a wall, sliding along it', () => {
     const kerb = (x, z) => (z < -0.5 ? 2.2 : 2);
-    expect(run(standing(), { ...still, forward: 1 }, 60, walk(kerb)).y).toBeCloseTo(2.2);
+    expect(run(standing(), { ...still, forward: 1 }, 120, walk(kerb)).y).toBeCloseTo(2.2);
     const wall = (x, z) => (z < -0.5 ? 6 : 2);
-    const p = run(standing(), { ...still, forward: 1, side: 1 }, 60, walk(wall));
+    const p = run(standing(), { ...still, forward: 1, side: 1 }, 240, walk(wall));
     expect(p.z).toBeGreaterThan(-0.5);
-    expect(p.x).toBeGreaterThan(0.5); // slid along
+    expect(p.x).toBeGreaterThan(0.3); // slid along
   });
 
-  it('jumps and comes down again', () => {
-    let p = walkStep(standing(), { ...still, jump: true }, 1 / 60, flat);
+  it('bumps into what stands in the way when running, and is stopped short', () => {
+    const tree = (fx, fz, tx, tz) => (tz < -1 ? 'tree' : null);
+    let p = standing();
+    let bumped = null;
+    for (let i = 0; i < 300 && !bumped; i++) {
+      p = walkStep(p, { ...still, forward: 1, run: true }, 1 / 60, world(flat, { blocked: tree }));
+      bumped = p.bump?.what;
+    }
+    expect(bumped).toBe('tree');
+    expect(speedOf(p)).toBe(0);
+    expect(p.z).toBeGreaterThan(-1);
+    // walking into it only stops you
+    const slow = run(standing(), { ...still, forward: 1 }, 300, walk(flat, { blocked: tree }));
+    expect(slow.bump).toBeNull();
+    expect(slow.z).toBeGreaterThan(-1);
+  });
+
+  it('jumps half a metre and comes down again', () => {
+    let p = walkStep(standing(), { ...still, jump: true }, 1 / 60, world());
     expect(p.onGround).toBe(false);
     let top = p.y;
     for (let i = 0; i < 120; i++) {
-      p = walkStep(p, still, 1 / 60, flat);
+      p = walkStep(p, still, 1 / 60, world());
       top = Math.max(top, p.y);
     }
-    expect(top).toBeGreaterThan(2.4);
+    expect((top - 2) * 3).toBeGreaterThan(0.45);
+    expect((top - 2) * 3).toBeLessThan(0.7);
     expect(p.y).toBe(2);
     expect(p.onGround).toBe(true);
   });
 
-  it('steps down a stair but falls off a roof', () => {
-    const stair = (x, z) => (z < -0.5 ? 1.6 : 2);
-    const a = run(standing(), { ...still, forward: 1 }, 30, walk(stair));
-    expect(a.y).toBeCloseTo(1.6);
+  it('steps down a stair, but a long fall ends on bent knees or a hand', () => {
+    const stair = (x, z) => (z < -0.5 ? 1.7 : 2);
+    expect(run(standing(), { ...still, forward: 1 }, 120, walk(stair)).y).toBeCloseTo(1.7);
     const roof = (x, z) => (z < -0.5 ? -8 : 2);
     let p = standing();
-    let fell = false;
-    for (let i = 0; i < 200; i++) {
-      p = walkStep(p, { ...still, forward: 1 }, 1 / 60, roof);
-      if (!p.onGround) fell = true;
+    let land = null;
+    for (let i = 0; i < 400 && !land; i++) {
+      p = walkStep(p, { ...still, forward: 1, run: true }, 1 / 60, world(roof));
+      land = p.land?.kind;
     }
-    expect(fell).toBe(true);
+    expect(land).toBe('landHard');
     expect(p.y).toBe(-8);
+  });
+
+  it('swims in deep water with the head out, and climbs out onto the side', () => {
+    const sea = { groundAt: (x, z) => (z < -1 ? 0 : 2), waterAt: (x, z) => (z < -1 ? 1.9 : null) };
+    let p = standing();
+    for (let i = 0; i < 600; i++) p = walkStep(p, { ...still, forward: 1 }, 1 / 60, world(sea.groundAt, sea));
+    expect(p.swimming).toBe(true);
+    expect(p.y).toBeCloseTo(1.9 - 0.58 * 0.55, 1);
+    expect(speedOf(p)).toBeLessThanOrEqual(WALK.swim + 1e-9);
+    const back = run({ ...p, yaw: Math.PI }, { ...still, forward: 1 }, 600, walk(sea.groundAt, sea));
+    expect(back.swimming).toBe(false);
+    expect(back.y).toBe(2);
+  });
+
+  it('ends an emote on moving', () => {
+    const p = walkStep(
+      standing({ emote: { name: 'wave', t: 0 } }),
+      { ...still, forward: 1 },
+      1 / 60,
+      world(),
+    );
+    expect(p.emote).toBeNull();
+    const q = walkStep(standing({ emote: { name: 'sit', t: 0 } }), still, 1 / 60, world());
+    expect(q.emote.name).toBe('sit');
+  });
+});
+
+describe('what the body is doing', () => {
+  it('names the move for moves.js', () => {
+    expect(moveOf(standing()).name).toBe('idle');
+    expect(moveOf(standing({ vx: 0, vz: -WALK.speed })).name).toBe('walk');
+    expect(moveOf(standing({ vz: -WALK.run })).name).toBe('run');
+    expect(moveOf(standing({ vz: -WALK.sprint })).name).toBe('sprint');
+    expect(moveOf(standing({ onGround: false, airborne: 0.5, vy: 1 })).name).toBe('rise');
+    expect(moveOf(standing({ onGround: false, airborne: 0.5, vy: -1 })).name).toBe('fall');
+    expect(moveOf(standing({ onGround: false, airborne: 0.05, vy: -1 })).name).toBe('idle'); // a step down
+    expect(moveOf(standing({ land: { kind: 'landHard', t: 0.1 } })).name).toBe('landHard');
+    expect(moveOf(standing({ bump: { what: 'tree', t: 0 } })).name).toBe('bump');
+    expect(moveOf(standing({ swimming: true })).name).toBe('tread');
+    expect(moveOf(standing({ swimming: true, vz: -WALK.swim })).name).toBe('swim');
+    expect(moveOf(standing({ flying: true, pace: 0 })).name).toBe('hover');
+    expect(moveOf(standing({ flying: true, pace: 1 })).name).toBe('fly');
+    expect(moveOf(standing({ emote: { name: 'dance', t: 1 } })).name).toBe('dance');
+    expect(moveOf(standing({ still: 20 })).name).not.toBe(undefined);
+  });
+
+  it('knows the gaits by speed', () => {
+    expect(gaitOf(0)).toBeNull();
+    expect(gaitOf(WALK.speed)).toBe('walk');
+    expect(gaitOf(WALK.run)).toBe('run');
+    expect(gaitOf(WALK.sprint)).toBe('sprint');
+    expect(turnToward(0, 3, 0.5)).toBeCloseTo(0.5);
+    expect(turnToward(3, -3, 1)).toBeGreaterThan(3); // the short way round
   });
 });
 
@@ -178,7 +287,7 @@ describe('falling', () => {
   it('falls no faster than a skydiver', () => {
     const deep = () => -1e6;
     let p = standing({ onGround: false, y: 5000 });
-    for (let i = 0; i < 600; i++) p = walkStep(p, still, 1 / 60, deep);
+    for (let i = 0; i < 900; i++) p = walkStep(p, still, 1 / 60, world(deep));
     expect(p.vy).toBe(-WALK.fall);
   });
 });

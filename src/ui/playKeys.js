@@ -1,8 +1,9 @@
 // The keys, drags and wheel for playing as your own character (ui/three/play.js), and the strip that says how you move.
-// P starts and stops; while playing WASD walk or fly, the arrows or a drag look round, Space jumps (flying: up), C goes
-// down, Shift runs or flies faster, F or Space twice takes off and lands, V switches first and third person, E enters
-// what you are near, Esc stops. They are heard in the capture phase, before ui/earthNav.js and ui/input.js, which take
-// the same keys for the Google Earth controls and the eye. `scene` is ui/three/scene.js, given once Three.js has loaded.
+// P starts and stops; while playing WASD walk or fly (W twice quickly sprints), the arrows or a drag look round, Space
+// jumps (flying: up), C goes down, Shift runs or flies faster, F or Space twice takes off and lands, V switches first
+// and third person, E enters what you are near, 1 to 6 emote (wave, dance, cheer, bow, sit, clap), Esc stops. They are
+// heard in the capture phase, before ui/earthNav.js and ui/input.js, which take the same keys for the Google Earth
+// controls, the eye and the tempo. `scene` is ui/three/scene.js, given once Three.js has loaded.
 import { report } from './story.js';
 import { $, isTyping } from './dom.js';
 
@@ -20,7 +21,7 @@ const HELD = new Set([
   'c',
   'shift',
 ]);
-const ONCE = new Set(['v', 'f', 'e', 'p', 'escape']);
+const ONCE = new Set(['v', 'f', 'e', 'p', 'escape', '1', '2', '3', '4', '5', '6']);
 const PRESSABLE = 'button, a, input, select, textarea, [contenteditable]';
 const NOTCH = 100; // pixels of wheel
 
@@ -54,6 +55,7 @@ export function bindPlayKeys(scene) {
       if (key === 'v') scene.playCamera();
       else if (key === 'f') scene.playFly();
       else if (key === 'e') scene.playEnter();
+      else if (key >= '1' && key <= '6') scene.playEmote(Number(key) - 1);
       else scene.stopPlay(); // P or Esc
     },
     true,
