@@ -942,6 +942,14 @@
 .realm__civ:empty {
   display: none;
 }
+/* The many realms of one tile (game/subRealms.js): step, jump at random or go to a number */
+.among__go {
+  flex-wrap: nowrap;
+}
+.among__num {
+  flex: 1;
+  min-width: 0;
+}
 .dlg__textarea {
   resize: vertical;
   font: inherit;

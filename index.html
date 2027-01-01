@@ -287,17 +287,39 @@
             <span class="dossier__meta" id="here-layer"></span>
             <p class="realm__desc" id="here-desc"></p>
             <p class="realm__civ" id="here-civ"></p>
+            <p class="realm__civ" id="here-holds"></p>
             <div class="btnrow">
               <button class="btn" id="here-edit" type="button">Edit</button>
               <button class="btn" id="here-del" type="button">Delete</button>
             </div>
           </div>
+          <form class="box realm__card among" id="among" hidden>
+            <span class="k">Others like it here · [ and ] step through them</span>
+            <p class="realm__desc" id="among-text"></p>
+            <div class="btnrow">
+              <button class="btn" id="among-prev" type="button" aria-label="Previous one">◀ Previous</button>
+              <button class="btn" id="among-next" type="button" aria-label="Next one">Next ▶</button>
+              <button class="btn" id="among-rand" type="button">Random</button>
+            </div>
+            <div class="btnrow among__go">
+              <input
+                class="sel among__num"
+                id="among-num"
+                inputmode="numeric"
+                autocomplete="off"
+                aria-label="Number to go to"
+                placeholder="Number"
+              />
+              <button class="btn" id="among-go" type="submit">Go</button>
+            </div>
+          </form>
           <div class="box realm__card" id="tile-card">
             <span class="k">Picked tile <span id="tile-xy"></span> · click the map to pick</span>
             <b class="dossier__name" id="tile-name"></b>
             <span class="dossier__meta" id="tile-meta"></span>
             <p class="realm__desc" id="tile-desc"></p>
             <p class="realm__civ" id="tile-civ"></p>
+            <p class="realm__civ" id="tile-holds"></p>
             <div class="btnrow">
               <button class="btn" id="tile-add" type="button">Add realm here</button>
               <button class="btn" id="tile-edit" type="button">Edit</button>

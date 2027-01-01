@@ -23,7 +23,7 @@ import { oddityOn, isDrawnOddity, sunBand, planetBand, dysonStar } from './oddit
 const SPACE = 0x05060f;
 const SUN = '#ffd24a';
 const SUN_RADIUS = 2.2; // gen() makes every tile within 2.2 of the centre part of the sun
-const STAR_RADIUS = 0.7; // a sun the player added away from the centre
+const STAR_RADIUS = 0.7; // a smaller star away from the centre: a companion, or a sun the player added
 const ORBIT_LINE = 0x3a4170;
 const ROCKS_PER_TILE = 4;
 const ROCK_COLOURS = ['#777777', '#5e5e5e', '#8a7f72'];
@@ -179,6 +179,7 @@ export function buildSystem(view, seed, { civ = 0 } = {}) {
   if (ringWorld) world.add(ringWorld);
 
   const planets = [];
+  const companions = [];
   const beltTiles = [];
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
@@ -192,10 +193,18 @@ export function buildSystem(view, seed, { civ = 0 } = {}) {
         const p = discPos(x, y, SYSTEM_ROW);
         world.add(oddityOn(cell, { x, y }, new THREE.Vector3(p.x, 0.4, p.z), seed, 0.9));
       } else if (cell.n === NAMES.sun && orbitOf(x, y).r > SUN_RADIUS) {
-        const s = star(STAR_RADIUS);
-        const p = discPos(x, y, SYSTEM_ROW);
-        s.position.set(p.x, 0, p.z);
-        world.add(s);
+        // a companion star: it circles the giant sun as the planets do
+        const radius = STAR_RADIUS * (0.5 + (hs(seed + ':companion:' + x + ',' + y) % 60) / 100);
+        const s = star(radius);
+        const orbit = orbitOf(x, y);
+        companions.push({
+          group: s,
+          orbit,
+          tilt: orbitTilt(seed, x, y),
+          angle: orbit.angle,
+          speed: orbitSpeed(orbit.r),
+        });
+        world.add(s, orbitLine(orbit.r, companions.at(-1).tilt));
       }
     }
   if (beltTiles.length) world.add(belt(beltTiles, seed));
@@ -214,7 +223,7 @@ export function buildSystem(view, seed, { civ = 0 } = {}) {
 
   // Planets on their orbits now; called once here so the first frame is right.
   const place = () => {
-    for (const p of planets) {
+    for (const p of [...planets, ...companions]) {
       const at = orbitPoint(p.orbit.r, p.angle, p.tilt);
       p.group.position.set(at.x, at.y, at.z);
     }
@@ -228,6 +237,7 @@ export function buildSystem(view, seed, { civ = 0 } = {}) {
         p.angle += p.speed * dt;
         p.body.rotation.y += dt * 0.6;
       }
+      for (const c of companions) c.angle += c.speed * dt;
       place();
     },
     // Characters float just above the disc; on the sun's tiles they stand on top of the sun.

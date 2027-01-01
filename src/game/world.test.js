@@ -94,8 +94,8 @@ describe('gen', () => {
     expect(prints).toEqual([
       [2247391925, 2357160044, 1756924025], // streets: random 16/32/64-tile blocks, main road every 8th (save v14)
       [2430361419, 1011884198, 3503533619],
-      [4165064200, 361233118, 814167260], // from here up: with hidden realms, anomalies and megastructures (save v52)
-      [1988250278, 1785118434, 1620481296],
+      [3992983003, 1436707552, 814167260], // star systems: up to 100 bodies round the sun (save v55)
+      [1988250278, 1785118434, 1620481296], // from here up: with hidden realms, anomalies and megastructures (save v52)
       [181892383, 1337721661, 4001393730],
       [3125350158, 4224494772, 789216583],
     ]);

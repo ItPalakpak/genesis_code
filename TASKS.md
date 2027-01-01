@@ -7,6 +7,11 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
+feat/sub-realms (asked by Rex, 2027-01-01)
+- [x] Every realm from the Galaxy up to THE Megaverses holds a huge number of smaller ones, built from a seed only when visited: each rolls its own size, a few thousand to about ten quintillion, not fixed by its level (Rex, 2027-01-01); Realm panel "Others like it here" (previous, next, random, go to a number) and keys `[` `]`; saves v55
+- [x] Star systems hold up to 100 planets and smaller stars round one giant sun; the old planets stay where they were
+  - [ ] Rex to check in a normal browser window: the Realm panel's new card, `[` and `]` on a galaxy, a crowded star system in 3D, a save and reload after moving on
+
 feat/ramp-joins-walking-favicon (asked by Rex, 2026-12-31, with a screenshot)
 - [x] Highway ramps meet the road below with no step: flush with it, in its grey, ending inside it
 - [x] Everyone faces the way they walk: passers-by (round corners, aside to stand about), footballers and the referee, bus riders; those waiting at a stop face the road

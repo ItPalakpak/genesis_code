@@ -1,7 +1,8 @@
 // How two places in the world relate, for the camera that flies between them (ui/three/scene.js). Pure: no DOM.
 import { NAMES, W } from './world.js';
 import { ODD } from './oddities.js';
-const sameTile = (a, b) => a.x === b.x && a.y === b.y;
+// the same realm of the same tile: a tile holds many (subRealms.js)
+const sameTile = (a, b) => a.x === b.x && a.y === b.y && (a.k ?? '') === (b.k ?? '');
 const startsWith = (path, head) => head.length < path.length && head.every((p, i) => sameTile(p, path[i]));
 
 // The crossing from one place { root, path } to another: 'in' when the new realm lies inside the old one, 'out' when

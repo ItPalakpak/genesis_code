@@ -21,7 +21,10 @@ import { addOddities } from './oddities.js';
 export { TIERS } from './lore.js';
 export const tierLabel = (t) => TIERS[t].name + ' level';
 // A view's seed key is its zoom path: 'root' at the top, then 'x,y/x,y/...'.
-export const keyP = (a) => a.map((p) => p.x + ',' + p.y).join('/') || 'root';
+// A step's part of a key: its tile, and which of the tile's many realms it is (subRealms.js) when not the first.
+export const MANY_MARK = '§';
+export const stepKey = (p) => p.x + ',' + p.y + (p.k ? MANY_MARK + p.k : '');
+export const keyP = (a) => a.map(stepKey).join('/') || 'root';
 // roll in [0,1): a gap of 2+ tiers always wins, equal tiers are a coin flip; 3+ is a one-sided "big" fight.
 export const duel = (ta, tb, roll) => {
   const d = ta - tb;
@@ -1046,6 +1049,44 @@ function windowCities(g, base, civ) {
   return clusters;
 }
 
+// A star system holds up to MAX_BODIES planets and companion stars round its one giant sun (Rex, 2027-01-01). The
+// four first orbits keep the planets they always had (so every planet and street below stays), and the rest are
+// drawn from a stream of their own: most systems have a few dozen, a few nearly a hundred. Each takes a tile of its
+// own with no other body round it, on an orbit of its own between the sun and the map's edge, off the asteroid belt.
+export const MAX_BODIES = 100;
+export const COMPANION = 2; // a body that is a smaller star, not a planet
+const BODY_ORBITS = { from: 3.3, to: 19.4, belt: 12.5, beltRoom: 0.9 };
+const BODY_TRIES = 60;
+function moreBodies(pl, seed) {
+  const r = rng(hs(seed + ':bodies'));
+  const wanted = Math.min(MAX_BODIES, 1 + Math.floor(MAX_BODIES * r() ** 2.5));
+  const taken = (x, y) => {
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) if (pl[x + dx + ',' + (y + dy)]) return true;
+    return false;
+  };
+  let bodies = Object.keys(pl).length;
+  let companions = 0;
+  while (bodies < wanted) {
+    let placed = false;
+    for (let t = 0; t < BODY_TRIES && !placed; t++) {
+      const q = BODY_ORBITS.from + r() * (BODY_ORBITS.to - BODY_ORBITS.from);
+      const a = r() * 2 * Math.PI;
+      const x = Math.round(20 + q * Math.cos(a));
+      const y = Math.round(13 + q * 0.7 * Math.sin(a));
+      const d = Math.hypot(x - 20, (y - 13) / 0.7);
+      if (x < 1 || x > W - 2 || y < 1 || y > H - 2 || d < BODY_ORBITS.from) continue;
+      if (Math.abs(d - BODY_ORBITS.belt) < BODY_ORBITS.beltRoom || taken(x, y)) continue;
+      const isStar = companions < 3 && r() < 0.05;
+      pl[x + ',' + y] = isStar ? COMPANION : 1;
+      companions += isStar;
+      placed = true;
+    }
+    if (!placed) break; // the map is full round this system's sun
+    bodies++;
+  }
+}
+
 export function gen(L, seed) {
   if (L > TOP_LAYER) return genBeyond(L, seed);
   if (L === 1 && isWindow(seed)) return windowMap(seed);
@@ -1061,6 +1102,7 @@ export function gen(L, seed) {
         pl[Math.round(20 + q * Math.cos(a)) + ',' + Math.round(13 + q * 0.7 * Math.sin(a))] = 1;
       }
     });
+    moreBodies(pl, seed);
   }
   if (L === 5) for (const p of multiverseSeeds(seed)) pts.push([p.x, p.y, p.hue]);
   for (let y = 0; y < H; y++)
@@ -1095,7 +1137,9 @@ export function gen(L, seed) {
           r < 2.2
             ? 'sun'
             : pl[x + ',' + y]
-              ? 'planet'
+              ? pl[x + ',' + y] === COMPANION
+                ? 'sun'
+                : 'planet'
               : Math.abs(r - 12.5) < 0.7 && R(x, y, 'b') % 3 === 0
                 ? 'belt'
                 : [5, 8, 11, 14].some((q) => Math.abs(r - q) < 0.4)
