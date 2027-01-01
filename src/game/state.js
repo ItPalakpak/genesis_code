@@ -8,6 +8,7 @@ import { W, H } from './world.js';
 import { powerSystem, UNALIGNED_COLOUR } from './factions.js';
 import { isBeyondRoot } from './beyondMap.js';
 import { HERO_TIER, LORE } from './lore.js';
+import { newMe } from './avatar.js';
 
 export const hero = {
   id: 'hero',
@@ -51,6 +52,8 @@ export const state = {
   busy: new Set(), // street tiles under a vehicle or a passer-by right now (ui/traffic.js keeps it up to date)
   chronicle: newChronicle(), // the story so far, as beats + memory + arcs (game/story.js)
   book: newBook(), // the story as told: chapters and paragraphs (game/book.js)
+  me: newMe(), // the player's own character: { look (game/avatar.js), cam 'third' | 'first' }, saved (v56)
+  playing: false, // walking or flying as that character in 3D right now (ui/three/play.js); not saved
 };
 
 hero.at = here();

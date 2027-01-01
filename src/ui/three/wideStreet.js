@@ -354,6 +354,9 @@ export function* streetSteps(view, _key, { landOf, civ, artStyle, changed }) {
     air: () => airColour(daySky, dayTime(), look.oceanMode === 'underwater'),
     underground: cells.underground,
     sights: islands.sights,
+    // How high the far land stands at (x, z) blocks from the street's middle, past the cells drawn in full, or null
+    // (no planet round it): for someone walking or flying out there (ui/three/play.js).
+    terrainAt: terrainHeightAt(seed),
     // Where tile (x, y) of the cell in sight is, and which way is up there.
     stand(x, y) {
       const { dx, dy } = inSight();

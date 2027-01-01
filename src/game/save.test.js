@@ -5,6 +5,7 @@ import { makeStreet, PEOPLE } from './street.js';
 import { decorate } from './custom.js';
 import { homeSteps, cosmosId } from './beyondMap.js';
 import { newChronicle, record, advance } from './story.js';
+import { newMe } from './avatar.js';
 import { ORIGINAL, addMultiverse, addRealm, editRealm, deleteRealm, realmKey, buildView } from './realms.js';
 
 const worldOf = (s) => ({
@@ -634,4 +635,44 @@ describe('saves past the Multiverse (v52)', () => {
     bad.path = [...steps, ...steps].map(({ x, y }) => ({ x, y }));
     expect(() => restore(bad)).toThrow(/^Save rejected: /);
   });
+});
+
+describe('save v56: your own character', () => {
+  const withMe = (me) => {
+    const s = playedState();
+    return JSON.parse(JSON.stringify(snapshot({ ...worldOf(s), me }, s.hero)));
+  };
+  const look = { ...newMe().look, name: 'Rex', outfit: 'cape', hairstyle: 'spiky', accent: '#AA0000' };
+
+  it('keeps the look and the camera', () => {
+    const r = restore(withMe({ look, cam: 'first' }));
+    expect(r.me).toEqual({ look: { ...look, accent: '#aa0000' }, cam: 'first' });
+  });
+
+  it('gives older saves the default character', () => {
+    const data = withMe({ look, cam: 'first' });
+    data.version = 55;
+    delete data.me;
+    expect(restore(data).me).toEqual(newMe());
+  });
+
+  it('saves the default when the game has none yet', () => {
+    const s = playedState();
+    expect(snapshot(worldOf(s), s.hero).me).toEqual(newMe());
+  });
+
+  const bad = [
+    ['no character', (d) => delete d.me],
+    ['a name too long', (d) => (d.me.look.name = 'x'.repeat(25))],
+    ['an unknown outfit', (d) => (d.me.look.outfit = 'bikini armour of doom')],
+    ['a colour that is not one', (d) => (d.me.look.top = 'red; background:url(x)')],
+    ['an unknown camera', (d) => (d.me.cam = 'drone')],
+  ];
+  for (const [name, spoil] of bad) {
+    it('rejects ' + name, () => {
+      const data = withMe({ look, cam: 'third' });
+      spoil(data);
+      expect(() => restore(data)).toThrow(/^Save rejected: /);
+    });
+  }
 });

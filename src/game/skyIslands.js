@@ -74,6 +74,13 @@ export function groundNear({ cells }) {
   };
 }
 
+// The height of an island's own ground right under a spot (blocks above its level land, as groundNear), or null off
+// its edge: where someone walking on it stands, and where they step off (ui/three/play.js).
+export function landUnder({ cells }) {
+  const tops = new Map(cells.map((c) => [c.i + ',' + c.j, c.top]));
+  return (x, z) => tops.get(Math.round(x / CELL) + ',' + Math.round(z / CELL)) ?? null;
+}
+
 const OUTSIDE = Math.max(OUTER_HALF.x, OUTER_HALF.z) + 10; // blocks from the street's middle to the nearest island's edge, at least
 
 // Islands round a street: as many as fit on a ring round the city without crowding, each 20 times as wide as

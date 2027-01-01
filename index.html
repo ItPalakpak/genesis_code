@@ -360,6 +360,8 @@
           <button class="btn" id="terr" type="button" aria-pressed="true">Territory (F)</button>
           <button class="btn" id="ug" type="button" aria-pressed="false">Underground (U)</button>
           <button class="btn" id="isl" type="button" aria-pressed="false">Islands (I)</button>
+          <button class="btn" id="playBtn" type="button" aria-pressed="false">Play (P)</button>
+          <button class="btn" id="meBtn" type="button">Character (K)</button>
           <button class="btn btn--clock" id="tod" type="button" title="Time of day: click to skip on">
             14:00 (T)
           </button>
@@ -375,6 +377,19 @@
       </div>
     </div>
     <div id="tip"></div>
+    <div class="playbar" id="playBar" role="group" aria-label="Playing as your character" hidden>
+      <b id="playName"></b>
+      <span id="playLine" class="small"></span>
+      <span id="playNear" class="small playbar__near"></span>
+      <span class="btnrow">
+        <button class="btn" id="playFly" type="button">Fly (F)</button>
+        <button class="btn" id="playCam" type="button">Third person (V)</button>
+        <button class="btn" id="playStop" type="button">Stop (P)</button>
+      </span>
+      <span class="small playbar__keys"
+        >WASD move · drag or arrows look · Space jump / up · C down · Shift fast · E enter</span
+      >
+    </div>
 
     <dialog id="realm-dlg" class="dlg" aria-labelledby="realm-dlg-h">
       <form id="realm-form" class="dlg__form">
@@ -443,6 +458,71 @@
         <div class="btnrow dlg__actions">
           <button class="btn" type="button" id="add-cancel">Cancel</button>
           <button class="btn btn--primary" type="submit">Add</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="me-dlg" class="dlg" aria-labelledby="me-h">
+      <form id="me-form" class="dlg__form me">
+        <h2 class="dlg__title" id="me-h">Your character</h2>
+        <p class="small dlg__note">Saved with your game. P plays as them in the 3D view.</p>
+        <div class="me__body">
+          <canvas
+            class="me__pic"
+            id="me-pic"
+            width="160"
+            height="220"
+            aria-label="Your character from the front"
+          ></canvas>
+          <div class="me__fields">
+            <label class="dlg__field"
+              ><span class="k">Name</span
+              ><input class="sel" name="name" maxlength="24" required autocomplete="off"
+            /></label>
+            <label class="dlg__field"
+              ><span class="k">Body</span
+              ><select class="sel" name="build"></select
+            ></label>
+            <label class="dlg__field"
+              ><span class="k">Height</span
+              ><select class="sel" name="height"></select
+            ></label>
+            <fieldset class="me__skins">
+              <legend class="k">Skin</legend>
+              <span id="me-skins" class="me__swatches"></span>
+            </fieldset>
+            <label class="dlg__field"
+              ><span class="k">Hair</span
+              ><select class="sel" name="hairstyle"></select
+            ></label>
+            <label class="dlg__field"
+              ><span class="k">Outfit</span
+              ><select class="sel" name="outfit"></select
+            ></label>
+            <div class="me__colours">
+              <label class="dlg__field dlg__field--inline"
+                ><span class="k">Hair colour</span><input class="dlg__colour" type="color" name="hair"
+              /></label>
+              <label class="dlg__field dlg__field--inline"
+                ><span class="k">Top</span><input class="dlg__colour" type="color" name="top"
+              /></label>
+              <label class="dlg__field dlg__field--inline"
+                ><span class="k">Trousers</span><input class="dlg__colour" type="color" name="bottom"
+              /></label>
+              <label class="dlg__field dlg__field--inline"
+                ><span class="k">Shoes</span><input class="dlg__colour" type="color" name="shoes"
+              /></label>
+              <label class="dlg__field dlg__field--inline"
+                ><span class="k">Accent</span><input class="dlg__colour" type="color" name="accent"
+              /></label>
+            </div>
+          </div>
+        </div>
+        <p id="me-err" class="dlg__err" role="alert"></p>
+        <div class="btnrow dlg__actions">
+          <button class="btn" type="button" id="me-random">Random</button>
+          <button class="btn" type="button" id="me-reset">Default</button>
+          <button class="btn" type="button" id="me-cancel">Cancel</button>
+          <button class="btn btn--primary" type="submit">Save</button>
         </div>
       </form>
     </dialog>

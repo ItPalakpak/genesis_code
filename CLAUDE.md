@@ -94,7 +94,9 @@ g_code/
 │  │  ├─ oddities.js       # hidden realms, anomalies, Dyson spheres, cylinder habitats and band worlds on the space maps
 │  │  ├─ lineage.js        # a generated character's race, smaller-ladder steps (`marks`) and Infinite Mana, from its own seeded stream
 │  │  ├─ beyond.js         # the stack past the top layer: each multiverse's frame (Reality … THE Mountain … Megaverses), stackName, novelLevel
-│  │  ├─ save.js           # save format v55 (+ story): snapshot() / restore() with full validation (v1–v54 load)
+│  │  ├─ save.js           # save format v56 (+ story): snapshot() / restore() with full validation (v1–v55 load)
+│  │  ├─ avatar.js         # the player's own character: its look (build, height, skin, hair, outfit, colours), checkLook, randomLook, outfit and hair pieces as data
+│  │  ├─ play.js           # playing as that character: walkStep (gravity, jump, steps, sliding on walls), flyStep, when a flight leaves or enters a realm, the FPP/TPP camera
 │  │  ├─ custom.js         # player-made characters: checkCustom(), decorate(), esc()
 │  │  └─ *.test.js         # Vitest tests next to each module
 │  ├─ ui/                  # DOM only: reads `state`, calls game/ functions
@@ -104,6 +106,8 @@ g_code/
 │  │  ├─ input.js          # mouse, keyboard, pad; act() = run action → log → render
 │  │  ├─ controls.js       # action buttons, tempo, Export/Import/New world
 │  │  ├─ addDialog.js      # Add character dialog
+│  │  ├─ playKeys.js       # playing as your character: P, WASD, arrows/drag look, Space, C, Shift, F, V, E, Esc, the wheel; the play strip (three/play.js moves it, three/avatar.js draws it)
+│  │  ├─ meDialog.js       # the character maker (K): fields, Random, Default, Save; mePreview.js = its picture from the figure data
 │  │  ├─ realmPanel.js     # Realm panel: multiverse switcher, add/edit/delete realms, shared realm dialog
 │  │  ├─ search.js         # Search panel in the top strip ("/" opens it); clicking a result calls goTo(). moving.js = live traffic by kind, for search
 │  │  ├─ outerStreets.js   # the land of a street, made by streetWorker.js
@@ -139,10 +143,11 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - Opens at http://localhost:5173 (Vite default). Claude's preview uses `g-code` in the vault's `.claude/launch.json` (port 5190).
 - Opening `index.html` by double-click does **not** work (module script needs a server). The old prototype still opens that way.
 - Controls: the HUD (top bar, story, side panel, minimap, control bar) starts hidden on every visit: the ☰ corner button (top left), `H`, or with a finger a tap on empty ground or the stars shows it; the button, `H`, `Esc` or another tap hides it. Clicking or tapping a character shows it on their dossier. A hint says so once per browser (`g_code-hud-hint`) · WASD / arrows or the on-screen pad to move · `Z` or double-click a tile to zoom in · `X` to zoom out · `[` / `]` the previous / next realm of the same tile (Realm panel: Others like it here) ·
+  `P` play as your own character (3D: WASD walk, drag or arrows look, Space jump / up, C down, Shift run / fast, F or Space twice fly, V first / third person, E enter, wheel = camera distance, Esc or P stop) · `K` the character maker ·
   click a character to select · buttons on the right for actions · Tempo slider or keys `0`–`3` (0 = paused), `Esc` pauses and `Esc` again carries on at the last tempo (`game/tempo.js`; Esc first closes an open panel, dialog or the island viewer, then hides the HUD) · 3D view, every layer, as on Google Earth (since 2026-12-31, game/earthControls.js + ui/three/earthControls.js + ui/earthNav.js): drag pans (grabs the ground; on a planet turns the globe under the pointer), `Shift`/`Ctrl`/`⌘` + drag or the middle button tilts and turns, right-drag zooms (up = in), a drag let go while moving glides on; wheel zooms to the cursor and on into the next layer (or out of this one); fingers: drag, pinch, two turned round each other turn, two slid up or down tilt; double-click zooms in on the place and, at the nearest, enters the tile; right double-click zooms out and, at the furthest, leaves the realm; double-click a neighbouring street to walk across; keys `Shift`+arrows turn and tilt, `PageUp`/`PageDown` or `+`/`−` zoom (and at the limit go a layer in or out), `N` north, `R` north and straight down, `O` 2D/3D, `Space` stops the spin, `?` lists the controls in the story; buttons left of the minimap (HUD): compass needle (north), 2D/3D, +, −. Plain arrows / WASD still move the eye; after a drag the eye is the tile in the middle of the view (`lookFrom`) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map) · `T` or the clock button skips to the next part of the day (streets only)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 1342 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 1384 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM; only the shapes in three/smoothNature.js, smoothGiants.js and smoothPark.js have some); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -190,6 +195,23 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - New game rules go in `src/game/` with a test; `ui/` only displays and wires events. Shared state lives in `state` (state.js).
 
 ## Gotchas
+- **Playing as your own character (2027-01-01, Rex; saves v56, game/avatar.js, game/play.js, ui/three/play.js):** `state.me` = { look, cam } is saved (`me`); older saves get `newMe()`.
+  `state.playing` is not. The maker (K, ui/meDialog.js) checks with `checkLook`, the same rules the save uses; the name is the only text, always textContent.
+  - P (3D only) puts the figure in: on a street on the eye's tile, elsewhere where the camera looks. While playing scene.js skips its own camera
+    (no earth drags or glides, no follow/lookAlong, no controls.update, controls disabled, `wheelLimits` null) and play.js sets the camera each frame;
+    ui/playKeys.js hears P, WASD, the arrows, Space, C, Shift, F, V, E and Esc in the capture phase before earthNav and input.js (Z, X, H, T… still work).
+    Possession is let go. The camera's near limit is 0.08 on a street while playing (0.5 otherwise).
+  - Street: the ground is the tile's standing height (`solids.standing` → `stand`, roofs and water included), past the drawn cells `terrainAt`
+    (wideStreet, mountains.js terrainHeightAt), and a sky island's land when over it (`landAt` in the island viewer's `sights`, skyIslands.js `landUnder`).
+    A rise over `WALK.step` is a wall. The tile under the character becomes the eye (`lookFrom`), so cells load round it. Flying speed grows with the height;
+    past `STREET_SKY` (900 blocks) over the ground it zooms out to the planet.
+  - Globe: Space flies away from the planet and C toward it (`flyStep`'s `upward`); coming down within a quarter of the figure's height of the ground enters the tile under (`globeTile`); past `look.distance[1]` it zooms out. Space maps
+    and past the Multiverse: always flying, out past `look.distance[1]` from `look.target`, E enters the nearest tile (`thingsOn`, or every tile on solid maps)
+    within 1.4 × `look.distance[0]`. A refused way in or out (a sun, the Megaverses' top) turns the character back and waits 1.5 s.
+  - Arriving (`play.arrived`, from scene.js `show`): a way in onto a street while flying starts 160 blocks up; a way out starts over the tile just left, looking at it;
+    a way in to a space map starts between its camera and target. While playing the arrival flight is skipped.
+  - ui/three/play.test.js drives play.js through a street, a globe and a space map with the game's actions, the story and the DOM stubbed out.
+  - Not checked in a real browser: the figure, the camera, the maker and the strip. Touch can look round (drag) but not walk yet.
 - **Every tile holds many realms (2027-01-01, Rex; saves v55, game/subRealms.js):** from the Galaxy up a map's tile stands for a region. How many
   realms a whole realm holds is not fixed by its level (Rex): each realm, up to THE Megaverses, rolls its own size from its seed (`sizeOf`, log-uniform
   10^3 to 10^19: a few thousand to about ten quintillion), and `heldBy` shares it out over its tiles by kind (`WEIGHTS`: stars and clusters hold more than

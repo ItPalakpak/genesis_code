@@ -1,0 +1,474 @@
+// Playing as your own character (Rex, 2027-01-01): P puts the character the player made (game/avatar.js) into the 3D
+// view. On a street it walks on the ground, the roofs and the sky islands; F (or Space twice) and it flies, faster the
+// higher it goes, and past the street's sky it is out over the planet, then past each map's edge in the realm above,
+// all the way up the stack. Coming down onto a globe, or E near anything that can be entered, takes it into the realm
+// below. V switches first and third person. The game's rules are game/play.js; this draws them and moves the camera.
+// scene.js hands it the camera and the layer on screen and skips its own camera work while it plays.
+import * as THREE from 'three';
+import { state } from '../../game/state.js';
+import { W, H } from '../../game/world.js';
+import { originOf, groundOf } from '../../game/ground.js';
+import { zoomIn, zoomOut, lookFrom } from '../../game/actions.js';
+import { thingsOn, isSolidMap } from '../../game/zoom.js';
+import { globeTile } from '../../game/globeTerrain.js';
+import { otherCamera } from '../../game/avatar.js';
+import {
+  walkStep,
+  flyStep,
+  streetFlySpeed,
+  spaceFlySpeed,
+  leavesStreet,
+  leavesSpace,
+  touchesGlobe,
+  nearest,
+  cameraFor,
+  zoomThird,
+  lookAt,
+  clampPitch,
+  THIRD,
+  TURN_RATE,
+  DRAG_LOOK,
+  DOUBLE_TAP,
+  STREET_SKY,
+} from '../../game/play.js';
+import { makeAvatar } from './avatar.js';
+import { artStyle } from '../artStyle.js';
+import { act } from '../input.js';
+import { report } from '../story.js';
+
+const STREET_NEAR = 0.08; // the camera's near limit on a street while playing: a wall a step away must not vanish
+const ARRIVE_HIGH = 160; // blocks over a street's ground where a flight from the planet comes in
+const REFUSED_WAIT = 1.5; // seconds before another try at a way that was refused
+const PLACES_EVERY = 0.4; // seconds between looks for the nearest place to enter
+const ENTER_REACH = 1.4; // times a space map's nearest view: how near something must be for E
+const METRES = 3; // a block
+
+// `scene`: { scene, camera, controls, layer() (the one on screen), ready() (built, no crossing or flight under way),
+// done(at) (play stopped: the view carries on looking at `at`) }.
+export function createPlay({ scene, camera, controls, layer, ready, done }) {
+  let on = false;
+  let me = null; // the character: see game/play.js `p`
+  let avatar = null;
+  let avatarKey = '';
+  let placedIn = null; // the layer the character was last put in
+  let lastL = null; // and its layer index, to tell a way in from a way out
+  let crossing = null; // { way, at (seconds) } while a way in or out is asked for
+  let refusedAt = -Infinity;
+  let clock = 0;
+  let share = THIRD.start; // third-person distance, in figure heights
+  const near = camera.near; // the usual near limit, back once play stops or leaves the street
+  let lastSpace = -Infinity; // when Space was last pressed
+  let jump = false;
+  let places = { at: -Infinity, best: null }; // the nearest thing E enters
+  let lastTile = null;
+  const held = new Set();
+  const listeners = new Set();
+  const tell = () => listeners.forEach((fn) => fn(status()));
+
+  const size = () => layer()?.size ?? 1;
+  const isStreet = () => Boolean(layer()?.people);
+  const isGlobe = () => Boolean(layer()?.look.globe);
+
+  function ensureAvatar() {
+    const look = state.me.look;
+    const key = JSON.stringify(look) + artStyle();
+    if (avatar && avatarKey === key) return;
+    if (avatar) {
+      scene.remove(avatar.root);
+      avatar.dispose();
+    }
+    avatar = makeAvatar(look, artStyle() === 'smooth');
+    avatarKey = key;
+    scene.add(avatar.root);
+    lightFor(layer());
+  }
+
+  // The layers with no light of their own get the character's.
+  function lightFor(made) {
+    if (!avatar || !made) return;
+    let lit = false;
+    made.world.traverse((o) => (lit ||= Boolean(o.isLight)));
+    avatar.light.visible = !lit;
+  }
+
+  // ---- The ground under the character, per kind of layer
+
+  // A street: the tile's standing height (roof, kerb, water), out past the drawn cells the far land, and a sky island's
+  // own ground when the character is over it and not below its land.
+  function streetGround(x, z, y = -Infinity) {
+    const made = layer();
+    const { people } = made;
+    const [tx, ty] = [Math.floor(x + W / 2), Math.floor(z + H / 2)];
+    let ground = people.solids.standing(tx, ty) !== undefined ? people.stand(tx, ty).at.y : null;
+    ground ??= made.terrainAt?.(x, z) ?? 2;
+    for (const isle of made.sights ?? []) {
+      if (Math.abs(x - isle.x) > isle.reach || Math.abs(z - isle.z) > isle.reach) continue;
+      const top = isle.landAt?.(x - isle.x, z - isle.z);
+      if (top === null || top === undefined) continue;
+      const land = isle.y + top;
+      if (y >= land - 1) ground = Math.max(ground, land);
+    }
+    return ground;
+  }
+
+  // A globe: how far from the centre the ground under a point stands.
+  function globeGround(p) {
+    const tile = globeTile(p);
+    return { tile, ground: layer().stand(tile.x, tile.y).at.length() };
+  }
+
+  // ---- Starting and stopping
+
+  function start() {
+    if (on) return stop();
+    if (!ready() || !layer()) return report('Wait a moment: the view is still on its way.');
+    if (state.controlled) {
+      report(`You let go of ${state.controlled.name} to play as yourself.`);
+      state.controlled = null;
+    }
+    on = true;
+    state.playing = true;
+    ensureAvatar();
+    placeAtStart();
+    controls.enabled = false;
+    controls.autoRotate = false;
+    if (isStreet()) setNear(STREET_NEAR);
+    report(
+      `You step in as ${state.me.look.name}. WASD walk, mouse drag or arrows look, Space jumps, F flies (Space and C up and down, Shift faster), V first or third person, E enters what you are near, P stops.`,
+    );
+    tell();
+  }
+
+  function stop() {
+    if (!on) return;
+    on = false;
+    state.playing = false;
+    if (avatar) avatar.root.visible = false;
+    setNear(near);
+    controls.enabled = true;
+    held.clear();
+    const at = me ? new THREE.Vector3(me.x, me.y, me.z) : controls.target.clone();
+    done(at);
+    report('You stop playing; the view is yours again (P plays on).');
+    tell();
+  }
+
+  function setNear(value) {
+    if (camera.near === value) return;
+    camera.near = value;
+    camera.updateProjectionMatrix();
+  }
+
+  // Where play begins: on a street on the tile the player looks at, facing the way the camera does; elsewhere in the
+  // air where the camera looks.
+  function placeAtStart() {
+    const made = layer();
+    const dir = new THREE.Vector3();
+    camera.getWorldDirection(dir);
+    const yaw = Math.atan2(-dir.x, -dir.z);
+    if (made.people) {
+      const { origin } = made.people;
+      const { x, y } = state.eye;
+      const at = made.people.stand(x - origin[0], y - origin[1]).at;
+      me = { x: at.x, y: at.y, z: at.z, yaw, pitch: 0, vy: 0, onGround: true, flying: false, pace: 0 };
+    } else {
+      const at = controls.target.clone().lerp(camera.position, 0.35);
+      me = { x: at.x, y: at.y, z: at.z, ...lookAt(at, controls.target), vy: 0, onGround: false, flying: true, pace: 0 }; // prettier-ignore
+    }
+    placedIn = made;
+    lastL = state.view.L;
+    lastTile = null;
+  }
+
+  // A new layer is on screen (scene.js show): put the character where the way in or out brings it.
+  function arrived(made) {
+    lightFor(made);
+    if (!on) return;
+    const L = state.view.L;
+    const way = crossing?.way ?? (lastL === null ? null : L > lastL ? 'out' : L < lastL ? 'in' : 'across');
+    const wasFlying = me?.flying ?? false;
+    crossing = null;
+    placedIn = made;
+    lastL = L;
+    lastTile = null;
+    places = { at: -Infinity, best: null };
+    setNear(made.people ? STREET_NEAR : near);
+    ensureAvatar();
+    if (made.people) {
+      const { origin } = made.people;
+      const { x, y } = state.eye;
+      const at = made.people.stand(x - origin[0], y - origin[1]).at;
+      const high = way === 'in' && wasFlying ? ARRIVE_HIGH : 0;
+      me = { ...me, x: at.x, y: at.y + high, z: at.z, pitch: high ? -0.5 : 0, vy: 0, onGround: !high, flying: Boolean(high) }; // prettier-ignore
+      return tell();
+    }
+    if (way === 'across') return tell(); // the same place drawn again (another art style): it stays where it is
+    const { look } = made;
+    const target = new THREE.Vector3(...look.target);
+    const from = new THREE.Vector3(...look.camera);
+    let at;
+    let facing;
+    if (way === 'out') {
+      // over the place just left, looking down at it
+      const place = placeOf(state.eye);
+      const up = made.look.globe ? place.clone().normalize() : from.clone().sub(target).normalize();
+      at = place.clone().addScaledVector(up, look.distance[1] * (made.look.globe ? 0.12 : 0.08));
+      facing = place;
+    } else {
+      at = target.clone().lerp(from, made.look.globe ? 0.8 : 0.6);
+      facing = target;
+    }
+    me = { ...me, x: at.x, y: at.y, z: at.z, ...lookAt(at, facing), vy: 0, onGround: false, flying: true };
+    tell();
+  }
+
+  const placeOf = ({ x, y }) => (layer().focus?.(x, y) ?? layer().stand(x, y).at).clone();
+
+  // ---- Keys and the mouse (ui/playKeys.js)
+
+  function press(key, down) {
+    if (down) held.add(key);
+    else held.delete(key);
+    if (!down || !on) return;
+    if (key === ' ') {
+      const now = performance.now() / 1000;
+      if (now - lastSpace < DOUBLE_TAP) flip();
+      else if (!me.flying) jump = true;
+      lastSpace = now;
+    }
+  }
+  const has = (...keys) => keys.some((k) => held.has(k));
+  const keysNow = () => ({
+    forward: (has('w') ? 1 : 0) - (has('s') ? 1 : 0),
+    side: (has('d') ? 1 : 0) - (has('a') ? 1 : 0),
+    up: has(' ') ? 1 : 0,
+    down: has('c') ? 1 : 0,
+    run: has('shift'),
+    jump,
+  });
+
+  function drag(dx, dy) {
+    if (!on || !me) return;
+    me.yaw -= dx * DRAG_LOOK;
+    me.pitch = clampPitch(me.pitch - dy * DRAG_LOOK);
+  }
+
+  function wheel(notches) {
+    if (!on) return;
+    if (state.me.cam === 'first') return;
+    share = zoomThird(share, notches);
+  }
+
+  function switchCamera() {
+    if (!on) return;
+    state.me.cam = otherCamera(state.me.cam);
+    report(state.me.cam === 'first' ? 'First person: you see through your own eyes (V).' : 'Third person: you see yourself from behind (V).'); // prettier-ignore
+    tell();
+  }
+
+  // F, or Space twice: take off, or come down to walk (only where there is ground to stand on).
+  function flip() {
+    if (!on || !me) return;
+    if (!me.flying) {
+      me = { ...me, flying: true, onGround: false, vy: 0, y: me.y + (isStreet() ? 0.3 : 0) };
+      report('You take off (F or Space twice lands). Space and C go up and down, Shift flies faster.');
+    } else if (isStreet()) {
+      me = { ...me, flying: false, vy: 0 };
+      report('You stop flying and fall to the ground (F flies again).');
+    } else return report('Nothing to stand on out here: you keep flying. Fly down onto a planet to land.');
+    tell();
+  }
+
+  // ---- Going in and out of realms
+
+  function goOut() {
+    if (crossing || clock - refusedAt < REFUSED_WAIT) return;
+    crossing = { way: 'out', at: clock };
+    const before = state.view;
+    act(zoomOut)();
+    if (state.view === before) refused();
+  }
+
+  // `asked`: by E, which may try again at once; a landing waits a moment after a refusal.
+  function goIn(tile, asked = false) {
+    if (crossing || (!asked && clock - refusedAt < REFUSED_WAIT)) return;
+    crossing = { way: 'in', at: clock };
+    const before = state.view;
+    state.hover = tile;
+    act(zoomIn)();
+    state.hover = null;
+    if (state.view === before) refused();
+  }
+
+  // The way was refused (a sun, a closed realm, the top of the stack): the character turns back.
+  function refused() {
+    crossing = null;
+    refusedAt = clock;
+    const made = layer();
+    if (made.people) return;
+    const middle = made.look.globe ? new THREE.Vector3() : new THREE.Vector3(...made.look.target);
+    const at = new THREE.Vector3(me.x, me.y, me.z);
+    const away = at.clone().sub(middle);
+    const far = made.look.distance[1];
+    const room = made.look.globe
+      ? Math.min(away.length() * 1.15, far * 0.9)
+      : Math.min(away.length(), far * 0.9);
+    away.setLength(Math.max(room, made.look.distance[0]));
+    at.copy(middle).add(away);
+    Object.assign(me, { x: at.x, y: at.y, z: at.z });
+  }
+
+  // E: into the thing nearest the character, if near enough.
+  function enter() {
+    if (!on || !me) return;
+    if (isStreet()) return report('A street is the finest layer: there is nothing inside it to enter. Fly up to leave it.'); // prettier-ignore
+    if (isGlobe()) return goIn(globeGround(me).tile, true);
+    const best = nearestPlace(true);
+    if (!best) return report('Fly nearer to a star, a planet or a realm to enter it (E).');
+    goIn(best.tile, true);
+  }
+
+  function nearestPlace(now = false) {
+    if (!now && clock - places.at < PLACES_EVERY) return places.best;
+    const made = layer();
+    const view = state.view;
+    const tiles = isSolidMap(view.L)
+      ? view.g.flatMap((cell, i) => (cell.erased ? [] : [{ x: i % W, y: Math.floor(i / W) }]))
+      : thingsOn(view);
+    const spots = tiles.map((tile) => ({ tile, at: placeOf(tile) }));
+    places = { at: clock, best: nearest(spots, me, made.look.distance[0] * ENTER_REACH) };
+    return places.best;
+  }
+
+  // ---- Each frame
+
+  function frame(dt) {
+    if (!on || !me) return;
+    clock += dt;
+    const made = layer();
+    if (made !== placedIn) return; // a crossing is on its way (scene.js calls arrived())
+    turnByKeys(dt);
+    const keys = keysNow();
+    jump = false;
+    if (made.people) streetFrame(keys, dt);
+    else if (made.look.globe) globeFrame(keys, dt);
+    else spaceFrame(keys, dt);
+    draw(dt);
+    if (Math.floor(clock * 4) !== Math.floor((clock - dt) * 4)) tell(); // the status a few times a second
+  }
+
+  function turnByKeys(dt) {
+    const turn = (has('arrowleft') ? 1 : 0) - (has('arrowright') ? 1 : 0);
+    const tilt = (has('arrowup') ? 1 : 0) - (has('arrowdown') ? 1 : 0);
+    me.yaw += turn * TURN_RATE * dt;
+    me.pitch = clampPitch(me.pitch + tilt * TURN_RATE * 0.6 * dt);
+  }
+
+  function streetFrame(keys, dt) {
+    const y = me.y;
+    const groundAt = (x, z) => streetGround(x, z, y);
+    if (me.flying) {
+      const speed = streetFlySpeed(y - streetGround(me.x, me.z));
+      me = flyStep(me, keys, dt, speed, groundAt);
+      if (me.landed) report('You land.');
+    } else me = walkStep(me, keys, dt, groundAt);
+    followOnMap();
+    if (me.flying && leavesStreet(me.y, streetGround(me.x, me.z))) goOut();
+  }
+
+  // The tile under the character becomes the one the game looks at, so the streets round it get ready and the map follows.
+  function followOnMap() {
+    const { origin } = layer().people;
+    const [gx, gy] = [Math.floor(me.x + W / 2) + origin[0], Math.floor(me.z + H / 2) + origin[1]];
+    const { w, h } = groundOf(state.view);
+    if (gx < 0 || gy < 0 || gx >= w || gy >= h) return;
+    const key = gx + ',' + gy;
+    if (key === lastTile) return;
+    lastTile = key;
+    const [ox, oy] = originOf(state.view);
+    lookFrom(gx - ox, gy - oy);
+  }
+
+  function globeFrame(keys, dt) {
+    const made = layer();
+    const { tile, ground } = globeGround(me);
+    const fromCentre = Math.hypot(me.x, me.y, me.z);
+    const height = avatar.height(size());
+    // slower near the ground, so it can come down gently
+    const speed = spaceFlySpeed(made.look.distance[1]) * Math.min(1, Math.max(0.12, (fromCentre - ground) / (ground * 0.4))); // prettier-ignore
+    const upward = { x: me.x / fromCentre, y: me.y / fromCentre, z: me.z / fromCentre }; // Space away from the planet, C toward it
+    me = flyStep(me, keys, dt, speed, null, upward);
+    const now = Math.hypot(me.x, me.y, me.z);
+    if (now < ground) {
+      // never through the ground
+      const k = ground / now;
+      Object.assign(me, { x: me.x * k, y: me.y * k, z: me.z * k });
+    }
+    if (touchesGlobe(Math.min(now, fromCentre), ground, height)) goIn(tile);
+    else if (leavesSpace(now, made.look.distance[1])) goOut();
+  }
+
+  function spaceFrame(keys, dt) {
+    const made = layer();
+    const far = made.look.distance[1];
+    me = flyStep(me, keys, dt, spaceFlySpeed(far));
+    const [tx, ty, tz] = made.look.target;
+    if (leavesSpace(Math.hypot(me.x - tx, me.y - ty, me.z - tz), far)) goOut();
+    nearestPlace();
+  }
+
+  const at = new THREE.Vector3();
+  function draw(dt) {
+    const s = size();
+    avatar.root.visible = state.me.cam !== 'first';
+    avatar.root.position.set(me.x, me.y, me.z);
+    avatar.root.rotation.set(0, me.yaw + Math.PI, 0); // the figure's front is +z; the character looks along −z at yaw 0
+    avatar.root.scale.setScalar(s);
+    avatar.pose(dt, { pace: me.pace ?? 0, flying: me.flying, pitch: me.pitch });
+    const view = cameraFor(me, state.me.cam, avatar.eyes(s), share * avatar.height(s));
+    if (isStreet())
+      view.eye.y = Math.max(view.eye.y, streetGround(view.eye.x, view.eye.z, view.eye.y) + 0.12);
+    camera.up.set(0, 1, 0);
+    camera.position.set(view.eye.x, view.eye.y, view.eye.z);
+    at.set(view.at.x, view.at.y, view.at.z);
+    camera.lookAt(at);
+    controls.target.copy(at);
+  }
+
+  // What the play strip shows (ui/playKeys.js).
+  function status() {
+    if (!on || !me) return null;
+    const made = layer();
+    let line = me.flying ? 'Flying' : 'Walking';
+    if (made?.people && me.flying) {
+      const up = me.y - streetGround(me.x, me.z);
+      line += ` · ${Math.round(up * METRES)} m up (space at ${(STREET_SKY * METRES) / 1000} km)`;
+    }
+    const best = made && !made.people && !made.look.globe ? places.best : null;
+    const cell = best ? state.view.g[best.tile.y * W + best.tile.x] : null;
+    return {
+      name: state.me.look.name,
+      line,
+      cam: state.me.cam === 'first' ? 'First person' : 'Third person',
+      near: cell ? `E enters the ${cell.n}` : made?.look.globe ? 'Fly down to land, or E' : null,
+    };
+  }
+
+  return {
+    on: () => on,
+    start,
+    stop,
+    arrived,
+    press,
+    drag,
+    wheel,
+    switchCamera,
+    flip,
+    enter,
+    frame,
+    status,
+    onStatus: (fn) => listeners.add(fn),
+    // The look changed in the character maker: drawn again at once if playing.
+    restyle: () => on && ensureAvatar(),
+  };
+}
