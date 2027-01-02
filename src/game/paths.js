@@ -1,4 +1,4 @@
-// Routes across a map. On a street, people go along roads, sidewalks, parks and beaches and around buildings, trees,
+// Routes across a map. On a street, people go along sidewalks, over zebra crossings, through parks and over beaches and around buildings, trees,
 // bushes and fountains (game/obstacles.js), never through a railing or fence (game/solids.js), and up a mountain's terraces a step at a time, never up or down a cliff;
 // water
 // can be crossed (swimming or rowing) but costs more, so a land route wins when there is one. Flyers go anywhere.
@@ -9,6 +9,7 @@ import { obstacles } from './obstacles.js';
 import { groundOf } from './ground.js';
 import { streetLift } from './mountainRoutes.js';
 import { solidsOf, CLIFF } from './solids.js';
+import { crossingTiles } from './roads.js';
 
 export { CLIFF };
 
@@ -25,15 +26,54 @@ export function stepRise(view, i, j) {
   return lift ? lift[j] - lift[i] : 0;
 }
 
+// The road of a dressed street's road grid (Rex, 2027-01-02): people keep to the sidewalks and cross on the zebra crossings, never through
+// a junction's middle or over the bare road before a big junction's crossings. They step onto the rest only where nothing else will do,
+// as where a building stands right at the kerb: each step onto a lane or across it costs ACROSS, one along it LANE_COST, so the way round
+// by the pavement and a crossing wins over cutting across the road, and walking on at the road's edge over either. Country roads, trails
+// and car parks are open like any ground: they have no crossings.
+const LANE_COST = 4;
+const ACROSS = 40;
+// The pavement at a crossing's ends is open too, even where a wide corner's curve has left a tile more road than pavement
+// (obstacles.js): its middle, where people stand, is still on the kerb's pavement side.
+const crossingsOf = new WeakMap(); // per street map: { tiles, middles, ends } (Sets of tile indices) and lanes (crossingTiles)
+function crossingsOn(view) {
+  const { g } = view;
+  if (!crossingsOf.has(g)) {
+    const { tiles, middles, lanes } = crossingTiles(g, view.seed);
+    const ends = new Set();
+    for (const i of tiles)
+      for (const j of [i - 1, i + 1, i - W, i + W]) {
+        const { corner: c, n, private: closed, rampArm, rampWay } = g[j] ?? {};
+        if (!c?.isRoad || n === NAMES.road || closed || rampArm || rampWay || Math.abs((j % W) - (i % W)) > 1)
+          continue;
+        const [u, v] = [(c.x - (j % W) - 0.5) * c.dx, (c.y - Math.floor(j / W) - 0.5) * c.dy];
+        if (Math.hypot(c.r - u, c.r - v) <= c.r) ends.add(j);
+      }
+    crossingsOf.set(g, { tiles, middles, lanes, ends });
+  }
+  return crossingsOf.get(g);
+}
+const isDressed = (view) => Boolean(view.look && view.seed);
+const onGrid = (view, i) => view.L === 0 && view.g[i]?.n === NAMES.road && isDressed(view);
+// Whether tile i of a street is a zebra crossing (or its refuge): a crossing whose two halves lie a tile apart, where a big junction's
+// corners differ, is walked diagonally from one to the other.
+export const isCrossing = (view, i) => onGrid(view, i) && crossingsOn(view).tiles.has(i);
+// Whether tile i is road people only step on where nothing else will do: nobody stops there, nor picks it to go to.
+export const isLane = (view, i) => onGrid(view, i) && crossingsOn(view).lanes.has(i);
+// The way the road runs on such a tile ('ns' or 'ew'), else null.
+export const laneOf = (view, i) => (onGrid(view, i) && crossingsOn(view).lanes.get(i)) || null;
+
 // What a tile costs to enter for `mode` ('walk' or 'fly'): a number, or Infinity when it can't be entered.
 export function tileCost(view, i, mode = 'walk') {
   if (mode === 'fly' || view.L !== 0) return 1;
   const n = view.g[i].n;
-  if (n === NAMES.bld || obstacles(view).has(i)) return Infinity;
+  const isEnd = n !== NAMES.road && isDressed(view) && crossingsOn(view).ends.has(i);
+  if (n === NAMES.bld || (obstacles(view).has(i) && !isEnd)) return Infinity;
+  if (onGrid(view, i) && crossingsOn(view).middles.has(i)) return Infinity;
   const solids = solidsOf(view);
   if (solids && !solids.spot(i)) return Infinity; // no room left to stand
   if (liquidOf(view.g[i]) === 'water') return WATER_COST; // lava and acid are obstacles; ice is walked on
-  return 1;
+  return isLane(view, i) ? LANE_COST : 1;
 }
 
 const MARGIN = 24; // tiles a way may go round about, past the straight line between its ends
@@ -79,13 +119,16 @@ export function findPath(view, from, to, mode = 'walk') {
         if (cost === Infinity) continue;
         if (mode !== 'fly') {
           if (ground.isPlanted(nx, ny)) cost += PLANTED_COST;
+          const lane = ground.laneOf?.(nx, ny);
+          if (lane && (lane === 'ns' ? dx : dy)) cost += ACROSS; // onto the road, or across it
           const rise = Math.abs(ground.rise(x, y, nx, ny));
           if (rise >= CLIFF) continue; // a cliff: round it, or fly
           cost += rise * CLIMB_COST;
         }
-        // no squeezing diagonally between two blocked tiles
-        if (dx && dy && ground.cost(nx, y, mode) === Infinity && ground.cost(x, ny, mode) === Infinity)
-          continue;
+        // no squeezing diagonally between two blocked tiles, but from one half of a crossing to the other
+        const isSqueeze =
+          dx && dy && ground.cost(nx, y, mode) === Infinity && ground.cost(x, ny, mode) === Infinity;
+        if (isSqueeze && !(ground.crosses?.(x, y) && ground.crosses(nx, ny))) continue;
         const d = dist[i] + cost * (dx && dy ? DIAGONAL : 1);
         if (d < dist[j] && (mode === 'fly' || ground.canPass(x, y, nx, ny))) {
           dist[j] = d;
@@ -142,7 +185,7 @@ export function nearestOpen(view, x, y, mode = 'walk') {
         const nx = x + dx,
           ny = y + dy;
         if (nx < 0 || ny < 0 || nx >= ground.w || ny >= ground.h) continue;
-        if (ground.cost(nx, ny, mode) !== Infinity) return { x: nx, y: ny };
+        if (ground.cost(nx, ny, mode) !== Infinity && !ground.isLane?.(nx, ny)) return { x: nx, y: ny };
       }
   return null;
 }

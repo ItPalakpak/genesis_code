@@ -168,13 +168,14 @@ function pickGoal(c) {
   return null;
 }
 
-// Whether a flyer coming down here would land on someone, on a vehicle or passer-by, or where nobody can stand
-// (lava, acid, a tree), or under a roof or a bridge.
+// Whether a flyer coming down here would land on someone, on a vehicle or passer-by, where nobody can stand
+// (lava, acid, a tree), on the road away from a crossing, or under a roof or a bridge.
 const landingTaken = (c) =>
   othersAt(c, c.x, c.y) ||
   (state.view.L === 0 &&
     (isBusy(c.x, c.y) ||
       groundOf(state.view).cost(c.x, c.y) === Infinity ||
+      groundOf(state.view).isLane?.(c.x, c.y) ||
       !groundOf(state.view).openSky(c.x, c.y)));
 // A flyer over a taken tile moves on toward the nearest tile it could land on: free, walkable, nobody there. Still in
 // the air, it passes over people and trees on the way, so a crowd or a thicket round it never keeps it up for good.
@@ -187,6 +188,7 @@ function hoverAside(c) {
     x < ground.w &&
     y < ground.h &&
     ground.cost(x, y) < Infinity &&
+    !ground.isLane?.(x, y) &&
     !othersAt(c, x, y) &&
     !isBusy(x, y) &&
     ground.openSky(x, y);

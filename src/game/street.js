@@ -129,7 +129,8 @@ function freeSpot(ground, x, y, taken) {
       for (let dx = -ring; dx <= ring; dx++) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue;
         const [nx, ny] = [x + dx, y + dy];
-        if (taken.has(ny * ground.w + nx) || ground.cost(nx, ny) === Infinity) continue;
+        if (taken.has(ny * ground.w + nx) || ground.cost(nx, ny) === Infinity || ground.isLane(nx, ny))
+          continue;
         if (leadsOn(ground, nx, ny)) return { x: nx, y: ny };
         nook ??= { x: nx, y: ny };
       }

@@ -3,7 +3,7 @@
 // actions.js) ask here, in the tiles people stand on: x, y over the whole street.
 import { W, H, NAMES } from './world.js';
 import { obstacles } from './obstacles.js';
-import { stepRise, tileCost } from './paths.js';
+import { stepRise, tileCost, isCrossing, isLane, laneOf } from './paths.js';
 import { solidsOf, solidsWithin, streetSolids, BODY, CLIFF } from './solids.js';
 
 // The corner of the cell in sight, in street tiles; [0, 0] on any other map.
@@ -37,6 +37,9 @@ function oneMap(view) {
     cost: (x, y, mode) => tileCost(view, at(x, y), mode),
     rise: (x, y, nx, ny) => stepRise(view, at(x, y), at(nx, ny)),
     isBlocked: (x, y) => obstacles(view).has(at(x, y)),
+    crosses: (x, y) => isCrossing(view, at(x, y)),
+    isLane: (x, y) => isLane(view, at(x, y)),
+    laneOf: (x, y) => laneOf(view, at(x, y)),
     isPlanted: (x, y) => Boolean(solids()?.isPlanted(at(x, y))),
     canPass: (x, y, nx, ny) => solids()?.canPass(at(x, y), at(nx, ny)) ?? true,
     place: (x, y) => solids()?.place(at(x, y)),
@@ -148,6 +151,18 @@ export function streetGround({ w, h, civ, cellAt, peek }) {
     isBlocked: (x, y) => {
       const cell = ready(x, y);
       return !cell || obstacles(cell.view).has(index(x, y));
+    },
+    crosses: (x, y) => {
+      const cell = ready(x, y);
+      return Boolean(cell) && isCrossing(cell.view, index(x, y));
+    },
+    isLane: (x, y) => {
+      const cell = ready(x, y);
+      return Boolean(cell) && isLane(cell.view, index(x, y));
+    },
+    laneOf: (x, y) => {
+      const cell = ready(x, y);
+      return cell ? laneOf(cell.view, index(x, y)) : null;
     },
     isPlanted: (x, y) => Boolean(ready(x, y)?.solids.isPlanted(index(x, y))),
     canPass(x, y, nx, ny) {

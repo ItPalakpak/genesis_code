@@ -146,6 +146,42 @@ export function roadCorners(g, seed) {
 // Whether that is a junction where roads meet, with crossings and lights, not one road's bend.
 const isMeeting = (kind) => kind?.dir === 'junction' && !kind.bend;
 
+// Whether road tile (x, y) of kind `kind` (not a junction) carries a crossing: the tiles next to a junction where roads meet, or at a
+// big junction the row further back (`isBig`: between there and the junction, where the road is bare).
+function crossingHere(kindAt, cell, x, y, kind) {
+  const [ax, ay] = kind.dir === 'ns' ? [0, 1] : [1, 0]; // along the road
+  const nearJunction = [1, -1].some((s) => isMeeting(kindAt(x + ax * s, y + ay * s)));
+  // at a big junction the crossing is further back, and the road before it bare
+  const isBig = cell.big !== undefined && cell.big <= BIG_CROSS;
+  return { nearJunction, isBig, isCrossing: isBig ? cell.big === BIG_CROSS : nearJunction };
+}
+
+// The road tiles of a street and which of them people may walk on (Rex, 2027-01-02: nobody in the middle of a junction), as Sets of tile
+// indices: `tiles` its zebra crossings and the refuges half-way over a wide road's crossings; `middles` the junctions themselves and the bare
+// road between a big junction and its crossings; `roads` all the tiles of the road grid, crossings or not (no trails, winding country
+// roads or car parks, which are off the grid). `lanes`: the rest of them, each with the way its road runs ('ns' or 'ew').
+export function crossingTiles(g, seed) {
+  const [tiles, middles, roads, lanes] = [new Set(), new Set(), new Set(), new Map()];
+  if (isTrail(g)) return { tiles, middles, roads, lanes };
+  const frame = streetFrame(seed);
+  const city = cityBase(frame);
+  const kindAt = (x, y) => kindOf(g, frame, city, x, y);
+  g.forEach((cell, i) => {
+    if (cell.n !== NAMES.road || cell.winding) return;
+    const x = i % W,
+      y = (i - x) / W;
+    const kind = roadKind(frame.gx0 + x, frame.gy0 + y, city);
+    if (!kind) return;
+    roads.add(i);
+    if (kind.dir === 'junction') return void middles.add(i);
+    const { isBig, isCrossing } = crossingHere(kindAt, cell, x, y, kind);
+    if (isCrossing) tiles.add(i);
+    else if (isBig) middles.add(i);
+    else lanes.set(i, kind.dir);
+  });
+  return { tiles, middles, roads, lanes };
+}
+
 export function streetRoads(g, seed, { live = false, past = 0 } = {}) {
   if (isTrail(g)) return { boxes: [], piers: new Set(), lights: [], parts: [] }; // trails: no markings
   const frame = streetFrame(seed);
@@ -217,11 +253,7 @@ export function streetRoads(g, seed, { live = false, past = 0 } = {}) {
       }
       if (!kind || kind.dir === 'junction') return;
       const ns = kind.dir === 'ns';
-      const [ax, ay] = ns ? [0, 1] : [1, 0]; // along the road
-      const nearJunction = [1, -1].some((s) => isMeeting(kindAt(x + ax * s, y + ay * s)));
-      // at a big junction the crossing is further back, and the road before it bare
-      const isBig = cell.big !== undefined && cell.big <= BIG_CROSS;
-      const isCrossing = isBig ? cell.big === BIG_CROSS : nearJunction;
+      const { nearJunction, isBig, isCrossing } = crossingHere(kindAt, cell, x, y, kind);
       if (kind.isMedian) {
         // people wait here half-way over; between the crossing and the junction it is bare, for those who turn there
         if (isCrossing) box(boxes, KERB, x + 0.5, 0, y + 0.5, 1, 0.012, 1);
