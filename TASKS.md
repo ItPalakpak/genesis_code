@@ -7,6 +7,9 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
+fix/port-edge-kerbs (asked by Rex, 2027-01-02, with a screenshot)
+- [x] No white strip of kerb and street lamps across a port's, an airport's or a port station's paving (along the road the grid has at a street's edge), and none across a station's entrance
+- [ ] Rex to check in a browser: a port station and an airport station by night
 feat/roundabouts (asked by Rex, 2027-01-02, with screenshots)
 - [x] Roundabouts at some crossings of two-lane side streets, in town (1 in 2 that have the room) and in the country (2 in 3): a planted island in a kerb with a lamp on a plinth, a give-way line round the ring; cars, buses and trucks drive round it counter-clockwise and never over the island; the lights stay on the arms' crossings for people on foot
 - [x] No road just ends: checked on 60 streets (none in the road map); climbs up mountains, which end at their top, end in a turning loop there

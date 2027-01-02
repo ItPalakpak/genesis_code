@@ -25,7 +25,7 @@ import {
 import { interchangeLand, clearUnderHighways, HIGHWAY_FROM } from './highways.js';
 import { airportLand } from './airports.js';
 import { portLand, isPortBasin, hasPorts } from './ports.js';
-import { trimRoadStubs } from './roads.js';
+import { markPavedBeyond, trimRoadStubs } from './roads.js';
 import { layCountryRoads } from './countryLand.js';
 import { widenCorners } from './corners.js';
 import { addCarParks } from './parking.js';
@@ -409,6 +409,7 @@ export function buildView(world, root, where) {
         return beside.get(id)?.[(y - dy * H) * W + x - dx * W] ?? null;
       };
       view.g = widenCorners(view.g, seed, look, cellAt);
+      view.g = markPavedBeyond(view.g, cellAt); // no kerb along a road that a port next door paved over
     }
     view.g = blendBiomes(view.g, seed, look, (dx, dy) => lookBeside(world, root, where, dx, dy));
     // last, when every road and lawn is where it stays: plants, lamps and crops keep clear of the highways

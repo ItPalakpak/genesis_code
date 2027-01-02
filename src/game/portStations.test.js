@@ -1,6 +1,7 @@
 // Port stations (portStations.js): where each port highway ends, vehicles drop off, turn round, pick up and drive back out.
 import { describe, expect, it } from 'vitest';
-import { H, windowBase } from './world.js';
+import { H, W, windowBase } from './world.js';
+import { KERB_COLOUR, streetRoads } from './roads.js';
 import { ORIGINAL, buildView, neighbourStreets, seedKey } from './realms.js';
 import { planetAirports, airportBoxes } from './airports.js';
 import { planetPorts, portBoxes } from './ports.js';
@@ -123,4 +124,37 @@ describe('the station at a port highway’s end', () => {
       for (const s of round) expect(s.stood).toBeGreaterThanOrEqual(2 * DWELL[0] - 1);
     }
   }, 120_000);
+});
+
+describe('port, airport and station paving', () => {
+  // Rex (2027-01-02): a white strip of kerb with lamps ran across a station's paving, along the road the grid has there
+  // at the edge between two streets; the same at the edges of the yards, quays and airfields, and across the station's mouth
+  it('has no kerb or street lamp on it', () => {
+    const streets = [
+      { ...PORT },
+      { ...PORT, j: PORT.j + 1 },
+      { ...PORT, i: PORT.i + 1 },
+      { ...PORT, i: PORT.i + 1, j: PORT.j + 1 },
+      { ...AIRPORT },
+      { ...AIRPORT, i: AIRPORT.i - 1, j: AIRPORT.j - 2 },
+      { ...AIRPORT, j: AIRPORT.j - 3 },
+    ];
+    let paved = 0;
+    for (const step of streets) {
+      const path = DRAVEDRA.concat(step);
+      const world = { root: ORIGINAL, multiverses: [ORIGINAL], realms: {}, views: {}, path };
+      const { g, seed } = buildView(world, ORIGINAL, path);
+      const isPaved = (b) => {
+        const cell = g[Math.floor(b.z) * W + Math.floor(b.x)];
+        return Boolean(cell && (cell.port || cell.airport));
+      };
+      paved += g.filter((cell) => cell.port || cell.airport).length;
+      const { boxes, parts } = streetRoads(g, seed);
+      const kerbs = boxes.filter((b) => b.c === KERB_COLOUR && b.y === 0 && b.h === 0.05 && isPaved(b));
+      expect(kerbs, JSON.stringify(step)).toEqual([]);
+      const lamps = parts.filter((p) => p.name === 'Street lamp' && isPaved({ x: p.x + 0.5, z: p.y + 0.5 }));
+      expect(lamps, JSON.stringify(step)).toEqual([]);
+    }
+    expect(paved).toBeGreaterThan(4000);
+  });
 });
