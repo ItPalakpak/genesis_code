@@ -26,6 +26,7 @@ import { ELEVATED_FROM, stationFootprints } from './elevated.js';
 import { storeysFor } from './engineering.js';
 import { streetRuins } from './ruins.js';
 import { streetParkPieces } from './urbanParks.js';
+import { DESIGNED } from './designs.js';
 
 const MAX_SIDE = 5; // no rectangle wider than this, so big lots hold several structures
 const EPS = 1e-6;
@@ -40,6 +41,10 @@ const PALETTES = {
   stone: ['#b8b0a0', '#9c968a', '#d8d0c0', '#a89880'],
   accent: ['#c0392b', '#e0a030', '#2f7a9a', '#3f8a5a'],
   neon: ['#7fe0ff', '#ff6fd8', '#9cff7f', '#ffd46f'],
+  // the designed buildings' (designs.js): tinted glass, warm metals, brick
+  tint: ['#4a6a78', '#5a7a5a', '#7a6a50', '#3f5a80', '#6a5a7a'],
+  copper: ['#b87333', '#5f9a84', '#8c6a4a', '#c9a86a'],
+  brick: ['#a0522d', '#8b4a3a', '#b5651d', '#7a3b2e', '#c8a27a'],
 };
 // What each part is drawn with: [material (a texture kind), palette name or fixed colour].
 const PARTS = {
@@ -59,6 +64,9 @@ const PARTS = {
   water: [NAMES.water, P.water[0]],
   glow: ['glow', 'neon'],
   wood: [BARK, '#8a5a34'],
+  tint: ['glass', 'tint'],
+  copper: ['metal', 'copper'],
+  brick: ['plaster', 'brick'],
 };
 export const STRUCTURE_PARTS = Object.keys(PARTS);
 
@@ -167,6 +175,7 @@ function builder(r, { front = 's', cap = Infinity } = {}) {
     footing,
     shaft,
     storeys,
+    front,
     neon: colours.neon,
   };
 }
@@ -664,6 +673,7 @@ const T = {
     },
   },
 };
+Object.assign(T, DESIGNED); // designed anew on every lot (designs.js)
 export const STRUCTURE_TYPES = Object.keys(T);
 
 // Type II civilizations and up (game/civilization.js) also build these.

@@ -56,6 +56,16 @@ export const LANDMARKS = {
   skyBridges: 'Sky bridges',
   hoverBlock: 'Hover block',
   maglev: 'Maglev',
+  // designed anew on every lot (designs.js); flats are left out, like plain blocks
+  officeTower: 'Office tower',
+  hotel: 'Hotel',
+  mall: 'Shopping mall',
+  concertHall: 'Concert hall',
+  casino: 'Casino',
+  museum: 'Museum',
+  cinema: 'Cinema',
+  conventionHall: 'Convention hall',
+  gardenTower: 'Garden tower',
 };
 
 const inside = (x, y, rows) => x >= 0 && y >= 0 && x < W && y < rows;

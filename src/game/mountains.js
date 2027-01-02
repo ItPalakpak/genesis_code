@@ -398,6 +398,22 @@ export function terrainHeightAt(seed) {
   return (x, z) => LAND_Y + groundLift(frame.base, cx + x, cy + z, frame.wrap);
 }
 
+// The ground out to the horizon round the street at `seed`, for what stands out there (game/skyline.js): `height(x, z)`
+// as terrainHeightAt and `isSea(x, z)`, both at (x, z) blocks from the street's middle. Null with no planet round it.
+export function horizonGround(seed) {
+  const planet = planetOf(seed);
+  if (!planet) return null;
+  const { g, frame } = planet;
+  const cx = frame.gx0 + W / 2,
+    cy = frame.gy0 + H / 2;
+  const top = topRow(frame.base);
+  const isSea = (x, z) => tileAt(g, cx + x, cy + z, top)?.n === NAMES.ocean;
+  return {
+    isSea,
+    height: (x, z) => (isSea(x, z) ? SEA_Y : LAND_Y + groundLift(frame.base, cx + x, cy + z, frame.wrap)),
+  };
+}
+
 // The mountain tiles of the planet round the street at `seed`: { dx, dy, h } in planet tiles from its own tile.
 export function nearbyMountains(seed) {
   const planet = planetOf(seed);

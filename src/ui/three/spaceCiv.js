@@ -120,12 +120,35 @@ function traffic(seed, count, planets) {
   return g;
 }
 
+// The ring habitat: a band of land on the inside of a spinning ring round the sun, a wall along each edge.
+function ringHabitat({ radius, width, tilt }) {
+  const g = new THREE.Group();
+  const band = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius, radius, width, 160, 1, true),
+    new THREE.MeshLambertMaterial({ color: 0x6f9a5a, side: THREE.DoubleSide }),
+  );
+  g.add(band);
+  for (const y of [-width / 2, width / 2]) {
+    const wall = new THREE.Mesh(
+      new THREE.TorusGeometry(radius, 0.03, 6, 160),
+      new THREE.MeshLambertMaterial({ color: METAL }),
+    );
+    wall.rotation.x = Math.PI / 2;
+    wall.position.y = y;
+    g.add(wall);
+  }
+  g.rotation.x = tilt;
+  g.userData.tick = (dt) => (g.rotation.y += dt * 0.05);
+  return g;
+}
+
 export function systemCivGroup(seed, civ, planets, hasSun) {
   const g = new THREE.Group();
   const info = systemCiv(seed, civ);
   if (!info) return g;
   if (hasSun) g.add(swarm(seed, info.swarm));
   if (hasSun && info.sphere) g.add(dysonSphere(info.sphere));
+  if (hasSun && info.habitat) g.add(ringHabitat(info.habitat));
   for (const s of info.stations) g.add(stationAt(s));
   g.add(traffic(seed, info.traffic, planets));
   return g;

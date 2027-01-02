@@ -1,4 +1,5 @@
 // What a planet's civilization (Kardashev level, game/civilization.js) has built, as placements the 3D planet draws.
+// From Type I a habitat wheel in high orbit too: two rings spinning round a long hub, homes on their insides.
 // On the ground, on fitting land: military bases (walls, hangars, radar) on hills and forest, spaceports (pad and
 // rocket) on coasts and open land. In the sky: satellites from Type I, orbital stations, an orbital ring with space
 // elevators and hovering cities from Type II, and from Type III a warship as long as the planet is wide, holding
@@ -47,6 +48,7 @@ export function civOrbiters(key, civ) {
   };
   if (civ >= 1) add('satellite', 4 + civ * 4, 1.35, 1.6);
   if (civ >= 2) add('station', civ - 1, 1.75, 1.95);
+  if (civ >= 1) add('habitat', 1, 2.05, 2.2); // a spinning wheel where people live, its spin their gravity
   return out;
 }
 
