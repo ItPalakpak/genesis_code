@@ -107,13 +107,50 @@ const isTrail = (g) =>
       (cell.n === NAMES.road && (cell.label === 'trail' || cell.label === 'dirt' || cell.c === '#8a7350')),
   );
 
-// The kind of road on tile (x, y) of a street, or null; the end of a highway's ramp at a junction counts (lane -1). Past the street's edge, where its map ends, the road grid says.
+// The kind of road on tile (x, y) of a street, or null; the end of a highway's ramp at a junction counts (lane -1). Past the street's edge, where its map ends, the road grid says,
+// unless the street next door has paved that stretch over (markPavedBeyond).
 function kindOf(g, frame, city, x, y) {
-  const isInside = x >= 0 && y >= 0 && x < W && y < g.length / W;
+  const rows = g.length / W;
+  const isInside = x >= 0 && y >= 0 && x < W && y < rows;
   const cell = isInside ? g[y * W + x] : null;
   if (cell?.rampArm) return { dir: cell.rampArm, lane: -1, width: 4 };
   if (cell && cell.n !== NAMES.road) return null;
+  if (!isInside) {
+    const side = (x < 0 ? 'W' : x >= W ? 'E' : '') + (y < 0 ? 'N' : y >= rows ? 'S' : '');
+    const edge = g[Math.min(rows - 1, Math.max(0, y)) * W + Math.min(W - 1, Math.max(0, x))];
+    if (side.length === 1 && edge?.pavedBeyond?.includes(side)) return null;
+  }
   return roadKind(frame.gx0 + x, frame.gy0 + y, city);
+}
+
+// Rex (2027-01-02): no white strip of kerb and lamps across a port's, an airport's or a port station's paving. The road grid
+// runs on under a port, but the port's ground (ports.js, airports.js, portStations.js) has taken its place; a street whose
+// edge meets that ground, or a port whose edge meets a street where the grid's road is gone, would still lay a sidewalk with
+// lamps along the road it thinks is next door. So each edge tile notes the sides (a string of 'N', 'S', 'E', 'W') where the
+// tile next door is no road and one of the two is port ground, and kindOf sees no road past them. `cellAt(x, y)`: the ground
+// at tile (x, y) of this street's frame, reaching into the streets next door (null where there is none).
+const isPortGround = (cell) => Boolean(cell && (cell.port || cell.airport) && cell.n !== NAMES.road);
+export function markPavedBeyond(g, cellAt) {
+  const rows = g.length / W;
+  const SIDES = [
+    ['W', -1, 0],
+    ['E', 1, 0],
+    ['N', 0, -1],
+    ['S', 0, 1],
+  ];
+  return g.map((cell, i) => {
+    const [x, y] = [i % W, Math.floor(i / W)];
+    if (x > 0 && x < W - 1 && y > 0 && y < rows - 1) return cell;
+    let sides = '';
+    for (const [side, dx, dy] of SIDES) {
+      const [nx, ny] = [x + dx, y + dy];
+      const isOutside = nx < 0 || ny < 0 || nx >= W || ny >= rows;
+      if (!isOutside) continue;
+      const next = cellAt(nx, ny);
+      if (next && next.n !== NAMES.road && (isPortGround(next) || isPortGround(cell))) sides += side;
+    }
+    return sides ? { ...cell, pavedBeyond: sides } : cell;
+  });
 }
 
 // The block corners where two roads meet, which are round: Map tile index → { x, y, dx, dy, r }, the point where the two
@@ -291,6 +328,10 @@ export function streetRoads(g, seed, { live = false, past = 0 } = {}) {
       if (roadCell?.label === 'trail' || roadCell?.label === 'dirt' || roadCell?.c === '#8a7350') continue;
       const road = kindAt(x + dx, y + dy);
       if (!road) continue;
+      // where a road runs into paving (a port station's mouth, an airport's car park), it carries on there: no kerb across it;
+      // one that runs into a port anywhere else is cut back to its junction (trimRoadStubs), maybe only in the street next door
+      const runsInto = road.dir === 'ew' ? dx : road.dir === 'ns' ? dy : 0;
+      if (runsInto && (cell.endsRoad || isPortGround(cell))) continue;
       const roundsOff = corner && (corner.dx === dx || corner.dy === dy);
       const isInCurve = cell.corner && !cell.corner.isMiddle; // the wide curve of the corner beside it runs through
       if (!roundsOff && !isInCurve) {
