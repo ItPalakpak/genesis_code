@@ -10,6 +10,7 @@ import {
   groundNear,
   CELL,
   WIDER,
+  islandGround,
 } from './skyIslands.js';
 import { streetLook } from './streetLook.js';
 
@@ -159,5 +160,39 @@ describe('describeSkyIsland', () => {
     const parts = { city: 0, town: 0, field: 0, woods: 0, pond: 0, buildings: 0, crops: new Set() };
     const line = describeSkyIsland(0, 1, { radius: 300 }, { parts }, { biome: 'volcanic' });
     expect(line).toBe('Sky island 1 of 1: a bare vast volcanic island');
+  });
+});
+
+describe('walking on a sky island', () => {
+  const ground = [
+    { i: 0, j: 0, top: 2 },
+    { i: 1, j: 0, top: 4 },
+    { i: 0, j: 1, top: 2 },
+    { i: 1, j: 1, top: 2 },
+  ];
+  const boxes = [
+    { x: 0, y: 5, z: 0, sx: 4, sy: 6, sz: 4, part: 'building' },
+    { x: 16, y: 4.5, z: 16, sx: 16, sy: 1, sz: 16, part: 'ground' },
+  ];
+  const plants = [{ x: 20, z: 20 }];
+  const walk = islandGround({ ground, boxes, plants });
+
+  it("stands on each cell's top at its middle, smooth between cells, nowhere off the edge", () => {
+    expect(walk.landAt(16, 16)).toBe(2);
+    expect(walk.landAt(16, 0)).toBe(4);
+    const between = walk.landAt(8, 0); // the edge between a top of 2 and one of 4
+    expect(between).toBeGreaterThan(2);
+    expect(between).toBeLessThan(4);
+    expect(walk.landAt(40, 40)).toBeNull();
+  });
+
+  it("stands on a building's roof, not on the ground's own box", () => {
+    expect(walk.surfaceAt(0, 0)).toBe(8);
+    expect(walk.surfaceAt(16, 16)).toBe(2);
+  });
+
+  it("knows where the trees' trunks are", () => {
+    expect(walk.trunkAt(20.2, 20, 0.1)).toBe(true);
+    expect(walk.trunkAt(21, 20, 0.1)).toBe(false);
   });
 });

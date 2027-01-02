@@ -74,11 +74,73 @@ export function groundNear({ cells }) {
   };
 }
 
-// The height of an island's own ground right under a spot (blocks above its level land, as groundNear), or null off
-// its edge: where someone walking on it stands, and where they step off (ui/three/play.js).
-export function landUnder({ cells }) {
-  const tops = new Map(cells.map((c) => [c.i + ',' + c.j, c.top]));
-  return (x, z) => tops.get(Math.round(x / CELL) + ',' + Math.round(z / CELL)) ?? null;
+// What someone walking on an island stands on and runs into (ui/three/play.js), in the island's own blocks from its top
+// middle, from its dressing (dressSkyIsland): `landAt(x, z)` the land as the smooth style draws it (each cell's top at
+// its middle, the corners shared with the cells round it, smooth in between), or null off its edge; `surfaceAt(x, z)`
+// that or a building's roof over it (so a building's side is a wall), or null; `trunkAt(x, z, r)` whether a body of
+// radius r there touches a tree's trunk. Before (Rex, 2027-01-02) the land was each cell's column top, half a block
+// under the drawn ground, and buildings and trees were not there at all.
+const TRUNK = 0.16; // blocks: a trunk's half width
+export function islandGround({ ground, boxes = [], plants = [] }) {
+  const key = (i, j) => i + ',' + j;
+  const tops = new Map(ground.map((c) => [key(c.i, c.j), c.top]));
+  const corners = new Map();
+  const corner = (i, j) => {
+    const k = key(i, j);
+    if (!corners.has(k)) {
+      const round = [
+        tops.get(key(i - 1, j - 1)),
+        tops.get(key(i, j - 1)),
+        tops.get(key(i - 1, j)),
+        tops.get(key(i, j)),
+      ];
+      const there = round.filter((t) => t !== undefined);
+      corners.set(k, there.reduce((sum, t) => sum + t, 0) / there.length);
+    }
+    return corners.get(k);
+  };
+  const mix = (a, b, k) => a + (b - a) * k;
+  function landAt(x, z) {
+    const [i, j] = [Math.round(x / CELL), Math.round(z / CELL)];
+    const top = tops.get(key(i, j));
+    if (top === undefined) return null;
+    const [u, v] = [x / CELL - (i - 0.5), z / CELL - (j - 0.5)]; // 0…1 across the cell
+    const [nw, ne, sw, se] = [corner(i, j), corner(i + 1, j), corner(i, j + 1), corner(i + 1, j + 1)];
+    // the 3 × 3 points the smooth land is drawn through, then the quarter the spot is in
+    const grid = [
+      [nw, (nw + ne) / 2, ne],
+      [(nw + sw) / 2, top, (ne + se) / 2],
+      [sw, (sw + se) / 2, se],
+    ];
+    const [a, b] = [Math.min(1, Math.floor(u * 2)), Math.min(1, Math.floor(v * 2))];
+    const [s, t] = [u * 2 - a, v * 2 - b];
+    return mix(mix(grid[b][a], grid[b][a + 1], s), mix(grid[b + 1][a], grid[b + 1][a + 1], s), t);
+  }
+  // buildings and trees filed by the cells they stand over
+  const byCell = new Map();
+  const file = (thing, x0, x1, z0, z1) => {
+    for (let i = Math.round(x0 / CELL); i <= Math.round(x1 / CELL); i++)
+      for (let j = Math.round(z0 / CELL); j <= Math.round(z1 / CELL); j++) {
+        const k = key(i, j);
+        if (!byCell.has(k)) byCell.set(k, { built: [], trees: [] });
+        byCell.get(k)[thing.sx ? 'built' : 'trees'].push(thing);
+      }
+  };
+  for (const b of boxes)
+    if (b.part === 'building' || b.part === null)
+      file(b, b.x - b.sx / 2, b.x + b.sx / 2, b.z - b.sz / 2, b.z + b.sz / 2);
+  for (const p of plants) file(p, p.x, p.x, p.z, p.z);
+  const near = (x, z) => byCell.get(key(Math.round(x / CELL), Math.round(z / CELL)));
+  function surfaceAt(x, z) {
+    let top = landAt(x, z);
+    for (const b of near(x, z)?.built ?? [])
+      if (Math.abs(x - b.x) <= b.sx / 2 && Math.abs(z - b.z) <= b.sz / 2)
+        top = Math.max(top ?? -Infinity, b.y + b.sy / 2);
+    return top;
+  }
+  const trunkAt = (x, z, r) =>
+    (near(x, z)?.trees ?? []).some((p) => Math.hypot(x - p.x, z - p.z) < TRUNK + r);
+  return { landAt, surfaceAt, trunkAt };
 }
 
 const OUTSIDE = Math.max(OUTER_HALF.x, OUTER_HALF.z) + 10; // blocks from the street's middle to the nearest island's edge, at least

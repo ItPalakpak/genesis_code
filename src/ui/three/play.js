@@ -125,14 +125,15 @@ export function createPlay({ scene, camera, controls, layer, ready, done }) {
     let ground = null;
     if (people.solids.standing(tx, ty) !== undefined) {
       const spot = people.stand(tx, ty);
-      ground = spot.water
-        ? spot.at.y - DEEP
-        : spot.at.y + (people.solids.kerbAt?.(x + W / 2, z + H / 2) ?? 0);
+      // the smooth style's ground where it is drawn so, or the ground's steps (roofs too); a kerb lifts the feet
+      const smooth = spot.water ? null : (people.walkAt?.(x + W / 2, z + H / 2) ?? null);
+      const kerb = people.solids.kerbAt?.(x + W / 2, z + H / 2) ?? 0;
+      ground = spot.water ? spot.at.y - DEEP : (smooth ?? spot.at.y) + kerb;
     }
     ground ??= made.terrainAt?.(x, z) ?? 2;
     for (const isle of made.sights ?? []) {
       if (Math.abs(x - isle.x) > isle.reach || Math.abs(z - isle.z) > isle.reach) continue;
-      const top = isle.landAt?.(x - isle.x, z - isle.z);
+      const top = isle.surfaceAt?.(x - isle.x, z - isle.z);
       if (top === null || top === undefined) continue;
       const land = isle.y + top;
       if (y >= land - 1) ground = Math.max(ground, land);
@@ -163,6 +164,12 @@ export function createPlay({ scene, camera, controls, layer, ready, done }) {
     const { origin } = layer().people;
     const [gx, gz] = [tx + W / 2 + origin[0], tz + H / 2 + origin[1]]; // street tiles, as floats
     const [c, d] = [Math.floor(gx), Math.floor(gz)];
+    for (const isle of layer().sights ?? []) {
+      // up on a sky island: its trees' trunks (its buildings are walls by their height)
+      const [ix, iz] = [tx - isle.x, tz - isle.z];
+      if (Math.abs(ix) > isle.reach || Math.abs(iz) > isle.reach || y < isle.y - 2) continue;
+      return isle.trunkAt?.(ix, iz, BODY_HALF) ? 'tree' : null;
+    }
     const ground = groundOf(state.view);
     if (ground.standing(c, d) === undefined) return null; // not ready yet: out where nothing stands in the way
     const tall = avatar.height(size());
