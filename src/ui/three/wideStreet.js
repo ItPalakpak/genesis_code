@@ -28,6 +28,7 @@ import { folkGroup } from './folk.js';
 import { venueLifeGroup } from './venueLife.js';
 import { shipTrafficGroup } from './shipTraffic.js';
 import { skyGroup } from './sky.js';
+import { skylineSteps } from './skyline.js';
 import { farLandGroup, farStreets, fullStreet, horizonMesh, layFarStreet, layStreet, seeThrough, skyIslandGroup } from './street.js'; // prettier-ignore
 import { vehicleGroup } from './traffic.js';
 import { setTide } from './tide.js';
@@ -293,6 +294,9 @@ export function* streetSteps(view, _key, { landOf, civ, artStyle, changed }) {
   const islands = yield* skyIslandGroup(seed, look, civ, terrainHeightAt(seed), isSmooth);
   cells.keepOff(skyFootprints(yield* planSkyLinks(seed, look, civ, terrainHeightAt(seed)))); // planned already: no tree in a station
   yield;
+  const skyline = yield* skylineSteps(seed, look, civ, isSmooth, islands.sights); // towers, railway, ships, planes… to the horizon
+  world.add(skyline.group);
+  yield;
   const light = daylight();
   const range = tideRange(plainBase(streetFrame(seed).base), look.liquid);
   let tide = 0;
@@ -345,6 +349,7 @@ export function* streetSteps(view, _key, { landOf, civ, artStyle, changed }) {
       if (street.ground.need(i, j).solids.warm(WARM_MS)) readyAround(street, WARM_MS, gaze());
       folk.update();
       venueLife.update();
+      skyline.update();
       for (const isle of islands.sights) {
         const near = Math.hypot(camera.x - isle.x, camera.z - isle.z) < isle.reach * 1.4 && Math.abs(camera.y - isle.y) < isle.reach; // prettier-ignore
         isle.detail?.(near); // an island drawn in full only close up
@@ -392,7 +397,8 @@ export function* streetSteps(view, _key, { landOf, civ, artStyle, changed }) {
       // (game/mountains.js TERRAIN.outer)
       haze: 0.0028,
       hazeOut: 0.0016, // thinner with the camera pulled right back, or the ground itself would fade; still sky at the edge
-      far: 3600, // the wide sky islands hang up to ~2000 out, and the island viewer looks across them
+      // the wide sky islands hang up to ~2000 out, and the island viewer looks across them; the skyline's tallest further
+      far: Math.max(3600, Math.ceil(skyline.top + 400)),
       // on the player, up with the ground they stand on (a mountain street's terraces)
       camera: [start.x, start.y + 24, start.z + 30],
       target: start.toArray(),

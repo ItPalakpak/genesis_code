@@ -42,7 +42,30 @@ function station(r) {
   return g;
 }
 
-// Each orbiter turns on its own tilted plane; stations also spin slowly about their hub.
+// A habitat wheel: two rings on a long hub, spokes to each, a mirror at the end lighting their insides.
+function habitat(r) {
+  const g = new THREE.Group();
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.012 * r, 0.012 * r, 0.32 * r, 10), lambert(METAL));
+  g.add(hub);
+  for (const y of [-0.1, 0.1]) {
+    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.14 * r, 0.022 * r, 10, 40), lambert(0x8fae7a));
+    wheel.rotation.x = Math.PI / 2;
+    wheel.position.y = y * r;
+    g.add(wheel);
+    for (let k = 0; k < 4; k++) {
+      const spoke = boxMesh(0.28 * r, 0.006 * r, 0.006 * r, lambert(DARK));
+      spoke.rotation.y = (k * Math.PI) / 4;
+      spoke.position.y = y * r;
+      g.add(spoke);
+    }
+  }
+  const mirror = new THREE.Mesh(new THREE.CylinderGeometry(0.09 * r, 0.02 * r, 0.02 * r, 24), lambert(PANEL));
+  mirror.position.y = 0.17 * r;
+  g.add(mirror);
+  return g;
+}
+
+// Each orbiter turns on its own tilted plane; stations and habitats also spin slowly about their hub.
 function orbiters(seed, civ, r) {
   const g = new THREE.Group();
   const spinning = [];
@@ -51,12 +74,12 @@ function orbiters(seed, civ, r) {
     plane.rotation.set(o.tilt, o.node, 0);
     const spin = new THREE.Group();
     spin.rotation.y = o.phase;
-    const body = o.kind === 'station' ? station(r) : satellite(r);
+    const body = o.kind === 'station' ? station(r) : o.kind === 'habitat' ? habitat(r) : satellite(r);
     body.position.x = o.radius * r;
     spin.add(body);
     plane.add(spin);
     g.add(plane);
-    spinning.push({ spin, speed: o.speed, body, station: o.kind === 'station' });
+    spinning.push({ spin, speed: o.speed, body, station: o.kind !== 'satellite' });
   }
   g.userData.tick = (dt) => {
     for (const s of spinning) {

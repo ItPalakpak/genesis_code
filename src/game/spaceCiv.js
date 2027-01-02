@@ -1,5 +1,6 @@
 // What advanced civilizations (game/civilization.js) build in space, as placements the 3D views draw.
-// Star System, Type II and up: a Dyson swarm (thousands of collectors circling the sun; we draw a few hundred), stations
+// Star System, Type II and up: a Dyson swarm (thousands of collectors circling the sun; we draw a few hundred), a ring
+// habitat, stations
 // on their own orbits and ships flying between the planets; Type III and up add a partial Dyson sphere, a lattice shell
 // round the sun. Galaxy, Type III and up: a ringworld round one star, stars caged in Dyson spheres (dimmed) and fleets
 // crossing between stars. Universe, Type IV: star-gates on the cosmic web's junctions, ships passing between them.
@@ -19,6 +20,9 @@ export function systemCiv(key, civ) {
       tilt: (r() - 0.5) * 0.4,
     })),
     traffic: civ * 3, // ships at a time, each flying from one planet to another
+    // a ring habitat circling the sun between the swarm and the stations: a band of land on the inside of a spinning
+    // ring, walls along both edges holding its air in
+    habitat: { radius: 5 + r() * 0.8, width: 0.35, tilt: (r() - 0.5) * 0.3 },
   };
 }
 

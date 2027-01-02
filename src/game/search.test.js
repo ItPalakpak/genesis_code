@@ -43,7 +43,7 @@ describe('search: places in visited realms', () => {
   });
 
   it('finds interchanges, stations and landmark buildings on a visited street, with the tile to land on', () => {
-    for (const q of ['interchange', 'station', 'observatory', 'twin towers']) {
+    for (const q of ['interchange', 'station', 'twin towers', 'arch gate']) {
       const found = places(q);
       expect(found.length).toBeGreaterThan(0);
       for (const r of found) {

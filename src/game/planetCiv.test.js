@@ -32,9 +32,13 @@ describe('planet civilization sites', () => {
 });
 
 describe('planet civilization in the sky', () => {
-  it('puts satellites up from Type I and stations from Type II, outside the atmosphere', () => {
+  it('puts satellites and a habitat wheel up from Type I and stations from Type II, outside the atmosphere', () => {
     expect(civOrbiters(KEY, 0)).toEqual([]);
-    expect(civOrbiters(KEY, 1).every((o) => o.kind === 'satellite')).toBe(true);
+    expect(
+      civOrbiters(KEY, 1)
+        .filter((o) => o.kind !== 'satellite')
+        .map((o) => o.kind),
+    ).toEqual(['habitat']);
     expect(civOrbiters(KEY, 2).some((o) => o.kind === 'station')).toBe(true);
     for (const o of civOrbiters(KEY, 4)) expect(o.radius).toBeGreaterThan(1.3);
   });
