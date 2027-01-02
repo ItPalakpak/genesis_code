@@ -36,9 +36,9 @@ import { planetType } from './planetTypes.js';
 import { airportColourAt, hasAirports } from './airports.js';
 import { isCut } from './countryLand.js';
 import { portColourAt, hasPorts } from './ports.js';
-import { OUTER } from './viewRange.js';
+import { OUTER, FAR_STREETS } from './viewRange.js';
 
-export const FAR_STREETS = { x: 13, y: 16 }; // cells out each way: 520 and 416 tiles, well past the drawn ones (viewRange.js)
+export { FAR_STREETS }; // cells out each way (viewRange.js)
 const CELL = { w: 4, d: H / 4 }; // ground cells: 10 × 4 per street
 const WATER_TOP = 1; // as a canal or the sea in a street (space.js CANAL)
 const STRIP = 0.04; // roads lie this thick on the ground

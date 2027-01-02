@@ -12,12 +12,14 @@ feat/roundabouts (asked by Rex, 2027-01-02, with screenshots)
 - [x] No road just ends: checked on 60 streets (none in the road map); climbs up mountains, which end at their top, end in a turning loop there
 - [ ] The junction in Rex's second photo (a wide road meets a narrow one, a kerb wedge in the middle): needs the place to find it
 - [ ] Rex to check in a browser: a roundabout by day and night, traffic going round it, a mountain climb's top
-feat/skyline-megastructures (asked by Rex, 2027-01-02)
+fix/megastructures-real (asked by Rex, 2027-01-02: "actually real in the urban cities or even rural", not paintings on the horizon)
+- [x] Towers and world trees stand in fixed places planet-wide, in the middles of big road blocks in towns and the country: the same from every street, paved round their feet, solid, the lots they replace gone; sea arcologies, island cities and sky citadels fixed at sea and in the sky; the sky islands keep over them
+- [ ] Rex to check in a browser: walk and fly up to a tower in a city and to a world tree, the same tower from the next street, a sea arcology
+- [ ] Later: find them in search; solid sides higher up for flyers
 - [x] Street buildings designed anew on every lot (designs.js): office towers with setbacks, cladding, bands, fins and crowns, hotels (podium, slab of rooms, balconies, pool, lit name), flats, malls, concert halls under white shells, casinos, museums (temple fronts or stacked boxes), cinemas, convention halls with wave roofs, stacked flats, garden towers; all pass the stand-up checks
 - [x] A skyline to the horizon (skyline.js): a city of supertall towers (Type 0, up to 1 km), megatalls (Type I, 1.7 km), arcology mountains (Type II) and hive towers (Type III+) among high-rises, each no more slender than its form allows; a high-speed railway through the hills in tunnels and over valleys on tall piers and arches (bullet trains, maglevs from Type I); island cities, cruise ships to city ships, floating sea trains; airliners as big as mountains (Type II), flying trains (Type II), a golden sky citadel (Type III), the orbital ring across the sky (Type II); world trees kilometres tall on green worlds
 - [x] In space: a habitat wheel in orbit from Type I, a ring habitat round the sun from Type II
 - [ ] Rex to check in a browser: a street's skyline by day and night at Type 0, II and III, a train through a tunnel, a ship and a plane going round, the frame rate
-- [ ] Later: walk into or onto the skyline's landmarks when playing (they have no solid ground yet), search them by name
 feat/street-graphics (asked by Rex, 2027-01-02)
 - [x] More detail close up in the smooth street view, anime-like yet realistic: grass patches, asphalt grain and cracks, paving slabs, brick, sills, glass with a streak, shops with awnings, cornices and parapets, roof tiles, leaf clusters and bark, crops shaded from the foot up, hair shine, collars, buttons and belts, anime eyes, glossy car paint, cooler shade; fades out with distance so far streets stay light
 - [ ] Rex to check in a browser: a street by day and night up close and far out, a farm, people close up, the frame rate

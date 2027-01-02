@@ -20,6 +20,7 @@ import { BIG_CROSS, BIG_R, depthAt } from './cornerShape.js';
 import { planSkyLift, isOnLiftWay, isUnderFootprint, liftFootprints, LIFT_STATION, WAY } from './skyLift.js';
 import { planSkyFerry, ferryFootprints, PORT } from './skyFerry.js';
 import { designVenue, venueColours, VENUE_SIZES } from './venues.js';
+import { megaSitesSteps, megaTopNear } from './megaSites.js';
 
 export { CELL };
 export const WIDER = 20; // sky islands are this many times wider than the old 15–30 block ones
@@ -149,7 +150,8 @@ const OUTSIDE = Math.max(OUTER_HALF.x, OUTER_HALF.z) + 10; // blocks from the st
 // before. They hang past the drawn streets (10–55 blocks from their edge), so none hides them from a camera high up;
 // the gap between neighbours (60–120) stays what it was with the small islands, and so does the height (top 48–96 up, the point well over the rooftops). Over
 // mountains an island rises until its point clears them (`groundAt`, game/mountains.js terrainHeightAt).
-export function skyIslands(key, typeName, groundAt = null) {
+// `above(x, z, reach)`: how high what stands round there reaches (megaSites.js), which an island keeps over too.
+export function skyIslands(key, typeName, groundAt = null, above = null) {
   const r = rng(hs(key + ':skyislands'));
   const want = Math.min(MAX_ISLANDS, Math.ceil(islandCount(typeName) / 2) + Math.floor(r() * 3));
   let angle = r() * 2 * Math.PI;
@@ -175,6 +177,7 @@ export function skyIslands(key, typeName, groundAt = null) {
       );
       y = Math.max(y, high + depth + 12);
     }
+    if (above) y = Math.max(y, above(placed.x, placed.z, placed.reach) + depth + 20);
     list.push({ ...placed, y: Math.round(y) });
   }
   for (const isle of list) delete isle.gap; // only placement needs it
@@ -188,7 +191,9 @@ const linkPlans = new Map(); // the last two streets'
 export function* planSkyLinks(seed, look, civ, groundAt = null) {
   const id = [seed, civ, look.typeName, look.biome, Boolean(groundAt)].join('|');
   if (linkPlans.has(id)) return linkPlans.get(id);
-  const isles = skyIslands(seed, look.typeName || 'earthlike', groundAt);
+  const megas = yield* megaSitesSteps(seed, civ);
+  const above = megas.length ? (x, z, reach) => megaTopNear(megas, x, z, reach) : null;
+  const isles = skyIslands(seed, look.typeName || 'earthlike', groundAt, above);
   const plans = [];
   for (const [index, isle] of isles.entries()) {
     const land = islandLand(isle.seed, isle.shape, look, civ);

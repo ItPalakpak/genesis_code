@@ -25,6 +25,7 @@ import {
 import { BARK } from './pixelPatterns.js';
 import { realFrame, blockKinds, biggestRect, roomOf } from './blocks.js';
 import { venueOf } from './venues.js';
+import { megaBlockOf } from './megaSites.js';
 
 export const PARK_LEAST = 12; // tiles: the shortest side of a park's open rectangle
 const PARK_MOST = 60; // …and the longest
@@ -88,7 +89,7 @@ function planPark(f, a, b, id) {
   const Y0 = roadPos(b, 'y');
   const gxOf = (u) => X0 + u - f.offset; // the window's column of block column u
   if (!isInTown(f.base, gxOf(w / 2), Y0 + h / 2)) return null;
-  if (venueOf(f, a, b)) return null;
+  if (venueOf(f, a, b) || megaBlockOf(f, a, b)) return null; // a stadium, a tower or a world tree takes it
   const { kinds } = blockKinds(f, a, b);
   const kindAt = (u, v) => (u >= 0 && v >= 0 && u < w && v < h ? kinds[v * w + u] : null);
   // a pond of a tile or two the park takes in, as its own water; it keeps it

@@ -3,6 +3,7 @@
 // where someone stands on a tile (`spot`: beside a lamp, not in it), the way they take from one tile to the next
 // (`route`, or null when a fence or wall is between) and how high a flyer must be to pass over (`skyAt`).
 // Units: map tiles across (tile (x, y) spans x…x+1), blocks up from the bottom of the ground.
+import { megaSolidBoxes } from './megaSites.js';
 import { W, NAMES, hs } from './world.js';
 import {
   GROUND,
@@ -273,6 +274,7 @@ function* makeSolids(view, civ) {
     ...parkingBoxes(g, seed),
     ...airportBoxes(seed, civ, rows),
     ...portBoxes(seed, civ, rows),
+    ...megaSolidBoxes(g, seed, civ), // the feet of the towers and world trees (megaSites.js)
   ])
     onGround(b);
   yield;

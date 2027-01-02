@@ -3,6 +3,7 @@
 import { W, H, MIDDLE } from './world.js';
 
 export const MARGIN = { x: 2, y: 3 }; // cells drawn past the street's own edges
+export const FAR_STREETS = { x: 13, y: 16 }; // the far land's cells out each way: 520 and 416 tiles, well past the drawn ones (farLand.js)
 export const OUTER = { x: MIDDLE + MARGIN.x, y: MIDDLE + MARGIN.y };
 export const NEAR_RINGS = 2; // cells round the player that are drawn before they arrive
 export const FULL_RINGS = 1; // …and round the camera that are drawn in full detail

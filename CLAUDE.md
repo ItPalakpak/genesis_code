@@ -46,6 +46,7 @@ g_code/
 │  │  ├─ ruins.js          # ruins on natural streets as cubes; treeRoom.js = keeps trees out of everything built (`noTree`)
 │  │  ├─ wildlife.js       # herds on natural streets: graze, wander, run from people; animals.js = their bodies, paces and biomes; birds.js = flocks and soaring birds
 │  │  ├─ designs.js        # designed street buildings (office towers, hotels, flats, malls, concert halls, casinos, museums, cinemas, convention halls, stacked flats, garden towers): genes per lot, built through structures.js's builder
+│  │  ├─ megaSites.js      # where the great works really stand, planet-wide: towers and world trees in big blocks' middles (megaBlockOf, addMegas paves them, megaSolidBoxes makes their feet solid), sea arcologies, island cities and sky citadels (openSites); megaSitesAround / megaSitesSteps for a street
 │  │  ├─ skyline.js        # the great works past the drawn streets to the horizon, by civilization: towers to 10 km (forms and SLENDER), a district of high-rises, the railway (tunnels, viaducts, arches; GRADE), island city, ships, planes, trains, world tree, sky citadel, sky ring; ui/three/skyline.js draws and moves them
 │  │  ├─ engineering.js    # how tall a building may be for its width, how far parts may reach; foundations.js = strips, rafts and piles under them
 │  │  ├─ civilization.js   # Kardashev level per realm (top-down, inherited) or null = natural; labels and descriptions
@@ -152,7 +153,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   click a character to select · buttons on the right for actions · Tempo slider or keys `0`–`3` (0 = paused), `Esc` pauses and `Esc` again carries on at the last tempo (`game/tempo.js`; Esc first closes an open panel, dialog or the island viewer, then hides the HUD) · 3D view, every layer, as on Google Earth (since 2026-12-31, game/earthControls.js + ui/three/earthControls.js + ui/earthNav.js): drag pans (grabs the ground; on a planet turns the globe under the pointer), `Shift`/`Ctrl`/`⌘` + drag or the middle button tilts and turns, right-drag zooms (up = in), a drag let go while moving glides on; wheel zooms to the cursor and on into the next layer (or out of this one); fingers: drag, pinch, two turned round each other turn, two slid up or down tilt; double-click zooms in on the place and, at the nearest, enters the tile; right double-click zooms out and, at the furthest, leaves the realm; double-click a neighbouring street to walk across; keys `Shift`+arrows turn and tilt, `PageUp`/`PageDown` or `+`/`−` zoom (and at the limit go a layer in or out), `N` north, `R` north and straight down, `O` 2D/3D, `Space` stops the spin, `?` lists the controls in the story; buttons left of the minimap (HUD): compass needle (north), 2D/3D, +, −. Plain arrows / WASD still move the eye; after a drag the eye is the tile in the middle of the view (`lookFrom`) · the 2D minimap (bottom-right; top-right on phones) takes hover, click and double-click too · `F` or the Territory button shows/hides faction territory (2D only) · the compass under the top bar (street, 3D) shows where the camera faces; click it to face north · `U` or the Underground button shows the subway (street see-through in 3D, tunnels and trains on the 2D map) · `T` or the clock button skips to the next part of the day (streets only)
 
 ## Test / build
-- **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 1442 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
+- **Tests:** `npm test` (Vitest, Node, no DOM; with the machine busy the long traffic tests hit their time limits). 1462 tests, nearly all in `src/game/*.test.js`: world gen + golden names, tiers, `duel`,
   `sim` (fight, tick), `actions` (zoom, talk, empower, possess, clicks, custom), save round trip + bad files, custom rules + `esc`.
   `ui/` and `storage/` have no unit tests (they need a DOM; only the shapes in three/smoothNature.js, smoothGiants.js and smoothPark.js have some); check them in the browser.
 - **Build:** `npm run build` → `dist/`. Check it with `npm run preview` (Claude: `g-code-preview`, port 5191).
@@ -209,7 +210,7 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   street lots also take 11 designed types (game/designs.js, merged into structures.js `T`), each built from genes picked off the lot's own
   stream (setbacks, cladding among FACADES, floor bands, fins, podium, one of the CROWNS), so no two come out alike; they build through the
   builder (`b.storeys`, `b.shaft`, `b.footing`, `b.front` is new) and structures.test.js checks them like every type. A lot is at most 5 wide,
-  so on the street they top out near 35 storeys; anything taller stands in the skyline. game/skyline.js places, per street (seeded like the sky
+  so on the street they top out near 35 storeys; anything taller stands in a block of its own (megaSites.js, below). game/skyline.js places, per street (seeded like the sky
   islands), things past the far land (`OUTSIDE`) and within 1500 blocks, on level land or open sea read from mountains.js `horizonGround`, clear of
   the sky islands (their sights) and of each other: a downtown of towers (`designTower`: height by level, TALLEST/SHORTEST in metres, the
   form from `formsFor`, the foot from `SLENDER`; too broad for any spot, it is built lower) among high-rise blocks; the railway (`railway`:
@@ -221,7 +222,19 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
   and colour (a few dozen meshes, 10k-150k triangles), in steps. Their fog is a third of the land's haze (else lost in it) and their glass,
   white and dark parts light floor by floor after dark (windowLight). Movers run on the street's clock (`moverAt`: loops go round, lines end
   to end with a pause out of sight, the sea train to and fro). The camera's far plane grows to the skyline's furthest point.
-  Not yet: the skyline has no solids (a player flies through it) and is not in search. Space: civOrbiters adds one `habitat` wheel from
+  **Real, not paintings (Rex, same day: "actually real in the urban cities or even rural"):** the towers, world trees, island cities,
+  sea arcologies and citadels moved out of the per-street skyline into game/megaSites.js, in fixed places planet-wide. Towers and trees
+  take the middle of a road block of 32 or 64 tiles (as venues do; numbered like them, so every cell sees the same): MARGIN 6 tiles from
+  its roads, a square room, every 2 tiles of it dry, level and open (or, in a town, lots: `addMegas` turns those tiles to paving, so the
+  tower takes their place); not a venue's block, and parks skip it (urbanParks.js). 1 in 6 town blocks get a tower (mostly skyscrapers,
+  now and then an observation tower), 1 in 60 country blocks an observation tower, 1 in 160 a world tree. The block's room is the foot's
+  limit, so a 64 block holds up to about 1.1 km; the kilometres-high arcology cones and hive towers stand on the open sea instead
+  (`openSites`, one to a 520-tile square, with a clear sea circle as wide as their foot), as the real proposals did. A street sees the
+  block sites within its window of the planet's land (`KNOWN`: past it they are not known the same from every street) and the sea and
+  sky sites out to MEGA_REACH. ui/three/skyline.js draws them all with the same shapes near and far; solids.js takes their feet from
+  `megaSolidBoxes` (boxes for box shapes, squares for square prisms, an octagon of two squares for round ones, boxes along legs and
+  roots, up to 40 blocks high); the sky islands keep over them (`megaTopNear`, skyIslands.js `above`). The skyline proper keeps the railway,
+  ships, planes, flying and sea trains and the sky ring (its railway and ships keep clear of the megas). Not yet: in search. Space: civOrbiters adds one `habitat` wheel from
   Type I (civSky.js), systemCiv a `habitat` ring round the sun from Type II (spaceCiv.js); both append their rolls, so older placements stay.
 - **Close-up detail in the smooth style (2027-01-02, Rex: "enhance everything", anime-like yet realistic; no save change):** ui/three/detail.js
   adds shader code after the colour is read (`withDetail`; a shape's own onBeforeCompile runs first), from where each point is in the world
