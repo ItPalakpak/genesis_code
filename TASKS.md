@@ -7,6 +7,11 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
+feat/roundabouts (asked by Rex, 2027-01-02, with screenshots)
+- [x] Roundabouts at some crossings of two-lane side streets, in town (1 in 2 that have the room) and in the country (2 in 3): a planted island in a kerb with a lamp on a plinth, a give-way line round the ring; cars, buses and trucks drive round it counter-clockwise and never over the island; the lights stay on the arms' crossings for people on foot
+- [x] No road just ends: checked on 60 streets (none in the road map); climbs up mountains, which end at their top, end in a turning loop there
+- [ ] The junction in Rex's second photo (a wide road meets a narrow one, a kerb wedge in the middle): needs the place to find it
+- [ ] Rex to check in a browser: a roundabout by day and night, traffic going round it, a mountain climb's top
 feat/skyline-megastructures (asked by Rex, 2027-01-02)
 - [x] Street buildings designed anew on every lot (designs.js): office towers with setbacks, cladding, bands, fins and crowns, hotels (podium, slab of rooms, balconies, pool, lit name), flats, malls, concert halls under white shells, casinos, museums (temple fronts or stacked boxes), cinemas, convention halls with wave roofs, stacked flats, garden towers; all pass the stand-up checks
 - [x] A skyline to the horizon (skyline.js): a city of supertall towers (Type 0, up to 1 km), megatalls (Type I, 1.7 km), arcology mountains (Type II) and hive towers (Type III+) among high-rises, each no more slender than its form allows; a high-speed railway through the hills in tunnels and over valleys on tall piers and arches (bullet trains, maglevs from Type I); island cities, cruise ships to city ships, floating sea trains; airliners as big as mountains (Type II), flying trains (Type II), a golden sky citadel (Type III), the orbital ring across the sky (Type II); world trees kilometres tall on green worlds

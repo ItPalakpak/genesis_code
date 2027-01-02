@@ -44,6 +44,7 @@ import {
 } from './curvedLanes.js';
 import { DWELL as KERB_DWELL } from './portStations.js';
 import { busStopsIn } from './busStops.js';
+import { ringAlong, ringPath, ringPose, ringStretch, zoneOf } from './roundabouts.js';
 
 export { junctionOffset };
 
@@ -260,6 +261,13 @@ function buildLanes(g, frame, cols = W) {
   const curved = curvedLanes(frame, cols, rows, (x, y) => g[y * cols + x].winding).concat(
     stationLanes(frame, cols, rows),
   );
+  // a roundabout's box (roundabouts.js): its tiles know the ring, its middle planet-wide; drivers go round it
+  for (const lane of lanes)
+    for (const j of lane.junctions) {
+      const [x, y] = [Math.floor((j.box.x0 + j.box.x1) / 2), Math.floor((j.box.y0 + j.box.y1) / 2)];
+      const round = x >= 0 && y >= 0 && x < cols && y < rows ? g[y * cols + x].round : null;
+      if (round) j.round = { ...round, cx: round.gx - frame.gx0, cy: round.gy - frame.gy0 };
+    }
   addBusStopsTo(lanes, frame, cols, rows);
   joinLanes(curved, (x, y, dx, dy) => {
     const [axis, tile, along] = dx ? ['ew', Math.floor(y), x] : ['ns', Math.floor(x), y];
@@ -1773,7 +1781,9 @@ function wayOf(traffic, o) {
   const out = [];
   const { plan, turned } = o;
   if (plan && plan.turn !== 'straight' && plan.at >= o.p) {
-    const reach = plan.radius ?? turnRadius(o, plan) + axlesOf(o, plan);
+    const reach = plan.j.round
+      ? zoneOf(plan.j.round) + 1
+      : (plan.radius ?? turnRadius(o, plan) + axlesOf(o, plan));
     // a long vehicle round a tight corner swings its ends far for each step of its way
     const step = Math.min(WAY_STEP, (TURN_STEP * reach) / len);
     for (let d = Math.max(-reach, o.p - plan.at); d <= reach + len / 2; d += step)
@@ -1786,8 +1796,11 @@ function wayOf(traffic, o) {
   } else if (!isCurved(lane)) {
     const j = o.booked?.j ?? nextJunction(lane, o.p + len / 2)?.j ?? lane.junctions.find((b) => o.p < b.end);
     const yaw = Math.atan2(headingOf(lane)[1], headingOf(lane)[0]);
+    // (round a roundabout, along the ring)
+    const until = j?.round ? Math.max(j.end, travel(lane, (lane.axis === 'ns' ? j.round.cy : j.round.cx)) + zoneOf(j.round)) : j?.end; // prettier-ignore
     if (j)
-      for (let p = o.p; p <= j.end + len / 2; p += WAY_STEP) out.push(body({ ...laneSpot(lane, p), yaw }));
+      for (let p = o.p; p <= until + len / 2; p += WAY_STEP)
+        out.push(body(j.round ? curveSpot(traffic, { ...o, p, v: 1 }) : { ...laneSpot(lane, p), yaw }));
   }
   if (!out.length) out.push(bodyNow(traffic, o));
   traffic.rounds?.set(o, { lane: o.lane, p: o.p, plan: o.plan, turned: o.turned, out });
@@ -1833,7 +1846,8 @@ function turnPose(traffic, v, d) {
   if (d < 0)
     return curveSpot(traffic, { ...v, p: plan.at + d, v: 1, plan: { ...plan, begun: true }, turned: null });
   const turned = { ...plan, lane: plan.to, lag: 0, dir: headingOf(traffic.lanes[v.lane]) };
-  return curveSpot(traffic, { ...v, lane: plan.to, p: plan.entry + d, v: 1, plan: null, turned });
+  const rounding = plan.j.round ? roundingFrom(plan, traffic.lanes[v.lane]) : v.rounding;
+  return curveSpot(traffic, { ...v, lane: plan.to, p: plan.entry + d, v: 1, plan: null, turned, rounding });
 }
 // Whether anyone stands within v's body drawn at `pose`.
 function someoneAt(traffic, { x, y, yaw }, v, people) {
@@ -1878,6 +1892,7 @@ function advance(traffic, v, moved, people = []) {
         const turned = plan.begun
           ? { lane: to, entry, radius, kerb, sweep, over, lag, turn: plan.turn, dir: headingOf(lane) }
           : null;
+        if (plan.j.round) v.rounding = roundingFrom(plan, lane);
         Object.assign(v, { lane: plan.to, p, plan: null, turned });
         return;
       }
@@ -2212,7 +2227,9 @@ const SIDEWAYS = 0.9; // tiles/s² (2.7 m/s²), a bus or a truck…
 const CAR_SIDEWAYS = 2.4; // …and anything smaller (7.2 m/s², a brisk turn)
 const ON_ARC = Math.PI / 4; // a turn's quarter circle is that share of the way the rules count for it (onCurve)
 const SWING = 0.8; // of the fastest it may turn its nose (TURN_RATE), with room to spare
-function turnSpeed(v) {
+function turnSpeed(v, traffic = null) {
+  const round = traffic ? ringSpeed(traffic, v) : Infinity;
+  if (round < Infinity) return round;
   const { plan, turned } = v;
   const long = isLong(v);
   const speed = (way) => {
@@ -2330,7 +2347,7 @@ function stepVehicle(traffic, v, t, step, people) {
   else changeLane(traffic, v, step);
   const limit = Math.min(room(traffic, v, t, people), atKerb(traffic, v, t), atBusStop(traffic, v, t));
   if (backsOff(traffic, v, step, limit)) return;
-  v.v = Math.min(v.v + ACCEL * step, v.top, turnSpeed(v), Math.sqrt(2 * BRAKE * limit));
+  v.v = Math.min(v.v + ACCEL * step, v.top, turnSpeed(v, traffic), Math.sqrt(2 * BRAKE * limit));
   advance(traffic, v, Math.min(v.v * step, limit), people);
   if (v.off) return;
   if (v.trip && v.lane === v.trip.gate.li && Math.abs(v.p - v.trip.gate.p) <= AT_GATE) arrive(traffic, v, t);
@@ -2441,6 +2458,67 @@ function laneSpot(lane, p) {
 
 const headingOf = (lane) => (lane.axis === 'ns' ? [0, lane.dir] : [lane.dir, 0]);
 
+// Roundabouts (roundabouts.js): the rules move a vehicle along its lanes as at any crossing, with the lights, but from zoneOf before the
+// middle to as far past it, it is drawn round the ring: keeping the island on its left, in through its lane's side of the arm and
+// out along the lane it turns into. How far right of the roundabout's middle the line of `lane` runs, going its way.
+const offsetOf = (lane, { cx, cy }) =>
+  lane.axis === 'ns' ? (lane.tile + 0.5 - cx) * -lane.dir : (lane.tile + 0.5 - cy) * lane.dir;
+// What a driver who turned at a roundabout keeps of the way in, to be drawn round the ring on the way out.
+const roundingFrom = (plan, lane) => ({ j: plan.j, lane: plan.to, from: headingOf(lane), inOff: offsetOf(lane, plan.j.round) }); // prettier-ignore
+// Where v is on the ring of a roundabout it is going round: { round, path, d } (d: how far along `path`), or null.
+function onRing(traffic, v) {
+  const lane = traffic.lanes[v.lane];
+  if (!lane?.junctions?.some((j) => j.round) || isCurved(lane)) return null;
+  const along = coordOf(lane, v.p);
+  for (const j of lane.junctions) {
+    const { round } = j;
+    if (!round) continue;
+    const past = (along - (lane.axis === 'ns' ? round.cy : round.cx)) * lane.dir;
+    const zone = zoneOf(round);
+    if (Math.abs(past) >= zone) continue;
+    const heading = headingOf(lane);
+    const own = offsetOf(lane, round);
+    let way = { from: heading, inOff: own, to: heading, outOff: own }; // straight over
+    const { plan, rounding } = v;
+    if (plan?.j === j && plan.turn !== 'straight' && plan.at >= v.p) {
+      const to = traffic.lanes[plan.to];
+      way = { from: heading, inOff: own, to: headingOf(to), outOff: offsetOf(to, round) };
+    } else if (rounding?.j === j && rounding.lane === v.lane) way = { ...rounding, to: heading, outOff: own };
+    const long = isLong(v);
+    const id = `${round.cx},${round.cy}:${way.from}:${way.to}:${way.inOff}:${way.outOff}:${long}`;
+    traffic.ringPaths ??= new Map();
+    if (!traffic.ringPaths.has(id))
+      traffic.ringPaths.set(id, ringPath(round.cx, round.cy, round, way.from, way.to, way.inOff, way.outOff, long)); // prettier-ignore
+    const path = traffic.ringPaths.get(id);
+    return { round, path, past, d: ringAlong(path, past) };
+  }
+  return null;
+}
+function ringSpot(traffic, v) {
+  const ring = onRing(traffic, v);
+  if (!ring) return null;
+  const { path, d } = ring;
+  if (!isLong(v)) return ringPose(path, d);
+  // a bus or a truck keeps both axles on the ring, its middle on its way round (it would cut over the island's kerb else)
+  const axle = v.len * AXLE.left;
+  const [front, rear, mid] = [ringPose(path, d + axle), ringPose(path, d - axle), ringPose(path, d)];
+  return { x: mid.x, y: mid.y, yaw: Math.atan2(front.y - rear.y, front.x - rear.x) };
+}
+// How fast v may go by the ring it is on or coming to: round it at ROUND_SPEED, however far the rules count for the way round.
+const ROUND_SPEED = { car: 2.6, long: 1.8 }; // tiles a second, about 28 and 19 km/h
+function ringSpeed(traffic, v) {
+  const ring = onRing(traffic, v);
+  const lane = traffic.lanes[v.lane];
+  const top = isLong(v) ? ROUND_SPEED.long : ROUND_SPEED.car;
+  if (ring)
+    return ring.past > ring.path.onAt && ring.past < ring.path.offAt ? top / ringStretch(ring.path) : top;
+  // slowing down for one ahead
+  const j = lane?.junctions && !isCurved(lane) && lane.junctions.find((b) => b.round && b.end > v.p);
+  if (!j) return Infinity;
+  const before = travel(lane, lane.axis === 'ns' ? j.round.cy : j.round.cx) - zoneOf(j.round) - v.p;
+  return before < 0 ? Infinity : Math.sqrt(top ** 2 + BRAKE * before);
+}
+
 // Where v is drawn: the same place, but round a turn on a curve, { x, y, yaw } on the traffic's own map. The rules move
 // it along its lane to the point where the two lanes cross and on from there along the other; the curve starts TURN_R
 // before that point and ends as far past it, so a right turn keeps half a lane from the round kerb (roads.js CORNER_R).
@@ -2458,6 +2536,8 @@ const axlesOf = (v, way) =>
 export function curveSpot(traffic, v) {
   const isBehind = v.turned?.lane === v.lane && v.turned.lag > 0;
   if (isBehind) v = { ...v, p: v.p - v.turned.lag };
+  const round = !v.parked && ringSpot(traffic, v);
+  if (round) return round;
   const { x, y, dir } = vehicleSpot(traffic, v);
   const { plan, turned, aside = 0 } = v;
   // changing lane: still partly in the one it leaves, its nose turned a little toward the other

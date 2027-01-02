@@ -76,6 +76,7 @@ g_code/
 │  │  ├─ busStops.js       # bus stops and stations on the kerbs of the main roads (busStopsIn, addBusStops, busStopBoxes); traffic.js atBusStop stands buses there
 │  │  ├─ roadside.js       # gas stations, stores, car washes, EV charging (town), motels and truck stops (country) beside the main roads, a car park in front (sitesIn, addRoadside, siteBoxes)
 │  │  ├─ venueLife.js      # life at all three as pure functions of the clock: matches, races, fans, bus riders, customers (venueLife, stopLife, siteLife); ui/three/venueLife.js draws it
+│  │  ├─ roundabouts.js    # roundabouts at some crossings of two-lane side streets (isRoundaboutSpot, ringOf): corners.js marks their tiles `round`, roads.js draws the island (roundaboutBoxes), traffic.js drives round the ring (ringPath, ringPose, ringAlong)
 │  │  ├─ urbanParks.js     # parks in the open middles of town blocks: walkways, plaza and big fountain, lake, wood, playground, gazebo, flower beds, benches and lamps (addParks, parkPathBoxes, streetParkPieces)
 │  │  ├─ seas.js          # which of a planet's water is the sea and which a lake
 │  │  ├─ motion.js         # steps that take time (from, at, ticks, motion); paths.js = Dijkstra routes round buildings/water
@@ -199,6 +200,11 @@ cd C:\Users\Acer\dev\vibe-vault\01-Projects\g_code; npm run dev
 - New game rules go in `src/game/` with a test; `ui/` only displays and wires events. Shared state lives in `state` (state.js).
 
 ## Gotchas
+- **Roundabouts (2027-01-02).** Only where corners.js makes a crossing big (all four corners BIG_R) and both roads are one lane each way; the
+  ring fits in the open middle the curves leave (roundabouts.js ringOf). The rules still move vehicles along their lanes with the lights,
+  as at any crossing; curveSpot draws them round the ring from zoneOf before the middle (onRing/ringSpot), ringAlong keeping them on their
+  lanes' lines outside the ring so the crossings agree with the rules, and wayOf books that way. Two lanes each way would have a bus on the
+  inner lane cut in front of the outer one's stop line and wait for ever: that is why wide roads have none.
 - **Skyline and designed buildings (2027-01-02, Rex: endlessly random buildings, megastructures and future transport; no save change):**
   street lots also take 11 designed types (game/designs.js, merged into structures.js `T`), each built from genes picked off the lot's own
   stream (setbacks, cladding among FACADES, floor bands, fins, podium, one of the CROWNS), so no two come out alike; they build through the
