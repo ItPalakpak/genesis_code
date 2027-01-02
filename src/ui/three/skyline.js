@@ -1,10 +1,13 @@
-// The skyline round a street (game/skyline.js): its towers, railway, island city, world tree, citadel and sky ring as a
-// few merged meshes, and its trains, ships and planes moving on the street's clock. Scenery: no pick, so clicks pass
-// through. Far off, so the haze is a third as thick on them as on the land (they would be lost in it), and their glass
-// lights up floor by floor after dark, worked out in the shader.
+// What stands round a street, near and far: the towers, world trees, sea arcologies, island cities and citadels in their
+// fixed places on the planet (game/megaSites.js; in the streets their ground is paved and their feet are solid), and the
+// skyline's railway and sky ring (game/skyline.js), as a few merged meshes; its trains, ships and planes moving on the
+// street's clock. Scenery: no pick, so clicks pass through. The haze is a third as thick on them as on the land (far
+// off they would be lost in it), and their glass lights up floor by floor after dark, worked out in the shader.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { skyline } from '../../game/skyline.js';
+import { megaSitesAround } from '../../game/megaSites.js';
+import { GROUND } from '../../game/space.js';
 import { horizonGround } from '../../game/mountains.js';
 import { DAY_SECONDS } from '../../game/dayNight.js';
 import { GLASS_LIT } from '../../game/pixelPatterns.js';
@@ -220,16 +223,23 @@ const routeOf = (points, loop) => {
 export function* skylineSteps(seed, look, civ, isSmooth, islands = []) {
   const ground = horizonGround(seed);
   const avoid = islands.map((o) => ({ x: o.x, z: o.z, reach: o.reach, y: o.y }));
-  const { landmarks, movers, top } = skyline(seed, civ, ground, { avoid, look });
+  // what really stands round the street, in fixed places on the planet (megaSites.js): drawn the same near and far
+  const megas = megaSitesAround(seed, civ);
+  const { landmarks, movers, top } = skyline(seed, civ, ground, { avoid, megas });
   yield;
   const group = new THREE.Group();
   group.name = 'skyline';
-  group.add(
-    yield* mergedMeshes(
-      landmarks.map((l) => ({ parts: l.parts, at: [l.x, l.y, l.z] })),
-      isSmooth,
-    ),
-  );
+  const leaf = look.park?.[0];
+  const standing = megas.map((m) => ({
+    parts:
+      m.kind === 'worldTree' && leaf
+        ? m.parts.map((p) => (p.part === 'leaf' ? { ...p, c: leaf } : p))
+        : m.parts,
+    at: [m.x, m.onGround ? GROUND - 0.02 : m.y, m.z],
+  }));
+  const rest = landmarks.map((l) => ({ parts: l.parts, at: [l.x, l.y, l.z] }));
+  group.add(yield* mergedMeshes([...standing, ...rest], isSmooth));
+  const furthest = Math.max(top, ...megas.map((m) => Math.hypot(m.x, m.z) + m.y + m.height));
   const moving = [];
   for (const m of movers) {
     const body = yield* mergedMeshes([{ parts: m.parts }], isSmooth);
@@ -253,8 +263,8 @@ export function* skylineSteps(seed, look, civ, isSmooth, islands = []) {
     }
   };
   update();
-  const labels = [...landmarks, ...movers].filter((l) => l.label).map((l) => l.label);
-  return { group, top, labels, update };
+  const labels = [...megas, ...landmarks, ...movers].filter((l) => l.label).map((l) => l.label);
+  return { group, top: furthest, labels, update };
 }
 
 // The same all at once.

@@ -32,6 +32,7 @@ import { addCarParks } from './parking.js';
 import { addFields } from './fields.js';
 import { addParks } from './urbanParks.js';
 import { addVenues } from './venues.js';
+import { addMegas } from './megaSites.js';
 import { addBusStops } from './busStops.js';
 import { addRoadside } from './roadside.js';
 import { clearSpot, settle } from './obstacles.js';
@@ -326,6 +327,7 @@ function streetGround(world, root, path) {
   if (civ !== null) g = addParks(g, seed, look, civ); // the open middles of town blocks
   if (civ !== null) g = addVenues(g, seed, civ); // stadiums, arenas and race tracks in some blocks' middles
   if (civ !== null) g = addFields(g, seed, look); // farmland outside the cities; nobody farms a natural planet
+  g = addMegas(g, seed, civ); // the ground of the towers and world trees in some big blocks' middles
   g = airportLand(g, seed, civ); // an airfield's slice clears whatever was there
   g = portLand(g, seed, civ, look); // a port's yard and basin, likewise
   if (groundCache.size > 400) groundCache.delete(groundCache.keys().next().value);

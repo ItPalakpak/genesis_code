@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import { W, H, windowBase } from './world.js';
 import { FAR_STREETS } from './farLand.js';
 import { horizonGround, LAND_Y } from './mountains.js';
-import { streetLook } from './streetLook.js';
 import {
   skyline,
   designTower,
@@ -16,7 +15,6 @@ import {
   trainParts,
   citadelParts,
   SLENDER,
-  TALLEST,
   GRADE,
   METRE,
 } from './skyline.js';
@@ -52,7 +50,7 @@ function extent(parts) {
 const everything = (civ) =>
   STREETS.map((seed) => {
     const ground = horizonGround(seed);
-    return { seed, ground, sky: skyline(seed, civ, ground, { look: streetLook(seed, 'earthlike') }) };
+    return { seed, ground, sky: skyline(seed, civ, ground) };
   });
 
 describe('towers', () => {
@@ -74,16 +72,6 @@ describe('towers', () => {
     expect(formsFor(6000).every((f) => SLENDER[f] <= 3)).toBe(true);
     expect(formsFor(500).every((f) => SLENDER[f] >= 6)).toBe(true);
   });
-
-  it('grow with the civilization: none natural, today’s tallest at Type 0, kilometres high from Type II', () => {
-    const height = (civ) =>
-      Math.max(0, ...everything(civ).flatMap(({ sky }) => sky.landmarks.filter((l) => l.kind === 'tower').map((l) => l.height))); // prettier-ignore
-    expect(height(null)).toBe(0);
-    const [t0, t2] = [height(0), height(2)];
-    expect(t0 / METRE).toBeGreaterThan(500);
-    expect(t0 / METRE).toBeLessThanOrEqual(TALLEST[0]);
-    expect(t2 / METRE).toBeGreaterThan(1700);
-  });
 });
 
 describe('the skyline', () => {
@@ -94,34 +82,38 @@ describe('the skyline', () => {
     expect(skyline(seed, 2, null).landmarks).toEqual([]);
   });
 
-  it('stands past the far land, within the horizon, on level land, clear of the sky islands and of each other', () => {
-    const isle = { x: 900, z: 0, reach: 300, y: 120 };
-    for (const civ of [0, 3]) {
-      for (const seed of STREETS) {
-        const ground = horizonGround(seed);
-        const { landmarks } = skyline(seed, civ, ground, { avoid: [isle] });
-        for (const l of landmarks.filter((l) => ['tower', 'block', 'worldTree'].includes(l.kind))) {
-          expect(Math.abs(l.x) > FAR.x || Math.abs(l.z) > FAR.z).toBe(true);
-          expect(Math.hypot(l.x, l.z)).toBeLessThan(1600);
-          expect(ground.isSea(l.x, l.z)).toBe(false);
-          expect(l.y).toBeLessThan(LAND_Y + 10);
-          expect(Math.hypot(l.x - isle.x, l.z - isle.z)).toBeGreaterThan(isle.reach);
-        }
+  it('lays its railway past the far land and within the horizon', () => {
+    for (const seed of STREETS) {
+      const rail = skyline(seed, 0, horizonGround(seed)).landmarks.find((l) => l.kind === 'railway');
+      for (const p of rail?.parts ?? []) {
+        if (p.s !== 'box') continue;
+        expect(Math.abs(p.x) > FAR.x || Math.abs(p.z) > FAR.z).toBe(true);
+        expect(Math.hypot(p.x, p.z)).toBeLessThan(1600);
       }
     }
   });
 
-  it('builds what each level can: maglevs from Type I, flying trains from II, a citadel from III', () => {
+  it('builds what each level can: bullet trains at Type 0, maglevs and giant planes from I, flying trains from II', () => {
     const kinds = (civ) => new Set(everything(civ).flatMap(({ sky }) => [...sky.landmarks, ...sky.movers].map((t) => t.kind))); // prettier-ignore
-    const [none, zero, one, two, three] = [null, 0, 1, 2, 3].map(kinds);
-    expect([...none].every((k) => k === 'worldTree')).toBe(true);
+    const [none, zero, one, two] = [null, 0, 1, 2].map(kinds);
+    expect(none.size).toBe(0);
     expect(zero.has('bulletTrain')).toBe(true);
-    expect(zero.has('maglev') || zero.has('flyingTrain') || zero.has('islandCity') || zero.has('skyCitadel')).toBe(false); // prettier-ignore
+    expect(zero.has('maglev') || zero.has('flyingTrain') || zero.has('giantPlane')).toBe(false);
     expect(one.has('maglev') && one.has('giantPlane')).toBe(true);
     expect(one.has('flyingTrain')).toBe(false);
     expect(two.has('flyingTrain') && two.has('skyRing')).toBe(true);
-    expect(two.has('skyCitadel')).toBe(false);
-    expect(three.has('skyCitadel')).toBe(true);
+  });
+
+  it('runs its railway and sails its ships clear of what stands round the street', () => {
+    const [seed] = STREETS;
+    const ground = horizonGround(seed);
+    const free = skyline(seed, 1, ground).landmarks.find((l) => l.kind === 'railway');
+    expect(free).toBeTruthy();
+    // a tower right across where the railway ran: the line goes another way
+    const p = free.parts[Math.floor(free.parts.length / 2)];
+    const megas = [{ kind: 'tower', form: 'setback', x: p.x, z: p.z, y: 0, height: 300 }];
+    const rail = skyline(seed, 1, ground, { megas }).landmarks.find((l) => l.kind === 'railway');
+    for (const q of rail?.parts ?? []) if (q.s === 'box') expect(Math.hypot(q.x - p.x, q.z - p.z)).toBeGreaterThan(300 / 14); // prettier-ignore
   });
 
   it('sails only on the sea, and flies over the highest ground', () => {

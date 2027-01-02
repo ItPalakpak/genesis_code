@@ -1,23 +1,24 @@
 // The skyline round a street: the great works out past the drawn streets, to the horizon, each at the civilization
-// level that could build it (game/civilization.js), all by the rules real builders keep to.
-//   - A city's towers, from supertalls as tall as today's tallest (Type 0) to kilometre-high megatalls (Type I),
-//     arcology mountains (Type II) and hive towers up to 10 km (Type III and up), among a district of high-rises. How
-//     tall each may be for its foot (`SLENDER`) and what form carries that height follow how tall buildings are really
-//     built: setbacks, twists and bundled tubes to calm the wind, a buttressed core for the supertalls, and past a
-//     couple of kilometres only broad, stepped, mountain-like masses (as in the proposals for 4 km and 10 km towers).
+// level that could build it (game/civilization.js), all by the rules real builders keep to. The shapes of the towers,
+// world trees, island cities and citadels live here; where they really stand, planet-wide, is megaSites.js. What is
+// placed round each street on its own (seeded by the street) is what moves or runs across it: the railway, the ships,
+// the planes and trains, and the orbital ring in the sky.
+//   - Towers, from supertalls as tall as today's tallest (Type 0) to kilometre-high megatalls (Type I), arcology
+//     mountains (Type II) and hive towers kilometres high (Type III and up). How tall each may be for its foot (`SLENDER`)
+//     and what form carries that height follow how tall buildings are really built: setbacks, twists and bundled tubes
+//     to calm the wind, a buttressed core for the supertalls, and past a couple of kilometres only broad, stepped,
+//     mountain-like masses (as in the proposals for 4 km and 10 km towers).
 //   - A high-speed railway across the land: level enough for its trains (`GRADE`), so it goes through the hills in
 //     tunnels and over the valleys on viaducts as tall as the highest real ones, with an arch under the tallest spans;
 //     bullet trains on it (Type 0), maglevs from Type I.
-//   - On the sea: an island city on reclaimed land (Type I), a cruise ship (Type 0) as big as a city later on, and a
-//     floating train skimming the water (Type I).
-//   - In the sky: an airliner as big as a mountain (Type II, smaller at Type I), trains that fly (Type II), a golden
-//     citadel on a floating rock (Type III), and the planet's orbital ring as a band across the sky (Type II).
-//   - Any planet, civilized or not, may have a world tree kilometres tall.
+//   - On the sea: a cruise ship (Type 0) as big as a city later on, and a floating train skimming the water (Type I).
+//   - In the sky: an airliner as big as a mountain (Type II, smaller at Type I), trains that fly (Type II) and the
+//     planet's orbital ring as a band across the sky (Type II).
 // Pure data from the street's seed and the ground round it (mountains.js horizonGround); nothing is saved.
 // Units: blocks (3 m), x east and z south from the street's middle, y up (flat land at LAND_Y). Each landmark's
 // `parts` are shapes in its own frame (its foot at 0); ui/three/skyline.js draws them, and moves the `movers` on the clock.
 import { hs, rng, W, H } from './world.js';
-import { FAR_STREETS } from './farLand.js';
+import { FAR_STREETS } from './viewRange.js';
 import { LAND_Y } from './mountains.js';
 
 export const METRE = 1 / 3; // blocks
@@ -51,7 +52,6 @@ export const formsFor = (metres) => FORM_LIMIT.find((f) => metres <= f.most).for
 // The tallest tower each level builds, in metres: the tallest real ones stand 830 m (Type 0 reaches a little past),
 // the tallest proposals 1.6 km, 4 km and 10 km.
 export const TALLEST = [1000, 1700, 3200, 6000, 10000, 10000];
-const SHORTEST = [200, 300, 500, 800, 1000, 1000];
 // How steep a railway may climb: high-speed lines 2.5% at most, maglevs 4%.
 export const GRADE = { rail: 0.025, maglev: 0.04 };
 const SPEED = { rail: 28, maglev: 55, flying: 45, sea: 35 }; // blocks a second (300, 600, 490, 380 km/h)
@@ -308,7 +308,7 @@ const TALL_PIER = 40; // blocks (120 m)
 
 // The railway's line: a straight run across the land past the far streets, surveyed every STEP blocks, its level
 // eased to the grade its trains can climb. Each point { x, z, ground, y, kind: 'tunnel' | 'bridge' | 'track' }.
-export function railway(r, ground, grade) {
+export function railway(r, ground, grade, taken = []) {
   let best = null;
   for (let t = 0; t < 30; t++) {
     const a = r() * 2 * Math.PI;
@@ -321,6 +321,7 @@ export function railway(r, ground, grade) {
       points.push({ x, z, sea: ground.isSea(x, z), ground: ground.height(x, z) });
     }
     if (points.some((p) => !outsideFar(p.x, p.z, 8))) continue;
+    if (points.some((p) => taken.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < o.rad + 12))) continue; // through a tower
     if (points.filter((p) => p.sea).length > points.length * 0.6) continue; // mostly sea: no railway here
     // of the ways across, the one through the hills: where a railway is worth its tunnels and viaducts
     const land = points.filter((p) => !p.sea).map((p) => p.ground);
@@ -577,12 +578,12 @@ export function planeParts(span) {
 
 // A world tree `height` blocks tall: roots spread on the ground, a trunk flaring at its foot, great boughs each with its
 // own crown, one crown over all. `leaf` and `bark` are colours.
-export function worldTreeParts(r, height, leaf, bark) {
+export function worldTreeParts(r, height, leaf, bark, { reach = Infinity } = {}) {
   const trunk = height * 0.045;
   const parts = [cyl(0, -2, 0, trunk * 1.9, trunk, height * 0.12, 'bark', 14), cyl(0, height * 0.1, 0, trunk, trunk * 0.55, height * 0.55, 'bark', 14)]; // prettier-ignore
   for (let k = 0; k < 7; k++) {
     const a = (k / 7) * 2 * Math.PI + r() * 0.4;
-    const long = height * (0.14 + r() * 0.08);
+    const long = Math.min(height * (0.14 + r() * 0.08), reach);
     parts.push(
       beam([0, height * 0.02, 0], [Math.cos(a) * long, -3, Math.sin(a) * long], trunk * 0.35, 'bark', 8),
     );
@@ -635,79 +636,23 @@ export function citadelParts(r, rad) {
 
 // Everything round the street at `seed`: { landmarks: [{ kind, label, x, y, z, parts, height }], movers: [{ kind, parts,
 // path, loop, speed, length, bank? }], top } (top: the highest point, for the camera's far plane). `ground` from
-// mountains.js horizonGround; `avoid`: the sky islands ({ x, z, reach, y }); `look` the street's (its park colour for
-// leaves). Nothing for a street with no planet round it.
-export function skyline(seed, civ, ground, { avoid = [], look = {} } = {}) {
+// mountains.js horizonGround; `avoid`: the sky islands ({ x, z, reach, y }); `megas`: what stands for real round the street
+// (megaSites.js megaSitesAround), kept clear of. Nothing for a street with no planet round it, or a natural one.
+export function skyline(seed, civ, ground, { avoid = [], megas = [] } = {}) {
   const none = { landmarks: [], movers: [], top: 0 };
-  if (!ground) return none;
+  if (!ground || civ === null) return none;
   const r = rng(hs(seed + ':skyline'));
   const landmarks = [];
   const movers = [];
-  const taken = [];
-  const islandTop = Math.max(0, ...avoid.map((o) => o.y ?? 0));
-  const place = (spot, rad, item) => {
-    taken.push({ x: spot.x, z: spot.z, rad });
-    landmarks.push({ ...item, x: spot.x, y: spot.y, z: spot.z });
-  };
-
-  // the world tree: on a fifth of the green worlds, civilized or not
-  const green = !['desert', 'volcanic', 'barren', 'ice', 'frozen'].includes(look.biome);
-  if (green && r() < 0.22) {
-    const height = 600 + r() * 900;
-    const tree = worldTreeParts(r, height, look.park?.[0] ?? '#4f8a3c', '#6b4a32');
-    const spot = findSpot(r, ground, tree.roots, 'land', taken, avoid, { clear: tree.spread });
-    if (spot)
-      place(spot, tree.spread, {
-        kind: 'worldTree',
-        label: `World tree, ${km(height)} tall`,
-        parts: tree.parts,
-        height: height * 1.05,
-      });
-  }
-  if (civ === null) return finish(landmarks, movers);
-
-  // the city: a district of high-rises round its landmark towers
-  const downtown = findSpot(r, ground, 120, 'land', taken, avoid);
-  if (downtown) {
-    const count = 2 + civ + Math.floor(r() * 3);
-    const [lo, hi] = [SHORTEST[civ], TALLEST[civ]];
-    for (let k = 0; k < count; k++) {
-      // the first the tallest; the rest mostly well below it
-      let metres = k === 0 ? lerp(lo, hi, 0.55 + 0.45 * r()) : lerp(lo, hi * 0.6, r() ** 2);
-      // a tower too broad for any level ground out there is built lower, on a foot that fits
-      let tower, rad, spot;
-      for (let tries = 0; tries < 6 && !spot; tries++, metres *= 0.8) {
-        tower = designTower(r, metres);
-        rad = tower.foot * 0.75;
-        spot = findSpot(r, ground, rad, 'land', taken, avoid, { near: downtown, spread: 160 + 60 * civ + rad, tries: 40 }); // prettier-ignore
-      }
-      if (!spot) continue;
-      place(spot, rad, {
-        kind: 'tower',
-        form: tower.form,
-        label: `${FORM_NAMES[tower.form]}, ${km(tower.height)} tall`,
-        parts: tower.parts,
-        height: tower.height,
-      });
-    }
-    for (let k = 0; k < 40 + civ * 15; k++) {
-      const w = 12 + r() * 25;
-      const spot = findSpot(r, ground, w * 0.75, 'land', taken, avoid, { near: downtown, spread: 280 + 40 * civ, tries: 6 }); // prettier-ignore
-      if (!spot) continue;
-      const high = (10 + r() * r() * 60) * (1 + civ * 0.3);
-      const storeys = Math.min(high, w * 6);
-      place(spot, w * 0.75, {
-        kind: 'block',
-        label: 'High-rise',
-        parts: [box(0, -1, 0, w, storeys + 1, w * (0.6 + r() * 0.4), pick(r, ['glass', 'glass', 'concrete', 'dark']), r() * Math.PI)], // prettier-ignore
-        height: storeys,
-      });
-    }
-  }
+  // what stands for real round the street (megaSites.js): the railway and the ships keep clear of it
+  const taken = megas
+    .filter((m) => m.kind !== 'skyCitadel')
+    .map((m) => ({ x: m.x, z: m.z, rad: megaReach(m) }));
+  const islandTop = Math.max(0, ...avoid.map((o) => o.y ?? 0), ...megas.map((m) => m.y + m.height));
 
   // the railway, its tunnels and viaducts, and its trains
   const mode = civ >= 1 ? 'maglev' : 'rail';
-  const line = railway(r, ground, GRADE[mode]);
+  const line = railway(r, ground, GRADE[mode], taken);
   if (line) {
     const parts = railwayParts(line);
     const tunnels = line.points.filter((p) => p.kind === 'tunnel').length;
@@ -742,14 +687,9 @@ export function skyline(seed, civ, ground, { avoid = [], look = {} } = {}) {
     }
   }
 
-  // the sea: an island city, a cruise ship, a floating train
+  // the sea: a cruise ship, a floating train
   const sea = findSpot(r, ground, 260, 'sea', taken, avoid) ?? findSpot(r, ground, 160, 'sea', taken, avoid);
   if (sea) {
-    if (civ >= 1) {
-      const rad = 60 + r() * 60 * civ;
-      const spot = findSpot(r, ground, rad + 20, 'sea', taken, avoid, { near: sea, spread: 80 });
-      if (spot) place(spot, rad + 20, { kind: 'islandCity', label: `Island city, ${km(rad * 2)} across`, parts: islandCityParts(r, rad, civ), height: rad }); // prettier-ignore
-    }
     const long = civ >= 2 ? 600 + r() * 400 : civ >= 1 ? 250 + r() * 150 : 110 + r() * 12;
     const ship = shipParts(r, long);
     const loop = seaLoop(ground, sea, long * 0.9, ship.beam, taken);
@@ -765,7 +705,7 @@ export function skyline(seed, civ, ground, { avoid = [], look = {} } = {}) {
         phase: r(),
       });
     if (civ >= 1) {
-      const run = seaRun(ground, sea, r);
+      const run = seaRun(ground, sea, r, taken);
       if (run) {
         const train = trainParts(10, { part: 'white', glow: true });
         movers.push({ kind: 'seaTrain', parts: train.parts, length: train.length, path: run, loop: false, back: true, speed: SPEED.sea, phase: r() }); // prettier-ignore
@@ -799,28 +739,13 @@ export function skyline(seed, civ, ground, { avoid = [], look = {} } = {}) {
     }
     landmarks.push({ kind: 'skyRing', label: 'The orbital ring, across the sky', x: 0, y: -2400, z: 0, parts: [torus(0, 0, 0, 3200, 9, 'steel', RING_TILT), torus(0, 0, 0, 3200, 3, 'glow', RING_TILT)], height: 760, reach: 3300 }); // prettier-ignore
   }
-  if (civ >= 3) {
-    const rad = 150 + r() * 110;
-    const spot = findSpot(r, ground, rad, 'air', taken, avoid);
-    if (spot) {
-      const lift = Math.max(high + rad * 1.3, 500) + r() * 150;
-      place({ ...spot, y: lift }, rad, { kind: 'skyCitadel', label: 'Sky citadel, a city of gold on a floating rock', parts: citadelParts(r, rad).parts, height: rad * 1.9 }); // prettier-ignore
-    }
-  }
   return finish(landmarks, movers);
 }
 
-const FORM_NAMES = {
-  setback: 'Setback skyscraper',
-  twisting: 'Twisting skyscraper',
-  bundled: 'Bundled-tube skyscraper',
-  diagrid: 'Diagrid tower',
-  needle: 'Observation tower',
-  buttressed: 'Buttressed-core supertall',
-  megaframe: 'Megaframe megatall',
-  cone: 'Arcology mountain',
-  hive: 'Hive tower',
-};
+// How far round its middle one of megaSites.js's takes room on the ground or the sea.
+const megaReach = (m) =>
+  m.kind === 'worldTree' ? m.height * 0.25 : m.kind === 'islandCity' ? m.height + 30 : m.height / (m.form ? SLENDER[m.form] * 2 : 3) + 20; // prettier-ignore
+
 const km = (blocks) => {
   const m = blocks / METRE;
   return m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 10) * 10} m`;
@@ -857,7 +782,7 @@ function seaLoop(ground, at, least, beamW, taken) {
 }
 
 // A straight run over the sea through `at`, as long as the water lets it be (both ends at the shore).
-function seaRun(ground, at, r) {
+function seaRun(ground, at, r, taken = []) {
   const a = r() * Math.PI;
   const [nx, nz] = [Math.cos(a), Math.sin(a)];
   const end = (dir) => {
@@ -865,6 +790,7 @@ function seaRun(ground, at, r) {
     while (s < 1400) {
       const [x, z] = [at.x + nx * (s + 10) * dir, at.z + nz * (s + 10) * dir];
       if (!ground.isSea(x, z) || !outsideFar(x, z, 4) || Math.hypot(x, z) > REACH) break;
+      if (taken.some((o) => Math.hypot(o.x - x, o.z - z) < o.rad + 10)) break;
       s += 10;
     }
     return s;
