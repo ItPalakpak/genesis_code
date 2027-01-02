@@ -29,6 +29,7 @@ import {
 } from './world.js';
 import { LAMP_GLASS } from './pixelPatterns.js';
 import { windingBoxes } from './windingBoxes.js';
+import { roundaboutBoxes } from './roundabouts.js';
 import { parkPathBoxes } from './urbanParks.js';
 import { venueBoxesIn } from './venues.js';
 import { busStopBoxesIn } from './busStops.js';
@@ -336,6 +337,15 @@ export function streetRoads(g, seed, { live = false, past = 0 } = {}) {
       }
     }
   });
+  // the roundabouts (roundabouts.js) whose middle is on this street, or near enough for a picture that reaches `past` it
+  const rounds = new Map();
+  for (const cell of g) if (cell.round) rounds.set(cell.round.gx + ',' + cell.round.gy, cell.round);
+  for (const round of rounds.values()) {
+    const [x, z] = [round.gx - frame.gx0, round.gy - frame.gy0];
+    if (x < -past || z < -past || x >= W + past || z >= h + past) continue;
+    boxes.push(...roundaboutBoxes({ x, z, round }, { lawn: ['plain', lawn], kerb: KERB, paint: PAINT, stone: CONCRETE, pole: POLE, lamp: LAMP })); // prettier-ignore
+    part('Roundabout', Math.floor(x), Math.floor(z), 'road circle ring island');
+  }
   return { boxes, piers, lights, parts };
 }
 

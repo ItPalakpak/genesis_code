@@ -2,6 +2,7 @@
 // Pure; realms.js runs it over each finished street map.
 import {
   NAMES,
+  SIDE_WIDTH,
   ROAD_EVERY_X,
   ROAD_EVERY_Y,
   W,
@@ -14,6 +15,7 @@ import {
 } from './world.js';
 import { KERB_W, roadKind, stubTest } from './roads.js';
 import { BIG_R, WIDE_R } from './cornerShape.js';
+import { isRoundaboutSpot, ringOf } from './roundabouts.js';
 
 const OPEN = [NAMES.grass, NAMES.bld, NAMES.sand];
 const isPond = (cell) => cell?.n === NAMES.water && !cell.label; // its edge is filled in for a corner; the sea is labelled
@@ -177,6 +179,18 @@ export function widenCorners(g, seed, look, cellAt) {
       return;
     }
     if (!isBig) return;
+    // a crossing of four arms with room in its middle may be a roundabout (roundabouts.js): its tiles know the ring
+    // (only where both roads have one lane each way: two lanes side by side round a ring would have buses and trucks cut across)
+    const isNarrow = bx1 - bx0 <= SIDE_WIDTH && by1 - by0 <= SIDE_WIDTH;
+    const round =
+      corners.length === 4 && isNarrow && ringAt(i, j, [(bx0 + bx1) / 2, (by0 + by1) / 2], edgeOf);
+    if (round) {
+      const [x0, y0] = [round.gx - frame.gx0, round.gy - frame.gy0];
+      const reach = Math.ceil(round.outer);
+      for (let y = Math.floor(y0) - reach; y <= y0 + reach; y++)
+        for (let x = Math.floor(x0) - reach; x <= x0 + reach; x++)
+          if (Math.hypot(x + 0.5 - x0, y + 0.5 - y0) <= round.outer + 0.5) put(x, y, { round });
+    }
     for (const [sx, sy] of [
       [1, 0],
       [-1, 0],
@@ -208,6 +222,26 @@ export function widenCorners(g, seed, look, cellAt) {
           });
       }
     }
+  };
+  // The ring of the roundabout at the crossing of roads i and j with its middle at (cx, cy) of the street's tiles, where there is one:
+  // { gx, gy (its middle, planet-wide), outer, island, middle, width } (roundabouts.js ringOf), or null.
+  const ringAt = (i, j, [cx, cy], edgeOf) => {
+    let built = 0;
+    for (let dy = -8; dy <= 8; dy += 2)
+      for (let dx = -8; dx <= 8; dx += 2)
+        if (cellAt(Math.floor(cx + dx), Math.floor(cy + dy))?.n === NAMES.bld) built++;
+    if (!isRoundaboutSpot(city, i, j, built >= 12)) return null;
+    // the open middle reaches as far as the nearest corner's curve
+    const room = Math.min(
+      ...[-1, 1].flatMap((sx) =>
+        [-1, 1].map((sy) => {
+          const [ex, ey] = edgeOf(sx, sy);
+          return Math.hypot(ex + sx * BIG_R - cx, ey + sy * BIG_R - cy) - BIG_R;
+        }),
+      ),
+    );
+    const ring = ringOf(room);
+    return ring && { gx: frame.gx0 + cx, gy: frame.gy0 + cy, ...ring };
   };
   // every junction whose corners may reach this street
   const near = BIG_R + 4;

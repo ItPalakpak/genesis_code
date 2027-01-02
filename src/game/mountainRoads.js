@@ -110,6 +110,20 @@ function along(line, frame, rows, [mat, c], width, painted, out) {
   }
 }
 
+// A climb goes nowhere past its top (Rex, 2027-01-02: no road just ends): there it ends in a turning loop, a round of road to turn
+// on, level at the height of the climb's last piece. `[gx, gy, h]`: its end.
+const LOOP = { r: 1.2, strips: 8, deep: 0.8 }; // tiles across, pieces, blocks below its top
+export function turningLoop([gx, gy, h], frame, rows, [mat, c], out) {
+  const [x, z] = [near(gx, frame.gx0 + W / 2) - frame.gx0, gy - frame.gy0];
+  if (x < 0 || z < 0 || x >= W || z >= rows) return;
+  const top = h + RISE;
+  for (let k = 0; k < LOOP.strips; k++) {
+    const across = LOOP.r * (((k + 0.5) * 2) / LOOP.strips - 1);
+    const half = Math.sqrt(LOOP.r ** 2 - across ** 2);
+    out.push({ x, z: z + across, y: top - LOOP.deep, w: 2 * half, h: LOOP.deep, d: (2 * LOOP.r) / LOOP.strips + 0.01, yaw: 0, pitch: 0, mat, c }); // prettier-ignore
+  }
+}
+
 // Where the middle of a town's foot road runs in the street: the line where the foot band's middle lies
 // (insideMountain = FOOT / 2), traced over the tiles' corners (marching squares), as pieces [[gx, gy, 0], [gx, gy, 0]].
 export function footLines(frame, rows) {
@@ -153,8 +167,11 @@ export function mountainRoadBoxes(seed, rows, natural) {
   if (!frame.wrap) return [];
   const out = [];
   const [look, painted] = natural ? [DIRT, false] : [ASPHALT, true];
-  for (const { tiles } of climbsNear(frame, rows))
-    along(climbLine(tiles), frame, rows, look, WIDTH.climb, painted, out);
+  for (const { tiles } of climbsNear(frame, rows)) {
+    const line = climbLine(tiles);
+    along(line, frame, rows, look, WIDTH.climb, painted, out);
+    turningLoop(line.at(-1), frame, rows, look, out);
+  }
   if (!natural)
     for (const piece of footLines(frame, rows)) along(piece, frame, rows, ASPHALT, WIDTH.asphalt, true, out);
   return out;
