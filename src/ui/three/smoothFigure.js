@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { BOAT_PARTS, HAIRSTYLES, PIVOT_Y, SEAT } from '../../game/figure.js';
 import { lathe, limb, merged, move } from './shapes.js';
 import { toon } from './toon.js';
+import { figureDetail } from './detail.js';
 
 export const FIGURE_LINE = 0.021; // outline width in figure units
 
@@ -149,7 +150,8 @@ export const figureShapes = () =>
     geometry: merged(make()).translate(0, part.pivot ? -PIVOT_Y[part.pivot] : 0, 0),
   })));
 
-// The face, painted on its own patch: big eyes with a lash line and a shine, brows, a small mouth and a blush.
+// The face, painted on its own patch: big anime eyes (an iris in rings, two shines, lashes with a flick), brows, a small
+// nose, a smile and a blush.
 const FACE_SIZE = 256;
 let facePicture = null;
 function faceTexture() {
@@ -174,16 +176,26 @@ function faceTexture() {
   };
   for (const s of [-1, 1]) {
     const x = FACE_SIZE / 2 + s * 62;
-    oval(x + s * 16, 164, 22, 11, 'rgba(240, 110, 100, 0.35)');
-    oval(x, 104, 28, 38, '#ffffff');
-    oval(x - s * 2, 107, 21, 34, '#33406e');
-    oval(x - s * 2, 122, 15, 17, '#6c8fd0');
-    oval(x - s * 2, 104, 9, 15, '#141526');
-    oval(x - 9, 90, 8, 10, '#ffffff');
-    line(11, '#1d1a26', x - 30, 84, x, 48, x + 30, 84);
+    oval(x + s * 16, 166, 24, 11, 'rgba(240, 110, 100, 0.3)'); // blush
+    oval(x + s * 10, 162, 9, 4, 'rgba(255, 255, 255, 0.35)'); // its shine
+    oval(x, 104, 28, 39, '#ffffff');
+    oval(x, 100, 27, 30, 'rgba(120, 130, 170, 0.18)'); // the lid's shade on the white
+    // the iris in rings, darkest at the top, lightest where the light comes through at the bottom
+    oval(x - s * 2, 107, 22, 35, '#27305a');
+    oval(x - s * 2, 111, 19, 30, '#33406e');
+    oval(x - s * 2, 120, 16, 20, '#5572b4');
+    oval(x - s * 2, 128, 12, 11, '#8fb0e6');
+    oval(x - s * 2, 104, 9, 15, '#121322');
+    oval(x - 10, 89, 9, 11, '#ffffff'); // the big shine
+    oval(x + 8, 126, 4, 4, 'rgba(255, 255, 255, 0.85)'); // the small one
+    line(12, '#1d1a26', x - 31, 85, x, 46, x + 31, 84); // the lash line
+    line(5, '#1d1a26', x + s * 26, 80, x + s * 34, 72, x + s * 40, 74); // a flick at its outer end
+    line(3, 'rgba(60, 40, 50, 0.6)', x - 20, 142, x, 150, x + 20, 142); // the lower lash
     line(6, '#4a3636', x - 24, 40 - s * 3, x, 26, x + 24, 40 + s * 3);
   }
-  line(7, '#8c3f3f', 112, 196, 128, 210, 144, 196);
+  line(3, 'rgba(150, 90, 80, 0.55)', 126, 168, 124, 176, 130, 178); // the nose, a small shaded hook
+  line(7, '#8c3f3f', 110, 196, 128, 212, 146, 196);
+  oval(128, 203, 8, 3, 'rgba(230, 120, 120, 0.45)'); // the lip under the smile
   facePicture = new THREE.CanvasTexture(canvas);
   facePicture.colorSpace = THREE.SRGBColorSpace;
   facePicture.anisotropy = 4;
@@ -200,7 +212,10 @@ export const figureMaterial = (role) =>
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -4,
       })
-    : toon({ side: role === 'hair' ? THREE.DoubleSide : THREE.FrontSide });
+    : figureDetail(toon({ side: role === 'hair' ? THREE.DoubleSide : THREE.FrontSide }), role, {
+        pivotLeg: PIVOT_Y.leg,
+        head: HEAD.y,
+      });
 
 // The rowboat: one curved hull, open inside, with a rail round it, a bench and two oars.
 const BOAT = { stern: -0.53, bow: 0.72, half: 0.32, keel: -0.05, side: 0.3, wall: 0.035 };

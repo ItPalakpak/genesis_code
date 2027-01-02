@@ -7,6 +7,9 @@ project: "[[g_code]]"
 # Tasks
 
 ## Next
+feat/street-graphics (asked by Rex, 2027-01-02)
+- [x] More detail close up in the smooth street view, anime-like yet realistic: grass patches, asphalt grain and cracks, paving slabs, brick, sills, glass with a streak, shops with awnings, cornices and parapets, roof tiles, leaf clusters and bark, crops shaded from the foot up, hair shine, collars, buttons and belts, anime eyes, glossy car paint, cooler shade; fades out with distance so far streets stay light
+- [ ] Rex to check in a browser: a street by day and night up close and far out, a farm, people close up, the frame rate
 feat/play-as-me (asked by Rex, 2027-01-01)
 - [x] Character maker (K or the Character button): name, body, height, skin, six hairstyles and their colour, six outfits (casual, hoodie, suit and tie, robe, armour, cape) and their colours, with a picture; saved with the game (saves v56)
 - [x] Play as that character (P): walk the streets, roofs and sky islands, jump, run; fly (F or Space twice) faster the higher you go, out past the street's sky over the planet and on past each map's edge up the whole stack to THE Megaverses; down onto a globe or E near something to go in

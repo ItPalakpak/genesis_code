@@ -6,6 +6,7 @@ import { GLOW, LAMP, smoothModel } from './smoothVehicles.js';
 import { merged } from './shapes.js';
 import { outlineOf, toon, vivid } from './toon.js';
 import { lampLight } from './windows.js';
+import { paintMaterial } from './detail.js';
 
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 const LINE = 0.01; // outline width, blocks
@@ -21,7 +22,7 @@ const blockSurfaces = (boxes, own, glow) =>
   }));
 
 const MATERIALS = {
-  paint: () => toon(),
+  paint: () => paintMaterial(toon()),
   fixed: () => toon({ vertexColors: true }),
   [LAMP]: () => lampLight(toon({ color: LAMP_GLASS })),
   [GLOW]: (glow) => new THREE.MeshBasicMaterial({ color: glow }),

@@ -38,7 +38,8 @@ import { BIG_CROSS, BIG_R, CORNER_R, WIDE_R, SETBACK, depthAt } from './cornerSh
 export { CORNER_R, WIDE_R, BIG_R };
 
 const PAINT = ['plain', '#f2f2ee'];
-const KERB = ['stone', '#b9b6ad'];
+export const KERB_COLOUR = '#b9b6ad'; // the sidewalks' stone (the smooth style paves it in slabs: ui/three/detail.js)
+const KERB = ['stone', KERB_COLOUR];
 const POLE = ['metal', '#3a3f48'];
 const LAMP = ['glass', LAMP_GLASS];
 const PAINT_YELLOW = ['plain', '#e8b030'];

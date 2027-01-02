@@ -5,6 +5,7 @@ import { NAMES } from '../../game/world.js';
 import { GLASS_LIT, LAMP_GLASS } from '../../game/pixelPatterns.js';
 import { lampLight, windowLight } from './windows.js';
 import { lineMaterial, outlineOf, toon, vivid } from './toon.js';
+import { GLASS_LOW, NOISE, surfaceMaterial, wallMaterial } from './detail.js';
 
 const LINE = 0.012; // outline width, world units
 const STOREY = 0.17; // world units from one strip of windows to the next
@@ -30,13 +31,68 @@ const panes = (pane, tall, storey) => `
   float count = max(1.0, floor(span / ${pane.toFixed(3)} + 0.5));
   float along = ((vFace.x > 0.5 ? vSpot.z : vSpot.x) * (span + ${(2 * EDGE).toFixed(3)}) / span + 0.5) * count;
   float side = abs(fract(along) - 0.5), sideSoft = fwidth(along), sideEdge = 0.5 - ${BAR.toFixed(3)} * count / span;
-  float pane = (1.0 - smoothstep(${(tall / 2).toFixed(3)} - upSoft, ${(tall / 2).toFixed(3)} + upSoft, up)) *
-    (1.0 - smoothstep(sideEdge - sideSoft, sideEdge + sideSoft, side)) *
-    step(0.0, along) * step(along, count) * step(${(storey * 0.9).toFixed(3)}, vSize.y) * step(0.3, span);`;
-function towerMaterial({ storey = STOREY, lit = false, pane = 0, tall = 0.4 } = {}) {
+  float halfTall = ${(tall / 2).toFixed(3)};
+  #ifdef SHOPS
+    float shop = step(level, 1.0) * step(1.5, storeys); // the ground floor of a building of two storeys or more
+    halfTall = mix(halfTall, max(halfTall, ${SHOP_HALF.toFixed(3)}), shop);
+  #endif
+  float paneAcross = (1.0 - smoothstep(sideEdge - sideSoft, sideEdge + sideSoft, side)) *
+    step(0.0, along) * step(along, count) * step(${(storey * 0.9).toFixed(3)}, vSize.y) * step(0.3, span);
+  float pane = (1.0 - smoothstep(halfTall - upSoft, halfTall + upSoft, up)) * paneAcross;`;
+// Close up on a street (`detail`): glass darker at its foot with a pale streak across, a sill under every window, the
+// ground floor's bigger shop windows under a striped awning (`shops`), brick courses, a dark foot and a pale cornice.
+const SHOP_HALF = 0.34; // half a shop window's height, of its storey
+const AWNINGS = ['#c0392b', '#2f7a9a', '#3f8a5a', '#e0a030', '#8e44ad'];
+const TOWER_DETAIL = `
+  float inUp = clamp((fract(level) - 0.5) / (2.0 * halfTall) + 0.5, 0.0, 1.0);
+  float streak = smoothstep(0.08, 0.0, abs(fract(along + inUp * 0.55) - 0.3));
+  vec3 glassHere = mix(uGlassLow, uGlass, smoothstep(0.0, 0.9, inUp));
+  #ifdef SHOPS
+    glassHere = mix(glassHere, glassHere * vec3(0.55, 0.6, 0.7), shop);
+  #endif
+  diffuseColor.rgb = mix(diffuseColor.rgb, glassHere + 0.35 * streak * dSeen(along, 0.3), pane * (1.0 - roof));
+  float below = fract(level) - (0.5 - halfTall);
+  float sill = paneAcross * (1.0 - roof) * step(-0.045, below) * step(below, 0.0) * dSeen(level, 0.2);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.92, 0.88), 0.7 * sill);
+  #ifdef SHOPS
+    float awningAt = fract(level) - (0.5 + halfTall);
+    float awning = shop * paneAcross * (1.0 - roof) * step(0.01, awningAt) * step(awningAt, 0.09);
+    vec3 awningColour = uAwnings[int(mod(floor(dHash(floor(vPlace.xz)) * 5.0), 5.0))];
+    awningColour = mix(awningColour, vec3(0.97, 0.95, 0.9), step(0.5, fract(along * 4.0)));
+    diffuseColor.rgb = mix(diffuseColor.rgb, awningColour, awning);
+  #endif
+  float plain = (1.0 - pane) * (1.0 - roof) * (1.0 - sill);
+  float fromFoot = (vSpot.y + 0.5) * vSize.y, fromTop = (0.5 - vSpot.y) * vSize.y, footSoft = fwidth(fromFoot) + 0.002;
+  vec2 brick = vec2(((vFace.x > 0.5 ? vSpot.z * vSize.z : vSpot.x * vSize.x)) / 0.075, fromFoot / 0.028);
+  brick.x += 0.5 * mod(floor(brick.y), 2.0);
+  vec2 inBrick = abs(fract(brick) - 0.5);
+  float mortar = smoothstep(0.38, 0.47, max(inBrick.x * 0.5, inBrick.y));
+  diffuseColor.rgb *= 1.0 + plain * dSeen(brick.y, 1.0) * (0.08 * mortar + 0.08 * (dHash(floor(brick)) - 0.5));
+  diffuseColor.rgb *= 1.0 - (1.0 - roof) * 0.16 * (1.0 - smoothstep(0.0, 0.25, fromFoot));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), (1.0 - roof) * 0.22 * (1.0 - smoothstep(0.03 - footSoft, 0.03 + footSoft, fromTop)));
+  vec2 toEdges = (0.5 - abs(vSpot.xz)) * vSize.xz;
+  float toEdge = min(toEdges.x, toEdges.y), edgeSoft = fwidth(toEdge) + 0.002;
+  float parapet = roof * (1.0 - smoothstep(0.035 - edgeSoft, 0.035 + edgeSoft, toEdge));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), 0.25 * parapet);
+  diffuseColor.rgb *= 1.0 - roof * (1.0 - parapet) * (0.12 * (1.0 - smoothstep(0.035, 0.1, toEdge)) - 0.06 * (dHash(floor(vSpot.xz * vSize.xz * 30.0)) - 0.5) * dSeen(vSpot.x * vSize.x, 0.03));`;
+
+function towerMaterial({
+  storey = STOREY,
+  lit = false,
+  pane = 0,
+  tall = 0.4,
+  detail = false,
+  shops = false,
+} = {}) {
   const material = toon();
+  if (detail) material.defines = shops ? { SHOPS: '' } : {};
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uGlass = { value: new THREE.Color(GLASS) };
+    if (detail)
+      Object.assign(shader.uniforms, {
+        uGlassLow: { value: GLASS_LOW },
+        uAwnings: { value: AWNINGS.map((c) => vivid(c)) },
+      });
     if (lit) Object.assign(shader.uniforms, windowLight, { uLit: { value: new THREE.Color(GLASS_LIT) } });
     shader.vertexShader =
       'varying vec3 vSize;\nvarying vec3 vSpot;\nvarying vec3 vFace;\nvarying vec3 vPlace;\n' +
@@ -50,6 +106,7 @@ function towerMaterial({ storey = STOREY, lit = false, pane = 0, tall = 0.4 } = 
       );
     shader.fragmentShader =
       'uniform vec3 uGlass;\nuniform vec3 uLit;\nuniform float uDark;\nuniform float uLitShare;\nvarying vec3 vPlace;\nvarying vec3 vSize;\nvarying vec3 vSpot;\nvarying vec3 vFace;\n' +
+      (detail ? `uniform vec3 uGlassLow;\nuniform vec3 uAwnings[${AWNINGS.length}];\n${NOISE}` : '') +
       shader.fragmentShader.replace(
         '#include <color_fragment>',
         `#include <color_fragment>
@@ -60,18 +117,20 @@ function towerMaterial({ storey = STOREY, lit = false, pane = 0, tall = 0.4 } = 
   float across = abs(vFace.x > 0.5 ? vSpot.z : vSpot.x), acrossSoft = fwidth(across);
   ${pane ? panes(pane, tall, storey) : STRIP}
   pane *= 1.0 - smoothstep(0.5, 1.0, upSoft); // far away the strips blur into the wall instead of flickering
-  diffuseColor.rgb = mix(diffuseColor.rgb, uGlass, pane * (1.0 - roof));
+  ${detail && pane ? TOWER_DETAIL : 'diffuseColor.rgb = mix(diffuseColor.rgb, uGlass, pane * (1.0 - roof));'}
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), roof * ${ROOF_LIGHT});
   ${lit ? LIT_WINDOWS : ''}`,
       );
   };
-  material.customProgramCacheKey = () => `tower ${storey} ${lit} ${pane} ${tall}`;
+  material.customProgramCacheKey = () => `tower ${storey} ${lit} ${pane} ${tall} ${detail} ${shops}`;
   return material;
 }
 
 // Collects boxes like blocks.js blockSet, and can stand in for it: textures and variants make no difference here.
 // `windows(name)`: how a kind's windows look (towerMaterial's options), or null for none. `outlines`: off for things far
 // away, or a test (name, matrix, size); `line`: their width. `lit`: neon, lights and lamps glow. `clear`: how solid see-through kinds are. `tile`: what a click gives, or a function of the hit; null lets clicks through.
+// `surface(name, colour)`: how a paved kind looks close up (detail.js streetSurface), or null. A kind of windows with
+// `wall` is a wall with no windows (detail.js wallMaterial).
 const PLANET_TOWERS = {};
 const planetWindows = (name) => (name === NAMES.bld ? PLANET_TOWERS : null);
 export function toonBoxes({
@@ -80,13 +139,14 @@ export function toonBoxes({
   line: width = LINE,
   lit,
   clear = {},
+  surface = () => null,
 } = {}) {
   const kinds = new Map(); // 'plain', 'glow', 'lamp' or a kind of windows → its boxes
   const kindOf = (name, colour) => {
     if (clear[name]) return name;
     if (lit && (name === 'glow' || name === 'light')) return 'glow';
     if (lit && colour === LAMP_GLASS) return 'lamp';
-    return windows(name) ?? 'plain';
+    return surface(name, colour) ?? windows(name) ?? 'plain';
   };
   const materials = {
     ...Object.fromEntries(
@@ -95,7 +155,10 @@ export function toonBoxes({
     plain: () => toon(),
     lamp: () => lampLight(toon()),
     glow: () => new THREE.MeshBasicMaterial(), // neon: as bright by night
+    asphalt: () => surfaceMaterial('asphalt'),
+    paving: () => surfaceMaterial('paving'),
   };
+  const materialOf = (kind) => materials[kind]?.() ?? (kind.wall ? wallMaterial(kind) : towerMaterial(kind));
   return {
     add(name, colour, _variant, matrix, tile) {
       const kind = kindOf(name, colour);
@@ -112,7 +175,7 @@ export function toonBoxes({
       );
       for (const [kind, list] of meshes) {
         if (!list.length) continue;
-        const mesh = new THREE.InstancedMesh(box, materials[kind]?.() ?? towerMaterial(kind), list.length);
+        const mesh = new THREE.InstancedMesh(box, materialOf(kind), list.length);
         list.forEach(({ colour, matrix }, i) => {
           mesh.setMatrixAt(i, matrix);
           mesh.setColorAt(i, vivid(colour));

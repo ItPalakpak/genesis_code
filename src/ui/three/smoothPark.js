@@ -7,6 +7,7 @@ import { ball, blade, dot, lathe, leaflet, limb, merged, petals, round } from '.
 import { STREET_LINE } from './smoothNature.js';
 import { outlineOf, toon, vivid } from './toon.js';
 import { lampLight } from './windows.js';
+import { cropMaterial } from './detail.js';
 
 const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
 
@@ -42,11 +43,11 @@ const CROPS = {
 const OUTLINED = new Set(['canopy', 'pumpkin', 'hedge']); // round enough to carry a line
 
 // Draws `items` { shape, c, matrix, tile }, one mesh per shape. `shapes`: name → a list of geometries; `lined(name)`:
-// whether to outline it; `lamps`: shapes that glow after dark.
-function instanced(items, shapes, lined, lamps = new Set()) {
+// whether to outline it; `lamps`: shapes that glow after dark; `plain()`: the material of the rest.
+function instanced(items, shapes, lined, lamps = new Set(), plain = toon) {
   const group = new THREE.Group();
   for (const [name, list] of Map.groupBy(items, (item) => item.shape)) {
-    const material = lamps.has(name) ? lampLight(toon()) : toon();
+    const material = lamps.has(name) ? lampLight(toon()) : plain();
     const mesh = new THREE.InstancedMesh(merged(shapes[name]()), material, list.length);
     list.forEach(({ c, matrix }, i) => {
       mesh.setMatrixAt(i, matrix);
@@ -65,7 +66,7 @@ export function cropGroup(crops, { outlines = true } = {}) {
     ...rest,
     matrix: new THREE.Matrix4().makeScale(w, h, d).setPosition(x, y, z),
   }));
-  return instanced(items, CROPS, (name) => outlines && OUTLINED.has(name));
+  return instanced(items, CROPS, (name) => outlines && OUTLINED.has(name), new Set(), cropMaterial); // dark at the foot, bright at the tips
 }
 
 // A tent's shape: two slopes meeting in a ridge along z, `wide` across the ground and `high`, from z0 to z1.
