@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { W } from '../../game/world.js';
 import { SHORE, hasWaves } from '../../game/waves.js';
+import { GROUND_DETAIL, withDetail } from './detail.js';
 import { ICE_EDGE, LAVA_EDGE, WATER_EDGE, groundTone, groundMaterial, seaMaterial, vivid, waterMaterial } from './toon.js'; // prettier-ignore
 
 const NEAR_DETAIL = 4; // mesh steps per tile, on the street itself and along every shore
@@ -148,7 +149,9 @@ export function* smoothStreetGround(terrain, look, rows, streets, isFar) {
     mesh.raycast = () => {};
     return mesh;
   };
-  group.add(quiet(new THREE.Mesh(land.geometry('color', 4), groundMaterial())));
+  group.add(
+    quiet(new THREE.Mesh(land.geometry('color', 4), withDetail(groundMaterial(), 'ground', GROUND_DETAIL))),
+  );
   if (water.index.length) {
     const geometry = water.geometry('bed', 2);
     swell?.dress(geometry);

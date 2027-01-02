@@ -11,12 +11,16 @@ const SKY = 1.6;
 const NIGHT_SKY = 0.6; // moonlight: dark, but the street stays readable
 const DAY_WHITE = new THREE.Color(0xffffff);
 const MOON_BLUE = new THREE.Color(0x8ea6e8);
+// Sunlight a little warm and the light from below a little blue, so shade reads cool against lit faces, as in anime
+// backgrounds (Rex, 2027-01-02). Both were plain white and grey.
+const SUN_WARM = 0xfff3e0;
+const SHADE_COOL = 0x4c5070;
 
 // Sky light plus one sun from the upper left: Street and Planet.
 export function daylight() {
-  const sun = new THREE.DirectionalLight(0xffffff, SUN);
+  const sun = new THREE.DirectionalLight(SUN_WARM, SUN);
   sun.position.set(-20, 40, 15);
-  const sky = new THREE.HemisphereLight(0xffffff, 0x4a4a52, SKY);
+  const sky = new THREE.HemisphereLight(0xffffff, SHADE_COOL, SKY);
   const group = new THREE.Group();
   group.add(sky, sun);
   // for a layer with day and night: the light (0 to 1) and where the sun stands (game/dayNight.js)

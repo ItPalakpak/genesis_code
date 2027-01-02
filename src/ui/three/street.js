@@ -42,6 +42,7 @@ import { buildingGroup, windowsOf, proudBy } from './smoothBuildings.js';
 import { joinedBoxes, tileUnder } from './joinedBoxes.js';
 import { joinBoxes, mergeCubes } from '../../game/mergeCubes.js';
 import { toon } from './toon.js';
+import { PLAZA_COLOUR } from './detail.js';
 import { signalGroup } from './traffic.js';
 import { subwayGroup } from './subway.js';
 import { streetSubway, dugTiles } from '../../game/subway.js';
@@ -61,7 +62,7 @@ import { stationFootprints } from '../../game/elevated.js';
 import { mountainRoadBoxes } from '../../game/mountainRoads.js';
 
 const PLANT_CUBE = 1 / 3; // plant cubes are a third of a tile, so a tree fits on its tile
-const PLAZA = ['stone', '#8a8a90']; // the paving under every structure
+const PLAZA = ['stone', PLAZA_COLOUR]; // the paving under every structure
 const DECK = { ...BRIDGE_DECK, thick: 0.2, asphalt: 0.05 }; // a bridge lane: 60 cm, asphalt on a concrete slab
 
 // Trees, bushes and flowers on the park tiles, standing on top of each tile's column, each at its own size

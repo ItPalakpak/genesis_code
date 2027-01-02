@@ -6,6 +6,7 @@ import { joinBoxes } from '../../game/mergeCubes.js';
 import { SOIL } from '../../game/pixelPatterns.js';
 import { STREET_LINE } from './smoothNature.js';
 import { toonBoxes } from './smoothBuilt.js';
+import { streetSurface } from './detail.js';
 
 const SOIL_BROWN = '#8a6a48';
 const CLEAR = { glass: 0.35, noise: 0.55 }; // see-through panes of railways and highways: skylights, noise barriers
@@ -42,6 +43,7 @@ export function joinedBoxes({ outlines = true, clear = false, windows = () => nu
     line: STREET_LINE / 2,
     lit: true,
     clear: clear ? CLEAR : {},
+    surface: streetSurface,
   });
   return {
     add(name, colour, _variant, matrix, tile) {

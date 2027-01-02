@@ -23,6 +23,7 @@ import {
   strand,
 } from './shapes.js';
 import { outlineOf, toon, vivid } from './toon.js';
+import { plantMaterial } from './detail.js';
 
 // Plant shapes are in the units of the block plants' cubes (space.js PLANTS), feet at y = 0.
 const PINE_TIERS = [
@@ -281,9 +282,9 @@ export function crownOf(kind) {
   return crowns.get(kind);
 }
 
-// Crystals glow: they ignore the light, day and night.
+// Crystals glow: they ignore the light, day and night. Leaves, bark and petals have their close-up detail (detail.js).
 const materialOf = (part) =>
-  part === 'crystal' ? new THREE.MeshBasicMaterial({ vertexColors: true }) : toon();
+  part === 'crystal' ? new THREE.MeshBasicMaterial({ vertexColors: true }) : plantMaterial(part);
 
 // `plants`: [{ kind, seed, matrix, tile, fit, small }], `matrix` putting a plant of cube units where it stands. Clicking a
 // plant picks its `tile`; without one, clicks pass through. `fit` (streets; game/solids.js crownFit): { across, lift },
