@@ -23,7 +23,7 @@ import {
   MAX_WIDTH,
   SIDE_WIDTH,
 } from './world.js';
-import { junctionOffset, roadKind, roadCorners, KERB_W } from './roads.js';
+import { junctionOffset, roadKind, roadCorners, crossingTiles, KERB_W } from './roads.js';
 import { BIG_R, CORNER_R, SETBACK } from './cornerShape.js';
 import { signalAt } from './traffic.js';
 import { CAR_PARK } from './parking.js';
@@ -208,6 +208,7 @@ export function makeCrowd(g, seed, civ, blocked = new Set()) {
     xs: sidewalkLines(frame.gx0, W, ROAD_EVERY_X, cityBase(frame), { first: frame.gy0, length: rows }),
     ys: sidewalkLines(frame.gy0, rows, ROAD_EVERY_Y, cityBase(frame), { first: frame.gx0, length: W }),
     corners: cornersOf(g, seed),
+    crossings: crossingTiles(g, seed).tiles, // the only road people step on: zebra crossings and their refuges (offCrossings)
     people: [], // who is on this map now
     natives: [], // who started out here
     goesOn: new Map(), // whether a pavement leads on over the edge of the map (leadsOver)
@@ -495,6 +496,11 @@ function walkable(crowd, { x, y }) {
     return false;
   return !crowd.blocked.has(Math.floor(y) * W + Math.floor(x)) && !bumps(crowd, { x, y });
 }
+// Whether a spot is on the road, but not on a crossing (Rex, 2027-01-02: nobody walks there).
+function onBareRoad(crowd, { x, y }) {
+  const cell = cellAt(crowd, x, y);
+  return isRoad(cell) && !crowd.crossings.has(Math.floor(y) * W + Math.floor(x));
+}
 // Whether someone at a spot is in a pole, a bench or a wall.
 function bumps({ solids, g }, { x, y }) {
   if (!solids || x < 0 || y < 0 || x >= W || y >= g.length / W) return false;
@@ -507,7 +513,10 @@ function bumps({ solids, g }, { x, y }) {
 const SIDES = Array.from({ length: 21 }, (_, n) => (n - 10) * (POLE_ROOM / 10));
 function freeSide(crowd, p, wish) {
   if (!crowd.solids) return wish;
-  const isFree = (side, ahead) => !bumps(crowd, spotOf(crowd, { ...p, side, pos: p.pos + ahead * p.dir }));
+  const isFree = (side, ahead) => {
+    const at = spotOf(crowd, { ...p, side, pos: p.pos + ahead * p.dir });
+    return !bumps(crowd, at) && !onBareRoad(crowd, at); // round a lamp, not off the kerb
+  };
   const isFreeOn = (side) => LOOK_AHEAD.every((ahead) => isFree(side, ahead));
   if (isFreeOn(wish)) return wish;
   const nearest = SIDES.toSorted((a, b) => Math.abs(a - wish) - Math.abs(b - wish));
@@ -609,9 +618,14 @@ function wayAhead(crowd, p) {
   let road = false;
   let offSidewalk = false;
   const none = { kind: null, to };
+  // a way on which p would set foot on the road anywhere but on a crossing ends before there
+  const onFoot = (way) => {
+    const off = way.kind ? offCrossings(crowd, p, way.to, half, far) : null;
+    return off === null ? way : stub(off - END_ROOM * p.dir);
+  };
   const stub = (end) => {
     const last = p.dir > 0 ? Math.max(p.pos, end) : Math.min(p.pos, end);
-    return road || offSidewalk || last === p.pos ? none : { kind: 'stub', to: last };
+    return road || offSidewalk || last === p.pos ? none : onFoot({ kind: 'stub', to: last });
   };
   const samples = Math.ceil(Math.abs(to - p.pos) * 4); // every quarter tile, so no single tile is missed
   for (let k = 1; k <= samples; k++) {
@@ -620,7 +634,7 @@ function wayAhead(crowd, p) {
     const cell = cellAt(crowd, along(pos).x, along(pos).y);
     if (!cell) {
       if (road || offSidewalk) return none; // nobody walks off the map across a road with no crossing, or through a lot
-      return leadsOver(crowd, p) ? { kind: 'out', to } : stub(atEdge(crowd, p));
+      return leadsOver(crowd, p) ? onFoot({ kind: 'out', to }) : stub(atEdge(crowd, p));
     }
     // the line itself runs in the road here, even if a way round a ramp takes it off it
     if (isInRoad(crowd, line, p.vertical, pos) && lengthwise(pos)) return none;
@@ -636,12 +650,37 @@ function wayAhead(crowd, p) {
   }
   if (!road && offSidewalk) return none;
   if (road && isBend(crowd, p)) return none; // no crossing where a road only turns
-  return { kind: road ? 'cross' : 'walk', to };
+  return onFoot({ kind: road ? 'cross' : 'walk', to });
+}
+// Whether every bit of road on p's way to `to` is a zebra crossing or the refuge half-way over one (Rex, 2027-01-02): nobody walks
+// over a junction's middle, the bare road before a big junction's crossing, a road with no crossing at all or along a country road
+// where the pavement's line meets it. Looked at where p would really walk, round the corners, in the middle of their side of the
+// way; past `half` on the line `far` has there.
+const OVER_STEP = 0.1; // tiles
+// Returns null if so, else where p would first step on other road.
+function offCrossings(crowd, p, to, half, far) {
+  const lines = p.vertical ? crowd.xs : crowd.ys;
+  const walker = { ...p, side: 0, jitter: 0, pause: null };
+  const steps = Math.ceil(Math.abs(to - p.pos) / OVER_STEP);
+  for (let k = 0; k <= steps; k++) {
+    const pos = p.pos + ((to - p.pos) * k) / steps;
+    const line = half !== null && (pos - half) * p.dir > 0 ? lines.indexOf(far) : p.line;
+    const { x, y } = spotOf(crowd, { ...walker, pos, line });
+    const cell = cellAt(crowd, x, y);
+    if (isRoad(cell) && !crowd.crossings.has(Math.floor(y) * W + Math.floor(x))) return pos;
+  }
+  return null;
 }
 // Sends p on their way: to the next corner, off the map or to where the pavement ends (`isEnd`). Returns the kind.
 function aim(crowd, p) {
   const { kind, to } = wayAhead(crowd, p);
   Object.assign(p, { to, isEnd: kind === 'stub' });
+  // no way on there, but back the way they came at a dead end they go all the same: not out onto the road, though
+  const off = kind ? null : offCrossings(crowd, p, to, null, null);
+  if (off !== null) {
+    const end = off - END_ROOM * p.dir;
+    Object.assign(p, { to: (end - p.pos) * p.dir > 0 ? end : p.pos, isEnd: true });
+  }
   return kind;
 }
 const lengthAhead = (crowd, p) => {
@@ -953,8 +992,9 @@ export function stepCrowd(crowd, t, dt, others = [], vehicles = []) {
       const wish = freeSide(crowd, p, Math.sign(p.side) * Math.max(0, Math.abs(p.side) - back));
       const side = p.side + Math.max(-DODGE, Math.min(DODGE, wish - p.side));
       const aside = { ...p, side };
+      const isOff = (q) => onBareRoad(crowd, spotOf(crowd, q));
       if (side !== p.side && !crowdedAt(crowd, aside, p, others) && !bumps(crowd, spotOf(crowd, aside)))
-        p.side = side;
+        if (!isOff(aside) || isOff(p)) p.side = side;
       const isLeaving = isOut(crowd, p);
       const goal = isLeaving ? atEdge(crowd, p) : p.to;
       const left = Math.max(0, (goal - p.pos) * p.dir);

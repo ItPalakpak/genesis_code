@@ -43,14 +43,17 @@ const go = (path) => {
 const readyAll = (street) => {
   for (let n = 0; n < 400; n++) readyAround(street, 50, hero);
 };
-// Puts the hero on the road or trail nearest to where they are: those lead somewhere.
+// Puts the hero on the road or trail nearest to where they are that people walk on (a zebra crossing, not a car park): those lead
+// somewhere.
 const onOpenGround = ({ ground }) => {
   for (let r = 0; r < 60; r++)
     for (let dy = -r; dy <= r; dy++)
       for (let dx = -r; dx <= r; dx++) {
         const [x, y] = [hero.x + dx, hero.y + dy];
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== r || ground.cost(x, y) !== 1) continue;
-        if (ground.cell(x, y).n === NAMES.road) return Object.assign(hero, { x, y, step: null, act: null });
+        const { n, label } = ground.cell(x, y);
+        if (n === NAMES.road && label !== 'car park')
+          return Object.assign(hero, { x, y, step: null, act: null });
       }
 };
 // An open tile near (x, y) that the hero can walk to, and the way there.

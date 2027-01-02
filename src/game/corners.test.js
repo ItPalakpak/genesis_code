@@ -1,12 +1,13 @@
 // Wide street corners (Rex, 2026-12-29: buses and trucks turned awkwardly round the small ones), on real land.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { W, H, rng } from './world.js';
+import { W, H, NAMES, rng } from './world.js';
 import { ORIGINAL, buildView, neighbourStreets } from './realms.js';
-import { KERB_W, roadCorners, streetRoads } from './roads.js';
+import { KERB_W, crossingTiles, roadCorners, streetRoads } from './roads.js';
 import { BIG_R, CORNER_R, WIDE_R } from './cornerShape.js';
 import { VEHICLES, easeDrawn, makeTraffic, regionOf, stepTraffic, vehicleBoxes } from './traffic.js';
 import { crowdSpots, makeCrowd, spotOf, stepCrowd } from './crowd.js';
 import { lowObstacles, obstacles } from './obstacles.js';
+import { findPath, nearestOpen, tileCost } from './paths.js';
 import { streetSolids } from './solids.js';
 import { streetStructures } from './structures.js';
 import { elevatedBoxes, elevatedLines } from './elevated.js';
@@ -242,4 +243,75 @@ describe('people at a big junction', () => {
     }
     expect(crossed).toBeGreaterThan(500);
   }, 20_000); // four cells' land
+});
+
+// Rex (2027-01-02): walkers only on the sidewalks and the pedestrian crossings, never in the middle of a junction. These streets have a
+// junction where a road narrows, a big junction whose two crossings lie a tile apart, a city road with a gap and one that turns into a
+// country road: everywhere people once stepped onto bare road.
+const ODD = [
+  { x: 32, y: 4, i: 10, j: 6 },
+  { x: 20, y: 13, i: 6, j: 6 },
+  { x: 20, y: 13, i: 4, j: 0 },
+  { x: 20, y: 13, i: 2, j: 9 },
+  CITY,
+];
+describe('walkers on a street', () => {
+  it('set foot on the road only on a zebra crossing or the refuge half-way over one', () => {
+    let crossed = 0;
+    for (const step of ODD) {
+      const { view } = cellAt(step);
+      streetSolids(view, 1);
+      const { tiles } = crossingTiles(view.g, view.seed);
+      for (const civ of [0, 2]) {
+        const crowd = makeCrowd(view.g, view.seed, civ, lowObstacles(view));
+        for (let t = 0; t < 60; t += 0.1) {
+          stepCrowd(crowd, t, 0.1);
+          for (const p of crowd.people) {
+            const at = spotOf(crowd, p);
+            if (at.x < 0 || at.y < 0 || at.x >= W || at.y >= H) continue; // on the next street's land
+            const i = Math.floor(at.y) * W + Math.floor(at.x);
+            const cell = view.g[i];
+            if (cell.n !== NAMES.road || cell.label === 'car park') continue;
+            expect(tiles.has(i)).toBe(true);
+            crossed++;
+          }
+        }
+      }
+    }
+    expect(crossed).toBeGreaterThan(500);
+  }, 30_000);
+
+  it('the story characters too: their ways go over crossings, never through a junction, and seldom across the road elsewhere', () => {
+    let [ways, over, across] = [0, 0, 0];
+    for (const step of [...ODD, TOWN]) {
+      const { view } = cellAt(step);
+      streetSolids(view, 1);
+      const { tiles, middles, lanes } = crossingTiles(view.g, view.seed);
+      const open = view.g
+        .map((cell, i) => i)
+        .filter((i) => view.g[i].n !== NAMES.road && tileCost(view, i) < Infinity);
+      const r = rng(7);
+      for (let k = 0; k < 60; k++) {
+        const [a, b] = [0, 1].map(() => open[Math.floor(r() * open.length)]);
+        let at = { x: a % W, y: Math.floor(a / W) };
+        const route = findPath(view, at, { x: b % W, y: Math.floor(b / W) });
+        if (!route) continue;
+        ways++;
+        for (const next of route) {
+          const i = next.y * W + next.x;
+          expect(middles.has(i)).toBe(false);
+          if (tiles.has(i)) over++;
+          // onto a lane or across it (along the road's edge, past a building right at the kerb, is another matter)
+          if (lanes.has(i) && (lanes.get(i) === 'ns' ? next.x !== at.x : next.y !== at.y)) across++;
+          at = next;
+        }
+      }
+      for (const i of middles) expect(tileCost(view, i)).toBe(Infinity);
+      for (const i of lanes.keys())
+        expect(nearestOpen(view, i % W, Math.floor(i / W))).not.toEqual({ x: i % W, y: Math.floor(i / W) }); // nobody goes to stand there
+    }
+    expect(ways).toBeGreaterThan(200);
+    expect(over).toBeGreaterThan(100); // they do cross
+    expect(across).toBeLessThan(over / 2);
+  }, 30_000);
 });
